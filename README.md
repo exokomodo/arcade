@@ -1,8 +1,15 @@
 # arcade
 
-Playable games showcase by [ExoKomodo](https://github.com/exokomodo) — featuring [`rogue-type`](rogue-type/) today and future games built on the unified `komodo` engine in [exokomodo/summa](https://github.com/exokomodo/summa).
+Playable games showcase by [ExoKomodo](https://github.com/exokomodo) — featuring [`rogue-type`](rogue-type/) and [`komodo-demo`](komodo-demo/) built on the unified `komodo` engine in [exokomodo/summa](https://github.com/exokomodo/summa).
 
 ## Games
+
+### [`komodo-demo`](komodo-demo/)
+
+**Star Dodger** — a seeded retro arcade cartridge written in `summa/scheme` for the unified `komodo` (`km_*`) SDL3 GPU engine, featuring parallax starfields, meteor waves, immediate-mode UI controls, and headless deterministic replay.
+
+- **Cartridge:** [`komodo-demo/main.scm`](komodo-demo/main.scm)
+- **Guide:** [`komodo-demo/README.md`](komodo-demo/README.md)
 
 ### [`rogue-type`](rogue-type/)
 
