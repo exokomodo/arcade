@@ -17,9 +17,9 @@ A horizontal bullet-hell roguelite written in Lua with [LÖVE2D](https://love2d.
 
 - **Design document:** [`rogue-type/DESIGN.md`](rogue-type/DESIGN.md)
 - **Source & tests:** [`rogue-type/src/`](rogue-type/src/), [`rogue-type/tests/`](rogue-type/tests/)
-- **License:** [`rogue-type/LICENSE`](rogue-type/LICENSE) (CC0 1.0 Universal)
+- **License:** [`rogue-type/LICENSE`](rogue-type/LICENSE) (MIT No Attribution / MIT-0)
 
-> **Note:** [`rogue-type/README.md`](rogue-type/README.md) still retains the upstream `Template Lua (LÖVE2D)` template text (including an outdated MIT link despite [`rogue-type/LICENSE`](rogue-type/LICENSE) being CC0 1.0 Universal). Refer to [`rogue-type/DESIGN.md`](rogue-type/DESIGN.md) and the commands below for `rogue-type` details.
+Refer to [`rogue-type/DESIGN.md`](rogue-type/DESIGN.md) and the commands below for `rogue-type` details.
 
 #### Running `rogue-type`
 
@@ -46,4 +46,4 @@ Upcoming titles in this showcase will be built on the unified `komodo` game engi
 
 ## License
 
-Unless noted otherwise in a subdirectory, content in this repository is dedicated to the public domain under [CC0 1.0 Universal](LICENSE).
+Code in this repository is licensed under [MIT No Attribution (MIT-0)](LICENSE) (`Copyright 2026 ExoKomodo`). Original non-code assets and documentation are dedicated to the public domain under `CC0-1.0`.

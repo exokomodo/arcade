@@ -33,4 +33,4 @@ build/         # Build output (generated)
 
 ## License
 
-[MIT](LICENSE)
+[MIT No Attribution (MIT-0)](LICENSE)
