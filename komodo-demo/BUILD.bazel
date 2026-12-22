@@ -1,0 +1,22 @@
+load("//:defs.bzl", "komodo_cartridge", "komodo_smoke_test")
+
+komodo_cartridge(
+    name = "komodo-demo",
+    entry = "main.scm",
+    height = 600,
+    width = 800,
+)
+
+komodo_smoke_test(
+    name = "smoke_test",
+    size = "small",
+    entry = "main.scm",
+    expected_dron_substrings = [
+        ":score 30",
+        ":meteors 14",
+    ],
+    frames = 30,
+    height = 600,
+    seed = 7,
+    width = 800,
+)

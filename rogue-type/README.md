@@ -1,34 +1,41 @@
-# Template Lua (LÖVE2D)
+# Rogue Type
 
-A project template for [LÖVE2D](https://love2d.org/) games, with linting, testing, CI, and a standard open-source project structure.
+A horizontal bullet-hell roguelite for the [Komodo](../third_party/summa/komodo) engine, written in `summa/scheme`. See [DESIGN.md](DESIGN.md) for the design, including what is planned but not built yet.
 
-## Prerequisites
+## Run
 
-- [LÖVE2D](https://love2d.org/) 11.x+
-- [LuaRocks](https://luarocks.org/)
-- [Luacheck](https://github.com/mpeterv/luacheck)
-- [Busted](https://olivinelabs.com/busted/)
+From the repository root, after `git submodule update --init`:
 
-## Quick Start
-
-```bash
-make setup   # Install dependencies
-make run     # Run the game
-make test    # Run tests
-make check   # Lint code
-make build   # Package into .love file
-make help    # Show all targets
+```sh
+bazel run //rogue-type
 ```
 
-## Project Structure
+| Key                | Action                            |
+| ------------------ | --------------------------------- |
+| WASD / arrows      | Move; navigate the shop           |
+| Space / Z          | Shoot; buy in the shop            |
+| X                  | Launch or recall pod; leave shop  |
+| Escape             | Back to the menu; leave shop; quit from the menu |
+| Digits / Backspace | Edit the seed on the menu         |
+| Enter / Space      | Start a run                       |
+| D                  | Start the daily challenge (UTC)   |
+
+The top 50 scores are kept in `~/.rogue-type-scores.scm`.
+
+## Test
+
+```sh
+bazel test //rogue-type:all
+```
+
+`bazel run //rogue-type -- --headless --replay "$PWD/rogue-type/tests/smoke.dron" --frames 180 --capture /tmp/rogue-type.png` plays recorded inputs without a window and saves the last frame. A headless run that ends in a game over also writes to the score file.
+
+## Layout
 
 ```
-src/           # Game source code
-  main.lua     # Entry point (love.load/update/draw)
-  conf.lua     # LÖVE2D configuration
-tests/         # Busted test specs
-assets/        # Game assets (images, sounds, etc.)
-build/         # Build output (generated)
+main.scm          # Cartridge: input and drawing
+lib/rogue-type/   # Game rules, with no engine calls (game.sld is the state machine)
+tests/            # One test per *_test.scm, plus the replay for the smoke test
 ```
 
 ## License

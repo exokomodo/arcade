@@ -2,6 +2,20 @@
 
 Playable games showcase by [ExoKomodo](https://github.com/exokomodo) — featuring [`rogue-type`](rogue-type/) and [`komodo-demo`](komodo-demo/) built on the unified `komodo` engine in [exokomodo/summa](https://github.com/exokomodo/summa).
 
+## Setup
+
+The engine is vendored as a git submodule in [`third_party/summa`](third_party/summa) and built from source, so the only prerequisite is [Bazelisk](https://github.com/bazelbuild/bazelisk). On Linux, SDL3 also needs the X11, Wayland, and audio headers listed in [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+
+```bash
+git clone --recurse-submodules https://github.com/exokomodo/arcade.git
+cd arcade
+# In an existing clone: git submodule update --init
+
+bazel run //rogue-type
+bazel run //komodo-demo
+bazel test //...
+```
+
 ## Games
 
 ### [`komodo-demo`](komodo-demo/)
@@ -13,32 +27,13 @@ Playable games showcase by [ExoKomodo](https://github.com/exokomodo) — featuri
 
 ### [`rogue-type`](rogue-type/)
 
-A horizontal bullet-hell roguelite written in Lua with [LÖVE2D](https://love2d.org/). Built around seeded runs, sector bosses, a between-wave scrap shop, a detachable *R-Type*-inspired Force Pod, and a visual/tonal arc that escalates from bright arcade action into Lovecraftian horror.
+A horizontal bullet-hell roguelite written in `summa/scheme` for Komodo. Built around seeded runs, sector bosses, a between-wave scrap shop, a detachable *R-Type*-inspired Force Pod, and a visual/tonal arc that escalates from bright arcade action into Lovecraftian horror.
 
 - **Design document:** [`rogue-type/DESIGN.md`](rogue-type/DESIGN.md)
-- **Source & tests:** [`rogue-type/src/`](rogue-type/src/), [`rogue-type/tests/`](rogue-type/tests/)
+- **Cartridge:** [`rogue-type/main.scm`](rogue-type/main.scm), with game rules in [`rogue-type/lib/rogue-type/`](rogue-type/lib/rogue-type/)
+- **Tests:** [`rogue-type/tests/`](rogue-type/tests/)
+- **Guide:** [`rogue-type/README.md`](rogue-type/README.md)
 - **License:** [`rogue-type/LICENSE`](rogue-type/LICENSE) (MIT No Attribution / MIT-0)
-
-Refer to [`rogue-type/DESIGN.md`](rogue-type/DESIGN.md) and the commands below for `rogue-type` details.
-
-#### Running `rogue-type`
-
-Prerequisites: [LÖVE2D](https://love2d.org/) 11.x+ (plus [LuaRocks](https://luarocks.org/), [Luacheck](https://github.com/mpeterv/luacheck), and [Busted](https://olivinelabs.com/busted/) for linting and tests).
-
-```bash
-cd rogue-type
-make run
-```
-
-Additional development targets in [`rogue-type/Makefile`](rogue-type/Makefile):
-
-```bash
-cd rogue-type
-make setup   # Install love, luarocks, luacheck, and busted
-make test    # Run busted tests
-make check   # Lint Lua source with luacheck
-make build   # Package into build/game.love
-```
 
 ## Future Games
 

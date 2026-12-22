@@ -1,0 +1,5 @@
+alias(
+    name = "komodo",
+    actual = "@summa//komodo:komodo",
+    visibility = ["//visibility:public"],
+)

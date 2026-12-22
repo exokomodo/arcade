@@ -1,6 +1,6 @@
 # komodo-demo (Star Dodger)
 
-Playable retro arcade showcase cartridge built on the unified **Komodo** (`km_*`) engine from [exokomodo/summa](https://github.com/exokomodo/summa).
+Playable retro arcade showcase cartridge built on the unified **Komodo** (`km_*`) engine from [exokomodo/summa](../third_party/summa) (vendored as a git submodule).
 
 ## Highlights
 
@@ -9,17 +9,18 @@ Playable retro arcade showcase cartridge built on the unified **Komodo** (`km_*`
 - Immediate-mode UI HUD (`km/ui-begin-panel`, `km/ui-checkbox`, `km/ui-button`) and live SPIR-V shader compilation (`km/compile-spirv`).
 - Runs windowed on SDL3 GPU or deterministically headless with frame capture.
 
-## Run with Komodo
-
-From a built `exokomodo/summa` checkout:
+## Run with Bazel
 
 ```sh
 # Interactive SDL3 GPU window
-bazel run //komodo:komodo -- run /path/to/arcade/komodo-demo/main.scm
+bazel run //komodo-demo
 
 # Headless deterministic verification + PNG capture
-bazel run //komodo:komodo -- run /path/to/arcade/komodo-demo/main.scm \
+bazel run //komodo-demo -- \
   --headless --seed 7 --frames 30 --capture /tmp/star_dodger.png --dump-dron
+
+# Deterministic smoke test
+bazel test //komodo-demo/...
 ```
 
 Controls: `W`/`A`/`S`/`D`, arrow keys, or left-click drag on the playfield.
