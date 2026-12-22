@@ -5,21 +5,18 @@ Thank you for your interest in contributing!
 ## Getting Started
 
 1. Fork the repository
-2. Clone your fork
-3. Run `make setup` to install dependencies
+2. Clone your fork with `--recurse-submodules`
+3. Install [Bazelisk](https://github.com/bazelbuild/bazelisk)
 4. Create a feature branch (`git checkout -b feature/my-feature`)
 
 ## Development
 
-- Run the game: `make run`
-- Run tests: `make test`
-- Lint code: `make check`
-- Format code: `make format`
-- Build .love file: `make build`
+- Run the game: `bazel run //rogue-type`
+- Run tests: `bazel test //rogue-type:all`
 
 ## Submitting Changes
 
-1. Ensure all checks pass (`make check && make test`)
+1. Ensure all tests pass (`bazel test //...`)
 2. Commit your changes with a descriptive message
 3. Push to your fork
 4. Open a Pull Request against `main`
@@ -28,4 +25,4 @@ Thank you for your interest in contributing!
 
 - Follow existing code conventions
 - Keep lines under 120 characters
-- Run `make check` before submitting
+- Keep engine (`km/*`) calls in `main.scm`, and game rules in `lib/rogue-type/`

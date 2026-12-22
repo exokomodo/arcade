@@ -1,0 +1,63 @@
+load("//:defs.bzl", "komodo_cartridge", "komodo_scheme_test", "komodo_smoke_test")
+
+filegroup(
+    name = "lib",
+    srcs = glob(["lib/**/*.sld"]),
+)
+
+komodo_cartridge(
+    name = "rogue-type",
+    srcs = [":lib"],
+    entry = "main.scm",
+    height = 540,
+    lib_paths = ["lib"],
+    width = 960,
+)
+
+[
+    komodo_scheme_test(
+        name = src.removeprefix("tests/").removesuffix(".scm"),
+        size = "small",
+        srcs = [
+            "tests/check.sld",
+            ":lib",
+        ],
+        entry = src,
+        lib_paths = [
+            "lib",
+            "tests",
+        ],
+    )
+    for src in glob(["tests/*_test.scm"])
+]
+
+# Types seed 42, starts a run, and holds fire.
+komodo_smoke_test(
+    name = "smoke_test",
+    size = "small",
+    srcs = [":lib"],
+    entry = "main.scm",
+    expected_dron_substrings = [
+        ":screen playing",
+        ":run-seed 42",
+    ],
+    frames = 180,
+    height = 540,
+    lib_paths = ["lib"],
+    replay = "tests/smoke.dron",
+    width = 960,
+)
+
+# Escape on the menu quits, so the seed and Enter that follow never start a run.
+komodo_smoke_test(
+    name = "quit_test",
+    size = "small",
+    srcs = [":lib"],
+    entry = "main.scm",
+    expected_dron_substrings = [":screen menu"],
+    frames = 10,
+    height = 540,
+    lib_paths = ["lib"],
+    replay = "tests/quit.dron",
+    width = 960,
+)

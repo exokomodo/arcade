@@ -1,0 +1,6 @@
+test --test_output=errors
+build --features=external_include_paths
+build:asan -c dbg --copt=-O1
+build:asan --features=asan --features=ubsan
+build:release -c opt
+build --disk_cache=~/.cache/bazel-disk
