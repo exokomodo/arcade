@@ -1,0 +1,58 @@
+(import (scheme base) (scheme cxr) (scheme inexact) (check) (ashmoor rng) (ashmoor world))
+
+(define town (make-town))
+
+(check-equal "town size" '(24 18) (list (world-w town) (world-h town)))
+(check-equal "town spawn" '(11.5 13.5) (list (world-spawn-x town) (world-spawn-y town)))
+(check-equal "hedge-priest placed" '((npc 9.5 4.5)) (world-placements town))
+(check-equal "barrow door" tile:door (tile-at town 11 15))
+(check-false "floor before the door" (solid? town 11.5 14.5))
+(check-true "outside the map is solid" (solid? town -1 3))
+(check-true "door reachable from spawn" (reachable? town 11 13 11 14))
+(check-true "priest reachable from spawn" (reachable? town 11 13 9 4))
+
+(define (count kind placements)
+  (let loop ((ps placements) (n 0))
+    (cond ((null? ps) n)
+          ((eq? (caar ps) kind) (loop (cdr ps) (+ n 1)))
+          (else (loop (cdr ps) n)))))
+
+(define (cell v) (exact (floor v)))
+
+(define (dungeon-ok? seed)
+  (let* ((d (generate-dungeon (make-rng seed)))
+         (sx (cell (world-spawn-x d))) (sy (cell (world-spawn-y d)))
+         (dist (flood-distances d sx sy)))
+    (and (not (solid? d sx sy))
+         (= 1 (count 'wight (world-placements d)))
+         (= 1 (count 'reliquary (world-placements d)))
+         ;; The stairs sit directly behind the spawn.
+         (= tile:stairs (tile-at d (- (world-spawn-x d) (cos* (world-spawn-angle d)))
+                                 (- (world-spawn-y d) (sin* (world-spawn-angle d)))))
+         ;; Everything placed is somewhere the player can walk to.
+         (let all ((ps (world-placements d)))
+           (or (null? ps)
+               (and (>= (vector-ref dist (+ (cell (cadar ps)) (* (cell (caddr (car ps))) (world-w d)))) 0)
+                    (all (cdr ps))))))))
+
+;; Spawn angles are axis-aligned, so round the trig.
+(define (cos* a) (round (cos a)))
+(define (sin* a) (round (sin a)))
+
+(check-true "dungeons are sound across seeds"
+            (let loop ((seed 1))
+              (or (> seed 25) (and (dungeon-ok? seed) (loop (+ seed 1))))))
+(check-equal "same seed, same barrow"
+             (world-placements (generate-dungeon (make-rng 99)))
+             (world-placements (generate-dungeon (make-rng 99))))
+(check-false "different seeds, different barrows"
+             (equal? (world-placements (generate-dungeon (make-rng 1)))
+                     (world-placements (generate-dungeon (make-rng 2)))))
+
+(let ((d (generate-dungeon (make-rng 5))))
+  (check-false "unexplored at first" (explored? d 0 0))
+  (explore! d (world-spawn-x d) (world-spawn-y d) 2)
+  (check-true "explored around the player"
+              (explored? d (cell (world-spawn-x d)) (cell (world-spawn-y d)))))
+
+(check-done)

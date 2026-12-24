@@ -1,6 +1,6 @@
 # arcade
 
-Playable games showcase by [ExoKomodo](https://github.com/exokomodo) — featuring [`rogue-type`](rogue-type/) and [`komodo-demo`](komodo-demo/) built on the unified `komodo` engine in [exokomodo/summa](https://github.com/exokomodo/summa).
+Playable games showcase by [ExoKomodo](https://github.com/exokomodo) — featuring [`ashmoor`](ashmoor/), [`rogue-type`](rogue-type/), and [`komodo-demo`](komodo-demo/) built on the unified `komodo` engine in [exokomodo/summa](https://github.com/exokomodo/summa).
 
 ## Setup
 
@@ -11,12 +11,22 @@ git clone --recurse-submodules https://github.com/exokomodo/arcade.git
 cd arcade
 # In an existing clone: git submodule update --init
 
+bazel run //ashmoor
 bazel run //rogue-type
 bazel run //komodo-demo
 bazel test //...
 ```
 
 ## Games
+
+### [`ashmoor`](ashmoor/)
+
+A first-person RPG on a volcanic moor and a spiritual successor to *Daggerfall* and *Morrowind*. Skills rise by use, levels come from resting, conversation uses keyword topics, quests advance through a journal, and barrows are seeded and generated. It's rendered by a textured raycaster written in `summa/scheme`.
+
+- **Design document:** [`ashmoor/DESIGN.md`](ashmoor/DESIGN.md)
+- **Cartridge:** [`ashmoor/main.scm`](ashmoor/main.scm), with game rules in [`ashmoor/lib/ashmoor/`](ashmoor/lib/ashmoor/)
+- **Tests:** [`ashmoor/tests/`](ashmoor/tests/)
+- **Guide:** [`ashmoor/README.md`](ashmoor/README.md)
 
 ### [`komodo-demo`](komodo-demo/)
 

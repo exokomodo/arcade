@@ -1,0 +1,50 @@
+load("//:defs.bzl", "komodo_cartridge", "komodo_scheme_test", "komodo_smoke_test")
+
+filegroup(
+    name = "lib",
+    srcs = glob(["lib/**/*.sld"]),
+)
+
+komodo_cartridge(
+    name = "ashmoor",
+    srcs = [":lib"],
+    entry = "main.scm",
+    height = 540,
+    lib_paths = ["lib"],
+    width = 960,
+)
+
+[
+    komodo_scheme_test(
+        name = src.removeprefix("tests/").removesuffix(".scm"),
+        size = "small",
+        srcs = [
+            "tests/check.sld",
+            ":lib",
+        ],
+        entry = src,
+        lib_paths = [
+            "lib",
+            "tests",
+        ],
+    )
+    for src in glob(["tests/*_test.scm"])
+]
+
+# Types seed 42, makes an Ashguard, and walks north through Cinderfell.
+komodo_smoke_test(
+    name = "smoke_test",
+    size = "small",
+    srcs = [":lib"],
+    entry = "main.scm",
+    expected_dron_substrings = [
+        ":screen explore",
+        ":seed 42",
+        ":location \"Cinderfell\"",
+    ],
+    frames = 120,
+    height = 540,
+    lib_paths = ["lib"],
+    replay = "tests/smoke.dron",
+    width = 960,
+)
