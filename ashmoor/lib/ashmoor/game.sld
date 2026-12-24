@@ -1,0 +1,518 @@
+;; Session state machine:
+;; title -> chargen -> explore <-> dialogue / journal / sheet / levelup / paused, explore -> dead.
+;; Menus stop the clock, as in the old games.
+(define-library (ashmoor game)
+  (export make-game start-run! game-state game-seed game-seed-input game-class-index
+          game-character game-world game-town game-dungeon game-px game-py game-angle
+          game-creatures game-items game-projectiles game-messages game-journal
+          game-quest-stage game-hours game-potions game-has-reliquary? game-kills
+          game-swing-time game-hurt-time game-show-map?
+          game-dialogue-index game-dialogue-text game-levelup-index game-levelup-chosen
+          item-kind item-x item-y item-amount projectile-x projectile-y
+          game-prompt game-key! game-turn! game-teleport! game-update! hours->clock)
+  (import (scheme base) (scheme cxr) (scheme inexact)
+          (ashmoor rng) (ashmoor world) (ashmoor raycast) (ashmoor character)
+          (ashmoor combat) (ashmoor creature) (ashmoor dialogue))
+  (begin
+    (define pi (* 4 (atan 1)))
+    (define timescale 30) ; game seconds per real second
+
+    (define-record-type <item>
+      (make-item kind x y amount)
+      item?
+      (kind item-kind)
+      (x item-x)
+      (y item-y)
+      (amount item-amount))
+
+    ;; A projectile is a vector: x y dx dy.
+    (define (projectile-x p) (vector-ref p 0))
+    (define (projectile-y p) (vector-ref p 1))
+
+    (define-record-type <game>
+      (%make-game state seed-input class-index)
+      game?
+      (state game-state %state-set!)
+      (seed-input game-seed-input %seed-input-set!)
+      (class-index game-class-index %class-index-set!)
+      (seed game-seed %seed-set!)
+      (rng %rng %rng-set!)
+      (character game-character %character-set!)
+      (town game-town %town-set!)
+      (dungeon game-dungeon %dungeon-set!)
+      (world game-world %world-set!)
+      (town-items %town-items %town-items-set!)
+      (dungeon-items %dungeon-items %dungeon-items-set!)
+      (creatures %creatures %creatures-set!)
+      (projectiles game-projectiles %projectiles-set!)
+      (px game-px %px-set!)
+      (py game-py %py-set!)
+      (angle game-angle %angle-set!)
+      (stage game-quest-stage %stage-set!)
+      (journal game-journal %journal-set!) ; newest first: (hours . text)
+      (messages game-messages %messages-set!) ; (text . seconds-left)
+      (hours game-hours %hours-set!)
+      (potions game-potions %potions-set!)
+      (reliquary game-has-reliquary? %reliquary-set!)
+      (kills game-kills %kills-set!)
+      (swing game-swing-time %swing-set!)
+      (cooldown %cooldown %cooldown-set!)
+      (hurt game-hurt-time %hurt-set!)
+      (walked %walked %walked-set!)
+      (show-map game-show-map? %show-map-set!)
+      (dialogue-index game-dialogue-index %dialogue-index-set!)
+      (dialogue-text game-dialogue-text %dialogue-text-set!)
+      (levelup-index game-levelup-index %levelup-index-set!)
+      (levelup-chosen game-levelup-chosen %levelup-chosen-set!))
+
+    (define (make-game) (%make-game 'title "" 0))
+
+    (define (in-dungeon? g) (eq? (game-world g) (game-dungeon g)))
+    (define (game-creatures g) (if (in-dungeon? g) (%creatures g) '()))
+    (define (game-items g) (if (in-dungeon? g) (%dungeon-items g) (%town-items g)))
+
+    (define (set-items! g items)
+      (if (in-dungeon? g) (%dungeon-items-set! g items) (%town-items-set! g items)))
+
+    (define (say! g text)
+      (%messages-set! g (cons (cons text 6.0) (game-messages g))))
+
+    ;; "Day 2, 14:05"
+    (define (hours->clock hours)
+      (let* ((minutes (exact (floor (* 60 hours))))
+             (day (+ 1 (quotient minutes 1440)))
+             (hh (quotient (modulo minutes 1440) 60))
+             (mm (modulo minutes 60)))
+        (string-append "Day " (number->string day) ", "
+                       (if (< hh 10) "0" "") (number->string hh) ":"
+                       (if (< mm 10) "0" "") (number->string mm))))
+
+    ;; Runs
+
+    (define (placements->items ps)
+      (let loop ((ps ps) (acc '()))
+        (cond ((null? ps) (reverse acc))
+              ((memq (caar ps) '(npc reliquary gold potion))
+               (let ((p (car ps)))
+                 (loop (cdr ps)
+                       (cons (make-item (car p) (cadr p) (caddr p)
+                                        (if (pair? (cdddr p)) (car (cdddr p)) 1))
+                             acc))))
+              (else (loop (cdr ps) acc)))))
+
+    (define (placements->creatures ps)
+      (let loop ((ps ps) (acc '()))
+        (cond ((null? ps) (reverse acc))
+              ((assq (caar ps) creature-kinds)
+               (loop (cdr ps) (cons (make-creature (caar ps) (cadar ps) (caddr (car ps))) acc)))
+              (else (loop (cdr ps) acc)))))
+
+    (define (start-run! g seed class)
+      (let* ((rng (make-rng seed)) (town (make-town)) (dungeon (generate-dungeon rng)))
+        (%seed-set! g seed)
+        (%rng-set! g rng)
+        (%character-set! g (make-character class))
+        (%town-set! g town)
+        (%dungeon-set! g dungeon)
+        (%town-items-set! g (placements->items (world-placements town)))
+        (%dungeon-items-set! g (placements->items (world-placements dungeon)))
+        (%creatures-set! g (placements->creatures (world-placements dungeon)))
+        (%projectiles-set! g '())
+        (%stage-set! g 0)
+        (%journal-set! g '())
+        (%messages-set! g '())
+        (%hours-set! g 9.0)
+        (%potions-set! g 1)
+        (%reliquary-set! g #f)
+        (%kills-set! g 0)
+        (%swing-set! g 0.0)
+        (%cooldown-set! g 0.0)
+        (%hurt-set! g 0.0)
+        (%walked-set! g 0.0)
+        (%show-map-set! g #f)
+        (enter-world! g town (world-spawn-x town) (world-spawn-y town) (world-spawn-angle town))
+        (say! g "You arrive in Cinderfell as the ash falls.")
+        (say! g "Press E to speak with folk, J for your journal, C for yourself.")
+        (%state-set! g 'explore)))
+
+    (define (enter-world! g w x y angle)
+      (%world-set! g w)
+      (%px-set! g x)
+      (%py-set! g y)
+      (%angle-set! g angle)
+      (%projectiles-set! g '())
+      (explore! w x y 3))
+
+    (define (set-stage! g stage)
+      (%stage-set! g stage)
+      (%journal-set! g (cons (cons (game-hours g) (journal-text stage)) (game-journal g)))
+      (say! g "Your journal has been updated."))
+
+    ;; Input. Keys are symbols, or characters for digits.
+
+    (define (game-key! g key)
+      (case (game-state g)
+        ((title) (title-key! g key))
+        ((chargen) (chargen-key! g key))
+        ((explore) (explore-key! g key))
+        ((dialogue) (dialogue-key! g key))
+        ((journal sheet)
+         (when (memq key '(escape return j c tab)) (%state-set! g 'explore)))
+        ((levelup) (levelup-key! g key))
+        ((paused)
+         (case key
+           ((escape return) (%state-set! g 'explore))
+           ((q) (%state-set! g 'title))))
+        ((dead)
+         (when (memq key '(return escape)) (%state-set! g 'title)))))
+
+    (define (title-key! g key)
+      (let ((input (game-seed-input g)))
+        (cond ((char? key) (%seed-input-set! g (string-append input (string key))))
+              ((and (eq? key 'backspace) (> (string-length input) 0))
+               (%seed-input-set! g (substring input 0 (- (string-length input) 1))))
+              ((memq key '(return space))
+               (%seed-set! g (or (string->number input) (clock-seed)))
+               (%seed-input-set! g "")
+               (%state-set! g 'chargen)))))
+
+    (define (cycle i delta n) (modulo (+ i delta) n))
+
+    (define (chargen-key! g key)
+      (case key
+        ((up w) (%class-index-set! g (cycle (game-class-index g) -1 (length classes))))
+        ((down s) (%class-index-set! g (cycle (game-class-index g) 1 (length classes))))
+        ((return space e) (start-run! g (game-seed g) (list-ref classes (game-class-index g))))
+        ((escape) (%state-set! g 'title))))
+
+    (define (explore-key! g key)
+      (case key
+        ((space) (swing! g))
+        ((f) (cast! g (car spells)))
+        ((h) (cast! g (cadr spells)))
+        ((e) (activate! g))
+        ((q) (quaff! g))
+        ((r) (rest! g))
+        ((m) (%show-map-set! g (not (game-show-map? g))))
+        ((j) (%state-set! g 'journal))
+        ((c) (%state-set! g 'sheet))
+        ((escape) (%state-set! g 'paused))))
+
+    (define (dialogue-key! g key)
+      (let ((n (length (topics (game-quest-stage g)))))
+        (case key
+          ((up w) (%dialogue-index-set! g (cycle (game-dialogue-index g) -1 n)))
+          ((down s) (%dialogue-index-set! g (cycle (game-dialogue-index g) 1 n)))
+          ((return space e)
+           (let* ((stage (game-quest-stage g))
+                  (id (car (list-ref (topics stage) (game-dialogue-index g))))
+                  (next (topic-effect id stage)))
+             (%dialogue-text-set! g (topic-response id stage))
+             (when next
+               (set-stage! g next)
+               (when (= next 30)
+                 (%reliquary-set! g #f)
+                 (let ((c (game-character g)))
+                   (character-gold-set! c (+ (character-gold c) quest-reward)))
+                 (say! g "Quest complete: The Ember Reliquary.")))))
+          ((escape tab) (%state-set! g 'explore)))))
+
+    (define (levelup-key! g key)
+      (let ((n (length attributes)) (attr (list-ref attributes (game-levelup-index g))))
+        (case key
+          ((up w) (%levelup-index-set! g (cycle (game-levelup-index g) -1 n)))
+          ((down s) (%levelup-index-set! g (cycle (game-levelup-index g) 1 n)))
+          ((return space e)
+           (let ((chosen (game-levelup-chosen g)))
+             (cond ((memq attr chosen)
+                    (%levelup-chosen-set! g (remove-eq attr chosen)))
+                   ((< (length chosen) 2)
+                    (%levelup-chosen-set! g (cons attr chosen)))
+                   (else
+                    (level-up! (game-character g) (cons attr chosen))
+                    (say! g (string-append "You have reached level "
+                                           (number->string (character-level (game-character g))) "."))
+                    (%state-set! g 'explore))))))))
+
+    (define (remove-eq x xs)
+      (cond ((null? xs) '())
+            ((eq? x (car xs)) (cdr xs))
+            (else (cons (car xs) (remove-eq x (cdr xs))))))
+
+    ;; Actions
+
+    (define (facing-delta g x y)
+      (let ((a (- (atan (- y (game-py g)) (- x (game-px g))) (game-angle g))))
+        (abs (- a (* 2 pi (floor (/ (+ a pi) (* 2 pi))))))))
+
+    (define (distance g x y)
+      (let ((dx (- x (game-px g))) (dy (- y (game-py g))))
+        (sqrt (+ (* dx dx) (* dy dy)))))
+
+    (define (in-front? g x y range cone)
+      (and (<= (distance g x y) range)
+           (<= (facing-delta g x y) cone)
+           (line-of-sight? (game-world g) (game-px g) (game-py g) x y)))
+
+    (define (nearest xs dist)
+      (let loop ((xs xs) (best #f) (best-d 1e30))
+        (cond ((null? xs) best)
+              ((< (dist (car xs)) best-d) (loop (cdr xs) (car xs) (dist (car xs))))
+              (else (loop (cdr xs) best best-d)))))
+
+    (define (exercise-and-tell! g skill amount)
+      (let ((c (game-character g)))
+        (when (exercise! c skill amount)
+          (say! g (string-append "Your " (skill-title skill) " skill increased to "
+                                 (number->string (character-skill c skill)) "."))
+          (when (= (character-level-progress c) 10)
+            (say! g "You should rest and reflect on what you have learned.")))))
+
+    (define (skill-title skill)
+      (case skill
+        ((blade) "Blade") ((armor) "Armor") ((athletics) "Athletics")
+        ((destruction) "Destruction") (else "Restoration")))
+
+    (define (spend-fatigue! c amount)
+      (character-fatigue-set! c (max 0 (- (character-fatigue c) amount))))
+
+    (define (swing! g)
+      (when (<= (%cooldown g) 0)
+        (let ((c (game-character g)))
+          (%cooldown-set! g 0.7)
+          (%swing-set! g 0.3)
+          (let ((target (nearest (filter (lambda (cr)
+                                           (and (creature-alive? cr)
+                                                (in-front? g (creature-x cr) (creature-y cr) 1.5 0.5)))
+                                         (game-creatures g))
+                                 (lambda (cr) (distance g (creature-x cr) (creature-y cr))))))
+            (when target
+              (if (roll! (%rng g) (melee-chance c (creature-defense target)))
+                  (let ((damage (melee-damage c (%rng g))))
+                    (strike! g target damage)
+                    (exercise-and-tell! g 'blade 6))
+                  (say! g (string-append "You miss the " (creature-name target) "."))))
+            (spend-fatigue! c swing-fatigue)))))
+
+    (define (strike! g cr damage)
+      (creature-hurt! cr damage)
+      (if (creature-alive? cr)
+          (say! g (string-append "You hit the " (creature-name cr) " for " (number->string damage) "."))
+          (begin
+            (%kills-set! g (+ (game-kills g) 1))
+            (say! g (string-append "The " (creature-name cr) " falls.")))))
+
+    (define (cast! g spell)
+      (let ((c (game-character g)))
+        (cond
+          ((> (%cooldown g) 0) #f)
+          ((< (character-magicka c) (spell-cost spell))
+           (say! g "You do not have enough magicka."))
+          (else
+           (%cooldown-set! g 0.7)
+           (character-magicka-set! c (- (character-magicka c) (spell-cost spell)))
+           (spend-fatigue! c cast-fatigue)
+           (cond
+             ((not (roll! (%rng g) (cast-chance c spell)))
+              (say! g "Your spell fizzles."))
+             ((eq? (spell-school spell) 'destruction)
+              (let ((dx (cos (game-angle g))) (dy (sin (game-angle g))))
+                (%projectiles-set! g (cons (vector (+ (game-px g) (* 0.3 dx)) (+ (game-py g) (* 0.3 dy)) dx dy)
+                                           (game-projectiles g))))
+              (exercise-and-tell! g 'destruction 8))
+             (else
+              (heal! c (rng-int! (%rng g) (spell-min spell) (spell-max spell)))
+              (say! g "Warmth knits your wounds.")
+              (exercise-and-tell! g 'restoration 8)))))))
+
+    (define (quaff! g)
+      (if (> (game-potions g) 0)
+          (begin
+            (%potions-set! g (- (game-potions g) 1))
+            (heal! (game-character g) 30)
+            (say! g "You drink a potion of mending."))
+          (say! g "You have no potions.")))
+
+    (define (enemies-near? g)
+      (let loop ((cs (game-creatures g)))
+        (and (pair? cs)
+             (or (let ((cr (car cs)))
+                   (and (creature-alive? cr)
+                        (or (creature-aggro? cr)
+                            (and (< (distance g (creature-x cr) (creature-y cr)) 8)
+                                 (line-of-sight? (game-world g) (game-px g) (game-py g)
+                                                 (creature-x cr) (creature-y cr))))))
+                 (loop (cdr cs))))))
+
+    (define (rest! g)
+      (if (enemies-near? g)
+          (say! g "You cannot rest with enemies nearby.")
+          (let ((c (game-character g)))
+            (%hours-set! g (+ (game-hours g) 8))
+            (restore-all! c)
+            (say! g "You rest for eight hours.")
+            (when (level-ready? c)
+              (%levelup-index-set! g 0)
+              (%levelup-chosen-set! g '())
+              (%state-set! g 'levelup)))))
+
+    ;; What E would act on: (talk . item), (take . item), (door), (stairs), or #f.
+    (define (activation-target g)
+      (let* ((items (game-items g))
+             (npc (nearest (filter (lambda (it) (and (eq? (item-kind it) 'npc)
+                                                     (in-front? g (item-x it) (item-y it) 2.0 0.6)))
+                                   items)
+                           (lambda (it) (distance g (item-x it) (item-y it)))))
+             (loot (nearest (filter (lambda (it) (and (not (eq? (item-kind it) 'npc))
+                                                      (in-front? g (item-x it) (item-y it) 1.4 0.7)))
+                                    items)
+                            (lambda (it) (distance g (item-x it) (item-y it)))))
+             (t (tile-at (game-world g)
+                         (+ (game-px g) (* 0.9 (cos (game-angle g))))
+                         (+ (game-py g) (* 0.9 (sin (game-angle g)))))))
+        (cond (npc (cons 'talk npc))
+              (loot (cons 'take loot))
+              ((= t tile:door) (list 'door))
+              ((= t tile:stairs) (list 'stairs))
+              (else #f))))
+
+    (define (game-prompt g)
+      (let ((target (and (eq? (game-state g) 'explore) (activation-target g))))
+        (and target
+             (case (car target)
+               ((talk) (string-append "E: Talk to " npc-name))
+               ((take) (string-append "E: Take " (item-title (cdr target))))
+               ((door) "E: Enter Vel Aruun Barrow")
+               (else "E: Climb back to Cinderfell")))))
+
+    (define (item-title it)
+      (case (item-kind it)
+        ((reliquary) "the Ember Reliquary")
+        ((gold) (string-append (number->string (item-amount it)) " marks"))
+        (else "a potion of mending")))
+
+    (define (activate! g)
+      (let ((target (activation-target g)))
+        (when target
+          (case (car target)
+            ((talk)
+             (%dialogue-index-set! g 0)
+             (%dialogue-text-set! g (greeting (game-quest-stage g)))
+             (%state-set! g 'dialogue))
+            ((take) (take! g (cdr target)))
+            ((door)
+             (let ((d (game-dungeon g)))
+               (enter-world! g d (world-spawn-x d) (world-spawn-y d) (world-spawn-angle d))
+               (say! g "You descend into Vel Aruun Barrow.")))
+            ((stairs)
+             (enter-world! g (game-town g) 11.5 14.5 (* -0.5 pi))
+             (say! g "You climb back out into the ashfall."))))))
+
+    (define (take! g it)
+      (set-items! g (remove-eq it (game-items g)))
+      (say! g (string-append "You take " (item-title it) "."))
+      (case (item-kind it)
+        ((gold)
+         (let ((c (game-character g)))
+           (character-gold-set! c (+ (character-gold c) (item-amount it)))))
+        ((potion) (%potions-set! g (+ (game-potions g) 1)))
+        ((reliquary)
+         (%reliquary-set! g #t)
+         (when (< (game-quest-stage g) 20) (set-stage! g 20)))))
+
+    ;; Simulation. forward and strafe are -1, 0, or 1; turn is radians.
+
+    ;; Moves the player within the current world, for tests and debugging.
+    (define (game-teleport! g x y angle)
+      (%px-set! g x)
+      (%py-set! g y)
+      (%angle-set! g angle))
+
+    (define (game-turn! g radians)
+      (%angle-set! g (+ (game-angle g) radians)))
+
+    (define (game-update! g dt forward strafe turn)
+      (when (eq? (game-state g) 'explore)
+        (let ((c (game-character g)))
+          (%hours-set! g (+ (game-hours g) (/ (* dt timescale) 3600)))
+          (%cooldown-set! g (max 0.0 (- (%cooldown g) dt)))
+          (%swing-set! g (max 0.0 (- (game-swing-time g) dt)))
+          (%hurt-set! g (max 0.0 (- (game-hurt-time g) dt)))
+          (%messages-set! g (filter (lambda (m) (> (cdr m) 0))
+                                    (map (lambda (m) (cons (car m) (- (cdr m) dt)))
+                                         (game-messages g))))
+          (character-fatigue-set! c (min (max-fatigue c)
+                                         (+ (character-fatigue c) (* dt (fatigue-regen c)))))
+          (game-turn! g (* turn 2.4 dt))
+          (walk! g dt forward strafe)
+          (update-projectiles! g dt)
+          (update-creatures! g dt)
+          (unless (alive? c)
+            (say! g "You have died.")
+            (%state-set! g 'dead)))))
+
+    (define (walk! g dt forward strafe)
+      (unless (and (= forward 0) (= strafe 0))
+        (let* ((c (game-character g))
+               (speed (+ 2.0 (/ (character-attribute c 'speed) 50)
+                         (/ (character-skill c 'athletics) 100)))
+               (f (if (< forward 0) (* 0.6 forward) forward))
+               (len (sqrt (+ (* f f) (* strafe strafe))))
+               (a (game-angle g))
+               (step (/ (* speed dt) len))
+               (dx (* step (- (* f (cos a)) (* strafe (sin a)))))
+               (dy (* step (+ (* f (sin a)) (* strafe (cos a)))))
+               (x0 (game-px g)) (y0 (game-py g))
+               (p (move-with-collision (game-world g) x0 y0 dx dy)))
+          (%px-set! g (car p))
+          (%py-set! g (cdr p))
+          (explore! (game-world g) (car p) (cdr p) 3)
+          (%walked-set! g (+ (%walked g) (sqrt (+ (square (- (car p) x0)) (square (- (cdr p) y0))))))
+          (when (>= (%walked g) 1)
+            (%walked-set! g (- (%walked g) 1))
+            (exercise-and-tell! g 'athletics 1)))))
+
+    (define (update-projectiles! g dt)
+      (%projectiles-set!
+        g
+        (filter
+          (lambda (p)
+            (vector-set! p 0 (+ (vector-ref p 0) (* 8 dt (vector-ref p 2))))
+            (vector-set! p 1 (+ (vector-ref p 1) (* 8 dt (vector-ref p 3))))
+            (let* ((x (vector-ref p 0)) (y (vector-ref p 1))
+                   (victim (let find ((cs (game-creatures g)))
+                             (cond ((null? cs) #f)
+                                   ((and (creature-alive? (car cs))
+                                         (< (+ (square (- x (creature-x (car cs))))
+                                               (square (- y (creature-y (car cs)))))
+                                            0.2))
+                                    (car cs))
+                                   (else (find (cdr cs)))))))
+              (cond (victim
+                     (strike! g victim (rng-int! (%rng g) (spell-min (car spells)) (spell-max (car spells))))
+                     #f)
+                    ((solid? (game-world g) x y) #f)
+                    (else #t))))
+          (game-projectiles g))))
+
+    (define (update-creatures! g dt)
+      (let ((c (game-character g)))
+        (for-each
+          (lambda (cr)
+            (when (creature-update! cr dt (game-world g) (game-px g) (game-py g))
+              (if (roll! (%rng g) (defense-chance c (creature-attack cr)))
+                  (let ((damage (absorb-damage
+                                  (rng-int! (%rng g) (creature-min-damage cr) (creature-max-damage cr))
+                                  (armor-rating c))))
+                    (hurt! c damage)
+                    (%hurt-set! g 0.3)
+                    (say! g (string-append "The " (creature-name cr) " hits you for "
+                                           (number->string damage) "."))
+                    (exercise-and-tell! g 'armor 4))
+                  (say! g (string-append "The " (creature-name cr) " misses you.")))))
+          (game-creatures g))))
+
+    (define (filter keep? xs)
+      (cond ((null? xs) '())
+            ((keep? (car xs)) (cons (car xs) (filter keep? (cdr xs))))
+            (else (filter keep? (cdr xs)))))))

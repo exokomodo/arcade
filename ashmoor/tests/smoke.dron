@@ -1,0 +1,11 @@
+{
+  :seed 7
+  :frames (
+    {:mx 0.0 :my 0.0 :mb () :keys (52) :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys (50) :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys (13) :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys (13) :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys (119) :text ""}
+  )
+}
