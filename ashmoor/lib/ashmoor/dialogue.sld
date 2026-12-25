@@ -4,8 +4,9 @@
 ;; Quest stages: 0 unheard, 10 accepted, 20 reliquary in hand, 30 returned.
 (define-library (ashmoor dialogue)
   (export npc-name greeting topics topic-response topic-effect journal-text quest-reward word-wrap
-          npc-ids npc-title npc-greeting npc-topics npc-topic-response npc-topic-action)
-  (import (scheme base) (scheme cxr))
+          npc-ids npc-title npc-greeting npc-topics npc-topic-response npc-topic-action
+          npc-faction npc-faction-topics npc-faction-response)
+  (import (scheme base) (scheme cxr) (ashmoor factions))
   (begin
     (define npc-name "Ilsa Marrow")
     (define quest-reward 100)
@@ -48,8 +49,25 @@
         (living-blades . "living weapons")
         (workshop . "your workshop")))
 
+    (define (npc-faction npc-id)
+      (case npc-id
+        ((ilsa) 'hearth-keepers)
+        ((orlo) 'graft-guild)
+        ((barnaby) 'deep-watchers)
+        ((mirella) #f)
+        (else #f)))
+
+    (define (npc-faction-topics npc-id fstate)
+      (let ((fid (npc-faction npc-id)))
+        (if fid (faction-dialogue-topics fstate fid) '())))
+
+    (define (npc-faction-response npc-id fstate char topic-id)
+      (let ((fid (npc-faction npc-id)))
+        (if fid (faction-topic-response fstate char fid topic-id) "")))
+
     (define mirella-topics
       '((buy-potion . "Buy Mending Potion (25 marks)")
+        (brew-alchemy . "Brew Organ Draught")
         (rumors . "odd rumors")
         (spell-lore . "whimsical spells")
         (icarian . "Icarian Vault")))
@@ -111,6 +129,8 @@
       (case id
         ((buy-potion)
          "Keep the cork tight—it smells like boiled thyme and sheep-tallow, yet it knits ribs quicker than prayer.")
+        ((brew-alchemy)
+         "Clear a corner of the counter, dearie. Two fresh barrow organs and a steady wrist—just don't blame me if your teeth start humming in three-quarter time.")
         ((rumors)
          "Old Tomas didn't drop his lantern; folks down in Vel Aruun say they hear something singing inside his chest cavity, three notes flat. Also, the ash tastes faintly of licorice on Tuesdays.")
         ((spell-lore)
@@ -145,12 +165,16 @@
             ((and (eq? id 'reliquary) (= stage 20)) 30)
             (else #f)))
 
-    ;; Generalized topic action: integer quest stage, 'open-graft, 'buy-potion, or #f.
+    ;; Generalized topic action: integer quest stage, 'open-graft, 'buy-potion, 'open-alchemy, or #f.
     (define (npc-topic-action npc-id id stage)
       (case npc-id
         ((ilsa) (topic-effect id stage))
         ((orlo) (if (eq? id 'graft-bench) 'open-graft #f))
-        ((mirella) (if (eq? id 'buy-potion) 'buy-potion #f))
+        ((mirella)
+         (case id
+           ((buy-potion) 'buy-potion)
+           ((brew-alchemy) 'open-alchemy)
+           (else #f)))
         (else #f)))
 
     (define (journal-text stage)

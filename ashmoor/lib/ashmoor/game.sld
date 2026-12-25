@@ -1,5 +1,5 @@
 ;; Session state machine:
-;; title -> chargen -> explore <-> dialogue / graft / journal / sheet / levelup / paused, explore -> dead.
+;; title -> chargen -> explore <-> dialogue / graft / inventory / journal / sheet / levelup / paused, explore -> dead.
 ;; Menus stop the clock, as in the old games.
 (define-library (ashmoor game)
   (export make-game start-run! game-state game-seed game-seed-input game-class-index
@@ -11,6 +11,21 @@
           game-dialogue-npc game-dialogue-index game-dialogue-text
           game-levelup-index game-levelup-chosen
           game-weapon game-weapons game-organs
+          game-inventory game-brewed-potions game-armor-entries
+          game-total-armor-rating game-block-chance game-walk-speed
+          game-equip-armor! game-unequip-slot!
+          game-armor-shop-index game-sell-index game-sell-entries
+          game-buy-armor! game-sell-organ! game-sell-weapon!
+          game-inv-tab game-inv-index game-alchemy-row
+          game-brewable-organs game-alchemy-slot-1 game-alchemy-slot-2
+          game-brew-potion! game-drink-brewed-potion! organ->alchemical-id
+          game-shield-time game-shield-bonus game-fortify-time game-fortify-bonus
+          game-side-effect-time game-active-side-effect
+          game-factions game-current-dialogue-topics
+          game-join-faction! game-advance-rank!
+          game-accept-faction-quest! game-resolve-faction-quest!
+          game-potion-price game-weapon-price game-armor-price
+          game-organ-sell-price game-weapon-sell-price
           game-strike-kind game-charge game-charging? game-blocking? game-block-time
           game-begin-charge! game-release-charge! game-swing! game-set-block!
           game-add-organ! game-equip-weapon!
@@ -26,7 +41,7 @@
   (import (scheme base) (scheme cxr) (scheme inexact)
           (ashmoor rng) (ashmoor world) (ashmoor raycast) (ashmoor character)
           (ashmoor combat) (ashmoor creature) (ashmoor dialogue)
-          (ashmoor weapons) (ashmoor magic))
+          (ashmoor weapons) (ashmoor magic) (ashmoor alchemy) (ashmoor factions))
   (begin
     (define pi (* 4 (atan 1)))
     (define timescale 30) ; game seconds per real second
@@ -58,10 +73,15 @@
       (%make-game state seed-input class-index race-index birthsign-index chargen-column
                   dialogue-npc charging? charge blocking? block-time strike-kind
                   vault-z vault-vz vault-time detect-time veil-time murmur-time
-                  spell-index mark organs weapon weapons dots
+                  spell-index mark inventory factions weapon weapons dots
                   last-forward last-strafe
                   graft-tab graft-row graft-base-index graft-hilt-index
-                  graft-edge-index graft-catalyst-index shop-index regen-acc)
+                  graft-edge-index graft-catalyst-index shop-index
+                  armor-shop-index sell-index
+                  inv-tab inv-index alchemy-row alchemy-idx-1 alchemy-idx-2
+                  shield-time shield-bonus fortify-time fortify-bonus
+                  side-effect-time active-side-effect
+                  regen-acc)
       game?
       (state game-state %state-set!)
       (seed-input game-seed-input %seed-input-set!)
@@ -112,7 +132,8 @@
       (murmur-time game-murmur-time %murmur-time-set!)
       (spell-index game-spell-index %spell-index-set!)
       (mark game-mark %mark-set!)
-      (organs game-organs %organs-set!)
+      (inventory game-inventory %inventory-set!)
+      (factions game-factions %factions-set!)
       (weapon game-weapon %weapon-set!)
       (weapons game-weapons %weapons-set!)
       (dots %dots %dots-set!)
@@ -125,15 +146,46 @@
       (graft-edge-index game-graft-edge-index %graft-edge-index-set!)
       (graft-catalyst-index game-graft-catalyst-index %graft-catalyst-index-set!)
       (shop-index game-shop-index %shop-index-set!)
+      (armor-shop-index game-armor-shop-index %armor-shop-index-set!)
+      (sell-index game-sell-index %sell-index-set!)
+      (inv-tab game-inv-tab %inv-tab-set!)
+      (inv-index game-inv-index %inv-index-set!)
+      (alchemy-row game-alchemy-row %alchemy-row-set!)
+      (alchemy-idx-1 %alchemy-idx-1 %alchemy-idx-1-set!)
+      (alchemy-idx-2 %alchemy-idx-2 %alchemy-idx-2-set!)
+      (shield-time game-shield-time %shield-time-set!)
+      (shield-bonus game-shield-bonus %shield-bonus-set!)
+      (fortify-time game-fortify-time %fortify-time-set!)
+      (fortify-bonus game-fortify-bonus %fortify-bonus-set!)
+      (side-effect-time game-side-effect-time %side-effect-time-set!)
+      (active-side-effect game-active-side-effect %active-side-effect-set!)
       (regen-acc %regen-acc %regen-acc-set!))
+
+    (define (make-starter-inventory)
+      (let ((inv (make-inventory))
+            (cuirass (find-armor 'moor-hide-cuirass)))
+        (inv-add-weapon! inv starting-weapon)
+        (inv-equip! inv 'weapon starting-weapon)
+        (inv-add-item! inv cuirass)
+        (inv-equip! inv cuirass)
+        inv))
 
     (define (make-game)
       (%make-game 'title "" 0 0 0 0
                   'ilsa #f 0.0 #f 0.0 'chop
                   0.0 0.0 0.0 0.0 0.0 0.0
-                  0 #f '() starting-weapon (list starting-weapon) '()
+                  0 #f (make-starter-inventory) (make-faction-state)
+                  starting-weapon (list starting-weapon) '()
                   0 0
-                  'graft 0 0 0 0 0 0 0.0))
+                  'graft 0 0 0 0 0 0
+                  0 0
+                  'armor 0 0 0 0
+                  0.0 0 0.0 0
+                  0.0 #f
+                  0.0))
+
+    (define (game-organs g) (inv-organs (game-inventory g)))
+    (define (game-brewed-potions g) (inv-potions (game-inventory g)))
 
     (define (game-spells g) active-spell-list)
     (define (game-active-spell g)
@@ -313,7 +365,8 @@
         (%murmur-time-set! g 0.0)
         (%spell-index-set! g 0)
         (%mark-set! g #f)
-        (%organs-set! g '())
+        (%inventory-set! g (make-starter-inventory))
+        (%factions-set! g (make-faction-state))
         (%weapon-set! g starting-weapon)
         (%weapons-set! g (list starting-weapon))
         (%last-forward-set! g 0)
@@ -325,6 +378,19 @@
         (%graft-edge-index-set! g 0)
         (%graft-catalyst-index-set! g 0)
         (%shop-index-set! g 0)
+        (%armor-shop-index-set! g 0)
+        (%sell-index-set! g 0)
+        (%inv-tab-set! g 'armor)
+        (%inv-index-set! g 0)
+        (%alchemy-row-set! g 0)
+        (%alchemy-idx-1-set! g 0)
+        (%alchemy-idx-2-set! g 0)
+        (%shield-time-set! g 0.0)
+        (%shield-bonus-set! g 0)
+        (%fortify-time-set! g 0.0)
+        (%fortify-bonus-set! g 0)
+        (%side-effect-time-set! g 0.0)
+        (%active-side-effect-set! g #f)
         (%regen-acc-set! g 0.0)
         (enter-world! g town (world-spawn-x town) (world-spawn-y town) (world-spawn-angle town))
         (say! g "You arrive in Cinderfell as the ash falls.")
@@ -339,10 +405,13 @@
       (%projectiles-set! g '())
       (explore! w x y 3))
 
+    (define (add-journal! g text)
+      (%journal-set! g (cons (cons (game-hours g) text) (game-journal g)))
+      (say! g "Your journal has been updated."))
+
     (define (set-stage! g stage)
       (%stage-set! g stage)
-      (%journal-set! g (cons (cons (game-hours g) (journal-text stage)) (game-journal g)))
-      (say! g "Your journal has been updated."))
+      (add-journal! g (journal-text stage)))
 
     ;; Input. Keys are symbols, or characters for digits.
 
@@ -353,6 +422,7 @@
         ((explore) (explore-key! g key))
         ((dialogue) (dialogue-key! g key))
         ((graft) (graft-key! g key))
+        ((inventory) (inventory-key! g key))
         ((journal sheet)
          (when (memq key '(escape return j c tab)) (set-state! g 'explore)))
         ((levelup) (levelup-key! g key))
@@ -414,11 +484,16 @@
            ((q) (quaff! g))
            ((r) (rest! g))
            ((m) (%show-map-set! g (not (game-show-map? g))))
+           ((i)
+            (%inv-tab-set! g 'armor)
+            (%inv-index-set! g 0)
+            (%alchemy-row-set! g 0)
+            (set-state! g 'inventory))
            ((j) (set-state! g 'journal))
            ((c) (set-state! g 'sheet))
            ((escape) (set-state! g 'paused))))))
 
-    ;; Prices
+    ;; Prices (legacy helpers preserved + mercantile/faction pricing)
 
     (define (mirella-potion-price c)
       (max 15 (- 25 (quotient (max 0 (- (character-skill c 'mercantile) 15)) 5))))
@@ -427,49 +502,755 @@
       (max 10 (exact (round (* (weapon-value w)
                                (- 1.0 (* 0.004 (max 0 (- (character-skill c 'mercantile) 20)))))))))
 
+    ;; Base value 79/5 (15.8) gives exact 25 marks for a default Ashguard with Mirella.
+    (define (game-potion-price g)
+      (merchant-buy-price 79/5 (game-character g) (game-factions g) (npc-faction 'mirella)))
+
+    (define (game-weapon-price g weapon-or-id)
+      (let ((w (cond ((weapon? weapon-or-id) weapon-or-id)
+                     ((symbol? weapon-or-id) (find-weapon weapon-or-id))
+                     (else #f))))
+        (if w
+            (merchant-buy-price (weapon-value w) (game-character g) (game-factions g) (npc-faction 'orlo))
+            0)))
+
+    (define (find-armor-maybe ref)
+      (cond ((armor? ref) ref)
+            ((symbol? ref)
+             (let loop ((as armor-catalog))
+               (cond ((null? as) #f)
+                     ((eq? (armor-id (car as)) ref) (car as))
+                     (else (loop (cdr as))))))
+            ((string? ref)
+             (let loop ((as armor-catalog))
+               (cond ((null? as) #f)
+                     ((string=? (armor-name (car as)) ref) (car as))
+                     (else (loop (cdr as))))))
+            (else #f)))
+
+    (define (game-armor-price g armor-or-id)
+      (let ((a (find-armor-maybe armor-or-id)))
+        (if a
+            (merchant-buy-price (armor-value a) (game-character g) (game-factions g) (npc-faction 'orlo))
+            0)))
+
+    (define (organ->alchemical-id id)
+      (cond ((memq id alchemical-organs) id)
+            ((eq? id 'chitin-shard) 'pale-chitin)
+            (else #f)))
+
+    (define (organ-base-value organ-id)
+      (let ((alc (organ->alchemical-id organ-id)))
+        (cond (alc (cdr (assq 'value (organ-alchemical-props alc))))
+              ((find-organ-part organ-id) => organ-part-value)
+              (else 25))))
+
+    (define (game-organ-sell-price g organ-id . opt-npc)
+      (let ((fid (npc-faction (if (pair? opt-npc) (car opt-npc) 'orlo))))
+        (merchant-sell-price (organ-base-value organ-id) (game-character g) (game-factions g) fid)))
+
+    (define (game-weapon-sell-price g weapon-or-id . opt-npc)
+      (let ((w (cond ((weapon? weapon-or-id) weapon-or-id)
+                     ((symbol? weapon-or-id) (find-weapon weapon-or-id))
+                     (else #f)))
+            (fid (npc-faction (if (pair? opt-npc) (car opt-npc) 'orlo))))
+        (if w
+            (merchant-sell-price (weapon-value w) (game-character g) (game-factions g) fid)
+            0)))
+
+    ;; Factions & dynamic dialogue
+
+    (define (game-join-faction! g fid)
+      (let ((fst (game-factions g))
+            (f (find-faction fid)))
+        (if (join-faction! fst fid)
+            (let ((msg (string-append "You joined " (faction-name f)
+                                      " as " (faction-rank-name fst fid) ".")))
+              (say! g msg)
+              (add-journal! g msg)
+              #t)
+            (begin
+              (say! g (string-append "You are already a member of " (faction-name f) "."))
+              #f))))
+
+    (define (game-advance-rank! g fid)
+      (let* ((fst (game-factions g))
+             (c (game-character g))
+             (f (find-faction fid))
+             (next (advance-rank! fst c fid)))
+        (if next
+            (let ((msg (string-append "Promoted to " (faction-rank-name fst fid)
+                                      " in " (faction-name f) "!")))
+              (say! g msg)
+              (add-journal! g msg)
+              next)
+            (begin
+              (say! g (faction-topic-response fst c fid 'advancement))
+              #f))))
+
+    (define (game-accept-faction-quest! g qid)
+      (let* ((fst (game-factions g))
+             (q (find-faction-quest qid))
+             (res (accept-faction-quest! fst qid)))
+        (if res
+            (begin
+              (add-journal! g (quest-journal fst qid))
+              (say! g (string-append "Quest accepted: " (faction-quest-title q) "."))
+              res)
+            #f)))
+
+    (define (reward->organ reward)
+      (case reward
+        ((ember-gullet) 'gaping-maw)
+        ((chime-tendon) 'hollow-bell)
+        ((gilded-jaw-gland) 'serrated-mandible)
+        ((lamprey-hilt-graft) 'coiled-tendril)
+        ((moth-veil-membrane) 'whispering-tendril)
+        ((choir-larynx-organ) 'vitreous-eye)
+        ((shed-chitin-vial) 'pale-chitin)
+        ((dream-lens) 'vitreous-eye)
+        (else #f)))
+
+    (define (reward->armor reward)
+      (case reward
+        ((blessed-tinderbox) 'ash-scale-helm)
+        ((warden-censer) 'iron-plate-helm)
+        ((ash-brand-charm) 'ash-scale-shield)
+        ((cinder-ward-ring) 'iron-plate-greaves)
+        ((pitch-lantern) 'ash-scale-greaves)
+        ((cinder-sigil-mantle) 'iron-plate-cuirass)
+        ((fen-charm) 'moor-hide-shield)
+        ((hush-wax-seal) 'pale-chitin-helm)
+        ((salt-survey-map) 'pale-chitin-greaves)
+        ((abyssal-tuning-fork) 'pale-chitin-shield)
+        (else #f)))
+
+    (define (ascii-upcase ch)
+      (if (and (char>=? ch #\a) (char<=? ch #\z))
+          (integer->char (- (char->integer ch) 32))
+          ch))
+
+    (define (title-words sym)
+      (let ((s (symbol->string sym)))
+        (let loop ((i 0) (cap? #t) (acc '()))
+          (if (= i (string-length s))
+              (list->string (reverse acc))
+              (let ((ch (string-ref s i)))
+                (if (char=? ch #\-)
+                    (loop (+ i 1) #t (cons #\space acc))
+                    (loop (+ i 1) #f (cons (if cap? (ascii-upcase ch) ch) acc))))))))
+
+    (define (game-resolve-faction-quest! g qid choice)
+      (let* ((fst (game-factions g))
+             (q (find-faction-quest qid))
+             (stge (quest-stage fst qid)))
+        (cond
+          ((or (= stge 0) (= stge 30)) #f)
+          (else
+           (when (= stge 10)
+             (advance-faction-quest! fst qid))
+           (let* ((out (advance-faction-quest! fst qid choice (game-character g)))
+                  (reward (quest-outcome-reward out))
+                  (org (reward->organ reward))
+                  (arm-id (reward->armor reward))
+                  (inv (game-inventory g)))
+             (cond
+               (org
+                (game-add-organ! g org)
+                (inv-add-item! inv (list (cons 'name (title-words reward)) (cons 'weight 0.5))))
+               (arm-id
+                (let ((a (find-armor arm-id)))
+                  (inv-add-item! inv a)
+                  (inv-add-item! inv (list (cons 'name (title-words reward)) (cons 'weight 0.5)))))
+               (else
+                (inv-add-item! inv (list (cons 'name (title-words reward)) (cons 'weight 0.5)))))
+             (add-journal! g (quest-outcome-journal out))
+             (say! g (string-append "Quest complete: " (faction-quest-title q)
+                                    " (+" (number->string (quest-outcome-gold out)) " marks)."))
+             out)))))
+
+    (define (rewrite-mirella-topics g base-topics)
+      (map (lambda (entry)
+             (if (eq? (car entry) 'buy-potion)
+                 (cons 'buy-potion
+                       (string-append "Buy Mending Potion ("
+                                      (number->string (game-potion-price g))
+                                      " marks)"))
+                 entry))
+           base-topics))
+
+    (define (game-current-dialogue-topics g)
+      (let* ((npc (game-dialogue-npc g))
+             (stage (game-quest-stage g))
+             (base (let ((ts (npc-topics npc stage)))
+                     (if (eq? npc 'mirella)
+                         (rewrite-mirella-topics g ts)
+                         ts)))
+             (fid (npc-faction npc)))
+        (if (not fid)
+            base
+            (let* ((fst (game-factions g))
+                   (rank (faction-rank fst fid))
+                   (f (find-faction fid))
+                   (actions
+                     (if (= rank 0)
+                         (list (cons (list 'faction-join fid)
+                                     (string-append "[Join " (faction-name f) "]")))
+                         (append
+                           (if (< rank 5)
+                               (list (cons (list 'faction-advance fid) "[Request Advancement]"))
+                               '())
+                           (let loop ((qs (quests-for-faction fid)) (acc '()))
+                             (if (null? qs)
+                                 (reverse acc)
+                                 (let* ((q (car qs))
+                                        (qid (faction-quest-id q))
+                                        (qst (quest-state fst qid)))
+                                   (cond
+                                     ((and (eq? qst 'unheard) (>= rank (faction-quest-min-rank q)))
+                                      (loop (cdr qs)
+                                            (cons (cons (list 'faction-accept-quest qid)
+                                                        (string-append "[Quest] " (faction-quest-title q)))
+                                                  acc)))
+                                     ((eq? qst 'active)
+                                      (loop (cdr qs)
+                                            (append
+                                              (list
+                                                (cons (list 'faction-resolve-quest qid 'harvest)
+                                                      (string-append "[Harvest] " (faction-quest-title q)))
+                                                (cons (list 'faction-resolve-quest qid 'spare)
+                                                      (string-append "[Spare] " (faction-quest-title q)))
+                                                (cons (list 'faction-resolve-quest qid 'burn)
+                                                      (string-append "[Burn] " (faction-quest-title q))))
+                                              acc)))
+                                     (else (loop (cdr qs) acc)))))))))
+                   (lore
+                     (let loop ((ts (faction-dialogue-topics fst fid)) (acc '()))
+                       (if (null? ts)
+                           (reverse acc)
+                           (let ((tid (caar ts)) (title (cdar ts)))
+                             (if (memq tid '(join advancement))
+                                 (loop (cdr ts) acc)
+                                 (loop (cdr ts)
+                                       (cons (cons (list 'faction-topic fid tid) title) acc))))))))
+              (append base actions lore)))))
+
+    (define (clamp-dialogue-index! g)
+      (let ((n (length (game-current-dialogue-topics g))))
+        (if (<= n 0)
+            (%dialogue-index-set! g 0)
+            (%dialogue-index-set! g (clamp (game-dialogue-index g) 0 (- n 1))))))
+
+    (define (active-stage10-quest? fst fid tid)
+      (let loop ((qs (quests-for-faction fid)))
+        (and (pair? qs)
+             (or (and (eq? (faction-quest-id (car qs)) tid)
+                      (= (quest-stage fst tid) 10))
+                 (loop (cdr qs))))))
+
     (define (dialogue-key! g key)
       (let* ((npc (game-dialogue-npc g))
              (stage (game-quest-stage g))
-             (ts (npc-topics npc stage))
+             (ts (game-current-dialogue-topics g))
              (n (length ts)))
         (case key
           ((up w) (%dialogue-index-set! g (cycle (game-dialogue-index g) -1 n)))
           ((down s) (%dialogue-index-set! g (cycle (game-dialogue-index g) 1 n)))
           ((return space e)
-           (let* ((id (car (list-ref ts (game-dialogue-index g))))
-                  (action (npc-topic-action npc id stage)))
-             (%dialogue-text-set! g (npc-topic-response npc id stage))
-             (cond
-               ((integer? action)
-                (set-stage! g action)
-                (when (= action 30)
-                  (%reliquary-set! g #f)
-                  (let ((c (game-character g)))
-                    (character-gold-set! c (+ (character-gold c) quest-reward)))
-                  (say! g "Quest complete: The Ember Reliquary.")))
-               ((eq? action 'open-graft)
-                (%graft-tab-set! g 'graft)
-                (%graft-row-set! g 0)
-                (%graft-base-index-set! g 0)
-                (%graft-hilt-index-set! g 0)
-                (%graft-edge-index-set! g 0)
-                (%graft-catalyst-index-set! g 0)
-                (set-state! g 'graft))
-               ((eq? action 'buy-potion)
-                (let* ((c (game-character g))
-                       (price (mirella-potion-price c)))
-                  (if (>= (character-gold c) price)
-                      (begin
-                        (character-gold-set! c (- (character-gold c) price))
-                        (%potions-set! g (+ (game-potions g) 1))
-                        (exercise-and-tell! g 'mercantile 8)
-                        (say! g (string-append "Bought a potion of mending for "
-                                               (number->string price) " marks.")))
-                      (let ((msg (string-append "You need " (number->string price)
-                                                " marks for a potion of mending.")))
-                        (%dialogue-text-set! g msg)
-                        (say! g msg))))))))
+           (let* ((idx (modulo (game-dialogue-index g) n))
+                  (id (car (list-ref ts idx))))
+             (if (pair? id)
+                 (case (car id)
+                   ((faction-join)
+                    (let* ((fid (cadr id))
+                           (fst (game-factions g)))
+                      (if (game-join-faction! g fid)
+                          (%dialogue-text-set! g
+                            (string-append "You swear the mark of "
+                                           (faction-name (find-faction fid))
+                                           " and stand as "
+                                           (faction-rank-name fst fid) "."))
+                          (%dialogue-text-set! g "You already walk in our ranks."))))
+                   ((faction-advance)
+                    (let* ((fid (cadr id))
+                           (fst (game-factions g))
+                           (c (game-character g))
+                           (res (game-advance-rank! g fid)))
+                      (%dialogue-text-set! g
+                        (if res
+                            (string-append "Well earned. You rise to "
+                                           (faction-rank-name fst fid) ".")
+                            (faction-topic-response fst c fid 'advancement)))))
+                   ((faction-accept-quest)
+                    (let* ((qid (cadr id))
+                           (fst (game-factions g)))
+                      (if (game-accept-faction-quest! g qid)
+                          (%dialogue-text-set! g (quest-journal fst qid))
+                          (%dialogue-text-set! g "That task is not available to you."))))
+                   ((faction-resolve-quest)
+                    (let* ((qid (cadr id))
+                           (choice (list-ref id 2))
+                           (out (game-resolve-faction-quest! g qid choice)))
+                      (%dialogue-text-set! g
+                        (if out
+                            (quest-outcome-journal out)
+                            "That quest cannot be resolved right now."))))
+                   ((faction-topic)
+                    (let* ((fid (cadr id))
+                           (tid (list-ref id 2))
+                           (fst (game-factions g)))
+                      (when (active-stage10-quest? fst fid tid)
+                        (advance-faction-quest! fst tid)
+                        (add-journal! g (quest-journal fst tid)))
+                      (%dialogue-text-set! g
+                        (faction-topic-response fst (game-character g) fid tid)))))
+                 (let ((action (npc-topic-action npc id stage)))
+                   (%dialogue-text-set! g (npc-topic-response npc id stage))
+                   (cond
+                     ((integer? action)
+                      (set-stage! g action)
+                      (when (= action 30)
+                        (%reliquary-set! g #f)
+                        (let ((c (game-character g)))
+                          (character-gold-set! c (+ (character-gold c) quest-reward)))
+                        (say! g "Quest complete: The Ember Reliquary.")))
+                     ((eq? action 'open-graft)
+                      (%graft-tab-set! g 'graft)
+                      (%graft-row-set! g 0)
+                      (%graft-base-index-set! g 0)
+                      (%graft-hilt-index-set! g 0)
+                      (%graft-edge-index-set! g 0)
+                      (%graft-catalyst-index-set! g 0)
+                      (set-state! g 'graft))
+                     ((eq? action 'open-alchemy)
+                      (%inv-tab-set! g 'alchemy)
+                      (%inv-index-set! g 0)
+                      (%alchemy-row-set! g 0)
+                      (set-state! g 'inventory))
+                     ((eq? action 'buy-potion)
+                      (let* ((c (game-character g))
+                             (price (game-potion-price g)))
+                        (if (>= (character-gold c) price)
+                            (begin
+                              (character-gold-set! c (- (character-gold c) price))
+                              (%potions-set! g (+ (game-potions g) 1))
+                              (exercise-and-tell! g 'mercantile 8)
+                              (say! g (string-append "Bought a potion of mending for "
+                                                     (number->string price) " marks.")))
+                            (let ((msg (string-append "You need " (number->string price)
+                                                      " marks for a potion of mending.")))
+                              (%dialogue-text-set! g msg)
+                              (say! g msg))))))))
+             (clamp-dialogue-index! g)))
           ((escape tab) (set-state! g 'explore)))))
+
+    ;; Inventory, Armor & Organ-Brewing Alchemy
+
+    (define (game-armor-entries g)
+      (let* ((inv (game-inventory g))
+             (eqs (inv-equipped inv))
+             (equipped-list
+               (let loop ((slots armor-slots) (acc '()))
+                 (if (null? slots)
+                     (reverse acc)
+                     (let ((hit (assq (car slots) eqs)))
+                       (if (and hit (armor? (cdr hit)))
+                           (loop (cdr slots) (cons (cons 'equipped (cdr hit)) acc))
+                           (loop (cdr slots) acc))))))
+             (pack-list
+               (let loop ((items (inv-items inv)) (acc '()))
+                 (if (null? items)
+                     (reverse acc)
+                     (if (armor? (car items))
+                         (loop (cdr items) (cons (cons 'pack (car items)) acc))
+                         (loop (cdr items) acc))))))
+        (append equipped-list pack-list)))
+
+    (define (find-owned-armor inv armor-id-sym)
+      (let loop ((items (inv-items inv)))
+        (cond ((null? items) #f)
+              ((and (armor? (car items)) (eq? (armor-id (car items)) armor-id-sym))
+               (car items))
+              (else (loop (cdr items))))))
+
+    (define (game-equip-armor! g armor-or-id)
+      (let ((a (find-armor-maybe armor-or-id)))
+        (if (not a)
+            #f
+            (let* ((inv (game-inventory g))
+                   (slot (armor-slot a))
+                   (aid (armor-id a))
+                   (cur (assq slot (inv-equipped inv))))
+              (cond
+                ((and cur (armor? (cdr cur)) (eq? (armor-id (cdr cur)) aid))
+                 (cdr cur))
+                ((find-owned-armor inv aid)
+                 => (lambda (owned)
+                      (inv-equip! inv owned)
+                      (say! g (string-append "Equipped " (armor-name owned) "."))
+                      owned))
+                (else
+                 (say! g (string-append "You do not own " (armor-name a) "."))
+                 #f))))))
+
+    (define (game-unequip-slot! g slot)
+      (if (not (memq slot armor-slots))
+          #f
+          (let ((prev (inv-unequip! (game-inventory g) slot)))
+            (when prev
+              (say! g (string-append "Unequipped "
+                                     (if (armor? prev) (armor-name prev) (symbol->string slot))
+                                     ".")))
+            prev)))
+
+    (define (game-total-armor-rating g)
+      (let ((c (game-character g)))
+        (+ (armor-rating c)
+           (armor-set-rating c (game-inventory g))
+           (if (> (game-shield-time g) 0.0) (game-shield-bonus g) 0))))
+
+    (define (game-block-chance g)
+      (block-chance (game-character g)
+                    (+ 15 (equipped-block-bonus (game-inventory g)))))
+
+    (define (encumbrance-speed-mult c inv)
+      (let* ((enc (armor-encumbrance inv))
+             (cap (max 1 (inv-capacity c)))
+             (load-ratio (/ (inv-weight inv) cap))
+             (armor-drag (min 0.25 (* 0.004 enc)))
+             (overload-drag (if (> load-ratio 1.0)
+                                (min 0.20 (* 0.20 (- load-ratio 1.0)))
+                                0.0)))
+        (max 0.55 (- 1.0 armor-drag overload-drag))))
+
+    (define (game-walk-speed g)
+      (let* ((c (game-character g))
+             (base-speed (+ 2.0 (/ (character-attribute c 'speed) 50)
+                            (/ (character-skill c 'athletics) 100))))
+        (* base-speed
+           (if (> (game-vault-time g) 0.0) 2.0 1.0)
+           (if (character-has-trait? c 'slow-walk) 0.85 1.0)
+           (encumbrance-speed-mult c (game-inventory g))
+           (if (and (> (game-side-effect-time g) 0.0)
+                    (eq? (game-active-side-effect g) 'lead-sluggishness))
+               0.85 1.0))))
+
+    (define (game-buy-armor! g armor-or-id)
+      (let* ((a (find-armor-maybe armor-or-id))
+             (c (game-character g)))
+        (cond
+          ((not a) #f)
+          (else
+           (let ((price (game-armor-price g a)))
+             (if (< (character-gold c) price)
+                 (begin
+                   (say! g (string-append "You need " (number->string price)
+                                          " marks for " (armor-name a) "."))
+                   #f)
+                 (let ((inv (game-inventory g)))
+                   (character-gold-set! c (- (character-gold c) price))
+                   (inv-add-item! inv a)
+                   (inv-equip! inv a)
+                   (exercise-and-tell! g 'mercantile 8)
+                   (say! g (string-append "Bought and equipped " (armor-name a)
+                                          " for " (number->string price) " marks."))
+                   a)))))))
+
+    (define (game-sell-organ! g organ-id)
+      (let* ((inv (game-inventory g))
+             (removed (inv-remove-organ! inv organ-id)))
+        (if (not removed)
+            #f
+            (let ((c (game-character g))
+                  (price (game-organ-sell-price g organ-id)))
+              (character-gold-set! c (+ (character-gold c) price))
+              (exercise-and-tell! g 'mercantile 6)
+              (say! g (string-append "Sold " (title-words organ-id)
+                                     " for " (number->string price) " marks."))
+              price))))
+
+    (define (rebuild-inventory-without-weapon inv target-id)
+      (let ((new-inv (make-inventory)))
+        (for-each (lambda (it) (inv-add-item! new-inv it)) (inv-items inv))
+        (for-each (lambda (org) (inv-add-organ! new-inv org)) (inv-organs inv))
+        (for-each (lambda (pot) (inv-add-potion! new-inv pot)) (inv-potions inv))
+        (for-each (lambda (w)
+                    (unless (and (weapon? w) (eq? (weapon-id w) target-id))
+                      (inv-add-weapon! new-inv w)))
+                  (inv-weapons inv))
+        (for-each (lambda (entry)
+                    (let ((slot (car entry)) (val (cdr entry)))
+                      (unless (and (eq? slot 'weapon)
+                                   (weapon? val)
+                                   (eq? (weapon-id val) target-id))
+                        (inv-equip! new-inv slot val))))
+                  (inv-equipped inv))
+        new-inv))
+
+    (define (game-sell-weapon! g weapon-or-id)
+      (let* ((target-id (cond ((weapon? weapon-or-id) (weapon-id weapon-or-id))
+                              ((symbol? weapon-or-id) weapon-or-id)
+                              (else #f)))
+             (ws (game-weapons g))
+             (target (and target-id
+                          (let loop ((ls ws))
+                            (cond ((null? ls) #f)
+                                  ((eq? (weapon-id (car ls)) target-id) (car ls))
+                                  (else (loop (cdr ls))))))))
+        (cond
+          ((not target) #f)
+          ((<= (length ws) 1)
+           (say! g "You cannot sell your last weapon.")
+           #f)
+          (else
+           (let ((c (game-character g))
+                 (price (game-weapon-sell-price g target)))
+             (when (eq? (weapon-id (game-weapon g)) target-id)
+               (let ((other (let loop ((ls ws))
+                              (if (eq? (weapon-id (car ls)) target-id)
+                                  (loop (cdr ls))
+                                  (car ls)))))
+                 (game-equip-weapon! g other)))
+             (%weapons-set! g (filter (lambda (w) (not (eq? (weapon-id w) target-id))) ws))
+             (%inventory-set! g (rebuild-inventory-without-weapon (game-inventory g) target-id))
+             (character-gold-set! c (+ (character-gold c) price))
+             (exercise-and-tell! g 'mercantile 8)
+             (say! g (string-append "Sold " (weapon-name target)
+                                    " for " (number->string price) " marks."))
+             price)))))
+
+    (define (game-sell-entries g)
+      (let ((org-entries (map (lambda (id) (cons 'organ id)) (game-organs g)))
+            (weap-entries (if (> (length (game-weapons g)) 1)
+                              (map (lambda (w) (cons 'weapon w)) (game-weapons g))
+                              '())))
+        (append org-entries weap-entries)))
+
+    (define (remove-at xs idx)
+      (let loop ((ls xs) (i 0) (acc '()))
+        (cond ((null? ls) (reverse acc))
+              ((= i idx) (append (reverse acc) (cdr ls)))
+              (else (loop (cdr ls) (+ i 1) (cons (car ls) acc))))))
+
+    (define (game-brewable-organs g)
+      (filter organ->alchemical-id (game-organs g)))
+
+    (define (game-alchemy-slot-1 g)
+      (let ((os (game-brewable-organs g)))
+        (if (null? os)
+            #f
+            (list-ref os (modulo (%alchemy-idx-1 g) (length os))))))
+
+    (define (game-alchemy-slot-2 g)
+      (let ((os (game-brewable-organs g)))
+        (if (< (length os) 2)
+            #f
+            (let* ((i1 (modulo (%alchemy-idx-1 g) (length os)))
+                   (rest (remove-at os i1)))
+              (list-ref rest (modulo (%alchemy-idx-2 g) (length rest)))))))
+
+    (define (game-brew-potion! g . opts)
+      (let* ((o1 (if (pair? opts) (car opts) (game-alchemy-slot-1 g)))
+             (o2 (if (and (pair? opts) (pair? (cdr opts)))
+                     (cadr opts)
+                     (game-alchemy-slot-2 g)))
+             (alc1 (and o1 (organ->alchemical-id o1)))
+             (alc2 (and o2 (organ->alchemical-id o2))))
+        (cond
+          ((or (not o1) (not o2))
+           (say! g "Select two brewable organs first.")
+           #f)
+          ((or (not alc1) (not alc2))
+           (say! g "Those parts cannot be distilled.")
+           #f)
+          ((not (has-organ-bag? (game-organs g) (list o1 o2)))
+           (say! g "You do not have both organs in your pouch.")
+           #f)
+          (else
+           (let ((inv (game-inventory g)))
+             (inv-remove-organ! inv o1)
+             (inv-remove-organ! inv o2)
+             (%alchemy-idx-1-set! g 0)
+             (%alchemy-idx-2-set! g 0)
+             (let ((pot (brew-organ-potion (game-character g) alc1 alc2 (%rng g))))
+               (if pot
+                   (begin
+                     (inv-add-potion! inv pot)
+                     (exercise-and-tell! g 'alchemy 12)
+                     (say! g (string-append "Brewed " (potion-name pot) "!"))
+                     pot)
+                   (begin
+                     (exercise-and-tell! g 'alchemy 4)
+                     (say! g "The organs bubble wildly and fizzle into ash.")
+                     #f))))))))
+
+    (define (resolve-brewed-potion inv ref)
+      (cond ((potion? ref) ref)
+            ((exact-integer? ref)
+             (let ((ps (inv-potions inv)))
+               (if (and (>= ref 0) (< ref (length ps)))
+                   (list-ref ps ref)
+                   #f)))
+            ((string? ref)
+             (let loop ((ps (inv-potions inv)))
+               (cond ((null? ps) #f)
+                     ((string=? (potion-name (car ps)) ref) (car ps))
+                     (else (loop (cdr ps))))))
+            (else #f)))
+
+    (define (apply-potion-effect! g eff)
+      (let ((c (game-character g))
+            (eid (car eff))
+            (mag (cadr eff))
+            (dur (list-ref eff 2)))
+        (case eid
+          ((restore-health) (heal! c mag))
+          ((restore-magicka)
+           (character-magicka-set! c (min (max-magicka c) (+ (character-magicka c) mag))))
+          ((restore-fatigue)
+           (character-fatigue-set! c (min (max-fatigue c) (+ (character-fatigue c) mag))))
+          ((detect-horrors night-eye)
+           (%detect-time-set! g (max (game-detect-time g) (+ 10.0 dur))))
+          ((chameleon)
+           (%veil-time-set! g (max (game-veil-time g) (+ 8.0 dur))))
+          ((shield-ward resist-poison cure-blight)
+           (%shield-time-set! g (max (game-shield-time g) (+ 10.0 dur)))
+           (%shield-bonus-set! g (max (game-shield-bonus g) mag)))
+          ((fortify-strength fortify-blade fortify-endurance)
+           (%fortify-time-set! g (max (game-fortify-time g) (+ 10.0 dur)))
+           (%fortify-bonus-set! g (max (game-fortify-bonus g) mag)))
+          ((fortify-jump feather fortify-speed)
+           (%vault-time-set! g (max (game-vault-time g) (+ 4.0 (min 8.0 dur))))
+           (%vault-vz-set! g (max (%vault-vz g) 1.6)))
+          (else #f))))
+
+    (define (apply-potion-side-effect! g se)
+      (let ((c (game-character g))
+            (se-id (car se))
+            (sev (cadr se))
+            (dur (list-ref se 2)))
+        (%side-effect-time-set! g (max (game-side-effect-time g) (+ 6.0 dur)))
+        (%active-side-effect-set! g se-id)
+        (case se-id
+          ((caustic-sting)
+           (character-health-set! c (max 1 (- (character-health c) (min 6 (max 1 (quotient sev 2))))))
+           (say! g "Side effect: Caustic Sting sears your throat!"))
+          ((ravenous-hunger)
+           (spend-fatigue! c (min 15 sev))
+           (say! g "Side effect: Ravenous Hunger gnaws at your belly!"))
+          ((chattering-teeth)
+           (say! g "Side effect: Chattering Teeth rattle a haunted polka!"))
+          ((double-vision)
+           (say! g "Side effect: Double Vision splits every candle into twins!"))
+          ((stiff-joints)
+           (spend-fatigue! c (min 10 sev))
+           (say! g "Side effect: Stiff Joints creak like crypt hinges!"))
+          ((phantom-whispers)
+           (%murmur-time-set! g (max (game-murmur-time g) 0.45))
+           (say! g "Side effect: Phantom Whispers gossip in your ears!"))
+          ((brittle-skin)
+           (say! g "Side effect: Brittle Skin tingles like dried parchment!"))
+          ((ringing-ears)
+           (say! g "Side effect: Ringing Ears echo a sunken bell!"))
+          ((vertigo)
+           (say! g "Side effect: Vertigo tilts the moor underfoot!"))
+          ((lead-sluggishness)
+           (say! g "Side effect: Lead Sluggishness weighs down your boots!"))
+          (else
+           (say! g (string-append "Side effect: " (title-words se-id) " stirs beneath your ribs."))))))
+
+    (define (game-drink-brewed-potion! g ref)
+      (let* ((inv (game-inventory g))
+             (pot (resolve-brewed-potion inv ref)))
+        (if (not pot)
+            #f
+            (let ((removed (inv-remove-potion! inv pot)))
+              (if (not removed)
+                  #f
+                  (begin
+                    (for-each (lambda (eff) (apply-potion-effect! g eff))
+                              (potion-effects removed))
+                    (say! g (string-append "You drink " (potion-name removed) "."))
+                    (let ((sides (potion-side-effects removed)))
+                      (for-each (lambda (se) (apply-potion-side-effect! g se)) sides)
+                      (when (pair? sides)
+                        (%active-side-effect-set! g (caar sides))))
+                    removed))))))
+
+    (define (inv-tab-next tab)
+      (case tab
+        ((armor) 'weapons)
+        ((weapons) 'potions)
+        ((potions) 'alchemy)
+        (else 'armor)))
+
+    (define (inventory-key! g key)
+      (case key
+        ((escape i) (set-state! g 'explore))
+        ((tab)
+         (%inv-tab-set! g (inv-tab-next (game-inv-tab g)))
+         (%inv-index-set! g 0)
+         (%alchemy-row-set! g 0))
+        (else
+         (case (game-inv-tab g)
+           ((armor)
+            (let* ((entries (game-armor-entries g))
+                   (n (length entries)))
+              (when (> n 0)
+                (case key
+                  ((up w) (%inv-index-set! g (cycle (game-inv-index g) -1 n)))
+                  ((down s) (%inv-index-set! g (cycle (game-inv-index g) 1 n)))
+                  ((return space e)
+                   (let* ((idx (modulo (game-inv-index g) n))
+                          (entry (list-ref entries idx))
+                          (a (cdr entry)))
+                     (if (eq? (car entry) 'equipped)
+                         (game-unequip-slot! g (armor-slot a))
+                         (game-equip-armor! g a))
+                     (let ((n2 (length (game-armor-entries g))))
+                       (%inv-index-set! g (if (> n2 0) (clamp idx 0 (- n2 1)) 0)))))))))
+           ((weapons)
+            (let* ((ws (game-weapons g))
+                   (n (length ws)))
+              (when (> n 0)
+                (case key
+                  ((up w) (%inv-index-set! g (cycle (game-inv-index g) -1 n)))
+                  ((down s) (%inv-index-set! g (cycle (game-inv-index g) 1 n)))
+                  ((return space e)
+                   (let ((w (list-ref ws (modulo (game-inv-index g) n))))
+                     (game-equip-weapon! g w)
+                     (say! g (string-append "Equipped " (weapon-name w) "."))))))))
+           ((potions)
+            (let* ((ps (game-brewed-potions g))
+                   (n (+ 1 (length ps))))
+              (case key
+                ((up w) (%inv-index-set! g (cycle (game-inv-index g) -1 n)))
+                ((down s) (%inv-index-set! g (cycle (game-inv-index g) 1 n)))
+                ((return space e)
+                 (let ((idx (modulo (game-inv-index g) n)))
+                   (if (= idx 0)
+                       (quaff! g)
+                       (begin
+                         (game-drink-brewed-potion! g (- idx 1))
+                         (let ((n2 (+ 1 (length (game-brewed-potions g)))))
+                           (%inv-index-set! g (clamp idx 0 (- n2 1)))))))))))
+           ((alchemy)
+            (let ((os (game-brewable-organs g)))
+              (case key
+                ((up w down s) (%alchemy-row-set! g (cycle (game-alchemy-row g) 1 2)))
+                ((left a)
+                 (if (= (game-alchemy-row g) 0)
+                     (when (> (length os) 0)
+                       (%alchemy-idx-1-set! g (cycle (%alchemy-idx-1 g) -1 (length os))))
+                     (when (> (length os) 1)
+                       (%alchemy-idx-2-set! g (cycle (%alchemy-idx-2 g) -1 (- (length os) 1))))))
+                ((right d)
+                 (if (= (game-alchemy-row g) 0)
+                     (when (> (length os) 0)
+                       (%alchemy-idx-1-set! g (cycle (%alchemy-idx-1 g) 1 (length os))))
+                     (when (> (length os) 1)
+                       (%alchemy-idx-2-set! g (cycle (%alchemy-idx-2 g) 1 (- (length os) 1))))))
+                ((return space e) (game-brew-potion! g)))))))))
 
     ;; Grafting & weapon shop
 
@@ -505,19 +1286,24 @@
         (graft-weapon base hilt edge cat)))
 
     (define (game-add-organ! g organ-id)
-      (when (find-organ-part organ-id)
-        (%organs-set! g (cons organ-id (game-organs g)))))
+      (when (or (find-organ-part organ-id) (memq organ-id alchemical-organs))
+        (inv-add-organ! (game-inventory g) organ-id)))
 
     (define (add-weapon-and-equip! g w)
-      (let ((existing (let loop ((ws (game-weapons g)))
-                        (cond ((null? ws) #f)
-                              ((eq? (weapon-id (car ws)) (weapon-id w)) (car ws))
-                              (else (loop (cdr ws)))))))
-        (if existing
-            (%weapon-set! g existing)
-            (begin
-              (%weapons-set! g (append (game-weapons g) (list w)))
-              (%weapon-set! g w)))))
+      (let* ((inv (game-inventory g))
+             (wid (weapon-id w))
+             (existing (let loop ((ws (game-weapons g)))
+                         (cond ((null? ws) #f)
+                               ((eq? (weapon-id (car ws)) wid) (car ws))
+                               (else (loop (cdr ws))))))
+             (target (or existing w))
+             (cur (assq 'weapon (inv-equipped inv))))
+        (unless existing
+          (inv-add-weapon! inv target)
+          (%weapons-set! g (append (game-weapons g) (list target))))
+        (unless (and cur (weapon? (cdr cur)) (eq? (weapon-id (cdr cur)) wid))
+          (inv-equip! inv 'weapon target))
+        (%weapon-set! g target)))
 
     (define (game-equip-weapon! g weapon-or-id)
       (let ((target (cond ((weapon? weapon-or-id) weapon-or-id)
@@ -540,7 +1326,7 @@
                               ((eq? (weapon-id (car ls)) cur-id) i)
                               (else (loop (cdr ls) (+ i 1))))))
                  (next (list-ref ws (modulo (+ idx 1) (length ws)))))
-            (%weapon-set! g next)
+            (game-equip-weapon! g next)
             (say! g (string-append "Equipped " (weapon-name next) "."))))))
 
     (define (has-organ-bag? bag ids)
@@ -561,8 +1347,9 @@
            (say! g "You do not have those organs in your pouch.")
            #f)
           (else
-           (let ((w (graft-weapon base hilt edge catalyst)))
-             (for-each (lambda (id) (%organs-set! g (remove-eq id (game-organs g)))) needed)
+           (let ((w (graft-weapon base hilt edge catalyst))
+                 (inv (game-inventory g)))
+             (for-each (lambda (id) (inv-remove-organ! inv id)) needed)
              (add-weapon-and-equip! g w)
              (exercise-and-tell! g 'grafting 12)
              (%graft-hilt-index-set! g 0)
@@ -578,18 +1365,20 @@
              (c (game-character g)))
         (cond
           ((not w) #f)
-          ((< (character-gold c) (weapon-shop-price c w))
-           (say! g (string-append "You need " (number->string (weapon-shop-price c w))
-                                  " marks for " (weapon-name w) "."))
-           #f)
           (else
-           (let ((price (weapon-shop-price c w)))
-             (character-gold-set! c (- (character-gold c) price))
-             (add-weapon-and-equip! g w)
-             (exercise-and-tell! g 'mercantile 8)
-             (say! g (string-append "Bought and equipped " (weapon-name w)
-                                    " for " (number->string price) " marks."))
-             w)))))
+           (let ((price (game-weapon-price g w)))
+             (if (< (character-gold c) price)
+                 (begin
+                   (say! g (string-append "You need " (number->string price)
+                                          " marks for " (weapon-name w) "."))
+                   #f)
+                 (begin
+                   (character-gold-set! c (- (character-gold c) price))
+                   (add-weapon-and-equip! g w)
+                   (exercise-and-tell! g 'mercantile 8)
+                   (say! g (string-append "Bought and equipped " (weapon-name w)
+                                          " for " (number->string price) " marks."))
+                   w)))))))
 
     (define (cycle-graft-row! g delta)
       (case (game-graft-row g)
@@ -598,28 +1387,60 @@
         ((2) (%graft-edge-index-set! g (cycle (game-graft-edge-index g) delta (length (game-available-organs g 'edge)))))
         (else (%graft-catalyst-index-set! g (cycle (game-graft-catalyst-index g) delta (length (game-available-organs g 'catalyst)))))))
 
+    (define (graft-tab-next tab)
+      (case tab
+        ((graft) 'shop)
+        ((shop) 'armor)
+        ((armor) 'sell)
+        (else 'graft)))
+
     (define (graft-key! g key)
       (case key
         ((escape) (set-state! g 'explore))
-        ((tab) (%graft-tab-set! g (if (eq? (game-graft-tab g) 'graft) 'shop 'graft)))
+        ((tab)
+         (%graft-tab-set! g (graft-tab-next (game-graft-tab g)))
+         (%sell-index-set! g 0))
         (else
-         (if (eq? (game-graft-tab g) 'graft)
-             (case key
-               ((up w) (%graft-row-set! g (cycle (game-graft-row g) -1 4)))
-               ((down s) (%graft-row-set! g (cycle (game-graft-row g) 1 4)))
-               ((left a) (cycle-graft-row! g -1))
-               ((right d) (cycle-graft-row! g 1))
-               ((return space e)
-                (let ((base (safe-list-ref game-graft-bases (game-graft-base-index g)))
-                      (hilt (safe-list-ref (game-available-organs g 'hilt) (game-graft-hilt-index g)))
-                      (edge (safe-list-ref (game-available-organs g 'edge) (game-graft-edge-index g)))
-                      (cat  (safe-list-ref (game-available-organs g 'catalyst) (game-graft-catalyst-index g))))
-                  (game-graft! g base hilt edge cat))))
-             (case key
-               ((up w) (%shop-index-set! g (cycle (game-shop-index g) -1 (length shop-weapons))))
-               ((down s) (%shop-index-set! g (cycle (game-shop-index g) 1 (length shop-weapons))))
-               ((return space e)
-                (game-buy-weapon! g (list-ref shop-weapons (game-shop-index g)))))))))
+         (case (game-graft-tab g)
+           ((graft)
+            (case key
+              ((up w) (%graft-row-set! g (cycle (game-graft-row g) -1 4)))
+              ((down s) (%graft-row-set! g (cycle (game-graft-row g) 1 4)))
+              ((left a) (cycle-graft-row! g -1))
+              ((right d) (cycle-graft-row! g 1))
+              ((return space e)
+               (let ((base (safe-list-ref game-graft-bases (game-graft-base-index g)))
+                     (hilt (safe-list-ref (game-available-organs g 'hilt) (game-graft-hilt-index g)))
+                     (edge (safe-list-ref (game-available-organs g 'edge) (game-graft-edge-index g)))
+                     (cat  (safe-list-ref (game-available-organs g 'catalyst) (game-graft-catalyst-index g))))
+                 (game-graft! g base hilt edge cat)))))
+           ((shop)
+            (case key
+              ((up w) (%shop-index-set! g (cycle (game-shop-index g) -1 (length shop-weapons))))
+              ((down s) (%shop-index-set! g (cycle (game-shop-index g) 1 (length shop-weapons))))
+              ((return space e)
+               (game-buy-weapon! g (list-ref shop-weapons (game-shop-index g))))))
+           ((armor)
+            (case key
+              ((up w) (%armor-shop-index-set! g (cycle (game-armor-shop-index g) -1 (length armor-catalog))))
+              ((down s) (%armor-shop-index-set! g (cycle (game-armor-shop-index g) 1 (length armor-catalog))))
+              ((return space e)
+               (game-buy-armor! g (list-ref armor-catalog (game-armor-shop-index g))))))
+           ((sell)
+            (let* ((entries (game-sell-entries g))
+                   (n (length entries)))
+              (when (> n 0)
+                (case key
+                  ((up w) (%sell-index-set! g (cycle (game-sell-index g) -1 n)))
+                  ((down s) (%sell-index-set! g (cycle (game-sell-index g) 1 n)))
+                  ((return space e)
+                   (let* ((idx (modulo (game-sell-index g) n))
+                          (entry (list-ref entries idx)))
+                     (if (eq? (car entry) 'organ)
+                         (game-sell-organ! g (cdr entry))
+                         (game-sell-weapon! g (cdr entry)))
+                     (let ((n2 (length (game-sell-entries g))))
+                       (%sell-index-set! g (if (> n2 0) (clamp idx 0 (- n2 1)) 0)))))))))))))
 
     (define (levelup-key! g key)
       (let ((n (length attributes)) (attr (list-ref attributes (game-levelup-index g))))
@@ -742,7 +1563,11 @@
                                  (lambda (cr) (distance g (creature-x cr) (creature-y cr))))))
             (when target
               (if (roll! (%rng g) (weapon-hit-chance c w (creature-defense target)))
-                  (let ((damage (weapon-damage c w kind ch (%rng g))))
+                  (let* ((base-damage (weapon-damage c w kind ch (%rng g)))
+                         (damage (+ base-damage
+                                    (if (> (game-fortify-time g) 0.0)
+                                        (max 1 (quotient (game-fortify-bonus g) 4))
+                                        0))))
                     (strike! g target damage)
                     (exercise-and-tell! g (weapon-skill w) 6)
                     (when (and (creature-alive? target)
@@ -1046,6 +1871,12 @@
           (%detect-time-set! g (max 0.0 (- (game-detect-time g) dt)))
           (%veil-time-set! g (max 0.0 (- (game-veil-time g) dt)))
           (%murmur-time-set! g (max 0.0 (- (game-murmur-time g) dt)))
+          (%shield-time-set! g (max 0.0 (- (game-shield-time g) dt)))
+          (when (<= (game-shield-time g) 0.0) (%shield-bonus-set! g 0))
+          (%fortify-time-set! g (max 0.0 (- (game-fortify-time g) dt)))
+          (when (<= (game-fortify-time g) 0.0) (%fortify-bonus-set! g 0))
+          (%side-effect-time-set! g (max 0.0 (- (game-side-effect-time g) dt)))
+          (when (<= (game-side-effect-time g) 0.0) (%active-side-effect-set! g #f))
           (when (game-charging? g)
             (%charge-set! g (min 1.0 (+ (game-charge g) (* 1.25 dt))))
             (%strike-kind-set! g (strike-kind forward strafe)))
@@ -1093,12 +1924,7 @@
 
     (define (walk! g dt forward strafe)
       (unless (and (= forward 0) (= strafe 0))
-        (let* ((c (game-character g))
-               (base-speed (+ 2.0 (/ (character-attribute c 'speed) 50)
-                              (/ (character-skill c 'athletics) 100)))
-               (speed (* base-speed
-                         (if (> (game-vault-time g) 0.0) 2.0 1.0)
-                         (if (character-has-trait? c 'slow-walk) 0.85 1.0)))
+        (let* ((speed (game-walk-speed g))
                (f (if (< forward 0) (* 0.6 forward) forward))
                (len (sqrt (+ (* f f) (* strafe strafe))))
                (a (game-angle g))
@@ -1184,10 +2010,10 @@
                 (if (roll! (%rng g) (defense-chance c (creature-attack cr)))
                     (let ((damage (absorb-damage
                                     (rng-int! (%rng g) (creature-min-damage cr) (creature-max-damage cr))
-                                    (armor-rating c))))
+                                    (game-total-armor-rating g))))
                       (if (and (game-blocking? g)
                                (> (character-fatigue c) 0)
-                               (roll! (%rng g) (block-chance c 15)))
+                               (roll! (%rng g) (game-block-chance g)))
                           (let ((reduced (exact (floor (* damage 0.25)))))
                             (%block-time-set! g 0.25)
                             (spend-fatigue! c 4)

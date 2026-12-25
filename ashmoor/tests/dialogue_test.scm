@@ -1,4 +1,4 @@
-(import (scheme base) (check) (ashmoor dialogue))
+(import (scheme base) (check) (ashmoor character) (ashmoor factions) (ashmoor dialogue))
 
 (define (titles stage) (map cdr (topics stage)))
 
@@ -50,5 +50,25 @@
 (check-equal "mirella sells potions" 'buy-potion (npc-topic-action 'mirella 'buy-potion 0))
 (check-false "barnaby lore topic has no action" (npc-topic-action 'barnaby 'falling-stars 0))
 (check-equal "ilsa action delegates to quest effect" 10 (npc-topic-action 'ilsa 'barrow 0))
+
+;; Mirella alchemy action and faction mappings.
+(check-equal "mirella buy-potion stays index 0" 'buy-potion (caar (npc-topics 'mirella 0)))
+(check-equal "mirella brew-alchemy at index 1" 'brew-alchemy (car (cadr (npc-topics 'mirella 0))))
+(check-equal "mirella opens alchemy" 'open-alchemy (npc-topic-action 'mirella 'brew-alchemy 0))
+(check-true "mirella brew-alchemy has response"
+            (> (string-length (npc-topic-response 'mirella 'brew-alchemy 0)) 0))
+(check-equal "ilsa faction" 'hearth-keepers (npc-faction 'ilsa))
+(check-equal "orlo faction" 'graft-guild (npc-faction 'orlo))
+(check-equal "barnaby faction" 'deep-watchers (npc-faction 'barnaby))
+(check-false "mirella is independent" (npc-faction 'mirella))
+(let ((fst (make-faction-state))
+      (c (make-character (car classes))))
+  (check-true "ilsa has faction topics" (pair? (npc-faction-topics 'ilsa fst)))
+  (check-equal "mirella has no faction topics" '() (npc-faction-topics 'mirella fst))
+  (check-true "ilsa faction topic responds"
+              (> (string-length (npc-faction-response 'ilsa fst c 'hearth-keepers)) 0))
+  (check-equal "mirella faction response empty"
+               ""
+               (npc-faction-response 'mirella fst c 'hearth-keepers)))
 
 (check-done)
