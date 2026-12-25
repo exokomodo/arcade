@@ -27,7 +27,7 @@
 (check-near "full charge" 8.0 (jump-bodies 1.0))
 
 ;; Aiming at a point on the ground gives the direction the kaiju has to face.
-(let* ((fr (make-frame #(0.0 1.0 0.0) #(0.0 0.0 1.0))) (r planet-radius) (cam (make-camera fr r 48.0 1280.0 720.0)))
+(let* ((fr (make-frame #(0.0 1.0 0.0) #(0.0 0.0 1.0))) (r (planet-radius)) (cam (make-camera fr r 48.0 1280.0 720.0)))
   (for-each
    (lambda (angle)
      (let* ((up (frame-up (frame-walk fr (sin angle) (cos angle) (/ 10.0 r)))) (p (project cam (scale up r)))

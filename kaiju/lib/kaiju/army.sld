@@ -51,7 +51,7 @@
     ;; Move for dt seconds against a kaiju standing at `target`. Returns #t when it fires.
     (define (unit-step! unit target height dt)
       (let* ((up (unit-up unit)) (reach (range unit height)) (roll (unit-roll unit))
-             (away (* planet-radius (acos (max -1.0 (min 1.0 (dot up target))))))
+             (away (* (planet-radius) (acos (max -1.0 (min 1.0 (dot up target))))))
              (at-it (toward up target)) (across (cross up at-it))
              (want (case (unit-kind unit)
                      ;; Drive in, hold at range, and back off if the kaiju gets close.
@@ -70,7 +70,7 @@
                             (if (< (dot h h) 1e-6) (cross up want) h))
                           (unit-heading unit)))
              (fr (make-frame up heading))
-             (moved (if want (frame-walk fr 0.0 1.0 (/ (* (speed unit height) dt) planet-radius)) fr)))
+             (moved (if want (frame-walk fr 0.0 1.0 (/ (* (speed unit height) dt) (planet-radius))) fr)))
         (unit-up-set! unit (frame-up moved))
         (unit-heading-set! unit (frame-ahead moved))
         (unit-reload-set! unit (- (unit-reload unit) dt))

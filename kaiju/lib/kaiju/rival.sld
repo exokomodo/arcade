@@ -42,8 +42,8 @@
     ;; Meters along the ground to `up`, to the right of and ahead of a frame.
     (define (bearing fr up)
       (let* ((x (dot up (frame-right fr))) (y (dot up (frame-ahead fr))) (s (sqrt (+ (* x x) (* y y))))
-             (k (if (< s 1e-9) planet-radius
-                    (/ (* planet-radius (acos (max -1.0 (min 1.0 (dot up (frame-up fr)))))) s))))
+             (k (if (< s 1e-9) (planet-radius)
+                    (/ (* (planet-radius) (acos (max -1.0 (min 1.0 (dot up (frame-up fr)))))) s))))
         (values (* k x) (* k y))))
 
     ;; `gap` is the distance to the target's near side, and `angle` how far off center it is.
@@ -92,8 +92,8 @@
               (lambda (side front)
                 (let ((far (sqrt (+ (square side) (square front)))))
                   ;; The planet is small, so giants can't get many body heights apart.
-                  (cond ((or (not target) (> far (min (* 9.0 h) 5500.0))) (rival-mood-set! r 'roam))
-                        ((< far (min (* 3.5 h) 3500.0)) (rival-mood-set! r 'fight)))
+                  (cond ((or (not target) (> far (min (* 9.0 h) (* 2.75 (planet-radius))))) (rival-mood-set! r 'roam))
+                        ((< far (min (* 3.5 h) (* 1.75 (planet-radius)))) (rival-mood-set! r 'fight)))
                   (cond ((rival-move r) (strike! r dt))
                         ((eq? (rival-mood r) 'roam) (roam! r dt) #f)
                         (else (close-in! r far (atan side front) player roll dt) #f))))))))
@@ -109,7 +109,7 @@
     (define (walk! r pace dt)
       (let ((h (rival-height r)))
         (rival-stride-set! r (+ (rival-stride r) (* 5.0 (/ (* (abs pace) dt) h))))
-        (rival-frame-set! r (frame-walk (rival-frame r) 0.0 1.0 (/ (* pace dt) planet-radius)))))
+        (rival-frame-set! r (frame-walk (rival-frame r) 0.0 1.0 (/ (* pace dt) (planet-radius))))))
     (define (turn! r angle) (rival-frame-set! r (frame-turn (rival-frame r) angle)))
 
     (define (roam! r dt)
