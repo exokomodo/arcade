@@ -1,0 +1,408 @@
+;; Headless integration tests for the 5-body solar system, Star Map UI,
+;; and space kaiju encounters wired into kaiju/main.scm.
+(import (scheme base) (scheme file) (scheme inexact) (scheme load)
+        (scheme process-context) (check)
+        (kaiju sphere) (kaiju world) (kaiju attack) (kaiju army)
+        (kaiju space) (kaiju rival) (kaiju build) (kaiju save)
+        (rename (kaiju solar) (body-radius solar-body-radius)) (kaiju encounter))
+(load "kaiju/tests/driver.scm")
+
+(define dt (/ 1.0 60.0))
+(define pressed '())
+(define mouse-x 0.0)
+(define mouse-y 0.0)
+(define mouse-click? #f)
+(set! km/key-pressed? (lambda (k) (and (memv k pressed) #t)))
+(set! km/mouse-x (lambda () mouse-x))
+(set! km/mouse-y (lambda () mouse-y))
+(set! km/mouse-pressed? (lambda (b) (and mouse-click? (= b 0))))
+
+(define (tap-key! k)
+  (set! pressed (list k))
+  (km-update dt)
+  (set! pressed '()))
+
+(define (click-rect! rc)
+  (set! mouse-x (+ (vector-ref rc 0) (* 0.5 (vector-ref rc 2))))
+  (set! mouse-y (+ (vector-ref rc 1) (* 0.5 (vector-ref rc 3))))
+  (set! mouse-click? #t)
+  (km-update dt)
+  (set! mouse-click? #f))
+
+(define (until! done? seconds keys)
+  (let loop ((i 0))
+    (if (or (done?) (> i (* 60 seconds)))
+        (done?)
+        (begin (run! 0.016 keys) (loop (+ i 1))))))
+
+(define (cruise! done? seconds)
+  (set! held '())
+  (set! km/mods (lambda () 1))
+  (let loop ((i 0))
+    (if (or (done?) (> i (* 10 seconds)))
+        (done?)
+        (begin (km-update 0.1) (loop (+ i 1))))))
+
+(define (attempt-leave! h)
+  (set! rival #f) (set! next-rival (+ now 1000.0)) (set! health 100.0)
+  (set! units '()) (set! alert 0.0) (set! meal 0.0)
+  (set! airborne? #f) (set! rise 0.0) (set! down-until #f)
+  (grow-to! h)
+  (run! 1.1 '(32))
+  (until! (lambda () flight) 20 '()))
+
+(define (clear-hazards!)
+  (set! next-row rows)
+  (set! rocks '())
+  (set! space-enc #f)
+  (set! space-enc-event #f)
+  (set! space-hurls '())
+  (set! space-recoil-x 0.0)
+  (set! space-recoil-y 0.0))
+
+;; -- 1. 5-body solar catalog & index mappers -----------------------------------------------
+(check-equal "5 planets loaded" 5 (vector-length planets))
+(do ((p 0 (+ p 1))) ((= p 5))
+  (let* ((s (planet->solar-idx p))
+         (b (solar-body-ref s))
+         (saved-r (planet-radius)))
+    (check-equal "solar<->planet bijection" p (solar->planet-idx s))
+    (check-equal "planet name matches solar" (body-name b) (planet p 0))
+    (check-equal "planet atmosphere matches solar" (body-atmosphere b) (planet p 2))
+    (check-near "planet radius matches solar" (solar-body-radius b) (planet p 3))
+    (use-planet-radius! (planet p 3))
+    (check-near "planet leave height matches solar" (body-leave-height b) (height-to-leave))
+    (use-planet-radius! saved-r)))
+
+(check-equal "HOME is 0" "HOME" (planet 0 0))
+(check-equal "EMBER is 1" "EMBER" (planet 1 0))
+(check-equal "FROST is 2" "FROST" (planet 2 0))
+(check-equal "MOON is 3" "MOON" (planet 3 0))
+(check-equal "PELAGIA is 4" "PELAGIA" (planet 4 0))
+
+;; -- 2. Star Map UI, pause, quick-keys, and click selection --------------------------------
+(set-foot-on! 0)
+(set! selected-dest #f)
+(check-equal "default destination from HOME is EMBER (1)" 1 (destination))
+(check-false "cannot select current planet" (select-destination! 0))
+(check-false "cannot select out-of-range planet" (select-destination! 5))
+(check-true "select MOON (3)" (select-destination! 3))
+(check-equal "destination reflects selected MOON" 3 (destination))
+(check-true "cycle-destination! advances" (integer? (cycle-destination!)))
+(check-false "cycle-destination! never picks self" (= (destination) here))
+
+;; Open with N (110), confirm game clock & position pause, render cleanly.
+(grow-to! 8.0)
+(let ((pos0 (frame-up frame))
+      (now0 now))
+  (tap-key! 110)
+  (check-true "N opens star map" starmap-open?)
+  (km-draw)
+  (run! 0.5 '(119))
+  (check-true "position frozen while star map open" (> (dot pos0 (frame-up frame)) 0.99999999))
+  (check-near "game clock frozen while star map open" now0 now)
+
+  ;; Quick-keys 1-5 match solar body order: 1=MOON(3), 2=HOME(0), 3=PELAGIA(4), 4=EMBER(1), 5=FROST(2).
+  (tap-key! 49) ; '1' -> MOON
+  (check-equal "key 1 selects MOON" 3 (destination))
+  (tap-key! 51) ; '3' -> PELAGIA
+  (check-equal "key 3 selects PELAGIA" 4 (destination))
+  (tap-key! 52) ; '4' -> EMBER
+  (check-equal "key 4 selects EMBER" 1 (destination))
+  (tap-key! 53) ; '5' -> FROST
+  (check-equal "key 5 selects FROST" 2 (destination))
+  (tap-key! 50) ; '2' -> HOME (current planet, ignored)
+  (check-equal "key 2 on HOME ignored" 2 (destination))
+
+  ;; Clickable body hit-rects select solar bodies accurately.
+  (click-rect! (starmap-body-rect 0)) ; solar 0 = MOON (planet 3)
+  (check-equal "click MOON rect selects planet 3" 3 (destination))
+  (click-rect! (starmap-body-rect 2)) ; solar 2 = PELAGIA (planet 4)
+  (check-equal "click PELAGIA rect selects planet 4" 4 (destination))
+  (km-draw)
+
+  ;; Close with N, Esc, and Enter.
+  (tap-key! 110)
+  (check-false "N closes star map" starmap-open?)
+  (tap-key! 110)
+  (check-true "N reopens star map" starmap-open?)
+  (tap-key! 27)
+  (check-false "Esc closes star map" starmap-open?)
+  (tap-key! 110)
+  (check-true "N reopens again" starmap-open?)
+  (tap-key! 13)
+  (check-false "Enter closes star map" starmap-open?))
+
+;; Blocked while editor is open, knocked out, or flying.
+(open-editor!)
+(tap-key! 110)
+(check-false "N blocked while editor open" starmap-open?)
+(close-editor!)
+(set! down-until (+ now 2.0))
+(tap-key! 110)
+(check-false "N blocked while knocked out" starmap-open?)
+(set! down-until #f)
+(set! flight (make-flight))
+(tap-key! 110)
+(check-false "N blocked while in flight" starmap-open?)
+(set! flight #f)
+
+;; -- 3. Fly to MOON (escape at 70 m!) and PELAGIA (escape at 1040 m) -----------------------
+(set-foot-on! 0)
+(set! selected-dest #f)
+(check-true "select MOON from HOME" (select-destination! 3))
+(check-true "leave HOME at 260 m" (attempt-leave! 260.0))
+(clear-hazards!)
+(check-true "arrive at MOON" (cruise! (lambda () (not flight)) 90))
+(check-equal "landed on MOON (planet 3)" 3 here)
+(check-near "MOON radius is 1000 m" 1000.0 (planet-radius))
+(check-false "selected-dest cleared on arrival" selected-dest)
+(check-true "touched down on MOON" (cruise! (lambda () (not airborne?)) 15))
+(km-draw)
+
+;; Rival build safety on Moon (here = 3).
+(set! rival #f)
+(set! next-rival 0.0)
+(set! height 40.0)
+(update-rival! dt)
+(check-true "rival spawned safely on MOON" (and rival #t))
+(check-true "rival build valid on MOON" (build? rival-build))
+(set! rival #f)
+
+;; Save/load round-trip on MOON (planet 3).
+(define test-dir (or (get-environment-variable "TEST_TMPDIR") "/tmp"))
+(define moon-save (string-append test-dir "/kaiju-moon-save.scm"))
+(when (file-exists? moon-save) (delete-file moon-save))
+(grow-to! 80.0)
+(set! health 66.0)
+(check-true "save-state! on MOON succeeds" (save-state! moon-save))
+(set-foot-on! 0)
+(set! starmap-open? #t)
+(set! selected-dest 4)
+(set! space-enc (make-encounter 'void-stalker 0.0 40.0))
+(set! space-hurls (list (vector 0.0 30.0 0.0 -5.0 0.4)))
+(check-true "load-state! restores MOON" (load-state! moon-save))
+(check-equal "restored planet is MOON (3)" 3 here)
+(check-near "restored radius is 1000 m" 1000.0 (planet-radius))
+(check-near "restored height on MOON" 80.0 height)
+(check-near "restored health on MOON" 66.0 health)
+(check-false "load-state! clears starmap-open?" starmap-open?)
+(check-false "load-state! clears selected-dest" selected-dest)
+(check-false "load-state! clears space-enc" space-enc)
+(check-equal "load-state! clears space-hurls" '() space-hurls)
+
+;; MOON escape threshold: 55 m fails, 70 m succeeds!
+(check-false "55 m cannot leave MOON" (attempt-leave! 55.0))
+(check-true "select PELAGIA from MOON" (select-destination! 4))
+(check-true "70 m escapes MOON!" (attempt-leave! 70.0))
+(clear-hazards!)
+(check-true "arrive at PELAGIA" (cruise! (lambda () (not flight)) 90))
+(check-equal "landed on PELAGIA (planet 4)" 4 here)
+(check-near "PELAGIA radius is 4000 m" 4000.0 (planet-radius))
+(check-false "selected-dest cleared on PELAGIA arrival" selected-dest)
+(check-true "touched down on PELAGIA" (cruise! (lambda () (not airborne?)) 15))
+(km-draw)
+
+;; Rival build safety on Pelagia (here = 4).
+(set! rival #f)
+(set! next-rival 0.0)
+(set! height 40.0)
+(update-rival! dt)
+(check-true "rival spawned safely on PELAGIA" (and rival #t))
+(check-true "rival build valid on PELAGIA" (build? rival-build))
+(set! rival #f)
+
+;; Save/load round-trip on PELAGIA (planet 4), plus sexp->save rejects planet 5.
+(define pelagia-save (string-append test-dir "/kaiju-pelagia-save.scm"))
+(when (file-exists? pelagia-save) (delete-file pelagia-save))
+(grow-to! 300.0)
+(set! health 73.5)
+(check-true "save-state! on PELAGIA succeeds" (save-state! pelagia-save))
+(set-foot-on! 0)
+(check-true "load-state! restores PELAGIA" (load-state! pelagia-save))
+(check-equal "restored planet is PELAGIA (4)" 4 here)
+(check-near "restored radius is 4000 m" 4000.0 (planet-radius))
+(check-near "restored height on PELAGIA" 300.0 height)
+(check-near "restored health on PELAGIA" 73.5 health)
+
+(let ((base (save->sexp (current-save-data))))
+  (check-true "sexp->save accepts planet 3"
+              (save-data? (sexp->save (cons (car base)
+                                            (map (lambda (e) (if (eq? (car e) 'planet) '(planet 3) e))
+                                                 (cdr base))))))
+  (check-true "sexp->save accepts planet 4"
+              (save-data? (sexp->save (cons (car base)
+                                            (map (lambda (e) (if (eq? (car e) 'planet) '(planet 4) e))
+                                                 (cdr base))))))
+  (check-false "sexp->save rejects planet 5"
+               (sexp->save (cons (car base)
+                                 (map (lambda (e) (if (eq? (car e) 'planet) '(planet 5) e))
+                                      (cdr base))))))
+
+;; PELAGIA escape threshold: 260 m fails, 1040 m succeeds.
+(check-false "260 m cannot leave PELAGIA" (attempt-leave! 260.0))
+(check-true "1040 m escapes PELAGIA" (attempt-leave! 1040.0))
+(clear-hazards!)
+
+;; -- 4. Space kaiju encounters: all 3 species render & full lifecycle ----------------------
+(define (setup-encounter-flight! sp dx dy)
+  (set! flight (make-flight))
+  (set! trip-from 0)
+  (set! body-unit 260.0)
+  (set! slide 260.0)
+  (set! height 260.0)
+  (set! body-h 260.0)
+  (set! camera-h 260.0)
+  (set! feet (* 4.0 (planet-radius)))
+  (set! spaciness 1.0)
+  (set! space-pull 1.0)
+  (set! health 100.0)
+  (set! meal 0.0)
+  (set! down-until #f)
+  (set! facing 0.0)
+  (set! next-row rows)
+  (set! rocks '())
+  (set! space-hurls '())
+  (set! space-enc-event #f)
+  (set! space-enc-hurt-at -100.0)
+  (set! space-recoil-x 0.0)
+  (set! space-recoil-y 0.0)
+  (set! space-enc (make-encounter sp (+ (flight-x flight) dx) (+ (flight-y flight) dy)))
+  space-enc)
+
+;; 4a. Render all 3 species onscreen, winding, breathing, hurt flash, dead, and offscreen.
+(for-each
+ (lambda (sp)
+   (let ((e (setup-encounter-flight! sp 0.0 5.0)))
+     (km-draw)
+     ;; Windup telegraph.
+     (encounter-start-move! e 'ram)
+     (km-draw)
+     ;; Hurt flash.
+     (set! space-enc-hurt-at now)
+     (km-draw)
+     ;; Cosmic breath cone.
+     (encounter-start-move! e 'breath)
+     (set! space-enc-event (list 'breath 0.0 -1.0 7.0 10.0))
+     (km-draw)
+     ;; Hurl projectile rendering.
+     (set! space-hurls (list (vector 0.0 3.0 0.0 -6.0 0.6)))
+     (km-draw)
+     (set! space-hurls '())
+     ;; Dead devour marker.
+     (encounter-hurt! e 1000.0)
+     (km-draw)
+     ;; Offscreen edge warning arrow.
+     (let ((off (setup-encounter-flight! sp 9.0 30.0)))
+       (check-true "offscreen encounter active" (encounter-active? off))
+       (km-draw))))
+ encounter-species-list)
+
+;; 4b. Approach -> stalk announcement.
+(let ((e (setup-encounter-flight! 'void-stalker 3.0 12.0)))
+  (check-equal "starts in approach" 'approach (encounter-mood e))
+  (let ((stalked? (until! (lambda () (and space-enc (eq? (encounter-mood space-enc) 'stalk))) 8 '())))
+    (check-true "encounter entered stalk" stalked?)
+    (check-true "stalk announcement shown" (> message-until now))))
+
+;; 4c. Ram hit + mutual recoil.
+(let ((e (setup-encounter-flight! 'void-stalker 0.0 1.4)))
+  (encounter-start-move! e 'ram)
+  (let ((saw-recoil? #f))
+    (do ((i 0 (+ i 1))) ((= i 120))
+      (update-flight! dt)
+      (when (or (> (abs space-recoil-x) 0.01) (> (abs space-recoil-y) 0.01)
+                (> (abs (encounter-recoil-x e)) 0.01) (> (abs (encounter-recoil-y e)) 0.01))
+        (set! saw-recoil? #t)))
+    (check-true "ram damaged player" (< health 100.0))
+    (check-true "ram triggered mutual recoil" saw-recoil?)))
+
+;; 4d. Breath cone event & damage.
+(let ((e (setup-encounter-flight! 'nebula-leviathan 0.0 3.0)))
+  (encounter-start-move! e 'breath)
+  (let ((saw-breath? #f))
+    (do ((i 0 (+ i 1))) ((= i 150))
+      (update-flight! dt)
+      (when (and (pair? space-enc-event) (eq? (car space-enc-event) 'breath))
+        (unless saw-breath?
+          (set! saw-breath? #t)
+          (km-draw))))
+    (check-true "breath cone emitted" saw-breath?)
+    (check-true "breath cone damaged player" (< health 100.0))))
+
+;; 4e. Hurl projectile spawn, render, damage, and shatter by claw & breath.
+(let ((e (setup-encounter-flight! 'moon-wurm 0.0 5.5)))
+  (encounter-start-move! e 'hurl)
+  (let ((spawned? (until! (lambda () (pair? space-hurls)) 3 '())))
+    (check-true "hurl spawned projectile" spawned?)
+    (km-draw))
+  (let ((hit? (until! (lambda () (< health 100.0)) 4 '())))
+    (check-true "hurl projectile damaged player" hit?)))
+
+;; Shatter hurl with claw! and with burn-rocks!.
+(setup-encounter-flight! 'void-stalker 0.0 12.0)
+(set! space-hurls (list (vector (flight-x flight) (+ (flight-y flight) 0.9) 0.0 0.0 0.4)))
+(claw!)
+(check-equal "claw shattered hurled rock" '() space-hurls)
+(set! space-hurls (list (vector (flight-x flight) (+ (flight-y flight) 1.5) 0.0 0.0 0.4)))
+(burn-rocks! dt)
+(check-equal "breath shattered hurled rock" '() space-hurls)
+
+;; 4f. Claw, tail, and breath damage + mutual recoil against space kaiju.
+(let ((e (setup-encounter-flight! 'void-stalker 0.0 1.2)))
+  (let ((hp0 (encounter-hp e)))
+    (claw!)
+    (check-true "claw damaged space kaiju" (< (encounter-hp e) hp0))
+    (check-true "claw applied recoil to encounter" (> (abs (encounter-recoil-y e)) 0.0))
+    (check-true "claw applied recoil to player" (> (abs space-recoil-y) 0.0))))
+
+(let ((e (setup-encounter-flight! 'void-stalker 0.0 -1.0)))
+  (let ((hp0 (encounter-hp e)))
+    (tail-spin!)
+    (check-true "tail-spin damaged space kaiju behind" (< (encounter-hp e) hp0))))
+
+(let ((e (setup-encounter-flight! 'nebula-leviathan 0.0 2.0)))
+  (let ((hp0 (encounter-hp e)))
+    (burn-rocks! 0.25)
+    (check-true "breath damaged space kaiju" (< (encounter-hp e) hp0))))
+
+;; 4g. Defeat & devour reward.
+(let ((e (setup-encounter-flight! 'void-stalker 0.0 1.0)))
+  (set! health 50.0)
+  (let ((h0 height))
+    (let loop ((i 0))
+      (when (and (< i 20) (not (encounter-dead? e)))
+        (claw!)
+        (loop (+ i 1))))
+    (check-true "encounter defeated by claws" (encounter-dead? e))
+    (km-draw)
+    ;; Fly into the defeated carcass to devour it.
+    (let ((devoured? (until! (lambda () (not space-enc)) 6 '(119))))
+      (check-true "devoured encounter cleared" devoured?))
+    (check-true "devour boosted height" (> height h0))
+    (check-true "devour granted bonus meal" (> meal 0.0))
+    (check-near "devour healed to 100" 100.0 health)))
+
+;; 4h. Boost outrun triggers retreat & cleanup past -22.0.
+(let ((e (setup-encounter-flight! 'void-stalker 0.0 3.0)))
+  (encounter-hurt! e 1.0)
+  (set! km/mods (lambda () 1))
+  (let ((retreated? (until! (lambda () (and space-enc (eq? (encounter-mood space-enc) 'retreat))) 20 '(119))))
+    (check-true "boosting outruns encounter to retreat" retreated?))
+  (let ((cleaned? (until! (lambda () (not space-enc)) 20 '(119))))
+    (check-true "retreated encounter cleaned up past -22" cleaned?)))
+
+;; 4i. wake-up! resets star map & encounter state.
+(set! starmap-open? #t)
+(set! selected-dest 4)
+(set! space-enc (make-encounter 'moon-wurm 0.0 40.0))
+(set! space-enc-event (list 'breath 0.0 -1.0 7.0 10.0))
+(set! space-hurls (list (vector 0.0 20.0 0.0 -4.0 0.5)))
+(wake-up!)
+(check-false "wake-up! clears starmap-open?" starmap-open?)
+(check-false "wake-up! clears selected-dest" selected-dest)
+(check-false "wake-up! clears space-enc" space-enc)
+(check-false "wake-up! clears space-enc-event" space-enc-event)
+(check-equal "wake-up! clears space-hurls" '() space-hurls)
+
+(check-done)

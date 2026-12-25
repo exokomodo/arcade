@@ -22,7 +22,7 @@
   (begin
     (define save-version 1)
     (define max-eaten 256)
-    (define planet-count 3)
+    (define planet-count 5)
     (define min-save-height 8.0)
     (define max-save-height 2500.0)
     (define max-eaten-level 20)
