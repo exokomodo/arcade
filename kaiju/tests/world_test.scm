@@ -1,6 +1,6 @@
 (import (scheme base) (scheme inexact) (check) (kaiju sphere) (kaiju world))
 
-(define world (make-world 7))
+(define world (make-world 7 home-look))
 (define start (world-start world))
 
 (define (visit center angle level)
@@ -14,7 +14,7 @@
 (check-equal "whole planet" 1536 (length (car (visit #(0.0 1.0 0.0) pi 4))))
 
 ;; A tight budget shows coarse ground first, with no gaps, and catches up over later calls.
-(let* ((fresh (make-world 7)) (count 0) (area 0.0)
+(let* ((fresh (make-world 7 home-look)) (count 0) (area 0.0)
        (look (lambda () (set! count 0) (set! area 0.0)
                (visit-world fresh #(0.0 1.0 0.0) pi 4 30
                             (lambda (n) (set! count (+ count 1))
@@ -82,7 +82,7 @@
 
 (check-equal "same seed, same planet"
              (node-color (car (car near)))
-             (let ((world2 (make-world 7)) (first #f))
+             (let ((world2 (make-world 7 home-look)) (first #f))
                (visit-world world2 (frame-up start) 0.03 8 100000 (lambda (n) (set! first n)) (lambda (n) #f))
                (node-color first)))
 
@@ -93,7 +93,7 @@
 
 ;; Every seed finds dry land to start on.
 (do ((seed 1 (+ seed 1))) ((> seed 12))
-  (let ((w (make-world seed)))
+  (let ((w (make-world seed home-look)))
     (check-true "dry start" (> (terrain-radius w (frame-up (world-start w))) (- planet-radius 20.0)))))
 
 (check-done)

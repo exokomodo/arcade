@@ -1,5 +1,5 @@
 ;; Drives the real cartridge with fake keys.
-(import (scheme base) (scheme inexact) (scheme load) (check) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju army) (kaiju rival))
+(import (scheme base) (scheme inexact) (scheme load) (check) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju army) (kaiju space) (kaiju rival))
 (load "kaiju/main.scm")
 
 (define held '())
@@ -16,6 +16,7 @@
 (define (building? n) (eq? 'building (thing-kind (node-thing n))))
 
 (km-init)
+(define looked look-around!)
 (define town (frame-up (frame-walk frame 0.0 1.0 0.2)))
 
 ;; Drop onto a tower from just above it, then walk off.
@@ -115,7 +116,6 @@
   (check-true "a tap is a hop" (< 1.0 top 5.0)))
 
 ;; Trouble brings an army, which hurts, and which can be crushed.
-(define looked look-around!)
 (place! 8.0 9.0 9.0)
 (set! things '())
 (set! health 100.0)
@@ -212,5 +212,100 @@
 (check-near "healed by it" 100.0 health)
 (run! 5 '())
 (check-false "no replacement right away" rival)
+
+;; A full jump from 250 m up leaves the planet, and the trip ends on another one.
+(set! look-around! looked)
+(define pressed '())
+(set! km/key-pressed? (lambda (k) (and (memv k pressed) #t)))
+(define (until! done? seconds keys)
+  (let loop ((i 0)) (if (or (done?) (> i (* 60 seconds))) (done?) (begin (run! 0.016 keys) (loop (+ i 1))))))
+(define (leave!)
+  (set! rival #f) (set! next-rival (+ now 1000.0)) (set! health 100.0) (set! units '()) (set! alert 0.0) (set! meal 0.0)
+  (set! airborne? #f) (set! rise 0.0) (set! down-until #f)
+  (grow-to! 260.0)
+  (run! 1.1 '(32))
+  (until! (lambda () flight) 20 '()))
+(define home world)
+(go-to! town)
+(grow-to! 260.0)
+(define eaten (find building?))
+(thing-eat! (node-thing eaten) (+ now 1000.0))
+(define left-from (frame-up frame))
+(check-true "a full jump reaches space" (leave!))
+(km-draw)
+(run! 3 '())
+(check-true "facing where it's going" (< (abs facing) 0.1))
+(let ((x (flight-x flight))) (run! 1 '(100)) (check-true "steers" (> (flight-x flight) (+ x 1.0))))
+(let ((x (flight-x flight)))
+  (set! pressed '(32)) (run! 0.016 '(97)) (set! pressed '()) (run! 0.3 '())
+  (check-true "dodges" (< (flight-x flight) (- x 1.5))))
+
+;; Long stretches run in big steps, to keep this quick.
+(define (cruise! done? seconds)
+  (set! held '())
+  (let loop ((i 0)) (if (or (done?) (> i (* 10 seconds))) (done?) (begin (km-update 0.1) (loop (+ i 1))))))
+
+;; Rocks. Only these ones.
+(define (rock-ahead! kind front radius)
+  (let ((r (make-rock kind (flight-x flight) (+ (flight-y flight) front) radius)))
+    (set! rocks (list r)) (set! next-row rows) (set! facing 0.0) r))
+(define (left? r) (memq r rocks))
+(run! 1.5 '())
+(set! health 50.0)
+(set! hurt-at now)
+(let ((r (rock-ahead! 'small 1.0 0.4))) (claw!) (check-false "claws smash small ones" (left? r)))
+(let ((r (rock-ahead! 'small 1.8 0.4))) (run! 0.1 '(101)) (check-false "so does fire" (left? r)))
+(let ((r (rock-ahead! 'small -0.8 0.4))) (claw!) (check-true "claws miss behind" (left? r))
+  (tail-spin!) (check-false "the tail doesn't" (left? r)))
+(let ((r (rock-ahead! 'big 1.8 1.2))) (claw!) (check-true "big ones stay" (left? r)))
+(let ((r (rock-ahead! 'pebble 0.1 0.15)))
+  (set! meal 0.0) (run! 0.016 '()) (check-false "eats pebbles" (left? r)) (check-true "and grows" (> meal 0.0)))
+(check-true "unhurt so far" (>= health 50.0))
+(rock-ahead! 'big 1.0 1.2)
+(km-draw)
+(run! 1 '())
+(check-true "but big ones hurt" (< health 45.0))
+(set! rocks '())
+
+(set! health 100.0)
+(check-true "arrives" (cruise! (lambda () (not flight)) 90))
+(check-false "somewhere else" (eq? world home))
+(km-draw)
+(check-true "and lands" (until! (lambda () (not airborne?)) 15 '()))
+(check-near "with the planet right below" 0.0 (begin (run! 0.1 '()) (+ (abs off-x) (abs off-y))))
+(check-true "crushing part of town" (> alert 0.0))
+(km-draw)
+
+;; Losing in space goes back to the planet it left.
+(define ember world)
+(check-true "leaves again" (leave!))
+(run! 2 '())
+(hurt! 1000.0)
+(km-draw)
+(cruise! (lambda () (not down-until)) 5)
+(check-false "out of space" flight)
+(check-true "back where it left" (eq? world ember))
+(check-true "on the ground" (and (not airborne?) (< feet (* 1.1 planet-radius))))
+(check-true "smaller" (< 249.0 height 255.0))
+
+;; Also once the other planet is underneath.
+(check-true "leaves once more" (leave!))
+(set! next-row rows)
+(set! rocks '())
+(cruise! (lambda () (eq? world home)) 60)
+(check-true "past halfway" (eq? world home))
+(hurt! 1000.0)
+(cruise! (lambda () (not down-until)) 5)
+(check-true "still back where it left" (eq? world ember))
+
+(check-true "one more try" (leave!))
+(set! next-row rows)
+(set! rocks '())
+(cruise! (lambda () (not flight)) 90)
+(check-true "home again" (eq? world home))
+(check-true "near where it left" (> (dot left-from (frame-up frame)) 0.99))
+(check-true "what it ate is still gone" (thing-eaten? (node-thing eaten)))
+(cruise! (lambda () (not airborne?)) 15)
+(km-draw)
 
 (check-done)

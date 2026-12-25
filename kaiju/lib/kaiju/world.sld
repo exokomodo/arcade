@@ -1,7 +1,7 @@
 ;; The planet: seeded terrain on a cube split into quadtrees and pushed out to a sphere.
 ;; Nodes are made the first time they are visited and kept, so their colors and heights are cached.
 (define-library (kaiju world)
-  (export sea-radius node? make-world world-start terrain-radius town-near? rock-taper
+  (export sea-radius node? hash home-look make-world world-start terrain-radius town-near? rock-taper
           ground-level cell-size max-level visit-world
           node-level node-center node-corners node-radius node-color node-thing
           thing-kind thing-height thing-height-set! thing-width thing-full-height
@@ -56,9 +56,10 @@
                     (+ sum (* (vector-ref w 4) (sin (+ (dot w d) (vector-ref w 3))))))))))
 
     (define-record-type <world>
-      (%make-world seed hills climate towns roots)
+      (%make-world seed look hills climate towns roots)
       world?
       (seed world-seed)
+      (look world-look)
       (hills world-hills)
       (climate world-climate)
       (towns world-towns %world-towns-set!) ; list of (direction . cosine of angular radius)
@@ -69,8 +70,13 @@
     (define (land-height world d) (waves-at (world-hills world) d))
     (define (terrain-radius world d) (+ planet-radius (max sea (land-height world d))))
 
-    (define (make-world seed)
-      (let ((world (%make-world seed
+    ;; A planet's colors: the ground, then trees from cactus size up, then desert rocks and others.
+    (define home-look
+      '#(#(46 104 158) #(168 158 140) #(226 234 240) #(214 196 140) #(134 126 122) #(204 168 104) #(52 104 58) #(102 150 72)
+         #(110 150 80) #(92 156 66) #(70 138 60) #(56 122 62) #(44 104 66) #(188 128 88) #(140 136 130)))
+
+    (define (make-world seed look)
+      (let ((world (%make-world seed look
                                 (append (make-waves seed 100 5 4.0 13.0 15.0)
                                         (make-waves seed 200 2 45.0 60.0 2.5))
                                 (make-waves seed 300 4 3.0 8.0 0.5)
@@ -148,24 +154,25 @@
                                      (hash (world-seed world) level face i j 9)))))
         (%make-node level face i j center (list->vector corners)
                     (+ planet-radius (max sea height))
-                    (ground-color height town? climate center corners roll)
+                    (ground-color (world-look world) height town? climate center corners roll)
                     thing (or parent-full? (and thing #t)) #f)))
 
-    (define (ground-color height town? climate center corners roll)
+    (define (ground-color look height town? climate center corners roll)
       (let* ((c (list->vector corners))
              (normal (cross (add (vector-ref c 2) (scale (vector-ref c 0) -1.0))
                             (add (vector-ref c 3) (scale (vector-ref c 1) -1.0))))
              (facing (/ (abs (dot normal sun)) (sqrt (dot normal normal))))
              (light (* (+ 0.62 (* 0.5 (if (> (dot center sun) 0.0) facing 0.0)))
                        (+ 0.95 (* 0.1 roll))))
-             (base (cond ((<= height sea) #(46 104 158))
-                         (town? #(168 158 140))
-                         ((> (abs (vector-ref center 1)) 0.9) #(226 234 240))
-                         ((< height (+ sea 4.0)) #(214 196 140))
-                         ((> height 42.0) #(134 126 122))
-                         ((> climate 0.55) #(204 168 104))
-                         ((< climate -0.45) #(52 104 58))
-                         (else #(102 150 72)))))
+             (base (vector-ref look
+                               (cond ((<= height sea) 0)
+                                     (town? 1)
+                                     ((> (abs (vector-ref center 1)) 0.9) 2)
+                                     ((< height (+ sea 4.0)) 3)
+                                     ((> height 42.0) 4)
+                                     ((> climate 0.55) 5)
+                                     ((< climate -0.45) 6)
+                                     (else 7)))))
         (vector-map (lambda (x) (min 255 (exact (round (* light x))))) base)))
 
     (define (children! world node)
@@ -260,6 +267,7 @@
       (define (thing kind chance width height color)
         (and (< roll chance) (%make-thing kind width height height color #f)))
       (define (pick colors) (vector-ref colors (exact (floor (* vary (vector-length colors))))))
+      (define (look i) (vector-ref (world-look world) i))
       (cond
        (town?
         (case level
@@ -271,18 +279,18 @@
           (else #f)))
        ((> climate 0.55) ; desert
         (case level
-          ((4) (thing 'rock 0.10 0.6 (between 60.0 150.0) #(188 128 88)))
-          ((5 6 7) (thing 'rock 0.10 0.55 (* 0.4 (between 0.6 1.2) (cell-size level)) #(188 128 88)))
-          ((8) (thing 'tree 0.15 1.6 (between 3.0 6.0) #(110 150 80)))
+          ((4) (thing 'rock 0.10 0.6 (between 60.0 150.0) (look 13)))
+          ((5 6 7) (thing 'rock 0.10 0.55 (* 0.4 (between 0.6 1.2) (cell-size level)) (look 13)))
+          ((8) (thing 'tree 0.15 1.6 (between 3.0 6.0) (look 8)))
           ((9) (thing 'cow 0.16 1.3 2.2 #(214 170 110)))
           (else #f)))
        (else
         (let ((forest (if (< climate -0.45) 2.2 1.0)))
           (case level
-            ((4) (thing 'rock 0.07 0.6 (between 60.0 150.0) #(140 136 130)))
-            ((5) (thing 'tree (* forest 0.10) 17.0 (between 34.0 50.0) #(44 104 66)))
-            ((6) (thing 'tree (* forest 0.13) 9.0 (between 18.0 28.0) #(56 122 62)))
-            ((7) (thing 'tree (* forest 0.17) 4.6 (between 10.0 15.0) #(70 138 60)))
-            ((8) (thing 'tree (* forest 0.18) 2.6 (between 4.0 7.0) #(92 156 66)))
+            ((4) (thing 'rock 0.07 0.6 (between 60.0 150.0) (look 14)))
+            ((5) (thing 'tree (* forest 0.10) 17.0 (between 34.0 50.0) (look 12)))
+            ((6) (thing 'tree (* forest 0.13) 9.0 (between 18.0 28.0) (look 11)))
+            ((7) (thing 'tree (* forest 0.17) 4.6 (between 10.0 15.0) (look 10)))
+            ((8) (thing 'tree (* forest 0.18) 2.6 (between 4.0 7.0) (look 9)))
             ((9) (thing 'cow 0.20 1.3 2.2 (pick coats)))
             (else #f))))))))
