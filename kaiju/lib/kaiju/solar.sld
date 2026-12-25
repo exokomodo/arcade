@@ -1,0 +1,132 @@
+;; Five-body solar system catalog, equal-density escape checks, and star-map routing.
+;; Pure library: never mutates (kaiju sphere)'s active planet radius.
+(define-library (kaiju solar)
+  (export solar-bodies solar-body-count solar-body-ref
+          body? body-name body-radius body-gravity-pull body-leave-height
+          body-look body-atmosphere body-theme body-orbit-radius body-orbit-speed
+          can-leave-body? reachable-destinations route-trip-length route-seed
+          star-map-positions next-destination)
+  (import (scheme base) (scheme inexact) (only (kaiju world) home-look))
+  (begin
+    (define home-radius 2000.0)
+
+    (define-record-type <solar-body>
+      (make-body name radius look atmosphere theme orbit-radius orbit-speed orbit-phase)
+      body?
+      (name body-name)
+      (radius body-radius)
+      (look body-look)
+      (atmosphere body-atmosphere)
+      (theme body-theme)
+      (orbit-radius body-orbit-radius)
+      (orbit-speed body-orbit-speed)
+      (orbit-phase body-orbit-phase))
+
+    ;; Equal-density planet physics, matching (kaiju sphere)'s pull and height-to-leave.
+    (define (body-gravity-pull b)
+      (/ (body-radius b) home-radius))
+
+    (define (body-leave-height b)
+      (/ (* (body-radius b) (body-radius b)) (* 8.0 home-radius)))
+
+    ;; 15-color look palettes: indices 0..7 ground, 8..14 trees/rocks (see kaiju/lib/kaiju/world.sld).
+    (define moon-look
+      '#(#(58 62 72) #(186 184 178) #(218 222 228) #(116 118 126) #(92 94 102) #(156 152 146) #(84 88 98) #(134 136 142)
+         #(164 174 190) #(154 164 180) #(138 148 166) #(122 132 150) #(104 114 134) #(168 164 156) #(108 110 118)))
+
+    (define pelagia-look
+      '#(#(24 88 142) #(184 178 162) #(218 238 246) #(82 184 182) #(92 104 114) #(218 202 154) #(32 118 98) #(54 150 114)
+         #(86 176 142) #(68 166 124) #(50 148 108) #(38 128 96) #(28 108 86) #(186 160 128) #(96 118 128)))
+
+    (define ember-look
+      '#(#(96 58 140) #(176 160 150) #(240 214 190) #(226 170 120) #(92 74 84) #(214 120 74) #(150 62 60) #(186 104 72)
+         #(90 190 170) #(80 196 186) #(60 170 170) #(44 146 156) #(34 116 138) #(126 60 58) #(110 92 104)))
+
+    (define frost-look
+      '#(#(24 78 96) #(150 158 176) #(250 252 255) #(176 196 204) #(112 122 142) #(150 204 214) #(120 146 176) #(208 220 230)
+         #(170 120 190) #(150 104 176) #(130 90 164) #(110 76 148) #(92 62 130) #(96 150 176) #(126 136 160)))
+
+    (define solar-bodies
+      (vector
+       (make-body "MOON"    1000.0 moon-look    '#(146 154 172) 'moon      0.22 0.42 0.35)
+       (make-body "HOME"    2000.0 home-look    '#(60 110 190)  'temperate 0.38 0.28 1.65)
+       (make-body "PELAGIA" 4000.0 pelagia-look '#(64 178 196)  'ocean     0.56 0.19 3.10)
+       (make-body "EMBER"   4000.0 ember-look   '#(200 110 70)  'volcanic  0.73 0.13 4.45)
+       (make-body "FROST"   6000.0 frost-look   '#(110 170 210) 'glacial   0.90 0.08 5.65)))
+
+    (define (solar-body-count) (vector-length solar-bodies))
+
+    (define (valid-body-index? idx)
+      (and (integer? idx) (exact? idx) (>= idx 0) (< idx (solar-body-count))))
+
+    (define (solar-body-ref idx)
+      (vector-ref solar-bodies idx))
+
+    (define (destinations-from from-idx)
+      (let ((n (solar-body-count)))
+        (let loop ((i 0) (out '()))
+          (cond ((= i n) (reverse out))
+                ((= i from-idx) (loop (+ i 1) out))
+                (else (loop (+ i 1) (cons i out)))))))
+
+    (define (index-of val xs)
+      (let loop ((i 0) (rest xs))
+        (cond ((null? rest) #f)
+              ((equal? val (car rest)) i)
+              (else (loop (+ i 1) (cdr rest))))))
+
+    ;; Escape check matching main.scm: eff-leave = (/ (height-to-leave) jump-mult).
+    (define (can-leave-body? body-or-idx kaiju-height . opt-jump-mult)
+      (let ((b (cond ((body? body-or-idx) body-or-idx)
+                     ((valid-body-index? body-or-idx) (solar-body-ref body-or-idx))
+                     (else #f)))
+            (jump-mult (if (pair? opt-jump-mult) (car opt-jump-mult) 1.0)))
+        (and b
+             (> kaiju-height 0.0)
+             (> jump-mult 0.0)
+             (>= (* kaiju-height jump-mult) (body-leave-height b)))))
+
+    (define (reachable-destinations from-idx kaiju-height jump-mult)
+      (if (not (and (valid-body-index? from-idx)
+                    (can-leave-body? from-idx kaiju-height jump-mult)))
+          '()
+          (destinations-from from-idx)))
+
+    ;; Orbital-separation trip length calibrated near (kaiju space)'s 130.0 baseline.
+    (define (route-trip-length from-idx to-idx)
+      (let ((dr (abs (- (body-orbit-radius (solar-body-ref to-idx))
+                        (body-orbit-radius (solar-body-ref from-idx))))))
+        (+ 75.0 (* 160.0 dr))))
+
+    (define route-seed-mod 2147483647)
+
+    (define (route-seed world-seed from-idx to-idx)
+      (let* ((s (modulo (exact (floor world-seed)) route-seed-mod))
+             (a (modulo (+ (* s 131)
+                           (* (+ from-idx 1) 7919)
+                           (* (+ to-idx 1) 104729)
+                           17)
+                        route-seed-mod)))
+        (modulo (+ (* a 48271) 12345) route-seed-mod)))
+
+    ;; Normalized 2D orbital layout coordinates #(x y) inside [-1.0, 1.0].
+    (define (star-map-positions time)
+      (let* ((n (solar-body-count))
+             (out (make-vector n)))
+        (do ((i 0 (+ i 1)))
+            ((= i n) out)
+          (let* ((b (solar-body-ref i))
+                 (r (body-orbit-radius b))
+                 (ang (+ (body-orbit-phase b) (* (body-orbit-speed b) time))))
+            (vector-set! out i (vector (* r (cos ang)) (* r (sin ang))))))))
+
+    (define (next-destination from-idx current-idx delta)
+      (let* ((dests (destinations-from from-idx))
+             (k (length dests))
+             (pos (index-of current-idx dests)))
+        (if pos
+            (list-ref dests (modulo (+ pos delta) k))
+            (let ((first-after (modulo from-idx k)))
+              (cond ((> delta 0) (list-ref dests (modulo (+ first-after (- delta 1)) k)))
+                    ((< delta 0) (list-ref dests (modulo (+ first-after delta) k)))
+                    (else (list-ref dests first-after)))))))))
