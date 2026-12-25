@@ -1,0 +1,420 @@
+;; Versioned, validated s-expression saves for Ashmoor.
+;; Pure serialization helpers work headless; file I/O targets $HOME/.ashmoor-save.scm.
+(define-library (ashmoor save)
+  (export save-version
+          make-save-data save-data?
+          save-data-version save-data-seed save-data-location
+          save-data-x save-data-y save-data-angle save-data-hours
+          save-data-character save-data-inventory save-data-organs
+          save-data-weapons save-data-mark save-data-quest-stage
+          save-data-journal save-data-kills save-data-potions
+          save-data-reliquary?
+          save->sexp sexp->save
+          save-path write-save-file! read-save-file)
+  (import (scheme base) (scheme file) (scheme inexact) (scheme process-context)
+          (scheme read) (scheme write))
+  (begin
+    (define save-version 1)
+    (define save-tag 'ashmoor-save)
+    (define save-filename ".ashmoor-save.scm")
+
+    (define-record-type <save-data>
+      (%make-save-data version seed location x y angle hours
+                       character inventory organs weapons mark
+                       quest-stage journal kills potions reliquary?)
+      save-data?
+      (version save-data-version)
+      (seed save-data-seed)
+      (location save-data-location)
+      (x save-data-x)
+      (y save-data-y)
+      (angle save-data-angle)
+      (hours save-data-hours)
+      (character save-data-character)
+      (inventory save-data-inventory)
+      (organs save-data-organs)
+      (weapons save-data-weapons)
+      (mark save-data-mark)
+      (quest-stage save-data-quest-stage)
+      (journal save-data-journal)
+      (kills save-data-kills)
+      (potions save-data-potions)
+      (reliquary? save-data-reliquary?))
+
+    (define (make-save-data seed location x y angle hours
+                            character inventory organs weapons mark
+                            quest-stage journal kills potions reliquary?)
+      (%make-save-data save-version seed location x y angle hours
+                       character inventory organs weapons mark
+                       quest-stage journal kills potions reliquary?))
+
+    ;; Validation primitives
+
+    (define (all? pred xs)
+      (cond ((null? xs) #t)
+            ((not (pair? xs)) #f)
+            ((pred (car xs)) (all? pred (cdr xs)))
+            (else #f)))
+
+    (define (finite-real? x)
+      (and (real? x) (finite? x)))
+
+    (define (nonneg-real? x)
+      (and (finite-real? x) (>= x 0)))
+
+    (define (pos-real? x)
+      (and (finite-real? x) (> x 0)))
+
+    (define (nonneg-int? x)
+      (and (exact-integer? x) (>= x 0)))
+
+    (define (pos-int? x)
+      (and (exact-integer? x) (>= x 1)))
+
+    (define (nonempty-string? x)
+      (and (string? x) (> (string-length x) 0)))
+
+    (define (valid-location? x)
+      (or (symbol? x) (nonempty-string? x)))
+
+    (define (symbol-list? xs)
+      (and (list? xs) (all? symbol? xs)))
+
+    (define (valid-alist? xs)
+      (and (list? xs)
+           (let loop ((rest xs) (seen '()))
+             (cond ((null? rest) #t)
+                   ((not (pair? (car rest))) #f)
+                   (else
+                    (let ((k (caar rest)))
+                      (and (symbol? k)
+                           (not (memq k seen))
+                           (loop (cdr rest) (cons k seen)))))))))
+
+    (define (alist-ref alist key)
+      (let ((p (assq key alist)))
+        (and p (cdr p))))
+
+    (define (alist-has? alist key)
+      (and (assq key alist) #t))
+
+    (define (alist-keys-valid? xs required allowed)
+      (and (valid-alist? xs)
+           (all? (lambda (k) (alist-has? xs k)) required)
+           (let ((valid (append required allowed)))
+             (all? (lambda (entry) (memq (car entry) valid)) xs))))
+
+    (define (valid-bounded-int-alist? xs lo hi nonempty?)
+      (and (valid-alist? xs)
+           (or (not nonempty?) (pair? xs))
+           (all? (lambda (entry)
+                   (let ((v (cdr entry)))
+                     (and (exact-integer? v) (<= lo v hi))))
+                 xs)))
+
+    (define (valid-damage-range? r)
+      (and (pair? r)
+           (exact-integer? (car r))
+           (exact-integer? (cdr r))
+           (>= (car r) 1)
+           (<= (car r) (cdr r))))
+
+    ;; Field validators
+
+    (define custom-class-keys '(name desc majors minors favored specialization))
+
+    (define (valid-class? c)
+      (cond ((nonempty-string? c) #t)
+            ((alist-keys-valid? c custom-class-keys '())
+             (and (nonempty-string? (alist-ref c 'name))
+                  (string? (alist-ref c 'desc))
+                  (let ((majors (alist-ref c 'majors))
+                        (minors (alist-ref c 'minors))
+                        (favored (alist-ref c 'favored)))
+                    (and (symbol-list? majors) (pair? majors)
+                         (symbol-list? minors) (pair? minors)
+                         (symbol-list? favored) (= (length favored) 2)))
+                  (symbol? (alist-ref c 'specialization))))
+            (else #f)))
+
+    (define (valid-spell-effect? eff)
+      (and (list? eff)
+           (= (length eff) 4)
+           (symbol? (car eff))
+           (nonneg-int? (cadr eff))
+           (nonneg-int? (list-ref eff 2))
+           (symbol? (list-ref eff 3))))
+
+    (define (valid-spell? sp)
+      (cond ((nonempty-string? sp) #t)
+            ((alist-keys-valid? sp '(name effects) '(desc school cost value))
+             (and (nonempty-string? (alist-ref sp 'name))
+                  (let ((effects (alist-ref sp 'effects)))
+                    (and (list? effects) (pair? effects) (all? valid-spell-effect? effects)))
+                  (or (not (alist-has? sp 'desc)) (string? (alist-ref sp 'desc)))
+                  (or (not (alist-has? sp 'school)) (symbol? (alist-ref sp 'school)))
+                  (or (not (alist-has? sp 'cost)) (nonneg-int? (alist-ref sp 'cost)))
+                  (or (not (alist-has? sp 'value)) (nonneg-int? (alist-ref sp 'value)))))
+            (else #f)))
+
+    (define character-required-keys
+      '(race birthsign class level attributes skills
+             max-health health max-magicka magicka max-fatigue fatigue gold))
+
+    (define character-optional-keys
+      '(skill-xp level-progress increases spells traits factions))
+
+    (define (valid-character? ch)
+      (and (alist-keys-valid? ch character-required-keys character-optional-keys)
+           (symbol? (alist-ref ch 'race))
+           (symbol? (alist-ref ch 'birthsign))
+           (valid-class? (alist-ref ch 'class))
+           (pos-int? (alist-ref ch 'level))
+           (valid-bounded-int-alist? (alist-ref ch 'attributes) 1 100 #t)
+           (valid-bounded-int-alist? (alist-ref ch 'skills) 0 100 #t)
+           (let ((mh (alist-ref ch 'max-health))
+                 (h (alist-ref ch 'health))
+                 (mm (alist-ref ch 'max-magicka))
+                 (m (alist-ref ch 'magicka))
+                 (mf (alist-ref ch 'max-fatigue))
+                 (f (alist-ref ch 'fatigue)))
+             (and (pos-real? mh) (nonneg-real? h) (<= h mh)
+                  (nonneg-real? mm) (nonneg-real? m) (<= m mm)
+                  (nonneg-real? mf) (nonneg-real? f) (<= f mf)))
+           (nonneg-int? (alist-ref ch 'gold))
+           (or (not (alist-has? ch 'skill-xp))
+               (let ((xp (alist-ref ch 'skill-xp)))
+                 (and (valid-alist? xp) (all? (lambda (e) (nonneg-real? (cdr e))) xp))))
+           (or (not (alist-has? ch 'level-progress))
+               (nonneg-int? (alist-ref ch 'level-progress)))
+           (or (not (alist-has? ch 'increases))
+               (let ((inc (alist-ref ch 'increases)))
+                 (and (valid-alist? inc) (all? (lambda (e) (nonneg-int? (cdr e))) inc))))
+           (or (not (alist-has? ch 'traits))
+               (symbol-list? (alist-ref ch 'traits)))
+           (or (not (alist-has? ch 'factions))
+               (let ((fac (alist-ref ch 'factions)))
+                 (and (valid-alist? fac) (all? (lambda (e) (nonneg-int? (cdr e))) fac))))
+           (or (not (alist-has? ch 'spells))
+               (let ((sp (alist-ref ch 'spells)))
+                 (and (list? sp) (all? valid-spell? sp))))))
+
+    (define inventory-optional-keys
+      '(name kind count weight value slot equipped? armor-class rating charges))
+
+    (define (valid-inventory-entry? entry)
+      (cond ((and (pair? entry) (symbol? (car entry)) (pos-int? (cdr entry))) #t)
+            ((alist-keys-valid? entry '(id) inventory-optional-keys)
+             (and (symbol? (alist-ref entry 'id))
+                  (or (not (alist-has? entry 'name)) (nonempty-string? (alist-ref entry 'name)))
+                  (or (not (alist-has? entry 'kind)) (symbol? (alist-ref entry 'kind)))
+                  (or (not (alist-has? entry 'count)) (pos-int? (alist-ref entry 'count)))
+                  (or (not (alist-has? entry 'weight)) (nonneg-real? (alist-ref entry 'weight)))
+                  (or (not (alist-has? entry 'value)) (nonneg-int? (alist-ref entry 'value)))
+                  (or (not (alist-has? entry 'slot))
+                      (let ((s (alist-ref entry 'slot))) (or (not s) (symbol? s))))
+                  (or (not (alist-has? entry 'equipped?)) (boolean? (alist-ref entry 'equipped?)))
+                  (or (not (alist-has? entry 'armor-class)) (symbol? (alist-ref entry 'armor-class)))
+                  (or (not (alist-has? entry 'rating)) (nonneg-real? (alist-ref entry 'rating)))
+                  (or (not (alist-has? entry 'charges)) (nonneg-int? (alist-ref entry 'charges)))))
+            (else #f)))
+
+    (define (valid-inventory? inv)
+      (and (list? inv) (all? valid-inventory-entry? inv)))
+
+    (define (valid-organs? organs)
+      (and (valid-alist? organs)
+           (all? (lambda (entry) (pos-int? (cdr entry))) organs)))
+
+    (define weapon-required-keys
+      '(id name skill chop slash thrust reach speed weight value traits hilt edge catalyst))
+
+    (define weapon-optional-keys '(equipped?))
+
+    (define (valid-weapon? w)
+      (and (alist-keys-valid? w weapon-required-keys weapon-optional-keys)
+           (symbol? (alist-ref w 'id))
+           (nonempty-string? (alist-ref w 'name))
+           (symbol? (alist-ref w 'skill))
+           (valid-damage-range? (alist-ref w 'chop))
+           (valid-damage-range? (alist-ref w 'slash))
+           (valid-damage-range? (alist-ref w 'thrust))
+           (pos-real? (alist-ref w 'reach))
+           (pos-real? (alist-ref w 'speed))
+           (nonneg-real? (alist-ref w 'weight))
+           (nonneg-int? (alist-ref w 'value))
+           (symbol-list? (alist-ref w 'traits))
+           (symbol? (alist-ref w 'hilt))
+           (symbol? (alist-ref w 'edge))
+           (symbol? (alist-ref w 'catalyst))
+           (or (not (alist-has? w 'equipped?)) (boolean? (alist-ref w 'equipped?)))))
+
+    (define (valid-weapons? ws)
+      (and (list? ws) (all? valid-weapon? ws)))
+
+    (define (valid-mark? mark)
+      (or (not mark)
+          (and (alist-keys-valid? mark '(location x y angle) '(depth))
+               (valid-location? (alist-ref mark 'location))
+               (nonneg-real? (alist-ref mark 'x))
+               (nonneg-real? (alist-ref mark 'y))
+               (finite-real? (alist-ref mark 'angle))
+               (or (not (alist-has? mark 'depth)) (nonneg-int? (alist-ref mark 'depth))))))
+
+    (define (valid-journal? journal)
+      (and (list? journal)
+           (all? (lambda (entry)
+                   (and (pair? entry)
+                        (nonneg-real? (car entry))
+                        (nonempty-string? (cdr entry))))
+                 journal)))
+
+    (define (valid-save-data? d)
+      (and (save-data? d)
+           (exact-integer? (save-data-version d))
+           (= (save-data-version d) save-version)
+           (nonneg-int? (save-data-seed d))
+           (valid-location? (save-data-location d))
+           (nonneg-real? (save-data-x d))
+           (nonneg-real? (save-data-y d))
+           (finite-real? (save-data-angle d))
+           (nonneg-real? (save-data-hours d))
+           (valid-character? (save-data-character d))
+           (valid-inventory? (save-data-inventory d))
+           (valid-organs? (save-data-organs d))
+           (valid-weapons? (save-data-weapons d))
+           (valid-mark? (save-data-mark d))
+           (nonneg-int? (save-data-quest-stage d))
+           (valid-journal? (save-data-journal d))
+           (nonneg-int? (save-data-kills d))
+           (nonneg-int? (save-data-potions d))
+           (boolean? (save-data-reliquary? d))))
+
+    ;; S-expression conversion
+
+    (define expected-envelope-keys
+      '(version seed location x y angle hours
+                character inventory organs weapons mark
+                quest-stage journal kills potions reliquary?))
+
+    (define (save->sexp data)
+      (guard (e (#t #f))
+        (if (valid-save-data? data)
+            (list save-tag
+                  (list 'version (save-data-version data))
+                  (list 'seed (save-data-seed data))
+                  (list 'location (save-data-location data))
+                  (list 'x (save-data-x data))
+                  (list 'y (save-data-y data))
+                  (list 'angle (save-data-angle data))
+                  (list 'hours (save-data-hours data))
+                  (list 'character (save-data-character data))
+                  (list 'inventory (save-data-inventory data))
+                  (list 'organs (save-data-organs data))
+                  (list 'weapons (save-data-weapons data))
+                  (list 'mark (save-data-mark data))
+                  (list 'quest-stage (save-data-quest-stage data))
+                  (list 'journal (save-data-journal data))
+                  (list 'kills (save-data-kills data))
+                  (list 'potions (save-data-potions data))
+                  (list 'reliquary? (save-data-reliquary? data)))
+            #f)))
+
+    (define (parse-envelope-fields fields)
+      (let loop ((rest fields) (acc '()) (seen '()))
+        (cond ((null? rest) (reverse acc))
+              ((not (and (list? (car rest)) (= (length (car rest)) 2))) #f)
+              (else
+               (let ((k (caar rest)) (v (car (cdar rest))))
+                 (if (and (symbol? k)
+                          (memq k expected-envelope-keys)
+                          (not (memq k seen)))
+                     (loop (cdr rest) (cons (cons k v) acc) (cons k seen))
+                     #f))))))
+
+    (define (sexp->save sexp)
+      (guard (e (#t #f))
+        (if (and (list? sexp) (pair? sexp) (eq? (car sexp) save-tag))
+            (let ((fields (parse-envelope-fields (cdr sexp))))
+              (if (and fields
+                       (all? (lambda (k) (alist-has? fields k)) expected-envelope-keys))
+                  (let ((data (%make-save-data
+                                (alist-ref fields 'version)
+                                (alist-ref fields 'seed)
+                                (alist-ref fields 'location)
+                                (alist-ref fields 'x)
+                                (alist-ref fields 'y)
+                                (alist-ref fields 'angle)
+                                (alist-ref fields 'hours)
+                                (alist-ref fields 'character)
+                                (alist-ref fields 'inventory)
+                                (alist-ref fields 'organs)
+                                (alist-ref fields 'weapons)
+                                (alist-ref fields 'mark)
+                                (alist-ref fields 'quest-stage)
+                                (alist-ref fields 'journal)
+                                (alist-ref fields 'kills)
+                                (alist-ref fields 'potions)
+                                (alist-ref fields 'reliquary?))))
+                    (and (valid-save-data? data) data))
+                  #f))
+            #f)))
+
+    ;; File I/O
+    ;; Verified in third_party/summa/include/summa/scheme/scheme.h: summa's (scheme file)
+    ;; provides file-exists?, delete-file, and call-with-{input,output}-file, and does
+    ;; not define rename-file. We stage writes to <path>.tmp, verify by reading back,
+    ;; replace <path> only after verification passes, and clean up <path>.tmp.
+
+    (define (save-path)
+      (let ((home (get-environment-variable "HOME")))
+        (if (and (string? home) (> (string-length home) 0))
+            (if (char=? (string-ref home (- (string-length home) 1)) #\/)
+                (string-append home save-filename)
+                (string-append home "/" save-filename))
+            #f)))
+
+    (define (safe-delete-file! path)
+      (guard (e (#t #f))
+        (when (and (nonempty-string? path) (file-exists? path))
+          (delete-file path)
+          #t)))
+
+    (define (read-save-file path)
+      (guard (e (#t #f))
+        (if (and (nonempty-string? path) (file-exists? path))
+            (call-with-input-file path
+              (lambda (port)
+                (let ((datum (read port)))
+                  (if (eof-object? datum)
+                      #f
+                      (let ((extra (read port)))
+                        (if (eof-object? extra)
+                            (sexp->save datum)
+                            #f))))))
+            #f)))
+
+    (define (write-text-file! path text)
+      (call-with-output-file path
+        (lambda (port)
+          (write-string text port)
+          (flush-output-port port))))
+
+    (define (write-save-file! path data)
+      (let ((tmp-path (and (nonempty-string? path) (string-append path ".tmp"))))
+        (guard (e (#t (when tmp-path (safe-delete-file! tmp-path)) #f))
+          (let ((sexp (and tmp-path (save->sexp data))))
+            (if (not sexp)
+                #f
+                (let* ((out (open-output-string))
+                       (_ (begin (write sexp out) (newline out)))
+                       (payload (get-output-string out)))
+                  (write-text-file! tmp-path payload)
+                  (if (not (read-save-file tmp-path))
+                      (begin
+                        (safe-delete-file! tmp-path)
+                        #f)
+                      (begin
+                        (write-text-file! path payload)
+                        (safe-delete-file! tmp-path)
+                        #t))))))))))

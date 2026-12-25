@@ -2,70 +2,174 @@
 
 ## Concept
 
-A first-person, open-ended RPG set on a volcanic moor. You are an outlander with a class you chose, a journal, and nobody telling you where to go next.
+A first-person, whimsical Lovecraftian RPG set on a volcanic moor. You are an outlander beneath drifting cinders with a weird ancestry, a dubious birthsign, a living weapon stitched from things that used to blink, and nobody telling you where to go next.
 
-**Elevator pitch:** *Daggerfall's procedural depth and Morrowind's hand-built strangeness, in a cartridge small enough to read in an afternoon.*
+**Elevator pitch:** *Daggerfall's modular procedural crypts, Morrowind's deep character builds and absurd spells, and Lovecraftian organ-forging — in a cartridge small enough to read in an afternoon.*
 
-Ashmoor is a spiritual successor, not a clone. It borrows the systems that made those games feel like places rather than levels and leaves out the scale that made them hard to finish building.
+Ashmoor is strange, tactile, and slightly dry-humored rather than grimdark. It keeps the systems that made old-school first-person RPGs feel like lived-in places, swaps sterile loot tables for wet anatomy you can bolt onto a hilt, and leaves out the sprawl that made those games hard to finish building.
 
 ---
 
 ## Pillars
 
-| Pillar | From | In Ashmoor |
+| Pillar | Inspiration | In Ashmoor |
 |---|---|---|
-| **You get better at what you do** | Both | Skills rise by use. Ten major or minor skill increases earn a level, which you take by resting; attributes grow faster when the skills they govern were practiced. |
-| **The world is hand-made where it matters** | Morrowind | Towns, people, and quests are authored. Cinderfell is a single ASCII map, and Ilsa Marrow is a single dialogue table. |
-| **The world is generated where it doesn't** | Daggerfall | Barrows and dungeons are seeded. The same seed always builds the same barrow, so runs can be shared and tests can replay them. |
-| **Talk is a system, not a cutscene** | Morrowind | Conversation is a list of keyword topics. Topics unlock as you learn things, and asking about them can advance quests. |
-| **The journal is the quest log** | Morrowind | Quests advance through stages, and each stage writes a dated journal entry. There are no quest markers; the journal says where to go. |
-| **Odds, not reflexes** | Both | Every swing and spell is a roll against skill, attributes, and fatigue. Tired fighters miss more. |
-| **Atmosphere over fidelity** | Daggerfall | It is a raycaster with procedural pixel textures, distance fog, ashfall, a volcano on the horizon, and torchlight in the barrows. |
+| **You get better at what you do** | Daggerfall / Morrowind | Seventeen skills rise by use across Combat, Magic, and Stealth. Ten major or minor skill increases earn a level, taken by resting; attributes gain ×1–×5 multipliers from their governed skills. |
+| **Modular tiled crypts** | `into-the-crypt` / Daggerfall | Seeded dungeons are assembled from authored 7×7 room templates with typed N/E/S/W connector sockets (`arch`, `narrow`, `sanctum`, `none`), 90° rotations, neighbor-shape rules, BFS expansion, loop links, clean boundary sealing, and a boss sanctum at max depth — guaranteeing 100% flood-fill reachability. |
+| **Directional & charged combat** | Morrowind | Movement selects your strike (`chop`, `slash`, `thrust`); holding to charge scales damage across the weapon's directional range and raises fatigue cost. Weapon skill classes, Block, and heavy-hit Stagger reward positioning and timing while odds still run through skill and fatigue rolls. |
+| **Organ-forged living weapons** | Lovecraftian whimsy | Slain horrors yield harvestable organs that can be grafted into modular weapons — for example, a sword whose hilt is an open toothed creature mouth (`gaping-maw`) with the blade protruding wetly from its gullet — complete with living traits and modular 16×24 first-person sprites. |
+| **Deep, peculiar character builds** | Morrowind | Choose from 5 weird races, 6 trade-off birthsigns, 17 skills, and 6 preset classes — or assemble a custom class with your own majors, minors, favored attributes, and specialization. |
+| **Whimsical magic & spellmaking** | Morrowind | Cast classics reimagined for the ash moors (*Icarian Vault*, *Mark*/*Recall*, *Detect Horrors*, *Whisper-Veil*, *Maddening Murmur*, *Unlatch*, *Beckon Hand*, *Feather-Stride*), or compose multi-effect custom spells priced by magicka cost and gold value. |
+| **Hand-built town, talk & journal** | Morrowind | Cinderfell is authored on a single ASCII map with eccentric townsfolk, keyword-topic dialogue, joinable factions, and a dated journal with no quest markers. |
+| **Persistent atomic saves** | Old-school RPGs | Versioned s-expression saves (`$HOME/.ashmoor-save.scm`) preserve seed, position, character build, inventory, organs, grafted weapons, Mark tether, quest stage, and journal using staged `.tmp` write, read-back verification, and graceful `#f` fallback. |
+| **Atmosphere over fidelity** | Daggerfall | A crisp raycaster with procedural pixel textures, distance fog, falling ash, a smoking volcano on the horizon, and flickering torchlight inside the crypts. |
 
 ---
 
-## Current Slice
+## Systems
 
-The first playable slice is one town, one quest, and one barrow:
+### Modular Tiled Crypts (`(ashmoor crypt)`, `(ashmoor world)`)
 
-1. **Title** — type an optional seed.
-2. **Character creation** — choose Ashguard (blade and mail), Emberwright (fire and blade), or Moorrunner (speed and mending).
-3. **Cinderfell** — a walled village under the volcano, with timbered houses and the hearth shrine at its center.
-4. **The Ember Reliquary** — the hedge-priest Ilsa Marrow asks you to recover the shrine's ever-burning coal from Vel Aruun barrow, where her brother vanished.
-5. **Vel Aruun Barrow** — a seeded dungeon of rooms and corridors, with barrow rats, the restless dead, gold, potions, and the barrow-wight Aruun guarding the reliquary in the deepest hall.
-6. **Return** — bring the reliquary back for the reward. The quest finishes, and you can keep exploring.
+The old random box-and-corridor generator is replaced by an `into-the-crypt`-style modular room assembler:
 
-### Systems
+- **7×7 authored templates:** 10 handcrafted room templates covering entrances, corridors, pillars, chambers, junctions, shrines, and the sanctum.
+- **Typed connector sockets:** Every cardinal wall face declares a socket (`arch`, `narrow`, `sanctum`, or `none`) plus accepted neighbor room shapes.
+- **90° rotations:** Templates rotate cleanly in 90° increments, keeping socket directions and room layouts aligned.
+- **BFS expansion & loops:** Starting from the entrance room, rooms snap onto open sockets in breadth-first order. Occasional loop links connect adjacent compatible rooms so crypts twist back on themselves instead of forming sterile trees.
+- **Clean boundary sealing & sanctum:** Unconnected boundary exits are sealed with solid stone/moss walls. The deepest room from the entrance becomes the **Grand Reliquary Sanctum**, and flood-fill checks guarantee 100% reachability across every carved floor cell.
+- **Determinism:** The same seed always produces the same layout, placements, and boss room, so runs can be shared and replayed in headless tests.
 
-- **Attributes:** Strength, Intelligence, Willpower, Agility, Speed, Endurance, Personality, Luck. Starting values are 40, or 50 for the class's two favored attributes.
-- **Skills:** Blade, Armor, Athletics, Destruction, Restoration. Majors start at 30 and minors at 20. Practice needed for the next point equals the current level, ×1.5 for minors.
-  - Blade rises on a landed swing, Armor on a blow taken, Athletics with distance walked, and Destruction and Restoration on a successful cast.
-- **Leveling:** 10 skill increases make you ready to level; resting raises the level. Choose three attributes; each gains ×1–×5 depending on how many increases its governed skills earned.
-- **Derived stats:** Health starts at (Strength + Endurance) / 2 and grows by Endurance / 10 per level. Magicka equals Intelligence. Fatigue is Strength + Willpower + Agility + Endurance.
-- **Combat:** hit chance = (15 + Blade + Agility/5 + Luck/10) × (0.75 + 0.5 × fatigue fraction) − foe defense, clamped to 5–95%. Armor absorbs damage as d²/(d + rating).
-- **Magic:** *Cinder Dart* (Destruction, projectile) and *Mend Flesh* (Restoration, heal). Cast chance = (2 × skill + Willpower/5 + Luck/10 − cost) × fatigue term. A failed cast still costs magicka.
-- **Rest:** eight hours, which restores health, magicka, and fatigue. You can't rest while enemies can see you.
-- **Time:** the clock runs at 30× real time. Daylight changes the sky and wall lighting in town.
-- **Automap:** cells within three tiles of where you've walked are remembered per world (`M`).
+### Character Creation & Leveling (`(ashmoor character)`)
 
-### Controls
+- **Attributes (8):** Strength, Intelligence, Willpower, Agility, Speed, Endurance, Personality, Luck. Base values start at 40 (+10 for the class's two favored attributes), adjusted by race and birthsign modifiers.
+- **Weird Races (5):**
+  - **Ashlander** — balanced moor-folk (`ash-lungs`).
+  - **Tide-Born** — amphibious gill-folk (+10 Agility/Willpower, −10 Endurance; `water-breath`, `cold-resistance`).
+  - **Hollow-Kin** — pale flute-ribbed husks (+10 Intelligence/Personality, −10 Strength; `spell-absorption`).
+  - **Spore-Folk** — mycelial wanderers (+10 Endurance/Willpower, −10 Speed; `slow-regen`, `poison-resistance`, `fire-weakness`).
+  - **Lantern-Child** — moth-eyed barrow-dreamers (+10 Speed/Luck, −10 Personality; `dark-sight`, `jump-bonus`).
+- **Trade-Off Birthsigns (6):**
+  - **The Wanderer** — unremarkable sky, no hidden tether.
+  - **The Hungry Star** — 3× max magicka, stunted magicka (no passive regeneration).
+  - **The Leap-Frog** — +25 Acrobatics, +5 Speed, absurd jump height; fragile knees on landing.
+  - **The Sunken Bell** — +15 Endurance and heavy spell resistance; lead-footed (−10 Speed).
+  - **The Whisperer** — +15 Personality, +15 Illusion, +15 Mercantile; soft hands (−10 Blunt, −10 Armor).
+  - **The Cinder-Moth** — +10 Speed, +15 Destruction, fast attacks and fire power; −10 Endurance, −10 starting HP, and a bright aura that betrays stealth.
+- **Skills (17 across 3 specializations):**
+  - *Combat:* Blade, Armor, Athletics, Blunt, Spear, Block.
+  - *Magic:* Destruction, Restoration, Alteration, Illusion, Mysticism, Alchemy, Grafting.
+  - *Stealth:* Short-Blade, Marksman, Acrobatics, Mercantile.
+  - Majors start at 30, minors at 20, miscellaneous at 5 (adjusted by birthsign). Practice needed for the next point equals current level (×1.5 for minors).
+- **Classes (6 presets + custom builder):**
+  - **Ashguard** — road warden (Blade, Armor, Athletics / Restoration, Destruction; Strength, Endurance).
+  - **Emberwright** — cinder battlemage (Destruction, Blade, Restoration / Armor, Athletics; Intelligence, Willpower).
+  - **Moorrunner** — pilgrim scout (Athletics, Restoration, Blade / Destruction, Armor; Agility, Speed).
+  - **Graft-Surgeon** — barrow-barber and organ-smith (Grafting, Short-Blade, Alchemy / Restoration, Mysticism; Intelligence, Agility).
+  - **Choir-Breaker** — bell-hammering heretic (Blunt, Illusion, Destruction / Block, Alteration; Willpower, Personality).
+  - **Tide-Pilgrim** — salt-cloaked pike wanderer (Spear, Alteration, Acrobatics / Marksman, Mercantile; Agility, Willpower).
+  - **Custom Class:** `make-custom-class` validates distinct major/minor skills, two distinct favored attributes, and an inferred or chosen specialization.
+- **Derived stats & leveling:** Health starts at (Strength + Endurance) / 2 (plus birthsign health modifier) and grows by Endurance / 10 per level. Magicka is Intelligence × birthsign multiplier. Fatigue is Strength + Willpower + Agility + Endurance. Ten major/minor increases ready a level-up on rest, letting you raise three attributes with ×1–×5 multipliers (Luck stays ×1).
 
-| Key | Action |
+### Directional & Charged Combat (`(ashmoor combat)`)
+
+- **Movement-driven strikes (`strike-kind`):** Strafe for a **slash**, step forward or back for a **thrust**, or stand/pivot for a **chop**. Each weapon defines separate `chop`, `slash`, and `thrust` damage ranges (e.g., spears favor thrusts, maces favor chops, mandibles tear on slashes).
+- **Hold-to-charge windup:** Charging interpolates between the minimum and maximum of the chosen directional range (`weapon-damage`), scales fatigue spent (`charge-fatigue`), and combines with Strength and a small jitter roll.
+- **Skill classes & odds:** Hit chance (`weapon-hit-chance`) rolls against the equipped weapon's governing skill (`blade`, `short-blade`, `blunt`, `spear`, or `marksman`), Agility, Luck, fatigue fraction, and living weapon traits like `true-sight` (+8%). Armor absorbs damage as d² / (d + rating).
+- **Block & Stagger:** `block-chance` deflects incoming blows using Block (falling back to Armor where needed), Agility, Luck, shield bonus, and fatigue. Heavy hits dealing at least 25% of a target's max HP trigger **Stagger** (`stagger-hit?`), interrupting enemy windup telegraphs.
+
+### Lovecraftian Bestiary & Organ Harvesting (`(ashmoor creature)`)
+
+Legacy barrow foes live alongside eldritch crypt denizens, each with telegraphed windup durations, stagger timers, wake-on-sight AI, and one-time corpse harvesting (`creature-harvest!` / `creature-harvested?`):
+
+| Creature | Drops | Role |
+|---|---|---|
+| Barrow Rat / Restless Dead | `rib-knuckle` / `rib-spine` | Legacy crypt vermin and ash-barrow bones |
+| Aruun the Barrow-Wight | `rib-spine`, `hollow-bell` | Chieftain boss of Vel Aruun |
+| Gulp-Hound | `gaping-maw` | Fast lunging hound with hinged jaws |
+| Chitin-Stalker | `serrated-mandible`, `chitin-shard` | Armored insectile ambush hunter |
+| Lantern-Maw | `gaping-maw`, `ichor-sac` | Luring gullet-beast glowing in fog |
+| Mire-Shoggoth | `ichor-sac`, `coiled-tendril` | Heavy caustic horror with long reach |
+| Sunken Thrall | `rib-knuckle`, `coiled-tendril` | Drowned servant dragging salt-rotted bone |
+| Pale Choirist | `whispering-tendril`, `hollow-bell` | Humming stalker that unnerves travelers |
+| Ocular Sentinel | `vitreous-eye`, `chitin-shard` | Unblinking watcher with sweeping reach |
+| The Hollow Choir | `gaping-maw`, `vitreous-eye`, `hollow-bell` | Multi-organ sanctum apex horror |
+
+### Organ-Forged Weapons (`(ashmoor weapons)`)
+
+Weapons are assembled from a base chassis (`longsword`, `dirk`, `mace`, `staff`, `spear`, `bow`) and three modular part slots:
+
+- **Hilts:** `gaping-maw` (open toothed creature mouth whose jaws clamp the tang, with the blade emerging wetly from its gullet; `leech`), `coiled-tendril` (`siphon`), `rib-knuckle` (`bleed`), and mundane `brass-shrine`.
+- **Edges:** `serrated-mandible` (`bleed`), `rib-spine` (`bleed`), `chitin-shard` (`caustic`), and mundane `ash-iron`.
+- **Catalysts:** `vitreous-eye` (`true-sight`), `ichor-sac` (`caustic`), `whispering-tendril` (`whisper`), `hollow-bell` (`siphon`, `whisper`), and `none`.
+- **Grafting & sprites:** `graft-weapon` merges directional damage ranges, reach, speed, weight, value, and unique living traits (`leech`, `bleed`, `true-sight`, `siphon`, `caustic`, `whisper`). `weapon-sprite-rows` composes modular 16×24 ASCII pixel-art sprites matching the shared palette so a Gulp-Hilt Mandible Blade actually renders with teeth and jaws in first person.
+- **Shop & starting kit:** Begins with the plain `Ash-Iron Longsword`; eccentric stock includes the `Whaler's Bone Spear`, `Maw-Hilt Dirk`, `Iron-Claw Mace`, `Ocular Ash-Staff`, `Chitin Longblade`, `Gulp-Hilt Mandible Blade`, and `Sinew Shortbow`.
+
+### Whimsical Magic & Spellmaking (`(ashmoor magic)`)
+
+Five schools (`destruction`, `restoration`, `alteration`, `illusion`, `mysticism`), three ranges (`self`, `touch`, `target`), and 13 composable effects power 12 preset spells:
+
+- **Combat & survival:** *Cinder Dart* (fire damage), *Gulp-Bile Bolt* (lingering bile rot), *Mend Flesh* (restore health), *Feather-Stride* (feather + fortify speed).
+- **Classic whimsical Morrowind utility:** *Icarian Vault* (absurd Tarhiel-grade jump boost; landing arrangements sold separately), *Mark* & *Recall* (pin and snap back to a tether sigil across moor and crypt), *Detect Horrors* (sense beasts through stone), *Whisper-Veil* (chameleon ash-static), *Maddening Murmur* (frenzy), *Unlatch* (open locks), *Beckon Hand* (telekinesis).
+- **Spellmaking:** `craft-custom-spell` weaves 1–8 validated effects into a bespoke spell, automatically determining dominant school, widest range, balanced magicka cost, and gold value. Cast chance scales with school skill, Willpower, Luck, spell cost, and fatigue.
+
+### Cinderfell Townsfolk & Factions
+
+The walled village beneath the volcano expands beyond a single shrine-keeper into a small cast of eccentrics and three joinable factions (planned integration across #66 and #72):
+
+- **Ilsa Marrow** — hedge-priest tending the Hearth Shrine and the Ember Reliquary quest.
+- **Orlo** — the grafting smith who bolts harvested creature organs onto your hilts, tangs, and pommels (and gossips fondly about teeth).
+- **Mirella** — the odd-broker dealing in curios, potions, gear, and Mercantile bargains.
+- **Barnaby** — the stargazer cataloging birthsigns, bad omens, and custom spellcraft notes.
+- **Factions:**
+  - **Hearth-Keepers** — shrine wardens protecting the living coal and keeping the dead quiet.
+  - **Graft-Guild** — barrow-barbers and organ-forgers pushing weapon anatomy past polite limits.
+  - **Deep-Watchers** — watchers of the sunken bell, eyes, and creeping choir beneath the moor.
+
+Dialogue stays keyword-topic based with Personality/reputation-gated lines, and quest stages append dated entries to the journal without floating quest markers.
+
+### Persistent Atomic Saves (`(ashmoor save)`)
+
+Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versioned, strictly validated s-expression envelope (`save-version` = 1):
+
+```scheme
+(ashmoor-save
+  (version 1)
+  (seed <nonneg-int>)
+  (location <symbol-or-nonempty-string>)
+  (x <nonneg-real>) (y <nonneg-real>) (angle <finite-real>) (hours <nonneg-real>)
+  (character <race/birthsign/class/level/attributes/skills/vitals/gold/spells/factions>)
+  (inventory <items>)
+  (organs <organ-id . count alist>)
+  (weapons <grafted and standard weapon records>)
+  (mark <#f or (location x y angle [depth])>)
+  (quest-stage <nonneg-int>)
+  (journal <(hours . text) entries>)
+  (kills <nonneg-int>) (potions <nonneg-int>) (reliquary? <boolean>))
+```
+
+- **Safe write staging:** `summa`'s R7RS `(scheme file)` provides `file-exists?`, `delete-file`, and `call-with-{input,output}-file` (without `rename-file`). `write-save-file!` validates and serializes the payload in memory, writes it to `<path>.tmp`, reads `<path>.tmp` back to verify integrity, replaces `<path>` only after verification succeeds, and cleans up `<path>.tmp`.
+- **Fail-safe reads:** `read-save-file` and `sexp->save` catch errors and reject missing, empty, truncated, trailing-garbage, wrong-version, duplicate/missing/unknown-key, or out-of-range files by returning `#f` without crashing.
+
+---
+
+## Controls
+
+| Key / Input | Action |
 |---|---|
-| `W` `S` / `↑` `↓` | Walk forward and back |
-| `A` `D` | Strafe |
-| Mouse | Look, once captured: horizontal turns, vertical shifts the horizon |
-| `←` `→` | Turn |
-| Left click | Capture the mouse; strike once it is captured |
-| `Space` | Strike |
-| `F` / `H` | Cast Cinder Dart / Mend Flesh |
-| `E` | Talk, take, open |
+| `W` `S` / `↑` `↓` | Walk forward / back (also picks **thrust**) |
+| `A` `D` | Strafe (also picks **slash**) |
+| Mouse / `←` `→` | Look (once mouse is captured) / turn |
+| Left click / `Space` | Capture mouse; tap or hold-to-charge directional strike (`chop` / `slash` / `thrust`) |
+| Right click / `B` *(planned)* | Raise shield / Block |
+| `F` / `H` *(+ quick-slots)* | Cast spells (*Cinder Dart* / *Mend Flesh* and expanded spellbook) |
+| `E` | Talk, take, open, or harvest fallen creatures |
 | `Q` | Drink a potion of mending |
-| `R` | Rest |
+| `R` | Rest (8 hours; restores stats and triggers level-up if ready) |
 | `J` / `C` / `M` | Journal / character sheet / automap |
-| `Esc` | Release the mouse; when it is free, pause (and quit to the title from there) |
+| `F5` / `F9` *(planned)* | Quick-save / quick-load via `(ashmoor save)` |
+| `Esc` | Release mouse; when free, open pause menu |
 
-Opening a menu or a conversation also releases the mouse. Click again to look around afterward.
+Opening a menu or conversation releases the mouse automatically. Click inside the view to recapture look.
 
 ---
 
@@ -73,34 +177,47 @@ Opening a menu or a conversation also releases the mouse. Click again to look ar
 
 | Library | Responsibility |
 |---|---|
-| `(ashmoor rng)` | The seeded generator all gameplay randomness flows through |
-| `(ashmoor world)` | Tile maps, the Cinderfell map, the dungeon generator, flood fill, automap memory |
+| `(ashmoor rng)` | Seeded PRNG driving deterministic gameplay and dungeon generation |
+| `(ashmoor crypt)` | Modular 7×7 room templates, typed N/E/S/W sockets, 90° rotations, BFS assembly, loops, sealing, and sanctum placement |
+| `(ashmoor world)` | Tile maps, Cinderfell ASCII layout, `generate-dungeon` wrapper over `(ashmoor crypt)`, flood fill, and automap memory |
 | `(ashmoor raycast)` | DDA ray casting (perpendicular distances, faces, texture coordinates) and line of sight |
-| `(ashmoor character)` | Attributes, skills, classes, use-based progress, and leveling |
-| `(ashmoor combat)` | Hit, damage, armor, and spell formulas |
-| `(ashmoor creature)` | Creature stats, wake-on-sight AI, and wall-sliding movement |
-| `(ashmoor dialogue)` | Topics, quest stages, journal text, and word wrap |
-| `(ashmoor game)` | The session state machine that ties it all together |
+| `(ashmoor character)` | 5 races, 6 birthsigns, 17 skills, 6 preset classes, custom class builder, use-based progress, and leveling |
+| `(ashmoor magic)` | 13 spell effects, 12 whimsical Morrowind-style spells, cast odds, and custom spellmaking |
+| `(ashmoor weapons)` | Organ parts, living traits, directional weapon profiles, `graft-weapon`, catalog, and modular 16×24 ASCII weapon sprites |
+| `(ashmoor combat)` | Directional `chop`/`slash`/`thrust`, charge scaling, hit/damage/armor rolls, Block, and Stagger |
+| `(ashmoor creature)` | Legacy + Lovecraftian bestiary, windup telegraphs, stagger timers, organ harvest tables, and wall-sliding AI |
+| `(ashmoor dialogue)` | Keyword topics, quest stages, journal entries, and word wrapping |
+| `(ashmoor save)` | Versioned s-expression save schema, strict validation, and staged `$HOME/.ashmoor-save.scm` I/O |
+| `(ashmoor game)` | Session state machine tying all headless rules together |
 
-`main.scm` only reads input and draws: textured wall slices with distance fog, depth-tested billboard sprites painted from ASCII pixel art, the HUD, and the menus. Everything under `lib/` runs headless and is covered by tests.
+`main.scm` handles input and rendering only: textured wall slices, distance fog, depth-tested billboard sprites, first-person weapon rendering, HUD, and menus. Everything under `lib/ashmoor/` runs headless and is covered by tests under `ashmoor/tests/`.
 
 ---
 
 ## Roadmap
 
-Ordered by how much each item adds to the feeling of a living world:
+Aligned with Epic #56:
 
-1. **Saves.** Write the seed, character, quest stages, and journal to `$HOME`, as `rogue-type` does for scores.
-2. **More of Cinderfell.** A merchant (Personality and a Mercantile skill matter), an innkeeper with rumors, and a second quest that sends you somewhere other than down.
-3. **Factions and reputation.** The shrine-keepers, the road wardens, and the ash-cult, with ranks, quest lines, and Personality-gated dialogue.
-4. **The wilderness.** Seeded moorland chunks between hand-built sites, with Daggerfall-style travel time and random encounters.
-5. **Equipment and loot.** Weapons with skill types, armor classes, and enchanted items found in seeded dungeons.
-6. **Spellmaking.** Compose effects, magnitude, and area into your own spells at the shrine, priced by magicka cost.
-7. **More dungeon grammar.** Multiple levels, locked doors and keys, traps, and themed barrows (flooded, collapsed, cult-held).
-8. **Sound.** Footsteps, steel, the wind on the moor, and a low drone in the barrows, all via `km/play-tone`.
+1. **Core libraries (complete / in flight):**
+   - Modular 7×7 tiled crypt generator in `(ashmoor crypt)` (#57)
+   - Directional & charged combat, Block, and Stagger in `(ashmoor combat)` (#58)
+   - Lovecraftian bestiary, windups, stagger, and corpse harvesting in `(ashmoor creature)` (#59)
+   - Organ-forged weapons and modular first-person sprites in `(ashmoor weapons)` (#60)
+   - Deep character builds (races, birthsigns, 17 skills, custom classes) in `(ashmoor character)` (#62)
+   - Whimsical Morrowind spellbook and spellmaking in `(ashmoor magic)` (#64)
+   - Persistent atomic save schema & I/O library in `(ashmoor save)` (#74)
+   - Overhauled design documentation (#77)
+2. **Gameplay & HUD integration (#66):** Wire modular crypts, directional charged strikes, corpse harvesting, organ-forged weapon rendering, eccentric townsfolk (Orlo, Mirella, Barnaby), spellbook casting, and save/load hooks into `(ashmoor game)` and `main.scm`.
+3. **Inventory, equipment & alchemy (#68):** Full inventory/equipment slots, armor classes (light/medium/heavy/chitin), and organ-brewing alchemy with weird side effects.
+4. **Deeper crypt interaction (#70):** Locked doors/keys (paired with *Unlatch*), loot chests, eldritch pressure/eye traps, secret illusion walls, and multi-level descending crypt tiers.
+5. **Factions & branching quests (#72):** Joinable Hearth-Keepers, Graft-Guild, and Deep-Watchers with ranks, reputation-gated topics, and branching quests across Cinderfell and the crypts.
+6. **Procedural audio & crypt atmosphere (#75):** Wet swings, maw chomps, eldritch hums, footsteps, and spell chimes via `km/play-tone`, plus deeper fog and torch flicker tuning.
+7. **Responsive fullscreen layout (#76):** Replace fixed 960×540 coordinates in `main.scm` with responsive scaling matching the window size.
+
+---
 
 ## Non-Goals
 
-- Full 3D. The raycaster's limits (flat floors, one wall height per world) are part of the look.
-- Real-time action combat. Rolls stay; timing only decides whether you're in reach.
-- An enormous map. Every hand-built place should be worth visiting.
+- Full 3D geometry. The raycaster's flat floors and crisp pixel textures are part of the identity.
+- Pure twitch action. Positioning, direction, and windup charge matter, while hits, blocks, and casts stay rooted in RPG rolls and fatigue.
+- An empty, continent-sized map. Every hand-built corner of Cinderfell and every 7×7 crypt tile should earn its space.
