@@ -1,5 +1,6 @@
 (import (scheme base) (scheme cxr) (scheme inexact) (check)
-        (ashmoor world) (ashmoor character) (ashmoor creature) (ashmoor game))
+        (ashmoor world) (ashmoor character) (ashmoor combat) (ashmoor creature)
+        (ashmoor weapons) (ashmoor magic) (ashmoor game))
 
 (define pi (* 4 (atan 1)))
 (define north (* -0.5 pi))
@@ -132,5 +133,201 @@
 (check-equal "back to the title" 'title (game-state g))
 
 (check-equal "clock text" "Day 2, 05:07" (hours->clock 29.12))
+
+;; ---- Wave 1 integration tests ----
+
+;; 3-arg start-run! stays compatible and defaults to Ashlander / The Wanderer.
+(let ((g3 (make-game)))
+  (start-run! g3 42 (car classes))
+  (check-equal "3-arg default race" 'ashlander (race-id (character-race (game-character g3))))
+  (check-equal "3-arg default birthsign" 'the-wanderer (birthsign-id (character-birthsign (game-character g3))))
+  (check-equal "starts with ash-iron longsword" 'ash-iron-longsword (weapon-id (game-weapon g3))))
+
+;; Expanded chargen cycles Class, Race, and Birthsign columns.
+(let ((gc (make-game)))
+  (press! gc #\9 #\9 'return)
+  (check-equal "chargen starts in class column" 0 (game-chargen-column gc))
+  (press! gc 'down 'right 'down 'right 'down 'return)
+  (check-equal "selected Emberwright" "Emberwright" (class-name (character-class (game-character gc))))
+  (check-equal "selected Tide-Born" 'tide-born (race-id (character-race (game-character gc))))
+  (check-equal "selected The Hungry Star" 'the-hungry-star (birthsign-id (character-birthsign (game-character gc))))
+  (check-true "Hungry Star gives stunted-magicka" (character-has-trait? (game-character gc) 'stunted-magicka))
+  (check-equal "Hungry Star triples magicka"
+               (* 3 (character-attribute (game-character gc) 'intelligence))
+               (max-magicka (game-character gc))))
+
+;; Eccentric Cinderfell townsfolk sit on walkable tiles and respond to E.
+(let ((gt (make-game)))
+  (start-run! gt 42 (car classes))
+  (let ((town (game-town gt)))
+    (for-each (lambda (it)
+                (when (memq (item-kind it) '(npc npc-orlo npc-mirella npc-barnaby))
+                  (check-false "town npc on walkable cell" (solid? town (item-x it) (item-y it)))))
+              (game-items gt)))
+  ;; Orlo the Bone-Graft opens the graft/shop screen.
+  (game-teleport! gt 9.5 11.8 north)
+  (check-equal "prompt for Orlo" "E: Talk to Orlo the Bone-Graft" (game-prompt gt))
+  (press! gt 'e)
+  (check-equal "talking to Orlo" 'orlo (game-dialogue-npc gt))
+  (press! gt 'return)
+  (check-equal "opened graft screen" 'graft (game-state gt))
+  (press! gt 'escape)
+  (check-equal "closed graft screen" 'explore (game-state gt))
+  ;; Mirella the Odd-Broker sells a mending potion for 25 marks.
+  (character-gold-set! (game-character gt) 40)
+  (let ((p0 (game-potions gt)))
+    (game-teleport! gt 16.5 9.8 north)
+    (check-equal "prompt for Mirella" "E: Talk to Mirella the Odd-Broker" (game-prompt gt))
+    (press! gt 'e 'return)
+    (check-equal "bought potion" (+ p0 1) (game-potions gt))
+    (check-equal "paid Mirella" 15 (character-gold (game-character gt)))
+    (press! gt 'escape))
+  ;; Brother Barnaby shares cosmic lore.
+  (game-teleport! gt 14.5 7.8 north)
+  (check-equal "prompt for Barnaby" "E: Talk to Brother Barnaby" (game-prompt gt))
+  (press! gt 'e)
+  (check-equal "talking to Barnaby" 'barnaby (game-dialogue-npc gt))
+  (press! gt 'return 'escape)
+  (check-equal "done with Barnaby" 'explore (game-state gt))
+
+  ;; Directional strike kinds, hold-to-charge, and blocking.
+  (game-update! gt 1/60 0 0 0)
+  (game-swing! gt 0.2)
+  (check-equal "standing swing is chop" 'chop (game-strike-kind gt))
+  (game-update! gt 1.0 1 0 0)
+  (game-swing! gt 0.2)
+  (check-equal "forward swing is thrust" 'thrust (game-strike-kind gt))
+  (game-update! gt 1.0 0 1 0)
+  (game-swing! gt 0.2)
+  (check-equal "strafing swing is slash" 'slash (game-strike-kind gt))
+  (game-update! gt 1.0 0 0 0)
+  (game-begin-charge! gt)
+  (check-true "charging active" (game-charging? gt))
+  (game-update! gt 0.4 0 0 0)
+  (check-true "charge ramps up" (> (game-charge gt) 0.4))
+  (game-release-charge! gt)
+  (check-false "charge released" (game-charging? gt))
+  (press! gt 'b)
+  (check-true "block toggled on" (game-blocking? gt))
+  (press! gt 'b)
+  (check-false "block toggled off" (game-blocking? gt))
+
+  ;; Enter dungeon, check Lovecraftian spawns, and harvest organs from a slain Gulp-Hound.
+  (game-teleport! gt 11.5 14.5 south)
+  (press! gt 'e)
+  (let ((gh (let loop ((cs (game-creatures gt)))
+              (cond ((null? cs) #f)
+                    ((eq? (creature-kind (car cs)) 'gulp-hound) (car cs))
+                    (else (loop (cdr cs)))))))
+    (check-true "gulp-hound spawned in crypt" (and gh #t))
+    (creature-hurt! gh 1000)
+    (game-teleport! gt (- (creature-x gh) 0.7) (creature-y gh) 0)
+    (check-equal "harvest prompt on slain gulp-hound" "E: Harvest Gulp-Hound" (game-prompt gt))
+    (press! gt 'e)
+    (check-true "gulp-hound harvested" (creature-harvested? gh))
+    (check-true "gaping-maw added to organ pouch" (and (memq 'gaping-maw (game-organs gt)) #t)))
+
+  ;; Graft a gaping-maw hilt weapon at Orlo and verify its sprite & trait.
+  (let ((maw-weapon (game-graft! gt 'longsword 'gaping-maw 'ash-iron 'none)))
+    (check-true "graft succeeded" (weapon? maw-weapon))
+    (check-equal "equipped grafted weapon" (weapon-id maw-weapon) (weapon-id (game-weapon gt)))
+    (check-equal "hilt is gaping-maw" 'gaping-maw (weapon-hilt-part (game-weapon gt)))
+    (check-true "has leech trait" (weapon-has-trait? (game-weapon gt) 'leech))
+    (check-false "gaping-maw consumed" (and (memq 'gaping-maw (game-organs gt)) #t))
+    (let ((rows (weapon-sprite-rows (game-weapon gt))))
+      (check-equal "weapon sprite has 24 rows" 24 (length rows))
+      (check-equal "weapon sprite row width 16" 16 (string-length (car rows)))))
+
+  ;; Also exercise grafting through the UI keys and buying from Orlo's shop.
+  (game-add-organ! gt 'serrated-mandible)
+  (game-teleport! gt 11.5 14.5 south)
+  (let ((d (game-dungeon gt)))
+    (game-teleport! gt (world-spawn-x d) (world-spawn-y d) (+ pi (world-spawn-angle d)))
+    (press! gt 'e))
+  (game-teleport! gt 9.5 11.8 north)
+  (press! gt 'e 'return) ; open Orlo's graft bench
+  (check-equal "on graft tab" 'graft (game-graft-tab gt))
+  (press! gt 'down 'down 'return) ; select edge row (index 0 is serrated-mandible) and graft
+  (check-equal "UI graft equipped serrated-mandible" 'serrated-mandible (weapon-edge-part (game-weapon gt)))
+  (character-gold-set! (game-character gt) 500)
+  (press! gt 'tab 'down 'return) ; switch to shop tab and buy weapon #1 (Whaler's Bone Spear)
+  (check-equal "on shop tab" 'shop (game-graft-tab gt))
+  (check-equal "bought Whaler's Bone Spear" 'whalers-bone-spear (weapon-id (game-weapon gt)))
+  (check-true "marks deducted on weapon purchase" (< (character-gold (game-character gt)) 500))
+  (press! gt 'escape))
+
+;; Whimsical spells: Mark/Recall, Icarian Vault, Detect Horrors, Whisper-Veil,
+;; Maddening Murmur, and Gulp-Bile Bolt.
+(let ((gm (make-game)))
+  (start-run! gm 42 (list-ref classes 1) default-race (find-birthsign 'the-hungry-star))
+  (let ((c (game-character gm)))
+    (do ((i 0 (+ i 1))) ((= i 60))
+      (exercise! c 'mysticism 1000)
+      (exercise! c 'alteration 1000)
+      (exercise! c 'illusion 1000)
+      (exercise! c 'destruction 1000))
+    (restore-all! c)
+    ;; Mark in town, go to dungeon, Recall back to town.
+    (game-teleport! gm 11.5 12.5 north)
+    (press! gm #\5)
+    (check-equal "selected Mark" "Mark" (magic-spell-name (game-active-spell gm)))
+    (check-true "cast Mark" (game-cast-spell! gm (game-active-spell gm)))
+    (check-true "mark saved" (and (game-mark gm) #t))
+    (game-teleport! gm 11.5 14.5 south)
+    (press! gm 'e)
+    (check-true "entered dungeon before recall" (eq? (game-world gm) (game-dungeon gm)))
+    (game-update! gm 1.0 0 0 0)
+    (press! gm #\6)
+    (check-equal "selected Recall" "Recall" (magic-spell-name (game-active-spell gm)))
+    (check-true "cast Recall" (game-cast-spell! gm (game-active-spell gm)))
+    (check-true "recalled to town" (eq? (game-world gm) (game-town gm)))
+    (check-near "recalled x" 11.5 (game-px gm))
+    (check-near "recalled y" 12.5 (game-py gm))
+
+    ;; Icarian Vault lifts player and boosts walk speed.
+    (game-update! gm 1.0 0 0 0)
+    (let ((y0 (game-py gm)))
+      (check-true "cast Icarian Vault" (game-cast-spell! gm "Icarian Vault"))
+      (check-true "vault buff active" (> (game-vault-time gm) 0.0))
+      (do ((i 0 (+ i 1))) ((= i 15)) (game-update! gm 1/60 1 0 0))
+      (check-true "vault lifted player" (> (game-vault-z gm) 0.0))
+      (check-true "vault sped movement" (< (game-py gm) (- y0 0.8))))
+
+    ;; Detect Horrors sets detect timer.
+    (game-update! gm 1.0 0 0 0)
+    (check-true "cast Detect Horrors" (game-cast-spell! gm "Detect Horrors"))
+    (check-true "detect buff active" (> (game-detect-time gm) 0.0))
+
+    ;; Enter dungeon for Whisper-Veil, Maddening Murmur, and Gulp-Bile Bolt.
+    (game-teleport! gm 11.5 14.5 south)
+    (press! gm 'e)
+    (game-update! gm 1.0 0 0 0)
+    (check-true "cast Whisper-Veil" (game-cast-spell! gm "Whisper-Veil"))
+    (check-true "veil buff active" (> (game-veil-time gm) 0.0))
+    ;; Test stealth against the nearest unaggroed creature by placing player ~5 tiles away if possible.
+    (let ((target (let loop ((cs (game-creatures gm)))
+                    (cond ((null? cs) #f)
+                          ((and (creature-alive? (car cs)) (not (creature-aggro? (car cs)))) (car cs))
+                          (else (loop (cdr cs)))))))
+      (when target
+        (let ((wx (- (creature-x target) 4.0)) (wy (creature-y target)))
+          (when (not (solid? (game-world gm) wx wy))
+            (game-teleport! gm wx wy 0)
+            (game-update! gm 1/60 0 0 0)
+            (check-false "Whisper-Veil suppresses distant aggro" (creature-aggro? target))))
+        ;; Maddening Murmur staggers nearby target.
+        (game-update! gm 1.0 0 0 0)
+        (game-teleport! gm (- (creature-x target) 1.0) (creature-y target) 0)
+        (check-true "cast Maddening Murmur" (game-cast-spell! gm "Maddening Murmur"))
+        (check-true "target staggered by murmur" (creature-staggered? target))))
+
+    ;; Gulp-Bile Bolt spawns a bile projectile.
+    (game-update! gm 1.0 0 0 0)
+    (check-true "cast Gulp-Bile Bolt" (game-cast-spell! gm "Gulp-Bile Bolt"))
+    (check-true "bile projectile spawned"
+                (let loop ((ps (game-projectiles gm)))
+                  (and (pair? ps)
+                       (or (eq? (projectile-kind (car ps)) 'bile)
+                           (loop (cdr ps))))))))
 
 (check-done)
