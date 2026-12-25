@@ -1,7 +1,7 @@
-;; Attack rules that don't depend on size: distances are in body heights.
+;; Attack rules shared by every kaiju: distances are in body heights.
 (define-library (kaiju attack)
   (export full-gauge gauge-level gauge-burning? gauge-step
-          flame-length in-flames? jump-bodies aim-angle)
+          claw-ahead claw-reach tail-reach flame-length in-flames? jump-bodies aim-angle)
   (import (scheme base) (scheme inexact) (kaiju sphere))
   (begin
     ;; The fire gauge is #(level burning? released? rest). It refills only after letting go.
@@ -20,6 +20,10 @@
               (vector left (> left 0.0) #f rest-seconds))
             (vector (if (or want? (> rest 0.0)) level (min 1.0 (+ level (/ dt refill-seconds))))
                     #f released? (if want? rest (max 0.0 (- rest dt)))))))
+
+    (define claw-ahead 0.7) ; claws hit around a spot this far in front
+    (define claw-reach 0.42)
+    (define tail-reach 0.8) ; the tail hits all around
 
     ;; Is a thing of `radius` at `side`, `front` from the kaiju's center in the flames?
     (define flame-length 2.4)

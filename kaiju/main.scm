@@ -1,6 +1,6 @@
 ;; Kaiju prototype: walk around a small round planet, seen from above, and grow.
 ;; Rules and numbers come from the design tickets (exokomodo/arcade#4). Lengths are in meters.
-(import (scheme base) (scheme inexact) (scheme sort) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju army))
+(import (scheme base) (scheme inexact) (scheme sort) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju army) (kaiju rival))
 
 ;; -- Tuning ----------------------------------------------------------------------------------
 (define camera-bodies 6.0)     ; camera distance in body heights
@@ -11,11 +11,9 @@
 (define giant-nutrition 1.9)   ; how much faster past 80 m, where food gets relatively small
 (define calm-seconds 6.0)      ; time without trouble before alert falls and health returns
 (define regrow-seconds 60.0)
-;; Reach of each attack, in body heights.
-(define claw-ahead 0.7)        ; claws hit around a spot this far in front
-(define claw-reach 0.42)
-(define tail-reach 0.8)        ; the tail hits all around
-(define slam-reach 0.9)        ; so does a slam, and a high one reaches further
+(define slam-reach 0.9)        ; in body heights, all around; a high slam reaches further
+(define rival-stage 25.0)      ; height at which rivals start to appear
+(define rival-gap 120.0)       ; seconds from the end of one rival to the next
 (define step-up 0.2)           ; highest ledge the kaiju steps onto, in body heights
 (define min-height 8.0)
 (define max-height 2500.0)
@@ -56,6 +54,10 @@
 (define shells '())            ; #(position velocity born kind), in meters
 (define next-unit 0.0)
 (define down-until #f)         ; set while knocked out
+(define rival #f)
+(define rival-feet 0.0)        ; distance of its feet from the planet's center
+(define rival-fell 0.0)        ; when it was beaten
+(define next-rival 0.0)
 (define bite-until 0.0)        ; the head dips after eating
 (define shake 0.0)
 (define now 0.0)
@@ -117,9 +119,9 @@
       (else (* 0.5 (thing-width t) (cell-size (node-level node)))))))
 
 (define (distance-to node) (distance-from (frame-up frame) node))
-(define (distance-from spot node)
-  (let ((d (add (node-center node) (scale spot -1.0))))
-    (* planet-radius (sqrt (dot d d)))))
+(define (distance-from spot node) (meters-from spot (node-center node)))
+(define (meters-from a b)
+  (let ((d (add a (scale b -1.0)))) (* planet-radius (sqrt (dot d d)))))
 (define (touching? node spot reach) (< (distance-from spot node) (+ reach (collision-radius node))))
 ;; The spot `meters` in front of the kaiju.
 (define (ahead meters) (frame-up (frame-walk frame (sin facing) (cos facing) (/ meters feet))))
@@ -130,12 +132,17 @@
 ;; landing up against a building never traps the kaiju.
 (define (blocked? from)
   (let loop ((ns things))
-    (and (pair? ns)
-         (or (and (not (food? (node-thing (car ns))))
-                  (> (roof-radius (car ns)) (+ feet (* step-up height)))
-                  (< (distance-to (car ns)) (+ (collision-radius (car ns)) (* 0.25 height)))
-                  (> (dot (node-center (car ns)) (frame-up frame)) (dot (node-center (car ns)) from)))
-             (loop (cdr ns))))))
+    (if (null? ns)
+        (rival-blocks? from)
+        (or (and (not (food? (node-thing (car ns))))
+                 (> (roof-radius (car ns)) (+ feet (* step-up height)))
+                 (< (distance-to (car ns)) (+ (collision-radius (car ns)) (* 0.25 height)))
+                 (> (dot (node-center (car ns)) (frame-up frame)) (dot (node-center (car ns)) from)))
+            (loop (cdr ns))))))
+(define (rival-blocks? from)
+  (and (rival-standing?) (< (altitude) (* 0.8 (rival-height rival)))
+       (< (meters-from (frame-up frame) (rival-up rival)) (* 0.28 (+ height (rival-height rival))))
+       (> (dot (rival-up rival) (frame-up frame)) (dot (rival-up rival) from))))
 
 (define (volume node)
   (let* ((t (node-thing node)) (h (thing-full-height t)) (w (thing-width t)))
@@ -206,6 +213,11 @@
             (else (loop (cdr ns) out)))))
   (eat-within! spot reach)
   (when (crush-units! spot reach 1.25) (set! hit? #t))
+  (when (and (rival-standing?) (< (altitude) (rival-height rival))
+             (< (meters-from spot (rival-up rival)) (+ reach (* body-radius (rival-height rival)))))
+    (wound-rival! power)
+    (puff! (scale (rival-up rival) (+ rival-feet (* 0.5 (rival-height rival)))) (* 0.2 height))
+    (set! hit? #t))
   (for-each (lambda (n) (unless (under? n) (knock! n))) targets)
   (unless (or hit? (< (length things) count))
     (for-each (lambda (n) (when (touching? n (frame-up frame) (* 0.15 height)) (knock! n))) targets))
@@ -288,24 +300,32 @@
 (define (rightward) (add (scale (frame-right frame) (cos facing)) (scale (frame-ahead frame) (- (sin facing)))))
 
 (define flame-seconds 0.7)
-(define (breathe! dt)
-  (define f (forward))
-  (define r (rightward))
+;; Adds a moment's worth of flames from a kaiju of height `h` that faces `f`.
+(define (emit-flames! up feet h f r)
   (define (jitter) (km/rand-range -1.0 1.0))
   (when (>= now next-fire-sound)
     (set! next-fire-sound (+ now 0.16))
     (play! fire-sound 0.4))
-  ;; Each flame is #(start velocity born), in meters.
-  (let ((mouth (add (scale (frame-up frame) (+ feet (* 0.76 height))) (scale f (* 0.66 height))))
-        (speed (/ (* (- flame-length 0.5) height) flame-seconds)))
+  ;; Each flame is #(start velocity born kaiju-height), in meters.
+  (let ((mouth (add (scale up (+ feet (* 0.76 h))) (scale f (* 0.66 h))))
+        (speed (/ (* (- flame-length 0.5) h) flame-seconds)))
     (do ((i 0 (+ i 1))) ((= i 3))
       (set! flames
             (cons (vector mouth
                           (add (scale f (* speed (+ 0.95 (* 0.12 (jitter)))))
                                (add (scale r (* 0.22 speed (jitter)))
-                                    (scale (frame-up frame) (* speed (+ -0.3 (* 0.08 (jitter)))))))
-                          (- now (* i 0.005)))
-                  flames))))
+                                    (scale up (* speed (+ -0.3 (* 0.08 (jitter)))))))
+                          (- now (* i 0.005)) h)
+                  flames)))))
+
+(define (breathe! dt)
+  (define f (forward))
+  (define r (rightward))
+  (emit-flames! (frame-up frame) feet height f r)
+  (when (and (rival-standing?) (< (altitude) (rival-height rival)))
+    (let ((d (add (rival-up rival) (scale (frame-up frame) -1.0))) (k (/ planet-radius height)))
+      (when (in-flames? (* k (dot d r)) (* k (dot d f)) (/ (* body-radius (rival-height rival)) height))
+        (wound-rival! (* 0.8 dt)))))
   (for-each
    (lambda (node)
      (let* ((t (node-thing node)) (k (/ planet-radius height))
@@ -393,6 +413,84 @@
       (play! land-sound 0.8 0.7)
       (say! "You collapse, burrow away, and lose some growth." 4.5))))
 
+;; -- The rival --------------------------------------------------------------------------------
+
+(define (rival-standing?) (and rival (not (eq? (rival-mood rival) 'dead))))
+
+(define (wound-rival! power)
+  (when (rival-hurt! rival (blow power height (rival-height rival)) now)
+    (set! rival-fell now)
+    (set! shake 0.6)
+    (puff! (scale (rival-up rival) rival-feet) (* 0.8 (rival-height rival)))
+    (play! land-sound 0.9 0.6)
+    (say! "Your rival falls! Walk over it to devour it." 5.0)))
+
+(define (update-rival! dt)
+  (when (and (not rival) (>= height rival-stage) (> now next-rival))
+    (let ((a (km/rand-range 0.0 (* 2.0 pi))))
+      (set! rival (make-rival (frame-walk frame (sin a) (cos a) (min 2.2 (/ (+ 500.0 (* 14.0 height)) planet-radius)))
+                              (* height (km/rand-range 0.8 1.25))))
+      (say! "Another kaiju is on your planet. Follow the purple arrow." 5.0)))
+  (when rival
+    (let* ((before (rival-mood rival)) (h (rival-height rival))
+           (strike (rival-step! rival (and (not down-until) (not escaping?) (frame-up frame)) height (km/rand) dt))
+           (gap (meters-from (frame-up frame) (rival-up rival))))
+      (set! rival-feet (terrain-radius world (rival-up rival)))
+      (when (and (eq? before 'roam) (eq? (rival-mood rival) 'fight)) (say! "Your rival attacks! Jump over its claws and tail." 4.0))
+      (when strike (rival-strike! strike dt))
+      ;; It walks through whatever is in the way, however tall.
+      (when (< gap (* 16.0 height))
+        (topple-if! (lambda (n) (touching? n (rival-up rival) (* 0.25 h))) (* 5.0 dt)))
+      (cond ((and (eq? (rival-mood rival) 'dead) (> (- now rival-fell) 1.2))
+             (cond ((and (not airborne?) (not down-until) (< gap (* 0.35 (+ height h)))) (devour-rival!))
+                   ((> (- now rival-fell) 90.0) (lose-rival! rival-gap))))
+            ;; One the player has far outgrown, or shrunk away from, makes room for a better match.
+            ((or (> h (* 4.0 height)) (and (< h (* 0.3 height)) (> gap (* 9.0 height)))) (lose-rival! 5.0))))))
+
+(define (lose-rival! seconds)
+  (set! rival #f)
+  (set! next-rival (+ now seconds)))
+
+(define (devour-rival!)
+  (set! height (min max-height (* height (reward (rival-height rival) height))))
+  (set! health 100.0)
+  (set! bite-until (+ now 0.2))
+  (puff! (scale (rival-up rival) rival-feet) (* 0.7 (rival-height rival)))
+  (play! eat-sound 0.8 0.7)
+  (say! "You devour your rival and grow!" 4.0)
+  (lose-rival! rival-gap))
+
+(define (rival-strike! kind dt)
+  (let ((h (rival-height rival)) (fr (rival-frame rival)))
+    (call-with-values (lambda () (bearing fr (frame-up frame)))
+      (lambda (side front)
+        ;; Roofs are no refuge, only being in the air.
+        (when (strike-hits? kind (/ side h) (/ front h) (if airborne? (/ (altitude) h) 0.0) (/ (* body-radius height) h))
+          (hurt! (* (strike-damage kind h height) (if (eq? kind 'fire) dt 1.0))))))
+    (if (eq? kind 'fire)
+        (let ((up (rival-up rival)) (f (frame-ahead fr)) (r (frame-right fr)) (k (/ planet-radius h)))
+          (emit-flames! up rival-feet h f r)
+          (topple-if! (lambda (n)
+                        (let ((d (add (node-center n) (scale up -1.0))))
+                          (in-flames? (* k (dot d r)) (* k (dot d f)) (/ (collision-radius n) h))))
+                      (* 2.5 dt)))
+        (let ((spot (if (eq? kind 'tail) (rival-up rival) (frame-up (frame-walk fr 0.0 1.0 (/ (* claw-ahead h) planet-radius))))))
+          (play! swing-sound 0.4 0.7)
+          (topple-if! (lambda (n) (touching? n spot (* (if (eq? kind 'tail) tail-reach claw-reach) h))) 0.5)))))
+
+;; Bring down everything `doomed?` by `share` of its size, and clear what's left.
+(define (topple-if! doomed? share)
+  (for-each
+   (lambda (n)
+     (when (doomed? n)
+       (let* ((t (node-thing n)) (full (thing-full-height t)))
+         (thing-height-set! t (- (thing-height t) (* share (max full (rival-height rival)))))
+         (when (< (thing-height t) (* 0.15 full))
+           (thing-eat! t now)
+           (puff! (thing-point n 0.0) (collision-radius n))))))
+   things)
+  (set! things (remove-eaten things)))
+
 (define (wake-up!)
   (set! down-until #f)
   (set! frame (world-start world))
@@ -403,6 +501,7 @@
   (set! alert 0.0)
   (set! units '())
   (set! shells '())
+  (lose-rival! 30.0)
   (set! airborne? #f)
   (set! perched? #f)
   (set! escaping? #f)
@@ -584,6 +683,7 @@
     (eat-within! (ahead (* 0.65 height)) (* 0.28 height)))
   (unless down-until (update-attacks! dt))
   (update-army! dt)
+  (update-rival! dt)
   (set! look (turn-toward look facing 22.0 dt))
   (set! puffs (let loop ((ps puffs) (out '()))
                 (cond ((null? ps) out)
@@ -729,23 +829,51 @@
 
 ;; -- The kaiju: a string of balls with legs and back plates, in units of body height ----------
 
-(define hide #(92 122 74))
-(define belly #(150 150 98))
-(define dark-hide #(66 92 58))
-(define plate #(226 120 52))
+;; What it takes to draw a kaiju. `progress` is how far through `move` it is, `glow` is fire in the
+;; mouth, `skin` is #(hide belly dark-hide plate), and everything but `size` and `feet` is 0 at rest.
+(define-record-type <pose>
+  (make-pose frame feet size look stride move progress crouch glow dip air skin)
+  pose?
+  (frame pose-frame) (feet pose-feet) (size pose-size) (look pose-look) (stride pose-stride)
+  (move pose-move) (progress pose-progress) (crouch pose-crouch) (glow pose-glow) (dip pose-dip)
+  (air pose-air) (skin pose-skin))
+(define green-skin '#(#(92 122 74) #(150 150 98) #(66 92 58) #(226 120 52)))
+(define purple-skin '#(#(128 84 146) #(196 160 176) #(92 58 112) #(96 214 206)))
+(define hurt-skin '#(#(198 154 216) #(255 230 246) #(162 128 182) #(166 255 255)))
+(define dead-skin '#(#(104 92 108) #(140 130 132) #(78 68 82) #(110 140 138)))
 
-(define (draw-kaiju!)
-  (let* ((u (frame-up frame)) (f (frame-ahead frame)) (r (frame-right frame))
-         (p (if move (move-progress) 0.0)) (swing (sin (* pi p)))
+(define (my-pose)
+  (make-pose frame feet body-h look stride move (if move (move-progress) 0.0)
+             (+ (if down-until 0.45 0.0) (* 0.1 charge) (if (eq? move 'slam) 0.08 0.0))
+             (if (gauge-burning? fire) 1.0 0.0)
+             (if (or move (gauge-burning? fire)) 0.0 (max 0.0 (sin (* pi (/ (- bite-until now) 0.2)))))
+             (if airborne? 1.0 0.0) green-skin))
+(define (rival-pose)
+  (let* ((dead? (eq? (rival-mood rival) 'dead)) (kind (rival-move rival)) (p (if kind (rival-progress rival) 0.0))
+         (stride (rival-stride rival)))
+    (make-pose (rival-frame rival) rival-feet (rival-height rival) 0.0 stride
+               (case kind ((claw) (if (odd? (exact (floor stride))) 'left 'right)) ((tail) 'tail) (else #f)) p
+               (cond (dead? (min 0.5 (* 1.2 (- now rival-fell)))) ((rival-winding? rival) (* 0.25 p)) (else 0.0))
+               (if (eq? kind 'fire) (min 1.0 (/ p 0.3)) 0.0) 0.0 0.0
+               (cond (dead? dead-skin)
+                     ((< (- now (rival-hurt-at rival)) 0.1) hurt-skin)
+                     (else purple-skin)))))
+
+(define (draw-kaiju! b)
+  (let* ((u (frame-up (pose-frame b))) (f (frame-ahead (pose-frame b))) (r (frame-right (pose-frame b)))
+         (feet (pose-feet b)) (body-h (pose-size b)) (look (pose-look b)) (stride (pose-stride b)) (move (pose-move b))
+         (hide (vector-ref (pose-skin b) 0)) (belly (vector-ref (pose-skin b) 1))
+         (dark-hide (vector-ref (pose-skin b) 2)) (plate (vector-ref (pose-skin b) 3))
+         (p (pose-progress b)) (swing (sin (* pi p)))
          (arm (case move ((right) 1.0) ((left) -1.0) (else 0.0)))
-         (burning (if (gauge-burning? fire) 1.0 0.0))
+         (burning (pose-glow b))
          (yaw (+ look (* -0.45 arm swing) (if (eq? move 'tail) (* 2.0 pi p p (- 3.0 (* 2.0 p))) 0.0)))
          (c (cos yaw)) (s (sin yaw))
          (fwd (add (scale f c) (scale r s))) (side (add (scale r c) (scale f (- s))))
-         (step (sin stride)) (crouch (+ (if down-until 0.45 0.0) (* 0.1 charge) (if (eq? move 'slam) 0.08 0.0)))
+         (step (sin stride)) (crouch (pose-crouch b))
          (lunge (+ (* 0.1 (abs arm) swing) (* -0.05 burning)))
-         (dip (* 0.3 (if (or move (= burning 1.0)) 0.0 (max 0.0 (sin (* pi (/ (- bite-until now) 0.2)))))))
-         (air (if airborne? 1.0 0.0))
+         (dip (* 0.3 (pose-dip b)))
+         (air (pose-air b))
          (at (lambda (x y z)
                (project cam (add (scale u (+ feet (* body-h z)))
                                  (add (scale side (* body-h x)) (scale fwd (* body-h y)))))))
@@ -785,8 +913,8 @@
     (ball! 0.0 (+ 0.47 lunge (* 0.4 dip)) (- 0.81 dip) 0.1 hide)
     ;; Breathing fire opens the jaw around a glow.
     (ball! 0.0 (+ 0.57 (* 1.2 lunge) (* 0.4 dip) (* 0.02 burning)) (- 0.79 dip (* 0.06 burning)) 0.075 belly)
-    (when (= burning 1.0)
-      (ball! 0.0 0.6 0.82 (+ 0.05 (* 0.012 (sin (* 60.0 now)))) #(255 214 90)))
+    (when (> burning 0.0)
+      (ball! 0.0 0.6 0.82 (* burning (+ 0.05 (* 0.012 (sin (* 60.0 now))))) #(255 214 90)))
     (ball! 0.055 (+ 0.52 lunge (* 0.4 dip)) (- 0.885 dip) 0.02 #(255 230 90))
     (ball! -0.055 (+ 0.52 lunge (* 0.4 dip)) (- 0.885 dip) 0.02 #(255 230 90))
     (plate! 0.02 0.57 0.2 1.0) (plate! 0.1 0.63 0.22 -1.0)
@@ -808,8 +936,8 @@
                           (tint color 0 1.08) (tint color 1 1.08) (tint color 2 1.08) 255)))))
      (list-sort (lambda (a b) (< (vector-ref a 0) (vector-ref b 0))) parts))))
 
-(define (draw-kaiju-shadow!)
-  (let* ((land (floor-below feet)) (up (max 0.0 (- feet land)))
+(define (draw-kaiju-shadow! b land)
+  (let* ((frame (pose-frame b)) (feet (pose-feet b)) (body-h (pose-size b)) (look (pose-look b)) (up (max 0.0 (- feet land)))
          (spread (/ 1.0 (+ 1.0 (/ up (* 6.0 body-h)))))
          (at (lambda (along)
                (project cam (add (scale (frame-up frame) land)
@@ -887,21 +1015,67 @@
         (km/line (sx p) (sy p) (sx q) (sy q) r 255 170 70 170)
         (km/circle (sx p) (sy p) r 255 240 190 255)))))
 
-;; An arrow at the edge of the screen for a unit that's out of view.
-(define (draw-warning! u)
-  (let* ((p (project cam (unit-point u))) (w (km/width)) (h (- (km/height) 30)))
-    (unless (and (seen? p) (< 0 (sx p) w) (< 0 (sy p) h))
-      (let* ((up (frame-up frame)) (x (dot (unit-up u) (frame-right frame))) (y (- (dot (unit-up u) (frame-ahead frame))))
+;; An arrow at the edge of the screen for something at `point` that's out of view.
+(define (draw-warning! point size hidden? r g b)
+  (let* ((p (project cam point)) (w (km/width)) (h (- (km/height) 30)))
+    (unless (and (not hidden?) (seen? p) (< 0 (sx p) w) (< 0 (sy p) h))
+      (let* ((x (dot point (frame-right frame))) (y (- (dot point (frame-ahead frame))))
              (len (max 1e-9 (sqrt (+ (* x x) (* y y))))) (x (/ x len)) (y (/ y len))
              (k (min (/ (- (/ w 2.0) 26.0) (max 1e-6 (abs x))) (/ (- (/ h 2.0) 26.0) (max 1e-6 (abs y)))))
              (cx (+ (/ w 2.0) (* k x))) (cy (+ (/ h 2.0) (* k y))))
-        (km/triangle (+ cx (* 16 x)) (+ cy (* 16 y)) (- cx (* 10 y)) (+ cy (* 10 x)) (+ cx (* 10 y)) (- cy (* 10 x))
-                     255 84 60 230)))))
+        (km/triangle (+ cx (* 1.6 size x)) (+ cy (* 1.6 size y)) (- cx (* size y)) (+ cy (* size x))
+                     (+ cx (* size y)) (- cy (* size x)) r g b 230)))))
+
+;; -- Drawing the rival -------------------------------------------------------------------------
+
+(define (rival-point z) (scale (rival-up rival) (+ rival-feet (* z (rival-height rival)))))
+;; How far past the horizon its feet are, in radians. Negative is in view.
+(define (rival-sunk)
+  (let ((eye (camera-eye cam)))
+    (- (acos (clamp (/ (dot eye (rival-up rival)) eye-radius) -1.0 1.0)) (acos (min 1.0 (/ planet-radius eye-radius))))))
+(define (rival-hidden?) (> (rival-sunk) (* 0.7 (acos (/ planet-radius (+ planet-radius (rival-height rival)))))))
+
+;; The ground an attack is about to hit lights up during the warning.
+(define (draw-danger!)
+  (when (and rival (rival-winding? rival) (< (rival-sunk) 0.0))
+    (let* ((h (rival-height rival)) (fr (rival-frame rival)) (kind (rival-move rival)) (ready (/ (rival-progress rival) 0.3))
+           (at (lambda (x y)
+                 (let ((d (max 1e-6 (sqrt (+ (* x x) (* y y))))))
+                   (project cam (scale (frame-up (frame-walk fr (/ x d) (/ y d) (/ (* d h) planet-radius))) rival-feet)))))
+           (ring (lambda (y radius)
+                   (let loop ((i 0) (out '()))
+                     (if (> i 20) out
+                         (let ((a (* i (/ pi 10.0)))) (loop (+ i 1) (cons (at (* radius (sin a)) (+ y (* radius (cos a)))) out)))))))
+           (middle (case kind ((claw) claw-ahead) ((tail) 0.0) (else 1.3)))
+           (edge (case kind
+                   ((claw) (ring middle claw-reach))
+                   ((tail) (ring middle tail-reach))
+                   (else (list (at -0.12 0.4) (at -0.6 2.0) (at -0.32 2.3) (at 0.0 flame-length) (at 0.32 2.3) (at 0.6 2.0) (at 0.12 0.4)
+                               (at -0.12 0.4)))))
+           (c (at 0.0 middle)) (alpha (exact (round (+ 50 (* 110 ready))))))
+      (let loop ((ps edge))
+        (when (pair? (cdr ps))
+          (let ((a (car ps)) (b (cadr ps)))
+            (when (and (seen? a) (seen? b) (seen? c))
+              (km/triangle (sx a) (sy a) (sx b) (sy b) (sx c) (sy c) 255 50 40 alpha)
+              (km/line (sx a) (sy a) (sx b) (sy b) 3.0 255 130 90 220)))
+          (loop (cdr ps)))))))
+
+(define (draw-rival-health!)
+  (let ((p (project cam (rival-point 1.1))))
+    (when (and (seen? p) (rival-standing?) (or (eq? (rival-mood rival) 'fight) (< (rival-health rival) 100.0)))
+      (let ((x (- (sx p) 70)) (y (sy p)))
+        (km/text (string-append "RIVAL " (whole (rival-height rival)) " m") x (- y 20) 1.5 226 180 250)
+        (km/rect (- x 2) (- y 2) 144 14 8 12 22 200)
+        (km/rect x y (* 1.4 (rival-health rival)) 10 196 96 232 255)))))
 
 ;; Streaks that follow the claws, or the tail's tip, across the ground they hit.
-(define (draw-slashes!)
+(define (draw-slashes! b)
+  (define move (pose-move b))
+  (define frame (pose-frame b))
+  (define body-h (pose-size b))
   (when (and move (not (eq? move 'slam)))
-    (let* ((p (move-progress)) (tail? (eq? move 'tail)) (way (if (eq? move 'left) -1.0 1.0))
+    (let* ((p (pose-progress b)) (look (pose-look b)) (feet (pose-feet b)) (tail? (eq? move 'tail)) (way (if (eq? move 'left) -1.0 1.0))
            (alpha (exact (round (* 230 (sin (* pi (min 1.0 (* 1.1 p))))))))
            (at (lambda (angle radius)
                  (let ((a (+ look angle)))
@@ -923,7 +1097,7 @@
   (let* ((age (- now (vector-ref f 2))) (p (/ age flame-seconds))
          (s (project cam (add (vector-ref f 0) (scale (vector-ref f 1) age)))))
     (when (seen? s)
-      (let ((r (* height (px s) (+ 0.04 (* 0.2 p)))) (fade (- 1.0 p)))
+      (let ((r (* (vector-ref f 3) (px s) (+ 0.04 (* 0.2 p)))) (fade (- 1.0 p)))
         (cond ((< p 0.3) (km/circle (sx s) (sy s) r 255 236 150 220))
               ((< p 0.65) (km/circle (sx s) (sy s) r 250 150 44 170))
               (else (km/circle (sx s) (sy s) r 196 66 36 (exact (round (* 330 (max 0.0 fade)))))))))))
@@ -963,8 +1137,8 @@
       (km/rect (- (/ w 2) 80) (- h 70) 160 10 8 12 22 180)
       (km/rect (- (/ w 2) 80) (- h 70) (* 160.0 charge) 10 240 150 70 255))
     (when (> message-until now)
-      (km/rect 0 (- (* 0.22 h) 14) w 44 8 12 22 170)
-      (km/text message (- (/ w 2) (* 6.0 (string-length message))) (* 0.22 h) 2.0 255 236 190))
+      (km/rect 0 (- h 134) w 44 8 12 22 170)
+      (km/text message (- (/ w 2) (* 6.0 (string-length message))) (- h 120) 2.0 255 236 190))
     (km/rect 0 (- h 30) w 30 8 12 22 170)
     (km/text "WASD walk  SHIFT run  CLICK attack  RIGHT CLICK fire  SPACE jump (hold)  Q/R turn view  -/+ size  M mute"
              16 (- h 21) 1.5 200 208 222)))
@@ -977,12 +1151,15 @@
       (vector-set! cam 13 (+ (vector-ref cam 13) (* kick (sin (* 90.0 now)))))
       (vector-set! cam 14 (+ (vector-ref cam 14) (* kick (cos (* 73.0 now)))))))
   (draw-space!)
+  ;; Beyond the horizon, the ground covers its lower half.
+  (when (and rival (>= (rival-sunk) 0.0) (not (rival-hidden?))) (draw-kaiju! (rival-pose)))
   (for-each draw-ground! ground)
   (let* ((me (project cam (scale (frame-up frame) feet)))
          (w (km/width)) (h (km/height))
          (placed (let loop ((ns things) (out '()))
                    (if (null? ns)
-                       (place-units out #t)
+                       (let ((p (and rival (< (rival-sunk) 0.0) (project cam (rival-point 0.0)))))
+                         (place-units (if (and p (seen? p)) (cons (cons p rival) out) out) #t))
                        (let* ((p (project cam (thing-point (car ns) 0.0)))
                               (room (* (px p) (max (thing-height (node-thing (car ns)))
                                                    (cell-size (node-level (car ns)))))))
@@ -992,22 +1169,32 @@
                                    out))))))
          (sorted (list-sort (lambda (a b) (< (px (car a)) (px (car b)))) placed)))
     (define on-roof? (> (floor-below feet) (+ (ground-here) 0.01)))
-    (unless on-roof? (draw-kaiju-shadow!))
+    (define pose (my-pose))
+    (define (my-shadow!) (draw-kaiju-shadow! pose (floor-below feet)))
+    (when (and rival (< (rival-sunk) 0.0)) (draw-kaiju-shadow! (rival-pose) rival-feet))
+    (draw-danger!)
+    (unless on-roof? (my-shadow!))
     (for-each (lambda (e) (if (node? (cdr e)) (draw-shadow! (cdr e) (car e)))) sorted)
     (for-each draw-flyer-shadow! units)
     (let loop ((es sorted) (drawn? #f))
       (cond ((and (not drawn?) (or (null? es) (> (px (caar es)) (px me))))
-             (when on-roof? (draw-kaiju-shadow!))
-             (draw-kaiju!) (loop es #t))
+             (when on-roof? (my-shadow!))
+             (draw-kaiju! pose) (loop es #t))
             ((pair? es)
-             (if (node? (cdar es)) (draw-thing! (cdar es) (caar es) me) (draw-tank! (cdar es) (caar es)))
+             (cond ((node? (cdar es)) (draw-thing! (cdar es) (caar es) me))
+                   ((eq? (cdar es) rival) (draw-kaiju! (rival-pose)))
+                   (else (draw-tank! (cdar es) (caar es))))
              (loop (cdr es) drawn?))))
     (for-each draw-puff! puffs)
     (for-each (lambda (e) (draw-flyer! (cdr e) (car e))) (place-units '() #f))
     (for-each draw-flame! flames)
     (for-each draw-shell! shells)
-    (draw-slashes!)
-    (for-each draw-warning! units))
+    (draw-slashes! pose)
+    (for-each (lambda (u) (draw-warning! (unit-point u) 10 #f 255 84 60)) units)
+    (when rival
+      (when (and (< (rival-sunk) 0.0) (not (rival-winding? rival))) (draw-slashes! (rival-pose)))
+      (unless (rival-hidden?) (draw-rival-health!))
+      (draw-warning! (rival-point 0.5) 15 (rival-hidden?) 206 110 255)))
   (when (or down-until (< (- now hurt-at) 0.12))
     (km/rect 0 0 (km/width) (km/height) 150 20 20
              (if down-until (exact (round (clamp (* 80.0 (- 3.0 (- down-until now))) 40.0 230.0))) 45)))

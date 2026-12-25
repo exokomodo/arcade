@@ -21,14 +21,17 @@ Pass `-- --seed 3` for a different planet. The default build works too, but runs
 
 Walk into anything shorter than about three quarters of your height to eat it and grow. Taller things block you until you knock them down to size. Eating is digested over time, so growth has a top speed. Wrecking towns raises an alert that brings tanks, then helicopters and jets as you grow; arrows at the screen edge show where they are. Shells take about a second to land, so keep moving. Eating or staying out of trouble restores health. If you're beaten, you wake at the egg having lost some growth, but never a stage.
 
+Once you reach 25 m, one rival kaiju roams the planet; the purple arrow points to it. It leaves you alone until you come close or hurt it. The ground lights up red where it is about to strike: jump over claws and tail, and step out of its fire. Beat it and walk over it to devour it, which heals you and makes you about a quarter taller. The next one turns up a couple of minutes later.
+
 Jump on top of a building or rock to stand on it; walk off the edge to drop. Eaten things grow back after a minute. At about 250 m tall, a full jump beats escape velocity, but there is nowhere to go yet, so you fall back down.
 
 ## Code
 
 - [`lib/kaiju/sphere.sld`](lib/kaiju/sphere.sld): walking on a sphere, jumping, and the camera.
 - [`lib/kaiju/world.sld`](lib/kaiju/world.sld): the seeded planet, its terrain, and everything standing on it.
-- [`lib/kaiju/attack.sld`](lib/kaiju/attack.sld): the fire gauge, flames, jump strength, and aiming.
+- [`lib/kaiju/attack.sld`](lib/kaiju/attack.sld): the fire gauge, flames, reach, jump strength, and aiming.
 - [`lib/kaiju/army.sld`](lib/kaiju/army.sld): growth limits, alert, units, and damage.
+- [`lib/kaiju/rival.sld`](lib/kaiju/rival.sld): how the rival moves, picks attacks, and trades damage.
 - [`main.scm`](main.scm): input, rules, and drawing. The numbers worth tuning are at the top.
 
 The sounds come from [`sounds/make_sounds.py`](sounds/make_sounds.py).
