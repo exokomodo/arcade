@@ -1,10 +1,12 @@
-;; Rolls for swings, spells, and armor. Chances are percentages; tired
-;; fighters miss more, as in the old games.
+;; Rolls for swings, directional weapon strikes, spells, block, stagger, and armor.
+;; Chances are percentages; tired fighters miss more, as in the old games.
 (define-library (ashmoor combat)
   (export spells spell-name spell-school spell-cost spell-min spell-max
           fatigue-term melee-chance melee-damage armor-rating absorb-damage
-          defense-chance cast-chance roll! swing-fatigue cast-fatigue fatigue-regen)
-  (import (scheme base) (ashmoor rng) (ashmoor character))
+          defense-chance cast-chance roll! swing-fatigue cast-fatigue fatigue-regen
+          strike-kind weapon-damage weapon-hit-chance charge-fatigue
+          block-chance stagger-hit?)
+  (import (scheme base) (ashmoor rng) (ashmoor character) (ashmoor weapons))
   (begin
     (define-record-type <spell>
       (make-spell name school cost min max)
@@ -29,6 +31,12 @@
 
     (define (attr/ c a n) (/ (character-attribute c a) n))
 
+    ;; Look up a skill safely while keeping compatibility before #62 adds new skills.
+    (define (safe-skill c skill fallback)
+      (cond ((memq skill skills) (character-skill c skill))
+            ((memq fallback skills) (character-skill c fallback))
+            (else 15)))
+
     ;; Chance to land a blade swing on a foe with the given defense.
     (define (melee-chance c defense)
       (clamp (exact (round (- (* (+ 15 (character-skill c 'blade) (attr/ c 'agility 5) (attr/ c 'luck 10))
@@ -40,6 +48,38 @@
     (define (melee-damage c rng)
       (max 1 (exact (round (* (rng-int! rng 3 9)
                               (+ 0.5 (/ (character-attribute c 'strength) 100)))))))
+
+    ;; Morrowind-style directional strike selection driven by movement axes.
+    (define (strike-kind forward strafe)
+      (cond ((not (= strafe 0)) 'slash)
+            ((not (= forward 0)) 'thrust)
+            (else 'chop)))
+
+    ;; Directional weapon damage interpolated by hold-to-charge fraction in [0.0, 1.0].
+    (define (weapon-damage c weapon kind charge rng)
+      (let* ((range (weapon-range weapon kind))
+             (lo (car range))
+             (hi (cdr range))
+             (ch (clamp charge 0.0 1.0))
+             (base (+ lo (* (- hi lo) ch)))
+             (str-mult (+ 0.5 (/ (character-attribute c 'strength) 100)))
+             (jitter (+ 0.9 (* 0.2 (rng-float! rng)))))
+        (max 1 (exact (round (* base str-mult jitter))))))
+
+    ;; Hit chance using the weapon's skill class (with safe fallback) and traits.
+    (define (weapon-hit-chance c weapon defense)
+      (let ((skill (safe-skill c (weapon-skill weapon) 'blade))
+            (sight-bonus (if (weapon-has-trait? weapon 'true-sight) 8 0)))
+        (clamp (exact (round (- (* (+ 15 skill sight-bonus (attr/ c 'agility 5) (attr/ c 'luck 10))
+                                   (fatigue-term c))
+                                defense)))
+               5 95)))
+
+    ;; Fatigue cost for releasing a directional weapon swing at the given charge.
+    (define (charge-fatigue weapon charge)
+      (+ 2 (* swing-fatigue
+              (+ 0.5 (* 0.5 (clamp charge 0.0 1.0)))
+              (+ 0.7 (/ (weapon-weight weapon) 20.0)))))
 
     ;; Starting mail; better worn by the practiced.
     (define (armor-rating c)
@@ -53,6 +93,20 @@
       (clamp (exact (round (- attack (* (+ (attr/ c 'agility 5) (attr/ c 'luck 10))
                                         (fatigue-term c)))))
              5 95))
+
+    ;; Chance to deflect an incoming strike using block (or armor before #62 merges).
+    (define (block-chance c shield-bonus)
+      (let ((block-skill (safe-skill c 'block 'armor)))
+        (clamp (exact (round (* (+ (* 0.5 block-skill)
+                                   (attr/ c 'agility 5)
+                                   (attr/ c 'luck 10)
+                                   shield-bonus)
+                                (fatigue-term c))))
+               0 75)))
+
+    ;; A heavy blow dealing at least 25% of max HP staggers the target.
+    (define (stagger-hit? damage max-hp)
+      (and (> max-hp 0) (> damage 0) (>= (* damage 4) max-hp)))
 
     (define (cast-chance c spell)
       (clamp (exact (round (* (- (+ (* 2 (character-skill c (spell-school spell)))
