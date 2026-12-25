@@ -69,6 +69,137 @@ def save(name, samples):
         f.writeframes(b"".join(struct.pack("<h", int(s * 32767)) for s in samples))
 
 
+def lowpass(samples, cutoff_hz):
+    """Two-pole low-pass filter to soften sharp transients."""
+    out, a, b = [], 0.0, 0.0
+    k = 1 - math.exp(-2 * math.pi * cutoff_hz / RATE)
+    for s in samples:
+        a += k * (s - a)
+        b += k * (a - b)
+        out.append(b)
+    return normalize(out)
+
+
+def bandpass_noise(rng, length, low_hz, high_hz, decay, attack=0.04):
+    """Noise shaped between two two-pole low-pass cutoffs with a smooth envelope."""
+    out = []
+    la = lb = ha = hb = 0.0
+    kl = 1 - math.exp(-2 * math.pi * low_hz / RATE)
+    kh = 1 - math.exp(-2 * math.pi * high_hz / RATE)
+    for i in range(int(length * RATE)):
+        t = i / RATE
+        x = rng.uniform(-1.0, 1.0)
+        la += kl * (x - la)
+        lb += kl * (la - lb)
+        ha += kh * (x - ha)
+        hb += kh * (ha - hb)
+        out.append((hb - lb) * envelope(t, length, attack, decay))
+    return normalize(out)
+
+
+def roar_voice(length):
+    """Deep resonant vocal growl with gentle vibrato and smooth fade-in/out."""
+    out = []
+    p1 = p2 = p3 = 0.0
+    for i in range(int(length * RATE)):
+        t = i / RATE
+        vib = 1.0 + 0.03 * math.sin(2 * math.pi * 6.0 * t)
+        f0 = (62.0 + 52.0 * math.exp(-t / 0.38)) * vib
+        p1 += 2 * math.pi * f0 / RATE
+        p2 += 2 * math.pi * (f0 * 2.01) / RATE
+        p3 += 2 * math.pi * (f0 * 3.03) / RATE
+        growl = 0.78 + 0.22 * math.sin(2 * math.pi * 23.0 * t)
+        body = math.sin(p1) + 0.55 * math.sin(p2) + 0.25 * math.sin(p3)
+        env = min(1.0, t / 0.14) * math.exp(-t / 0.62) * min(1.0, (length - t) / 0.14)
+        out.append(math.tanh(1.5 * body) * growl * env)
+    return normalize(out)
+
+
+def frost_shimmer(rng, length):
+    """Staggered crystalline sine chimes with gentle tremolo."""
+    n = int(length * RATE)
+    out = [0.0] * n
+    freqs = [1180.0, 1480.0, 1760.0, 2090.0, 2480.0, 2860.0]
+    for idx, hz in enumerate(freqs):
+        start = int((0.02 + 0.035 * idx) * RATE)
+        dur = max(0.18, length - start / RATE - 0.02)
+        phase = rng.uniform(0.0, 2 * math.pi)
+        wobble_hz = rng.uniform(5.0, 9.0)
+        amp = 1.0 / (1.0 + 0.22 * idx)
+        for j in range(int(dur * RATE)):
+            pos = start + j
+            if pos >= n:
+                break
+            t = j / RATE
+            shimmer = 0.75 + 0.25 * math.sin(2 * math.pi * wobble_hz * t)
+            env = min(1.0, t / 0.04) * math.exp(-t / 0.22) * min(1.0, (dur - t) / 0.06)
+            out[pos] += amp * shimmer * math.sin(phase + 2 * math.pi * hz * t) * env
+    return normalize(out)
+
+
+def plasma_hum(length):
+    """Warm resonant sci-fi hum with detuned fifth and octave."""
+    out = []
+    p1 = p2 = p3 = 0.0
+    for i in range(int(length * RATE)):
+        t = i / RATE
+        f0 = 138.0 + 42.0 * (1.0 - math.exp(-t / 0.16)) * math.exp(-t / 0.55)
+        p1 += 2 * math.pi * f0 / RATE
+        p2 += 2 * math.pi * (f0 * 1.5 + 2.4) / RATE
+        p3 += 2 * math.pi * (f0 * 2.0 - 3.1) / RATE
+        pulse = 0.85 + 0.15 * math.sin(2 * math.pi * 11.0 * t)
+        s = math.sin(p1) + 0.5 * math.sin(p2) + 0.28 * math.sin(p3)
+        env = min(1.0, t / 0.08) * math.exp(-t / 0.42) * min(1.0, (length - t) / 0.09)
+        out.append(math.tanh(1.25 * s) * pulse * env)
+    return normalize(out)
+
+
+def bubbles(rng, length, count):
+    """Gentle rising-pitch liquid pops for acid sizzle."""
+    n = int(length * RATE)
+    out = [0.0] * n
+    for _ in range(count):
+        at = rng.uniform(0.02, length - 0.10)
+        dur = rng.uniform(0.04, 0.075)
+        hz0 = rng.uniform(260.0, 680.0)
+        level = rng.uniform(0.35, 1.0)
+        start = int(at * RATE)
+        phase = 0.0
+        steps = int(dur * RATE)
+        for j in range(steps):
+            pos = start + j
+            if pos >= n:
+                break
+            u = j / steps
+            hz = hz0 * (1.0 + 0.75 * u)
+            phase += 2 * math.pi * hz / RATE
+            env = math.sin(math.pi * u) * math.exp(-2.0 * u)
+            out[pos] += level * math.sin(phase) * env
+    return normalize(out)
+
+
+def whoosh_sweep(rng, length):
+    """Smooth arched air rush for glides and space dodges."""
+    out = []
+    la = lb = ha = hb = 0.0
+    kl = 1 - math.exp(-2 * math.pi * 90.0 / RATE)
+    n = int(length * RATE)
+    for i in range(n):
+        t = i / RATE
+        u = i / n
+        arch = math.sin(math.pi * u)
+        hi_hz = 260.0 + 1350.0 * (arch ** 1.4)
+        kh = 1 - math.exp(-2 * math.pi * hi_hz / RATE)
+        x = rng.uniform(-1.0, 1.0)
+        la += kl * (x - la)
+        lb += kl * (la - lb)
+        ha += kh * (x - ha)
+        hb += kh * (ha - hb)
+        env = (arch ** 1.2) * math.exp(-t / 0.45)
+        out.append((hb - lb) * env)
+    return normalize(out)
+
+
 def main():
     rng = random.Random(4)
     save("step", mix((thump(0.28, 95, 48, 0.06), 1.0), (rumble(rng, 0.28, 500, 150, 0.05), 0.35)))
@@ -83,6 +214,19 @@ def main():
     save("shot", mix((thump(0.2, 260, 90, 0.035), 0.8), (rumble(rng, 0.2, 2600, 400, 0.035), 0.6)))
     save("boom", mix((thump(0.7, 130, 45, 0.12), 1.0), (rumble(rng, 0.7, 1800, 150, 0.16), 0.9)))
     save("fire", mix((rumble(rng, 0.5, 1300, 500, 0.2, attack=0.07), 1.0), (rumble(rng, 0.5, 160, 90, 0.25, attack=0.05), 0.8)))
+
+    rng_extra = random.Random(73)
+    save("roar", mix((roar_voice(1.15), 1.0), (rumble(rng_extra, 1.15, 420, 120, 0.45, attack=0.12), 0.45),
+                     (thump(1.15, 95, 44, 0.35, drive=1.5), 0.35)))
+    save("frost", mix((bandpass_noise(rng_extra, 0.65, 900, 3200, 0.26, attack=0.06), 0.85),
+                      (frost_shimmer(rng_extra, 0.65), 0.75), (rumble(rng_extra, 0.65, 1800, 900, 0.22, attack=0.07), 0.25)))
+    save("plasma", mix((plasma_hum(0.70), 1.0), (rumble(rng_extra, 0.70, 520, 260, 0.28, attack=0.08), 0.25)))
+    save("acid", mix((bubbles(rng_extra, 0.65, 18), 0.85), (bandpass_noise(rng_extra, 0.65, 750, 2300, 0.24, attack=0.05), 0.65),
+                     (rumble(rng_extra, 0.65, 420, 170, 0.22, attack=0.05), 0.25)))
+    save("asteroid", mix((thump(0.85, 88, 34, 0.18, drive=1.8), 1.0),
+                         (rumble(rng_extra, 0.85, 620, 90, 0.26, attack=0.008), 0.85),
+                         (lowpass(debris(rng_extra, 0.85, 22, 120, 420), 600), 0.55)))
+    save("whoosh", mix((whoosh_sweep(rng_extra, 0.48), 1.0), (rumble(rng_extra, 0.48, 220, 480, 0.18, attack=0.14), 0.30)))
 
 
 if __name__ == "__main__":
