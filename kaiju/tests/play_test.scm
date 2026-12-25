@@ -1,5 +1,5 @@
 ;; Drives the real cartridge with fake keys.
-(import (scheme base) (scheme inexact) (scheme load) (check) (kaiju sphere) (kaiju world))
+(import (scheme base) (scheme inexact) (scheme load) (check) (kaiju sphere) (kaiju world) (kaiju attack))
 (load "kaiju/main.scm")
 
 (define held '())
@@ -52,24 +52,66 @@
     (when (and (< i 400) (or (= i 0) airborne?)) (loop (+ i 1)))))
 (check-true "jumped onto a building" perched?)
 
-;; A strike reaches the same distance in body heights at every size, and only in front.
-(define (swipe-at h kind-height bodies)
+;; Attacks reach the same distance in body heights at every size.
+(define (place! h kind-height bodies)
   (let* ((node low) (t (node-thing node)) (c (node-center node)))
     (thing-revive! t)
     (thing-height-set! t kind-height)
-    (set! height h) (set! facing 0.0) (set! airborne? #f)
+    (set! height h) (set! body-h h) (set! facing 0.0) (set! airborne? #f) (set! perched? #f) (set! rise 0.0)
     (set! frame (frame-walk (make-frame c (frame-ahead frame)) 0.0 -1.0
-                            (/ (* (if (< bodies 0.0) -1.0 1.0) (+ (* (abs bodies) h) (collision-radius node))) planet-radius)))
+                            (/ (* (if (< bodies 0.0) -1.0 1.0) (+ (* (abs bodies) h) (collision-radius node)))
+                               planet-radius)))
     (set! feet (ground-here))
-    (set! things (list node))
-    (strike!)
-    (or (thing-eaten? t) (< (thing-height t) kind-height))))
+    (set! things (list node))))
+(define (hits? attack! h kind-height bodies)
+  (place! h kind-height bodies)
+  (attack!)
+  (let ((t (node-thing low))) (or (thing-eaten? t) (< (thing-height t) kind-height))))
 (for-each
  (lambda (h)
-   (check-true "hits a tall thing in front" (swipe-at h (* 1.5 h) 1.0))
-   (check-true "eats food in front" (swipe-at h (* 0.2 h) 1.0))
-   (check-false "misses beyond its reach" (swipe-at h (* 1.5 h) 1.4))
-   (check-false "misses behind" (swipe-at h (* 1.5 h) -0.8)))
+   (define tall (* 1.5 h))
+   (check-true "claw hits a tall thing in front" (hits? claw! h tall 0.9))
+   (check-true "claw eats food in front" (hits? claw! h (* 0.2 h) 0.9))
+   (check-false "claw misses beyond its reach" (hits? claw! h tall 1.4))
+   (check-false "claw misses behind" (hits? claw! h tall -0.6))
+   (check-true "tail hits behind" (hits? tail-spin! h tall -0.7))
+   (check-false "tail has a limit" (hits? tail-spin! h tall -1.2)))
  '(8.0 80.0 250.0 800.0))
+
+;; Clicking runs through the combo: claw, claw, tail.
+(define clicked #f)
+(set! km/mouse-pressed? (lambda (b) (and clicked (= b 0))))
+(define (click-and-wait! seconds)
+  (set! clicked #t) (run! 0.016 '()) (set! clicked #f)
+  (let ((kind move)) (run! seconds '()) kind))
+(place! 80.0 120.0 5.0)
+(let* ((a (click-and-wait! 0.3)) (b (click-and-wait! 0.3)) (c (click-and-wait! 0.7)) (d (click-and-wait! 2.0)))
+  (check-equal "combo" '(right left tail right) (list a b c d)))
+(check-false "and stops" move)
+
+;; Clicking in the air slams down.
+(place! 80.0 10.0 0.8)
+(set! airborne? #t)
+(set! feet (+ feet 200.0))
+(check-equal "slam" 'slam (click-and-wait! 2.0))
+(check-false "lands" airborne?)
+(check-true "and crushes what's nearby" (thing-eaten? (node-thing low)))
+
+;; Fire burns things down, drains the gauge, and stops when released.
+(place! 80.0 20.0 1.0)
+(run! 1.5 '(101))
+(check-true "burned" (thing-eaten? (node-thing low)))
+(check-true "gauge drained" (< (gauge-level fire) 0.6))
+(km-draw)
+(place! 80.0 20.0 5.0)
+(run! 1.0 '())
+(check-false "stops" (gauge-burning? fire))
+
+;; A tap barely leaves the ground.
+(place! 8.0 9.0 9.0)
+(let ((ground feet) (top 0.0))
+  (run! 0.016 '(32))
+  (do ((i 0 (+ i 1))) ((= i 90)) (run! 0.016 '()) (set! top (max top (- feet ground))))
+  (check-true "a tap is a hop" (< 1.0 top 5.0)))
 
 (check-done)

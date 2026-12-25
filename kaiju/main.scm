@@ -1,6 +1,6 @@
 ;; Kaiju prototype: walk around a small round planet, seen from above, and grow.
 ;; Rules and numbers come from the design tickets (exokomodo/arcade#4). Lengths are in meters.
-(import (scheme base) (scheme inexact) (scheme sort) (kaiju sphere) (kaiju world))
+(import (scheme base) (scheme inexact) (scheme sort) (kaiju sphere) (kaiju world) (kaiju attack))
 
 ;; -- Tuning ----------------------------------------------------------------------------------
 (define camera-bodies 6.0)     ; camera distance in body heights
@@ -9,8 +9,11 @@
 (define nutrition 0.4)         ; mass gained per unit of volume eaten at 8 m
 (define late-nutrition 0.35)   ; how fast that rises with size, so late growth doesn't crawl
 (define regrow-seconds 60.0)
-(define swipe-ahead 0.75)      ; center of a strike in front of the kaiju, in body heights
-(define swipe-reach 0.5)      ; and its radius
+;; Reach of each attack, in body heights.
+(define claw-ahead 0.7)        ; claws hit around a spot this far in front
+(define claw-reach 0.42)
+(define tail-reach 0.8)        ; the tail hits all around
+(define slam-reach 0.9)        ; so does a slam, and a high one reaches further
 (define step-up 0.2)           ; highest ledge the kaiju steps onto, in body heights
 (define min-height 8.0)
 (define max-height 2500.0)
@@ -32,8 +35,17 @@
 (define charge 0.0)
 (define facing 0.0)            ; radians clockwise from the top of the screen
 (define stride 0.0)
-(define strike-time 0.0)
-(define swipe-spot #f)         ; where the last strike landed
+(define look 0.0)              ; drawn facing, turning toward `facing`
+(define move #f)               ; attack under way: right, left, tail, slam, or #f
+(define move-time 0.0)
+(define landed-hit? #f)        ; whether that attack has hit yet
+(define queued? #f)            ; a click during an attack starts the next one
+(define last-move #f)
+(define combo-until 0.0)
+(define fire full-gauge)
+(define flames '())
+(define next-fire-sound 0.0)
+(define bite-until 0.0)        ; the head dips after eating
 (define shake 0.0)
 (define now 0.0)
 (define message "")
@@ -69,12 +81,15 @@
 (define smash-sound (load-sound "smash"))
 (define land-sound (load-sound "land"))
 (define jump-sound (load-sound "jump"))
+(define swing-sound (load-sound "swing"))
+(define fire-sound (load-sound "fire"))
 (define muted? #f)
 (define next-eat-sound 0.0)
 ;; Bigger kaiju sound deeper. A little variation keeps repeats from sounding mechanical.
-(define (play! sound volume)
+(define (play! sound volume . pitch)
   (km/play-sound sound volume 0.0
-                 (* (clamp (expt (/ min-height height) 0.16) 0.45 1.0) (+ 1.0 (* 0.09 (sin (* 977.0 now)))))))
+                 (* (if (pair? pitch) (car pitch) 1.0)
+                    (clamp (expt (/ min-height height) 0.16) 0.45 1.0) (+ 1.0 (* 0.09 (sin (* 977.0 now)))))))
 
 ;; -- Update ----------------------------------------------------------------------------------
 
@@ -115,19 +130,26 @@
       ((cow) (* 20.0 w w h))
       (else (* (if (eq? (thing-kind t) 'rock) 0.35 1.0) h (square (* w (cell-size (node-level node)))))))))
 
+(define (swallow! node share)
+  (let ((t (node-thing node)))
+    (thing-eat! t now)
+    (puff! (thing-point node 0.0) (max (* 0.12 height) (collision-radius node)))
+    (when (>= now next-eat-sound)
+      (set! next-eat-sound (+ now 0.11))
+      (play! eat-sound (clamp (* 0.7 (/ (thing-full-height t) height)) 0.12 0.5)))
+    (set! height (min max-height
+                      (expt (+ (* height height height)
+                               (* share nutrition (expt (/ height min-height) late-nutrition) (volume node)))
+                            (/ 1.0 3.0))))))
+
 (define (eat-within! spot reach)
   (for-each
    (lambda (node)
      (let ((t (node-thing node)))
        (when (and (food? t) (> (roof-radius node) (- feet (* 0.5 height)))
                   (touching? node spot reach))
-         (thing-eat! t now)
-         (puff! (thing-point node 0.0) (max (* 0.12 height) (collision-radius node)))
-         (when (>= now next-eat-sound)
-           (set! next-eat-sound (+ now 0.11))
-           (play! eat-sound (clamp (* 0.7 (/ (thing-full-height t) height)) 0.12 0.5)))
-         (set! height (min max-height
-                           (expt (+ (* height height height) (* nutrition (expt (/ height min-height) late-nutrition) (volume node))) (/ 1.0 3.0)))))))
+         (set! bite-until (+ now 0.2))
+         (swallow! node 1.0))))
    things)
   (set! things (remove-eaten things)))
 (define (remove-eaten ns)
@@ -142,15 +164,16 @@
           ((= (node-level (car ns)) finest) (loop (cdr ns) out))
           (else (loop (cdr ns) (cons (car ns) out))))))
 
-;; Swipe a wide patch of ground in front of the kaiju: food in it gets eaten, and everything too
-;; tall to eat loses some height. With nothing in front, it hits the roof underfoot.
-(define (strike!)
-  (define spot (ahead (* swipe-ahead height)))
-  (define reach (* swipe-reach height))
+;; -- Attacks ----------------------------------------------------------------------------------
+
+;; Hit everything near `spot`: food gets eaten, and things too tall to eat lose `power` body
+;; heights. The roof underfoot is only hit when nothing else is.
+(define (hit! spot reach power)
+  (define count (length things))
   (define hit? #f)
   (define (knock! node)
     (let ((t (node-thing node)))
-      (thing-height-set! t (max (* 0.6 height) (- (thing-height t) (* 0.35 height))))
+      (thing-height-set! t (max (* 0.6 height) (- (thing-height t) (* power height))))
       (puff! (thing-point node (thing-height t)) (* 0.8 (collision-radius node)))
       (set! hit? #t)))
   (define (under? node) (<= (roof-radius node) (+ feet (* step-up height))))
@@ -159,9 +182,6 @@
       (cond ((null? ns) out)
             ((and (not (food? (node-thing (car ns)))) (touching? (car ns) spot reach)) (loop (cdr ns) (cons (car ns) out)))
             (else (loop (cdr ns) out)))))
-  (define count (length things))
-  (set! strike-time 0.25)
-  (set! swipe-spot spot)
   (eat-within! spot reach)
   (for-each (lambda (n) (unless (under? n) (knock! n))) targets)
   (unless (or hit? (< (length things) count))
@@ -170,10 +190,104 @@
     (set! shake 0.15)
     (play! smash-sound 0.55)))
 
+(define (claw!) (hit! (ahead (* claw-ahead height)) (* claw-reach height) 0.3))
+(define (tail-spin!) (hit! (frame-up frame) (* tail-reach height) 0.45))
+
+(define (move-length kind) (case kind ((tail) 0.45) ((slam) 60.0) (else 0.26)))
+(define (move-progress) (min 1.0 (/ move-time (move-length move))))
+
+(define (start-move! kind)
+  (set! move kind)
+  (set! move-time 0.0)
+  (set! landed-hit? #f)
+  (set! queued? #f)
+  (case kind
+    ((tail) (play! swing-sound 0.4 0.7))
+    ((slam)
+     (set! rise (- (jump-speed height 5.0)))
+     (play! swing-sound 0.4 0.55))
+    (else (play! swing-sound 0.3))))
+
+;; Right claw, left claw, tail spin. Pausing starts over.
+(define (next-in-combo)
+  (cond ((> (- now combo-until) 0.0) 'right)
+        ((eq? last-move 'right) 'left)
+        ((eq? last-move 'left) 'tail)
+        (else 'right)))
+
+(define (update-attacks! dt)
+  (define click? (km/mouse-pressed? 0))
+  (define fire-key? (km/key-down? 101)) ; E
+  (define burn? (or fire-key? (km/mouse-down? 2)))
+  (when (or click? (and burn? (not fire-key?)))
+    (set! facing (aim-angle (the-camera) frame feet (km/mouse-x) (km/mouse-y))))
+  (when (or click? (km/key-pressed? 102)) (set! queued? #t)) ; F
+  (when move
+    (set! move-time (+ move-time dt))
+    (when (and (not landed-hit?) (not (eq? move 'slam)) (> (move-progress) 0.35))
+      (set! landed-hit? #t)
+      (if (eq? move 'tail) (tail-spin!) (claw!)))
+    (when (>= (move-progress) 1.0)
+      (set! last-move move)
+      (set! combo-until (+ now 0.45))
+      (set! move #f)))
+  (when (and queued? (not move))
+    (cond ((not airborne?) (start-move! (next-in-combo)))
+          ((and (not escaping?) (< (altitude) (* 12.0 height))) (start-move! 'slam))
+          (else (set! queued? #f))))
+  (set! fire (gauge-step fire burn? dt))
+  (when (gauge-burning? fire) (breathe! dt))
+  (set! flames (let loop ((fs flames) (out '()))
+                 (cond ((null? fs) out)
+                       ((> (- now (vector-ref (car fs) 2)) flame-seconds) (loop (cdr fs) out))
+                       (else (loop (cdr fs) (cons (car fs) out)))))))
+
+;; Kaiju-relative directions: forward, and to its right.
+(define (forward) (add (scale (frame-ahead frame) (cos facing)) (scale (frame-right frame) (sin facing))))
+(define (rightward) (add (scale (frame-right frame) (cos facing)) (scale (frame-ahead frame) (- (sin facing)))))
+
+(define flame-seconds 0.7)
+(define (breathe! dt)
+  (define f (forward))
+  (define r (rightward))
+  (define (jitter) (km/rand-range -1.0 1.0))
+  (when (>= now next-fire-sound)
+    (set! next-fire-sound (+ now 0.16))
+    (play! fire-sound 0.4))
+  ;; Each flame is #(start velocity born), in meters.
+  (let ((mouth (add (scale (frame-up frame) (+ feet (* 0.76 height))) (scale f (* 0.66 height))))
+        (speed (/ (* (- flame-length 0.5) height) flame-seconds)))
+    (do ((i 0 (+ i 1))) ((= i 3))
+      (set! flames
+            (cons (vector mouth
+                          (add (scale f (* speed (+ 0.95 (* 0.12 (jitter)))))
+                               (add (scale r (* 0.22 speed (jitter)))
+                                    (scale (frame-up frame) (* speed (+ -0.3 (* 0.08 (jitter)))))))
+                          (- now (* i 0.005)))
+                  flames))))
+  (for-each
+   (lambda (node)
+     (let* ((t (node-thing node)) (k (/ planet-radius height))
+            (d (add (node-center node) (scale (frame-up frame) -1.0))))
+       (when (and (> (roof-radius node) (- feet (* 0.5 height)))
+                  (< (- feet (node-radius node)) (* 2.0 height))
+                  (in-flames? (* k (dot d r)) (* k (dot d f)) (/ (collision-radius node) height)))
+         (thing-height-set! t (- (thing-height t) (* dt (max (* 0.9 height) (* 2.5 (thing-full-height t))
+                                                            ))))
+         (when (< (km/rand) 0.15) (puff! (thing-point node (max 0.0 (thing-height t))) (collision-radius node)))
+         ;; Burned food still feeds, but not as well.
+         (when (< (thing-height t) (* 0.15 (min height (thing-full-height t)))) (swallow! node 0.6)))))
+   things)
+  (set! things (remove-eaten things)))
+
 (define (try-walk! mx my angle)
   (let ((old frame))
     (set! frame (frame-walk frame mx my angle))
     (or (not (blocked? (frame-up old))) (begin (set! frame old) #f))))
+
+(define (turn-toward from to rate dt)
+  (let ((turn (- to from)))
+    (ease from (- to (* 2.0 pi (round (/ turn (* 2.0 pi))))) rate dt)))
 
 (define (walk! dt)
   (let* ((x (+ (key-axis 97 100))) (y (key-axis 115 119)) (len (sqrt (+ (* x x) (* y y)))))
@@ -182,10 +296,9 @@
              (pace (* (walk-speed height) (if (odd? (km/mods)) sprint 1.0) ; bit 0 is Shift
                      ))
              (angle (/ (* pace dt air-rate) feet))
-             (want (atan mx my))
-             (turn (- want facing))
-             (turn (- turn (* 2.0 pi (round (/ turn (* 2.0 pi)))))))
-        (set! facing (+ facing (* turn (- 1.0 (exp (* -10.0 dt))))))
+             )
+        ;; Attacks and fire keep their aim while walking.
+        (unless (or move (gauge-burning? fire)) (set! facing (turn-toward facing (atan mx my) 10.0 dt)))
         (let ((before (floor (/ stride pi))))
           (set! stride (+ stride (* 5.0 (/ (* pace dt) height))))
           (unless (or airborne? (= before (floor (/ stride pi))))
@@ -196,26 +309,36 @@
             (and (not (= y 0.0)) (try-walk! 0.0 y (* 0.7 angle))))))))
 
 (define (jump!)
-  (let ((v (jump-speed height (+ 2.0 (* 6.0 charge)))))
+  (let ((v (jump-speed height (jump-bodies charge))))
     (set! rise v)
     (set! airborne? #t)
     (set! escaping? (>= v (escape-speed feet)))
-    (set! air-rate (max 1.0 (/ (* 0.2 v) (+ 1.2 (* 1.2 charge)))))
+    (set! air-rate (max 1.0 (/ (* 0.2 v) (+ 0.55 (* 1.85 charge)))))
     (set! charge 0.0)
     (set! perched? #f)
     (play! jump-sound 0.3)
     (when escaping? (say! "ESCAPE VELOCITY! Nothing is pulling you back." 6.0))))
 
 (define (land! floor)
+  (define impact (abs rise))
   (set! airborne? #f)
   (set! escaping? #f)
   (set! air-rate 1.0)
   (set! rise 0.0)
   (set! feet floor)
-  (set! shake 0.4)
-  (puff! (scale (frame-up frame) feet) (* 0.9 height))
-  (play! land-sound 0.6)
-  (eat-within! (frame-up frame) (* 0.7 height)))
+  (if (eq? move 'slam)
+      (let ((reach (* height (min 1.4 (+ slam-reach (* 0.4 move-time))))))
+        (set! move #f)
+        (set! shake 0.6)
+        (puff! (scale (frame-up frame) feet) (/ reach 1.9)) ; dust spreads to 1.9 times its size
+        (play! land-sound 0.9 0.8)
+        (hit! (frame-up frame) reach 0.8))
+      ;; Small hops land softly.
+      (let ((force (clamp (/ impact (jump-speed height 3.0)) 0.15 1.0)))
+        (set! shake (* 0.35 force))
+        (puff! (scale (frame-up frame) feet) (* (+ 0.25 (* 0.4 force)) height))
+        (play! land-sound (* 0.6 force))
+        (eat-within! (frame-up frame) (* (+ 0.25 (* 0.3 force)) height)))))
 
 (define (fall-off!)
   (set! airborne? #t)
@@ -296,7 +419,6 @@
 
 (define (km-update dt)
   (set! now (+ now dt))
-  (set! strike-time (max 0.0 (- strike-time dt)))
   (set! shake (max 0.0 (- shake dt)))
   (when (km/key-pressed? 109) ; M
     (set! muted? (not muted?))
@@ -308,7 +430,8 @@
   (set! camera-h (ease camera-h height 2.5 dt))
   (let ((turn (* 1.6 dt (key-axis 113 114))))
     (set! frame (frame-turn frame turn))
-    (set! facing (- facing turn)))
+    (set! facing (- facing turn))
+    (set! look (- look turn)))
   (walk! dt)
   (if airborne?
       (fly! dt)
@@ -324,14 +447,16 @@
   (unless airborne?
     ;; Feet and jaws.
     (eat-within! (frame-up frame) (* 0.28 height))
-    (eat-within! (ahead (* 0.65 height)) (* 0.28 height))
-    (when (or (km/mouse-pressed? 0) (km/key-pressed? 102)) (strike!)))
+    (eat-within! (ahead (* 0.65 height)) (* 0.28 height)))
+  (update-attacks! dt)
+  (set! look (turn-toward look facing 22.0 dt))
   (set! puffs (let loop ((ps puffs) (out '()))
                 (cond ((null? ps) out)
                       ((> (- now (vector-ref (car ps) 1)) 0.6) (loop (cdr ps) out))
                       (else (loop (cdr ps) (cons (car ps) out))))))
   (km/set-state! "height" height)
   (km/set-state! "perched" perched?)
+  (km/set-state! "fire" (gauge-level fire))
   (km/set-state! "stage" (stage-of height))
   (km/set-state! "moved" (< (dot egg (frame-up frame)) 0.99999999)))
 
@@ -475,9 +600,15 @@
 
 (define (draw-kaiju!)
   (let* ((u (frame-up frame)) (f (frame-ahead frame)) (r (frame-right frame))
-         (c (cos facing)) (s (sin facing))
+         (p (if move (move-progress) 0.0)) (swing (sin (* pi p)))
+         (arm (case move ((right) 1.0) ((left) -1.0) (else 0.0)))
+         (burning (if (gauge-burning? fire) 1.0 0.0))
+         (yaw (+ look (* -0.45 arm swing) (if (eq? move 'tail) (* 2.0 pi p p (- 3.0 (* 2.0 p))) 0.0)))
+         (c (cos yaw)) (s (sin yaw))
          (fwd (add (scale f c) (scale r s))) (side (add (scale r c) (scale f (- s))))
-         (step (sin stride)) (crouch (* 0.1 charge)) (lunge (* 0.7 strike-time))
+         (step (sin stride)) (crouch (+ (* 0.1 charge) (if (eq? move 'slam) 0.08 0.0)))
+         (lunge (+ (* 0.1 (abs arm) swing) (* -0.05 burning)))
+         (dip (* 0.3 (if (or move (= burning 1.0)) 0.0 (max 0.0 (sin (* pi (/ (- bite-until now) 0.2)))))))
          (air (if airborne? 1.0 0.0))
          (at (lambda (x y z)
                (project cam (add (scale u (+ feet (* body-h z)))
@@ -497,8 +628,12 @@
          (ball! x (+ 0.1 swing) 0.05 0.085 dark-hide)
          (ball! x (+ 0.02 (* 0.7 swing)) (+ 0.12 (* 0.08 (max 0.0 (* way step)))) 0.085 dark-hide)
          (ball! (* 0.9 x) (* 0.4 swing) 0.27 0.125 hide)
-         (ball! (* 1.05 x) (+ 0.34 (* 0.5 lunge) (* -0.06 way step)) 0.46 0.05 dark-hide)
-         (ball! (* 0.95 x) (+ 0.42 (* 0.7 lunge)) 0.42 0.04 dark-hide)))
+         ;; The attacking arm swings out wide and rakes across the front.
+         (let* ((mine (if (> (* way arm) 0.0) 1.0 0.0)) (out (* mine swing)) (rake (* mine (- 1.0 (* 2.0 p)))))
+           (ball! (+ (* 1.05 x) (* way 0.14 out rake)) (+ 0.34 (* 0.16 out) (* -0.06 way step)) (+ 0.46 (* 0.05 out))
+                  (+ 0.05 (* 0.02 out)) dark-hide)
+           (ball! (+ (* 1.05 x) (* way 0.3 out rake)) (+ 0.42 (* 0.36 out)) (+ 0.44 (* 0.04 out)) (+ 0.045 (* 0.03 out)) hide)
+           (ball! (+ (* 0.95 x) (* way 0.42 out rake)) (+ 0.45 (* 0.52 out)) 0.42 (+ 0.035 (* 0.035 out)) belly))))
      '(0.17 -0.17) '(1.0 -1.0))
     (do ((i 0 (+ i 1))) ((= i 9))
       (let* ((t (/ i 9.0)) (radius (* 0.15 (- 1.0 (* 0.85 t))))
@@ -510,11 +645,14 @@
     (ball! 0.0 -0.02 0.42 0.17 hide)
     (ball! 0.0 0.12 0.50 0.165 hide)
     (ball! 0.0 0.26 0.60 0.14 hide)
-    (ball! 0.0 (+ 0.37 (* 0.5 lunge)) 0.71 0.1 hide)
-    (ball! 0.0 (+ 0.47 lunge) 0.81 0.1 hide)
-    (ball! 0.0 (+ 0.57 (* 1.2 lunge)) 0.79 0.075 belly)
-    (ball! 0.055 (+ 0.52 lunge) 0.885 0.02 #(255 230 90))
-    (ball! -0.055 (+ 0.52 lunge) 0.885 0.02 #(255 230 90))
+    (ball! 0.0 (+ 0.37 (* 0.5 lunge) (* 0.2 dip)) (- 0.71 (* 0.5 dip)) 0.1 hide)
+    (ball! 0.0 (+ 0.47 lunge (* 0.4 dip)) (- 0.81 dip) 0.1 hide)
+    ;; Breathing fire opens the jaw around a glow.
+    (ball! 0.0 (+ 0.57 (* 1.2 lunge) (* 0.4 dip) (* 0.02 burning)) (- 0.79 dip (* 0.06 burning)) 0.075 belly)
+    (when (= burning 1.0)
+      (ball! 0.0 0.6 0.82 (+ 0.05 (* 0.012 (sin (* 60.0 now)))) #(255 214 90)))
+    (ball! 0.055 (+ 0.52 lunge (* 0.4 dip)) (- 0.885 dip) 0.02 #(255 230 90))
+    (ball! -0.055 (+ 0.52 lunge (* 0.4 dip)) (- 0.885 dip) 0.02 #(255 230 90))
     (plate! 0.02 0.57 0.2 1.0) (plate! 0.1 0.63 0.22 -1.0)
     (plate! 0.2 0.71 0.2 1.0) (plate! 0.29 0.76 0.15 -1.0)
     ;; Nearer parts have more pixels per meter, so draw in rising order.
@@ -540,8 +678,8 @@
          (at (lambda (along)
                (project cam (add (scale (frame-up frame) land)
                                  (add (shadow-offset (* 0.45 body-h))
-                                      (add (scale (frame-ahead frame) (* along body-h (cos facing)))
-                                           (scale (frame-right frame) (* along body-h (sin facing)))))))))
+                                      (add (scale (frame-ahead frame) (* along body-h (cos look)))
+                                           (scale (frame-right frame) (* along body-h (sin look)))))))))
          (body (at 0.12)) (tail (at -0.85)))
     (when (and (seen? body) (seen? tail))
       (let* ((radius (* 0.24 spread body-h (px body)))
@@ -558,13 +696,35 @@
         (km/circle (sx s) (sy s) r 206 192 170 (max 0 al))
         (km/circle-lines (sx s) (sy s) (* 1.2 r) 3.0 240 230 210 (max 0 al))))))
 
-;; Show what a strike reaches.
-(define (draw-swipe!)
-  (when (> strike-time 0.0)
-    (let ((p (project cam (scale swipe-spot feet))) (fade (/ strike-time 0.25)))
-      (when (seen? p)
-        (km/circle-lines (sx p) (sy p) (* swipe-reach height (px p)) 5.0
-                         255 240 200 (exact (round (* 200 fade))))))))
+;; Streaks that follow the claws, or the tail's tip, across the ground they hit.
+(define (draw-slashes!)
+  (when (and move (not (eq? move 'slam)))
+    (let* ((p (move-progress)) (tail? (eq? move 'tail)) (way (if (eq? move 'left) -1.0 1.0))
+           (alpha (exact (round (* 230 (sin (* pi (min 1.0 (* 1.1 p))))))))
+           (at (lambda (angle radius)
+                 (let ((a (+ look angle)))
+                   (project cam (add (scale (frame-up frame) (+ feet (* 0.3 body-h)))
+                                     (scale (add (scale (frame-ahead frame) (cos a)) (scale (frame-right frame) (sin a)))
+                                            (* radius body-h)))))))
+           (from (if tail? (+ pi (* 2.0 pi (max 0.0 (- p 0.45)))) (* way (- 0.85 (* 1.7 (max 0.0 (- p 0.5)))))))
+           (to (if tail? (+ pi (* 2.0 pi p)) (* way (- 0.85 (* 1.7 p))))))
+      (for-each
+       (lambda (radius)
+         (do ((i 0 (+ i 1))) ((= i 8))
+           (let ((a (at (+ from (* (/ i 8.0) (- to from))) radius))
+                 (b (at (+ from (* (/ (+ i 1) 8.0) (- to from))) radius)))
+             (when (and (seen? a) (seen? b))
+               (km/line (sx a) (sy a) (sx b) (sy b) (* 0.018 body-h (px a) (/ (+ i 2) 5.0)) 255 244 214 (max 0 alpha))))))
+       (if tail? '(0.72 0.8) '(0.84 0.95 1.06))))))
+
+(define (draw-flame! f)
+  (let* ((age (- now (vector-ref f 2))) (p (/ age flame-seconds))
+         (s (project cam (add (vector-ref f 0) (scale (vector-ref f 1) age)))))
+    (when (seen? s)
+      (let ((r (* height (px s) (+ 0.04 (* 0.2 p)))) (fade (- 1.0 p)))
+        (cond ((< p 0.3) (km/circle (sx s) (sy s) r 255 236 150 220))
+              ((< p 0.65) (km/circle (sx s) (sy s) r 250 150 44 170))
+              (else (km/circle (sx s) (sy s) r 196 66 36 (exact (round (* 330 (max 0.0 fade)))))))))))
 
 (define (compare-size h)
   (let loop ((sizes '((15.0 . "a two-story house") (35.0 . "a church steeple") (75.0 . "a jumbo jet, stood on end")
@@ -583,6 +743,11 @@
     (km/text (string-append "STAGE " (whole stage)) 280 26 2.0 226 150 90)
     (km/text (if (>= height 2000.0) "taller than the planet's radius" (compare-size height)) 24 60 1.5 220 226 236)
     (km/text (string-append (whole home) " m from the egg") 24 78 1.5 160 176 196)
+    (let* ((level (gauge-level fire)) (ready? (or (gauge-burning? fire) (>= level 0.2))))
+      (km/rect 12 104 372 26 8 12 22 170)
+      (km/text "FIRE" 24 111 1.5 (if ready? 255 130) (if ready? 176 130) (if ready? 90 140))
+      (km/rect 84 111 288 12 40 44 58 255)
+      (km/rect 84 111 (* 288.0 level) 12 (if ready? 244 120) (if ready? 128 104) (if ready? 48 104) 255))
     (when (> charge 0.0)
       (km/rect (- (/ w 2) 80) (- h 70) 160 10 8 12 22 180)
       (km/rect (- (/ w 2) 80) (- h 70) (* 160.0 charge) 10 240 150 70 255))
@@ -590,7 +755,7 @@
       (km/rect 0 (- (* 0.22 h) 14) w 44 8 12 22 170)
       (km/text message (- (/ w 2) (* 6.0 (string-length message))) (* 0.22 h) 2.0 255 236 190))
     (km/rect 0 (- h 30) w 30 8 12 22 170)
-    (km/text "WASD walk   SHIFT run   Q/R turn view   SPACE jump (hold)   CLICK/F strike   - / + size   M mute"
+    (km/text "WASD walk  SHIFT run  CLICK attack  RIGHT CLICK fire  SPACE jump (hold)  Q/R turn view  -/+ size  M mute"
              16 (- h 21) 1.5 200 208 222)))
 
 (define (km-draw)
@@ -624,5 +789,6 @@
              (draw-kaiju!) (loop es #t))
             ((pair? es) (draw-thing! (cdar es) (caar es) me) (loop (cdr es) drawn?))))
     (for-each draw-puff! puffs)
-    (draw-swipe!))
+    (for-each draw-flame! flames)
+    (draw-slashes!))
   (draw-hud!))

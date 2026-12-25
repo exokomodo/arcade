@@ -13,8 +13,9 @@ Pass `-- --seed 3` for a different planet. The default build works too, but runs
 | `W` `A` `S` `D` | Walk, relative to the screen |
 | `Shift` | Run |
 | `Q` / `R` | Turn the view |
-| `Space` | Jump. Hold for up to a second to jump higher |
-| Click or `F` | Swipe in front of you: eats what fits, knocks down what doesn't |
+| `Space` | Jump. A tap is a hop; hold for up to a second to jump higher |
+| Click or `F` | Attack: claw, claw, tail spin. In the air, slam down |
+| Right click or `E` | Breathe fire while the gauge lasts. Let go to recharge |
 | `-` / `+` | Shrink or grow, for testing. `[` and `]` work too |
 | `M` | Mute |
 
@@ -24,6 +25,7 @@ Walk into anything shorter than about three quarters of your height to eat it an
 
 - [`lib/kaiju/sphere.sld`](lib/kaiju/sphere.sld): walking on a sphere, jumping, and the camera.
 - [`lib/kaiju/world.sld`](lib/kaiju/world.sld): the seeded planet, its terrain, and everything standing on it.
+- [`lib/kaiju/attack.sld`](lib/kaiju/attack.sld): the fire gauge, flames, jump strength, and aiming.
 - [`main.scm`](main.scm): input, rules, and drawing. The numbers worth tuning are at the top.
 
 The sounds come from [`sounds/make_sounds.py`](sounds/make_sounds.py).
