@@ -1,5 +1,5 @@
 ;; Drives the real cartridge with fake keys.
-(import (scheme base) (scheme inexact) (scheme load) (check) (kaiju sphere) (kaiju world) (kaiju attack))
+(import (scheme base) (scheme inexact) (scheme load) (check) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju army))
 (load "kaiju/main.scm")
 
 (define held '())
@@ -113,5 +113,36 @@
   (run! 0.016 '(32))
   (do ((i 0 (+ i 1))) ((= i 90)) (run! 0.016 '()) (set! top (max top (- feet ground))))
   (check-true "a tap is a hop" (< 1.0 top 5.0)))
+
+;; Trouble brings an army, which hurts, and which can be crushed.
+(define looked look-around!)
+(place! 8.0 9.0 9.0)
+(set! things '())
+(set! health 100.0)
+(set! alert 3.0)
+(set! units '())
+(run! 10 '())
+(check-true "units arrive" (pair? units))
+(check-true "and hurt" (< health 100.0))
+(let ((tank (make-unit 'tank (ahead 6.0) 8.0 0.5)))
+  (set! units (list tank))
+  (set! facing 0.0)
+  (claw!)
+  (check-false "a claw destroys a tank" (memq tank units)))
+(let ((jet (make-unit 'jet (ahead 2.0) 8.0 0.5)))
+  (set! units (list jet))
+  (claw!)
+  (check-true "but can't reach a jet" (memq jet units)))
+(km-draw)
+
+;; Losing keeps the stage and starts over at the egg.
+(set! height 30.0)
+(set! units '())
+(set! alert 0.0)
+(hurt! 1000.0)
+(run! 5 '())
+(check-true "back at the egg" (> (dot egg (frame-up frame)) 0.9999999))
+(check-true "same stage" (<= 25.0 height 30.0))
+(check-near "healed" 100.0 health)
 
 (check-done)
