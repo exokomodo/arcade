@@ -333,4 +333,17 @@
                        (or (eq? (projectile-kind (car ps)) 'bile)
                            (loop (cdr ps))))))))
 
+;; Wave 3B-2 sanity: all 12 spells active with 0..8 order intact, and crypt depth transitions.
+(let ((gw (make-game)))
+  (start-run! gw 42 (car classes))
+  (check-equal "12 active spells" 12 (length (game-spells gw)))
+  (check-equal "spell 9 is Unlatch" "Unlatch" (magic-spell-name (list-ref (game-spells gw) 9)))
+  (check-equal "spell 10 is Beckon Hand" "Beckon Hand" (magic-spell-name (list-ref (game-spells gw) 10)))
+  (check-equal "spell 11 is Feather-Stride" "Feather-Stride" (magic-spell-name (list-ref (game-spells gw) 11)))
+  (check-equal "depth 0 in town" 0 (game-crypt-depth gw))
+  (game-teleport! gw 11.5 14.5 south)
+  (press! gw 'e)
+  (check-equal "depth 1 in Sunken Ossuary" 1 (game-crypt-depth gw))
+  (check-true "tier 1 is game-dungeon" (eq? (game-world gw) (game-dungeon gw))))
+
 (check-done)

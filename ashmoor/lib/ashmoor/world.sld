@@ -2,6 +2,7 @@
 ;; Cell (x, y) spans [x, x+1) x [y, y+1); y grows southward.
 (define-library (ashmoor world)
   (export tile:floor tile:stone tile:house tile:cliff tile:door tile:stairs tile:shrine tile:moss
+          tile:locked-door tile:secret tile:stairs-down tile-set!
           world? world-kind world-name world-w world-h world-spawn-x world-spawn-y world-spawn-angle
           world-placements tile-at solid? parse-world make-town generate-dungeon
           flood-distances reachable? world-explored explore! explored?)
@@ -15,6 +16,9 @@
     (define tile:stairs 5) ; way back up, in a dungeon
     (define tile:shrine 6) ; the hearth shrine, in town
     (define tile:moss 7)
+    (define tile:locked-door 8)
+    (define tile:secret 9)
+    (define tile:stairs-down 10)
 
     (define pi (* 4 (atan 1)))
 
@@ -48,7 +52,9 @@
             tile:cliff)))
 
     (define (tile-set! w x y t)
-      (vector-set! (%tiles w) (+ x (* y (world-w w))) t))
+      (let ((cx (cell x)) (cy (cell y)))
+        (when (in-bounds? w cx cy)
+          (vector-set! (%tiles w) (+ cx (* cy (world-w w))) t))))
 
     (define (solid? w x y)
       (not (= (tile-at w x y) tile:floor)))
@@ -195,12 +201,13 @@
                 (list (+ x 0.5) (+ y 0.5))
                 (loop (cdr offsets)))))))
 
-    (define (generate-dungeon rng)
-      (let* ((crypt (assemble-crypt rng))
+    (define (generate-dungeon rng . opts)
+      (let* ((crypt (if (pair? opts) (assemble-crypt rng (car opts)) (assemble-crypt rng)))
+             (dname (if (and (pair? opts) (pair? (cdr opts))) (cadr opts) "Vel Aruun Barrow"))
              (ww (crypt-width crypt))
              (wh (crypt-height crypt))
              (tiles (crypt-tiles crypt))
-             (w (make-world 'dungeon "Vel Aruun Barrow" ww wh tiles 0 0 0 '())))
+             (w (make-world 'dungeon dname ww wh tiles 0 0 0 '())))
         ;; Lightly weather plain stone walls with moss before placing stairs.
         (do ((i 0 (+ i 1))) ((= i (* ww wh)))
           (when (and (= (vector-ref (%tiles w) i) tile:stone)
@@ -214,7 +221,7 @@
                (dx (list-ref spot 4)) (dy (list-ref spot 5)))
           (tile-set! w sx sy tile:stairs)
           (let ((placements (populate rng w (crypt-rooms crypt) entrance boss)))
-            (%make-world 'dungeon "Vel Aruun Barrow" ww wh (%tiles w) (world-explored w)
+            (%make-world 'dungeon dname ww wh (%tiles w) (world-explored w)
                          (+ fx 0.5) (+ fy 0.5)
                          (atan dy dx)
                          placements)))))
