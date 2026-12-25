@@ -1,5 +1,5 @@
 ;; Drives the real cartridge with fake keys.
-(import (scheme base) (scheme inexact) (scheme load) (check) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju army))
+(import (scheme base) (scheme inexact) (scheme load) (check) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju army) (kaiju rival))
 (load "kaiju/main.scm")
 
 (define held '())
@@ -144,5 +144,73 @@
 (check-true "back at the egg" (> (dot egg (frame-up frame)) 0.9999999))
 (check-true "same stage" (<= 25.0 height 30.0))
 (check-near "healed" 100.0 health)
+
+;; A rival appears once the kaiju is big enough, and roams until they meet.
+(set! rival #f)
+(set! next-rival 0.0)
+(set! height 20.0)
+(run! 1 '())
+(check-false "no rival for a small kaiju" rival)
+(set! height 40.0)
+(run! 1 '())
+(check-true "a rival appears" rival)
+(check-true "somewhere else" (> (meters-from (frame-up frame) (rival-up rival)) 400.0))
+(km-draw)
+
+;; Fights work the same at every size.
+(define (meet! h bodies)
+  (place! h (* 0.2 h) 9.0)
+  (set! things '()) (set! units '()) (set! alert 0.0) (set! trouble-at -100.0) (set! health 100.0) (set! down-until #f)
+  ;; Straight ahead, facing the player.
+  (let ((fr (frame-walk frame 0.0 1.0 (/ (* bodies h) planet-radius))))
+    (set! rival (make-rival (frame-turn fr pi) h)))
+  (run! 0.016 '()))
+(for-each
+ (lambda (h)
+   (meet! h 0.9)
+   (claw!)
+   (check-true "claws wound a rival" (< 90.0 (rival-health rival) 100.0))
+   (meet! h 0.9)
+   (run! 0.5 '(101))
+   (check-true "so does fire" (< 90.0 (rival-health rival) 100.0))
+   (meet! h 0.9)
+   (run! 8 '())
+   (check-true "a rival wounds back" (< 0.0 health 95.0))
+   (km-draw)
+   ;; Claws miss a kaiju in midair.
+   (meet! h 0.9)
+   (set! airborne? #t)
+   (set! feet (+ feet (* 0.4 h)))
+   (rival-strike! 'claw 0.016)
+   (check-near "a hop dodges" 100.0 health)
+   (set! airborne? #f)
+   (rival-strike! 'claw 0.016)
+   (check-true "standing still doesn't" (< health 100.0)))
+ '(30.0 250.0 1000.0 2400.0))
+
+;; It can't be walked through, and it brings down buildings around it.
+(meet! 50.0 1.5)
+(let ((was (meters-from (frame-up frame) (rival-up rival))))
+  (run! 3 '(119))
+  (check-true "solid" (> (meters-from (frame-up frame) (rival-up rival)) 20.0)))
+(place! 50.0 90.0 3.0)
+(set! rival (make-rival (make-frame (node-center low) (frame-ahead frame)) 50.0))
+(run! 1 '())
+(check-true "smashes what it walks through" (thing-eaten? (node-thing low)))
+
+;; Beating it and eating it is worth a lot.
+(meet! 50.0 0.9)
+(set! health 40.0)
+(wound-rival! 1000.0)
+(check-false "beaten" (rival-standing?))
+(km-draw)
+(run! 2 '())
+(check-true "still there to eat" rival)
+(run! 3 '(119))
+(check-false "eaten" rival)
+(check-true "grew" (< 58.0 height 75.0))
+(check-near "healed by it" 100.0 health)
+(run! 5 '())
+(check-false "no replacement right away" rival)
 
 (check-done)
