@@ -1,0 +1,61 @@
+load("//:defs.bzl", "komodo_cartridge", "komodo_scheme_test", "komodo_smoke_test")
+
+filegroup(
+    name = "lib",
+    srcs = glob(["lib/**/*.sld"]),
+)
+
+filegroup(
+    name = "sounds",
+    srcs = glob(["sounds/*.wav"]),
+)
+
+komodo_cartridge(
+    name = "kaiju",
+    srcs = [
+        ":lib",
+        ":sounds",
+    ],
+    entry = "main.scm",
+    height = 720,
+    lib_paths = ["lib"],
+    width = 1280,
+)
+
+[
+    komodo_scheme_test(
+        name = src.removeprefix("tests/").removesuffix(".scm"),
+        size = "small",
+        srcs = [
+            "main.scm",
+            "tests/check.sld",
+            ":lib",
+        ],
+        entry = src,
+        lib_paths = [
+            "lib",
+            "tests",
+        ],
+    )
+    for src in glob(["tests/*_test.scm"])
+]
+
+# Holds ] and W, so the kaiju grows while it walks up the screen.
+komodo_smoke_test(
+    name = "smoke_test",
+    size = "small",
+    srcs = [
+        ":lib",
+        ":sounds",
+    ],
+    entry = "main.scm",
+    expected_dron_substrings = [
+        ":stage 3",
+        ":moved #t",
+    ],
+    frames = 120,
+    height = 540,
+    lib_paths = ["lib"],
+    replay = "tests/smoke.dron",
+    width = 960,
+)
