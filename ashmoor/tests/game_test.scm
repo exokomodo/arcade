@@ -1,6 +1,7 @@
 (import (scheme base) (scheme cxr) (scheme inexact) (check)
         (ashmoor world) (ashmoor character) (ashmoor combat) (ashmoor creature)
-        (ashmoor weapons) (ashmoor magic) (ashmoor game))
+        (ashmoor weapons) (ashmoor magic) (ashmoor alchemy) (ashmoor factions)
+        (ashmoor game))
 
 (define pi (* 4 (atan 1)))
 (define north (* -0.5 pi))
@@ -141,7 +142,9 @@
   (start-run! g3 42 (car classes))
   (check-equal "3-arg default race" 'ashlander (race-id (character-race (game-character g3))))
   (check-equal "3-arg default birthsign" 'the-wanderer (birthsign-id (character-birthsign (game-character g3))))
-  (check-equal "starts with ash-iron longsword" 'ash-iron-longsword (weapon-id (game-weapon g3))))
+  (check-equal "starts with ash-iron longsword" 'ash-iron-longsword (weapon-id (game-weapon g3)))
+  (check-true "starts with inventory record" (inventory? (game-inventory g3)))
+  (check-true "starts with faction-state record" (faction-state? (game-factions g3))))
 
 ;; Expanded chargen cycles Class, Race, and Birthsign columns.
 (let ((gc (make-game)))
