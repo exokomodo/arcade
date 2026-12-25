@@ -241,7 +241,7 @@
          (sexp-with-field base 'version 1.0)
          (sexp-with-field base 'seed 1.5)
          (sexp-with-field base 'planet -1)
-         (sexp-with-field base 'planet 3)
+         (sexp-with-field base 'planet 5)
          (sexp-with-field base 'height 7.5)
          (sexp-with-field base 'height 2501.0)
          (sexp-with-field base 'height +nan.0)

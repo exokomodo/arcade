@@ -1,5 +1,5 @@
 ;; Loads the real cartridge, with fake keys to drive it.
-(import (scheme base) (scheme inexact) (scheme load) (check) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju army) (kaiju space) (kaiju rival) (kaiju build) (kaiju save))
+(import (scheme base) (scheme inexact) (scheme load) (check) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju army) (kaiju space) (kaiju rival) (kaiju build) (kaiju save) (rename (kaiju solar) (body-radius solar-body-radius)) (kaiju encounter))
 (load "kaiju/main.scm")
 
 (define held '())
