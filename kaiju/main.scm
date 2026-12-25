@@ -9,8 +9,8 @@
 (define nutrition 0.4)         ; mass gained per unit of volume eaten at 8 m
 (define late-nutrition 0.35)   ; how fast that rises with size, so late growth doesn't crawl
 (define regrow-seconds 60.0)
-(define swipe-ahead 0.9)       ; center of a strike in front of the kaiju, in body heights
-(define swipe-reach 0.95)      ; and its radius
+(define swipe-ahead 0.75)      ; center of a strike in front of the kaiju, in body heights
+(define swipe-reach 0.5)      ; and its radius
 (define step-up 0.2)           ; highest ledge the kaiju steps onto, in body heights
 (define min-height 8.0)
 (define max-height 2500.0)

@@ -66,9 +66,9 @@
     (or (thing-eaten? t) (< (thing-height t) kind-height))))
 (for-each
  (lambda (h)
-   (check-true "hits a tall thing in front" (swipe-at h (* 1.5 h) 1.7))
-   (check-true "eats food in front" (swipe-at h (* 0.2 h) 1.7))
-   (check-false "misses beyond its reach" (swipe-at h (* 1.5 h) 2.0))
+   (check-true "hits a tall thing in front" (swipe-at h (* 1.5 h) 1.0))
+   (check-true "eats food in front" (swipe-at h (* 0.2 h) 1.0))
+   (check-false "misses beyond its reach" (swipe-at h (* 1.5 h) 1.4))
    (check-false "misses behind" (swipe-at h (* 1.5 h) -0.8)))
  '(8.0 80.0 250.0 800.0))
 
