@@ -1,4 +1,5 @@
-(import (scheme base) (check) (ashmoor rng) (ashmoor character) (ashmoor combat))
+(import (scheme base) (check) (ashmoor rng) (ashmoor character)
+        (ashmoor weapons) (ashmoor combat) (ashmoor world) (ashmoor creature))
 
 (define ashguard (make-character (car classes)))
 (define emberwright (make-character (cadr classes)))
@@ -35,5 +36,174 @@
                     (map (lambda (i) (roll! (make-rng 11) 50)) '(1 2 3))))
 (check-false "0% never lands" (roll! (make-rng 4) 0))
 (check-true "100% always lands" (roll! (make-rng 4) 100))
+
+;; Directional strike selection
+(check-equal "standing still chops" 'chop (strike-kind 0 0))
+(check-equal "forward thrusts" 'thrust (strike-kind 1 0))
+(check-equal "backward thrusts" 'thrust (strike-kind -1 0))
+(check-equal "strafing left slashes" 'slash (strike-kind 0 -1))
+(check-equal "strafing right slashes" 'slash (strike-kind 0 1))
+(check-equal "diagonal strafe slashes" 'slash (strike-kind 1 1))
+
+;; Directional charged weapon damage
+(let ((spear (find-weapon 'whalers-bone-spear))
+      (mace (find-weapon 'iron-claw-mace)))
+  (check-true "charged attack beats quick tap"
+              (> (weapon-damage ashguard spear 'thrust 1.0 (make-rng 7))
+                 (weapon-damage ashguard spear 'thrust 0.0 (make-rng 7))))
+  (check-true "spear thrust beats spear chop"
+              (> (weapon-damage ashguard spear 'thrust 1.0 (make-rng 7))
+                 (weapon-damage ashguard spear 'chop 1.0 (make-rng 7))))
+  (check-true "mace chop beats mace thrust"
+              (> (weapon-damage ashguard mace 'chop 1.0 (make-rng 7))
+                 (weapon-damage ashguard mace 'thrust 1.0 (make-rng 7))))
+  (check-equal "charge clamps below 0"
+               (weapon-damage ashguard spear 'thrust 0.0 (make-rng 13))
+               (weapon-damage ashguard spear 'thrust -2.0 (make-rng 13)))
+  (check-equal "charge clamps above 1"
+               (weapon-damage ashguard spear 'thrust 1.0 (make-rng 13))
+               (weapon-damage ashguard spear 'thrust 3.0 (make-rng 13)))
+  (check-equal "weapon-damage is seeded"
+               (weapon-damage ashguard spear 'thrust 0.75 (make-rng 19))
+               (weapon-damage ashguard spear 'thrust 0.75 (make-rng 19)))
+  (check-true "strength raises weapon damage"
+              (> (weapon-damage ashguard mace 'chop 1.0 (make-rng 5))
+                 (weapon-damage emberwright mace 'chop 1.0 (make-rng 5))))
+  (check-true "charged swing costs more fatigue"
+              (> (charge-fatigue mace 1.0) (charge-fatigue mace 0.0)))
+  (check-true "heavier weapon costs more fatigue"
+              (> (charge-fatigue mace 0.5) (charge-fatigue spear 0.5))))
+
+;; Weapon hit chance with safe skill fallback and traits
+(check-equal "mundane blade matches melee-chance"
+             (melee-chance ashguard 5)
+             (weapon-hit-chance ashguard starting-weapon 5))
+
+(let ((eye-blade (graft-weapon 'longsword 'brass-shrine 'ash-iron 'vitreous-eye))
+      (tired (make-character (car classes))))
+  (character-fatigue-set! tired 0)
+  (check-true "true-sight improves hit chance"
+              (> (weapon-hit-chance ashguard eye-blade 5)
+                 (weapon-hit-chance ashguard starting-weapon 5)))
+  (check-true "tired weapon swing misses more"
+              (< (weapon-hit-chance tired starting-weapon 5)
+                 (weapon-hit-chance ashguard starting-weapon 5)))
+  (check-equal "weapon-hit-chance floors at 5" 5 (weapon-hit-chance ashguard eye-blade 500))
+  (check-equal "weapon-hit-chance caps at 95" 95 (weapon-hit-chance ashguard eye-blade -500))
+  ;; All shop weapon skill classes resolve safely before #62 expands skills.
+  (check-true "all shop weapons compute hit chance safely"
+              (let loop ((ws shop-weapons))
+                (or (null? ws)
+                    (let ((ch (weapon-hit-chance ashguard (car ws) 10)))
+                      (and (<= 5 ch 95) (loop (cdr ws))))))))
+
+;; Block chance & stagger threshold
+(let ((tired (make-character (car classes))))
+  (character-fatigue-set! tired 0)
+  (check-true "shield improves block chance"
+              (> (block-chance ashguard 15) (block-chance ashguard 0)))
+  (check-true "tired blocker deflects less"
+              (< (block-chance tired 10) (block-chance ashguard 10)))
+  (check-equal "block chance caps at 75" 75 (block-chance ashguard 500))
+  (check-equal "block chance floors at 0" 0 (block-chance ashguard -500)))
+
+(check-true "25% damage staggers" (stagger-hit? 10 40))
+(check-true "over 25% staggers" (stagger-hit? 15 40))
+(check-false "under 25% does not stagger" (stagger-hit? 9 40))
+(check-false "zero damage does not stagger" (stagger-hit? 0 40))
+(check-false "zero max-hp does not stagger" (stagger-hit? 5 0))
+
+;; Lovecraftian bestiary, harvesting, windup telegraphing, and stagger
+(define open-arena
+  (parse-world 'dungeon "Arena"
+               '("#########"
+                 "#.......#"
+                 "#.......#"
+                 "#.......#"
+                 "#.......#"
+                 "#.......#"
+                 "#.......#"
+                 "#.......#"
+                 "#########")))
+
+(define expected-species
+  '(rat skeleton wight
+    gulp-hound chitin-stalker lantern-maw mire-shoggoth
+    sunken-thrall pale-choirist ocular-sentinel hollow-choir))
+
+(check-true "all legacy and Lovecraftian species present"
+            (let loop ((ks expected-species))
+              (or (null? ks)
+                  (and (assq (car ks) creature-kinds)
+                       (let* ((cr (make-creature (car ks) 4.5 4.5))
+                              (drops (creature-drops cr)))
+                         (and (creature? cr)
+                              (creature-alive? cr)
+                              (not (creature-harvested? cr))
+                              (not (creature-winding? cr))
+                              (not (creature-staggered? cr))
+                              (> (creature-windup-duration cr) 0)
+                              (pair? drops)
+                              (let dloop ((ds drops))
+                                (or (null? ds)
+                                    (and (organ-part? (find-organ-part (car ds)))
+                                         (dloop (cdr ds)))))))
+                       (loop (cdr ks))))))
+
+;; Harvesting lifecycle & end-to-end graft from harvested parts
+(let ((hound (make-creature 'gulp-hound 4.5 4.5))
+      (stalker (make-creature 'chitin-stalker 4.5 4.5)))
+  (check-equal "cannot harvest alive creature" '() (creature-harvest! hound))
+  (check-false "alive harvest leaves flag false" (creature-harvested? hound))
+  (creature-hurt! hound 999)
+  (check-false "hound slain" (creature-alive? hound))
+  (let ((h-drops (creature-harvest! hound)))
+    (check-equal "hound drops gaping-maw" '(gaping-maw) h-drops)
+    (check-true "hound marked harvested" (creature-harvested? hound))
+    (check-equal "repeat harvest returns empty" '() (creature-harvest! hound))
+    (creature-hurt! stalker 999)
+    (let* ((s-drops (creature-harvest! stalker))
+           (forged (graft-weapon 'longsword (car h-drops) (car s-drops) 'none)))
+      (check-equal "grafted from harvested parts" "Gulp-Hilt Mandible Blade" (weapon-name forged)))))
+
+;; Windup telegraphing & dodge during windup
+(let ((cr (make-creature 'gulp-hound 4.5 4.5)))
+  ;; First step while player is close wakes creature and waits out initial 0.5s cooldown.
+  (check-false "wakes without instant hit" (creature-update! cr 0.1 open-arena 5.0 4.5))
+  (check-false "still cooling down" (creature-update! cr 0.4 open-arena 5.0 4.5))
+  ;; Next step starts telegraphed windup instead of hitting immediately.
+  (check-false "begins windup" (creature-update! cr 0.1 open-arena 5.0 4.5))
+  (check-true "is winding up" (creature-winding? cr))
+  ;; Stepping slightly before windup finishes stays telegraphed.
+  (check-false "still winding up" (creature-update! cr 0.2 open-arena 5.0 4.5))
+  (check-true "still winding flag set" (creature-winding? cr))
+  ;; Completing windup in reach lands the strike.
+  (check-true "windup strike lands" (creature-update! cr 0.2 open-arena 5.0 4.5))
+  (check-false "windup cleared after strike" (creature-winding? cr)))
+
+(let ((cr (make-creature 'lantern-maw 4.5 4.5)))
+  (creature-update! cr 0.6 open-arena 5.0 4.5)
+  (creature-update! cr 0.1 open-arena 5.0 4.5)
+  (check-true "lantern-maw winding" (creature-winding? cr))
+  ;; Player steps well out of reach before the windup resolves.
+  (check-false "dodge avoids windup strike" (creature-update! cr 0.7 open-arena 7.5 4.5))
+  (check-false "windup cleared after whiff" (creature-winding? cr)))
+
+;; Stagger interrupts windup, halts movement, and recovers after timer expires
+(let ((cr (make-creature 'ocular-sentinel 4.5 4.5)))
+  (creature-update! cr 0.6 open-arena 5.0 4.5)
+  (creature-update! cr 0.1 open-arena 5.0 4.5)
+  (check-true "sentinel winding before stagger" (creature-winding? cr))
+  (creature-stagger! cr 0.5)
+  (check-true "sentinel staggered" (creature-staggered? cr))
+  (check-false "stagger cancels windup" (creature-winding? cr))
+  (let ((x0 (creature-x cr)))
+    (check-false "staggered cannot strike or move" (creature-update! cr 0.2 open-arena 7.0 4.5))
+    (check-equal "staggered stays in place" x0 (creature-x cr)))
+  (creature-update! cr 0.4 open-arena 7.0 4.5)
+  (check-false "stagger expires" (creature-staggered? cr))
+  (let ((x1 (creature-x cr)))
+    (creature-update! cr 0.2 open-arena 7.0 4.5)
+    (check-true "resumes chasing after stagger" (> (creature-x cr) x1))))
 
 (check-done)
