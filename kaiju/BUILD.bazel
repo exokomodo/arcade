@@ -25,7 +25,7 @@ komodo_cartridge(
 [
     komodo_scheme_test(
         name = src.removeprefix("tests/").removesuffix(".scm"),
-        size = "small",
+        size = "medium",  # play_test flies between planets, which takes a while on CI
         srcs = [
             "main.scm",
             "tests/check.sld",

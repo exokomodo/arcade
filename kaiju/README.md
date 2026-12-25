@@ -23,7 +23,20 @@ Walk into anything shorter than about three quarters of your height to eat it an
 
 Once you reach 25 m, one rival kaiju roams the planet; the purple arrow points to it. It leaves you alone until you come close or hurt it. The ground lights up red where it is about to strike: jump over claws and tail, and step out of its fire. Beat it and walk over it to devour it, which heals you and makes you about a quarter taller. The next one turns up a couple of minutes later.
 
-Jump on top of a building or rock to stand on it; walk off the edge to drop. Eaten things grow back after a minute. At about 250 m tall, a full jump beats escape velocity, but there is nowhere to go yet, so you fall back down.
+Jump on top of a building or rock to stand on it; walk off the edge to drop. Eaten things grow back after a minute.
+
+## Space
+
+At about 250 m tall, a full jump beats escape velocity and carries you to another planet. There are two for now, and each stays as you left it. The trip takes a little over a minute, and the gold arrow shows the way.
+
+| Key | Action in space |
+| --- | --- |
+| `W` `A` `S` `D` | Steer, speed up, and brake |
+| `Shift` | Boost |
+| `Space` | Dodge. Nothing hits you while you do |
+| Click or `F`, right click or `E` | Attack and breathe fire, as on the ground |
+
+Eat the golden pebbles, smash the brown rocks, and dodge the big gray ones, which nothing breaks. You land hard, so steer onto something worth crushing. If you're beaten on the way, you wake up on the planet you left, with the usual loss of growth.
 
 ## Code
 
@@ -32,6 +45,7 @@ Jump on top of a building or rock to stand on it; walk off the edge to drop. Eat
 - [`lib/kaiju/attack.sld`](lib/kaiju/attack.sld): the fire gauge, flames, reach, jump strength, and aiming.
 - [`lib/kaiju/army.sld`](lib/kaiju/army.sld): growth limits, alert, units, and damage.
 - [`lib/kaiju/rival.sld`](lib/kaiju/rival.sld): how the rival moves, picks attacks, and trades damage.
+- [`lib/kaiju/space.sld`](lib/kaiju/space.sld): steering between planets, and the asteroid belt.
 - [`main.scm`](main.scm): input, rules, and drawing. The numbers worth tuning are at the top.
 
 The sounds come from [`sounds/make_sounds.py`](sounds/make_sounds.py).

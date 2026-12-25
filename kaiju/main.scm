@@ -1,6 +1,7 @@
 ;; Kaiju prototype: walk around a small round planet, seen from above, and grow.
 ;; Rules and numbers come from the design tickets (exokomodo/arcade#4). Lengths are in meters.
-(import (scheme base) (scheme inexact) (scheme sort) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju army) (kaiju rival))
+(import (scheme base) (scheme inexact) (scheme sort) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju army) (kaiju rival)
+        (kaiju space))
 
 ;; -- Tuning ----------------------------------------------------------------------------------
 (define camera-bodies 6.0)     ; camera distance in body heights
@@ -13,15 +14,42 @@
 (define regrow-seconds 60.0)
 (define slam-reach 0.9)        ; in body heights, all around; a high slam reaches further
 (define rival-stage 25.0)      ; height at which rivals start to appear
+(define space-bodies 10.0)     ; camera distance in space, in body heights
+(define space-lead 1.8)        ; and how far ahead of the kaiju it looks
+(define leave-radius (* 2.5 planet-radius)) ; an escaping jump becomes space travel here
+(define flight-radius (* 4.0 planet-radius)) ; and levels off here
 (define rival-gap 120.0)       ; seconds from the end of one rival to the next
 (define step-up 0.2)           ; highest ledge the kaiju steps onto, in body heights
 (define min-height 8.0)
 (define max-height 2500.0)
 
 ;; -- State -----------------------------------------------------------------------------------
-(define world (make-world (km/seed)))
-(define frame (world-start world))
-(define egg (frame-up frame))
+;; #(name colors atmosphere world frame landing). The last three are filled in on the first visit, and
+;; kept, so a planet is as it was left.
+;; ponytail: every planet is the same size until sphere.sld takes a radius.
+(define planets
+  (vector (vector "HOME" home-look '#(60 110 190) #f #f #f)
+          (vector "EMBER"
+                  '#(#(96 58 140) #(176 160 150) #(240 214 190) #(226 170 120) #(92 74 84) #(214 120 74) #(150 62 60) #(186 104 72)
+                     #(90 190 170) #(80 196 186) #(60 170 170) #(44 146 156) #(34 116 138) #(126 60 58) #(110 92 104))
+                  '#(200 110 70) #f #f #f)))
+(define (planet i part) (vector-ref (vector-ref planets i) part))
+(define here 0)                ; which planet is underneath
+(define (set-foot-on! i)
+  (let ((p (vector-ref planets i)))
+    (unless (vector-ref p 3)
+      (let* ((w (make-world (+ (km/seed) (* 7919 i)) (vector-ref p 1))) (start (world-start w))
+             ;; Everywhere but home, come down in the biggest town.
+             (fr (if (= i 0) start (frame-walk start 0.0 1.0 0.2))))
+        (vector-set! p 3 w) (vector-set! p 4 fr) (vector-set! p 5 (frame-up fr))))
+    (set! here i)
+    (set! world (vector-ref p 3))
+    (set! frame (vector-ref p 4))
+    (set! egg (vector-ref p 5))))
+(define world #f)
+(define frame #f)
+(define egg #f)                ; the point distances are measured from
+(set-foot-on! 0)
 (define height min-height)     ; true size
 (define body-h min-height)     ; drawn size, easing toward height
 (define camera-h min-height)   ; camera's idea of size, easing more slowly
@@ -54,6 +82,18 @@
 (define shells '())            ; #(position velocity born kind), in meters
 (define next-unit 0.0)
 (define down-until #f)         ; set while knocked out
+(define flight #f)             ; the trip under way, if any
+(define trip-from 0)           ; the planet it left
+(define body-unit 1.0)         ; meters in one of its distance units
+(define climb 1.0)             ; how fast it levels off
+(define rocks '())
+(define next-row 0)
+(define off-x 0.0)             ; meters from straight above the planet underneath, to the right
+(define off-y 0.0)             ; and ahead
+(define star-x 0.0)
+(define star-y 0.0)
+(define spaciness 0.0)         ; 0 for the camera used on the ground, 1 for the one in space
+(define space-pull 0.0)        ; spaciness follows this, so the camera starts and stops gently
 (define rival #f)
 (define rival-feet 0.0)        ; distance of its feet from the planet's center
 (define rival-fell 0.0)        ; when it was beaten
@@ -81,10 +121,18 @@
   (floor-radius world things (frame-up frame) (+ from (* step-up height)) (* 0.15 height)
                 (lambda (t) (not (food? t)))))
 (define (hang) (max 0.0 (- feet footing)))
-(define (camera-distance) (+ (* camera-bodies camera-h) (* 1.2 (hang))))
+(define (mix a b) (+ a (* spaciness (- b a))))
+(define (camera-distance) (mix (+ (* camera-bodies camera-h) (* 1.2 (hang))) (* space-bodies camera-h)))
 (define (the-camera)
-  (make-camera frame (+ feet (* 0.35 camera-h) (* -0.35 (hang))) (camera-distance)
-               (inexact (km/width)) (inexact (km/height))))
+  (shift-camera! (make-camera frame (+ feet (* 0.35 camera-h) (mix (* -0.35 (hang)) 0.0)) (camera-distance)
+                              (inexact (km/width)) (inexact (km/height)))
+                 0.0 (* spaciness space-lead camera-h)))
+;; The camera as seen from the planet underneath, which the kaiju may not be straight above.
+(define (planet-camera) (shift-camera! (the-camera) off-x off-y))
+(define (shift-camera! cam x y) ; meters right and ahead
+  (let ((eye (add (camera-eye cam) (sideways x y))))
+    (do ((i 0 (+ i 1))) ((= i 3) cam) (vector-set! cam i (vector-ref eye i)))))
+(define (sideways x y) (add (scale (frame-right frame) x) (scale (frame-ahead frame) y)))
 (define (puff! point radius)
   (set! puffs (cons (vector point now radius) puffs)))
 ;; Sounds. A missing file loads as 0, which plays nothing.
@@ -243,8 +291,10 @@
           (else (loop (cdr us) (cons (car us) keep) any?)))))
 (define (unit-point u) (scale (unit-up u) (+ (terrain-radius world (unit-up u)) (unit-altitude u height))))
 
-(define (claw!) (hit! (ahead (* claw-ahead height)) (* claw-reach height) 0.3))
-(define (tail-spin!) (hit! (frame-up frame) (* tail-reach height) 0.45))
+(define (claw!)
+  (if flight (smash-rocks! claw-ahead claw-reach) (hit! (ahead (* claw-ahead height)) (* claw-reach height) 0.3)))
+(define (tail-spin!)
+  (if flight (smash-rocks! 0.0 tail-reach) (hit! (frame-up frame) (* tail-reach height) 0.45)))
 
 (define (move-length kind) (case kind ((tail) 0.45) ((slam) 60.0) (else 0.26)))
 (define (move-progress) (min 1.0 (/ move-time (move-length move))))
@@ -285,7 +335,7 @@
       (set! combo-until (+ now 0.45))
       (set! move #f)))
   (when (and queued? (not move))
-    (cond ((not airborne?) (start-move! (next-in-combo)))
+    (cond ((or flight (not airborne?)) (start-move! (next-in-combo)))
           ((and (not escaping?) (< (altitude) (* 12.0 height))) (start-move! 'slam))
           (else (set! queued? #f))))
   (set! fire (gauge-step fire burn? dt))
@@ -322,6 +372,8 @@
   (define f (forward))
   (define r (rightward))
   (emit-flames! (frame-up frame) feet height f r)
+  (if flight (burn-rocks!) (burn-land! f r dt)))
+(define (burn-land! f r dt)
   (when (and (rival-standing?) (< (altitude) (rival-height rival)))
     (let ((d (add (rival-up rival) (scale (frame-up frame) -1.0))) (k (/ planet-radius height)))
       (when (in-flames? (* k (dot d r)) (* k (dot d f)) (/ (* body-radius (rival-height rival)) height))
@@ -411,7 +463,10 @@
       (set! queued? #f)
       (set! charge 0.0)
       (play! land-sound 0.8 0.7)
-      (say! "You collapse, burrow away, and lose some growth." 4.5))))
+      (say! (if flight
+                (string-append "You drift back to " (planet trip-from 0) " and lose some growth.")
+                "You collapse, burrow away, and lose some growth.")
+            4.5))))
 
 ;; -- The rival --------------------------------------------------------------------------------
 
@@ -493,6 +548,14 @@
 
 (define (wake-up!)
   (set! down-until #f)
+  (when flight
+    (set! flight #f)
+    (set! rocks '())
+    (set-foot-on! trip-from))
+  (set! off-x 0.0)
+  (set! off-y 0.0)
+  (set! spaciness 0.0)
+  (set! space-pull 0.0)
   (set! frame (world-start world))
   (set! height (height-after-defeat height))
   (set! meal 0.0)
@@ -588,25 +651,151 @@
   ;; Time also speeds up with altitude, so near-escape jumps don't take minutes.
   (call-with-values (lambda () (fall-step feet rise (* dt air-rate (+ 1.0 (/ (altitude) 1500.0)))))
     (lambda (r v) (set! feet r) (set! rise v)))
-  ;; There is nowhere to go yet, so turn around three radii out.
-  (when (and (> rise 0.0) (> feet (* 4.0 planet-radius)))
-    (say! (if escaping?
-              "You left the planet. Space isn't built yet, so back you go."
-              "So close! Grow a little more to break free.")
-          5.0)
-    (set! escaping? #f)
+  (when (and (> rise 0.0) (not escaping?) (> feet flight-radius))
+    (say! "So close! Grow a little more to break free." 5.0)
     (set! rise (* -0.5 (escape-speed feet))))
+  (if (and escaping? (> feet leave-radius)) (leave-planet! (/ (- feet before) dt)) (touch-down! before)))
+(define (touch-down! before)
   (let ((floor (floor-below (if (> rise 0.0) (- feet height) before))))
     (when (<= feet floor)
       (set! perched? (> floor (+ (ground-here) 0.01)))
       (land! floor))))
+
+;; -- Between planets --------------------------------------------------------------------------
+;; The kaiju stays put in `frame`, high above a planet, and off-x and off-y slide the planet away
+;; underneath. Halfway there, with both planets out of sight, the other one takes its place.
+
+(define (destination) (modulo (+ trip-from 1) (vector-length planets)))
+
+(define (leave-planet! climbing)
+  (vector-set! (vector-ref planets here) 4 frame)
+  (set! trip-from here)
+  (set! flight (make-flight))
+  (set! body-unit height)
+  ;; Carry on climbing just as fast at first.
+  (set! climb (clamp (/ climbing (max 1.0 (- flight-radius feet))) 1.0 6.0))
+  (set! rocks '())
+  (set! next-row 0)
+  (set! move #f)
+  (set! units '())
+  (set! shells '())
+  (set! alert 0.0)
+  (say! "Eat or smash the small asteroids. Dodge the big ones." 6.0))
+
+(define (planet-in-view? cam)
+  (let ((p (project cam #(0.0 0.0 0.0))))
+    (or (not flight)
+        (and (> (vector-ref p 2) 0.0)
+             (let ((radius (* 1.2 planet-radius (vector-ref p 2))))
+               (and (< (- radius) (vector-ref p 0) (+ (km/width) radius))
+                    (< (- radius) (vector-ref p 1) (+ (km/height) radius))))))))
+;; Out of sight, a planet only needs work while its ground is being made, just after halfway.
+(define (planet-idle?)
+  (and flight (not (planet-in-view? (planet-camera)))
+       (or (= here trip-from) (> (flight-y flight) (* 0.6 trip-length)))))
+
+(define (update-flight! dt)
+  (define was-x (flight-x flight))
+  (define was-y (flight-y flight))
+  (define able? (not down-until))
+  (define dodging? (and able? (km/key-pressed? 32) (dodge-ready? flight)))
+  (when dodging? (play! swing-sound 0.4 0.6))
+  (set! feet (ease feet flight-radius climb dt))
+  (flight-step! flight (if able? (key-axis 97 100) 0.0) (if able? (key-axis 115 119) 0.0)
+                (and able? (sprinting?)) dodging? dt)
+  (let ((dx (* body-unit (- (flight-x flight) was-x))) (dy (* body-unit (- (flight-y flight) was-y))))
+    (set! off-x (+ off-x dx))
+    (set! off-y (+ off-y dy))
+    (set! star-x (+ star-x (/ dx height)))
+    (set! star-y (+ star-y (/ dy height)))
+    ;; Dust stays behind.
+    (for-each (lambda (p) (vector-set! p 0 (add (vector-ref p 0) (sideways (- dx) (- dy))))) puffs))
+  (unless (or move (gauge-burning? fire))
+    (set! facing (turn-toward facing (atan (* 0.5 (flight-vx flight)) 2.0) 6.0 dt)))
+  (when (and (= here trip-from) (> (flight-y flight) (* 0.5 trip-length)))
+    (set! rival #f)
+    (set! next-rival (+ now rival-gap))
+    (set-foot-on! (destination))
+    (set! footing (ground-here))
+    (set! off-y (* body-unit (- (flight-y flight) trip-length))))
+  (update-rocks! dt)
+  (when (arrived? flight) (arrive!)))
+
+(define (arrive!)
+  (set! flight #f)
+  (set! rocks '())
+  (set! escaping? #f)
+  (set! air-rate 4.0)
+  (start-move! 'slam)
+  (set! rise (* -0.4 (escape-speed feet)))
+  (set! move-time 1.0)         ; far enough to land with full force
+  (say! (string-append "Falling to " (planet here 0) ". Steer to pick a landing spot.") 5.0))
+
+;; A rock's distance to the right of and ahead of the kaiju, in body heights.
+(define (rock-side r) (* (/ body-unit height) (- (rock-x r) (flight-x flight))))
+(define (rock-front r) (* (/ body-unit height) (- (rock-y r) (flight-y flight))))
+(define (rock-size r) (/ (* (rock-radius r) body-unit) height))
+(define (rock-point r)
+  (add (body-point) (sideways (* height (rock-side r)) (* height (rock-front r)))))
+
+(define (update-rocks! dt)
+  (let loop ()
+    (when (and (< next-row rows) (< (* 2.5 next-row) (+ (flight-y flight) 8.0)))
+      (set! rocks (append (make-row (+ (km/seed) (* 131 trip-from)) next-row) rocks))
+      (set! next-row (+ next-row 1))
+      (loop)))
+  (remove-rocks!
+   (lambda (r)
+     (rock-step! r dt)
+     (cond ((< (rock-y r) (- (flight-y flight) 8.0)) #t)
+           ((or down-until (not (touches? flight r (/ height body-unit)))) #f)
+           ((eq? (rock-kind r) 'pebble) (eat-rock! r) #t)
+           ((flight-safe? flight) #f)
+           (else
+            (bump! flight r)
+            (hurt! (rock-damage r))
+            (set! shake 0.4)
+            (play! smash-sound 0.6 0.8)
+            (and (eq? (rock-kind r) 'small) (begin (break-rock! r) #t)))))))
+
+(define (remove-rocks! gone?)
+  (set! rocks (let loop ((rs rocks) (out '()))
+                (cond ((null? rs) out)
+                      ((gone? (car rs)) (loop (cdr rs) out))
+                      (else (loop (cdr rs) (cons (car rs) out)))))))
+(define (feed-on-rock! growth)
+  (set! meal (add-meal meal growth))
+  (unless down-until (set! health (min 100.0 (+ health 1.0)))))
+(define (eat-rock! r)
+  (set! bite-until (+ now 0.2))
+  (play! eat-sound 0.3)
+  (puff! (rock-point r) (* 1.2 height (rock-size r)))
+  (feed-on-rock! 0.006))
+(define (break-rock! r)
+  (puff! (rock-point r) (* 1.4 height (rock-size r))))
+
+;; Claws and tail: break small rocks within `reach` of a spot `front` body heights ahead.
+(define (smash-rocks! front reach)
+  (strike-rocks! (lambda (side ahead radius)
+                   (< (+ (square (- side (* front (sin facing)))) (square (- ahead (* front (cos facing)))))
+                      (square (+ reach radius))))))
+(define (burn-rocks!)
+  (let ((c (cos facing)) (s (sin facing)))
+    (strike-rocks! (lambda (side ahead radius)
+                     (in-flames? (- (* side c) (* ahead s)) (+ (* ahead c) (* side s)) radius)))))
+(define (strike-rocks! struck?)
+  (remove-rocks!
+   (lambda (r)
+     (and (not (eq? (rock-kind r) 'big))
+          (struck? (rock-side r) (rock-front r) (rock-size r))
+          (begin (break-rock! r) (feed-on-rock! 0.006) (play! smash-sound 0.4) #t)))))
 
 (define (look-around!)
   ;; From a roof, more ground is in view than the camera's distance alone suggests.
   (define d (+ (* camera-bodies camera-h) (* 1.2 (altitude))))
   (call-with-values (lambda () (ground-level (/ d camera-bodies)))
     (lambda (level room)
-      (let* ((cam (the-camera)) (eye (camera-eye cam))
+      (let* ((eye (camera-eye (planet-camera)))
              (out (sqrt (dot eye eye)))
              (wide (/ (km/width) (km/height)))
              (footprint (/ (* d (sqrt (+ 0.32 (square (* 0.56 wide))))) planet-radius))
@@ -656,7 +845,7 @@
     (set! height (clamp (* height (exp (* 1.2 dt resize))) min-height max-height)))
   (set! body-h (ease body-h height 6.0 dt))
   (set! camera-h (ease camera-h height 2.5 dt))
-  (let ((turn (* 1.6 dt (key-axis 113 114))))
+  (let ((turn (if flight 0.0 (* 1.6 dt (key-axis 113 114)))))
     (set! frame (frame-turn frame turn))
     (set! facing (- facing turn))
     (set! look (- look turn)))
@@ -665,10 +854,18 @@
       (set! meal left)
       (set! height (min max-height (* height (+ 1.0 growth))))))
   (when (and down-until (> now down-until)) (wake-up!))
-  (unless down-until (walk! dt))
-  (if airborne?
-      (fly! dt)
-      (begin
+  (unless (or down-until flight) (walk! dt))
+  (set! space-pull (ease space-pull (if flight 1.0 0.0) 3.0 dt))
+  (set! spaciness (ease spaciness space-pull 3.0 dt))
+  (cond
+    (flight (update-flight! dt))
+    (airborne?
+      (set! off-x (ease off-x 0.0 1.5 dt))
+      (set! off-y (ease off-y 0.0 1.5 dt))
+      (fly! dt))
+    (else
+        (set! off-x 0.0)
+        (set! off-y 0.0)
         (stand!)
         (cond ((or airborne? down-until) #f)
               ((km/key-down? 32) (set! charge (min 1.0 (+ charge dt))))
@@ -676,14 +873,16 @@
   (set! footing (if (or airborne? perched? (> (abs (- footing feet)) (* 0.1 height)))
                     (ease footing (if airborne? (floor-below feet) feet) 5.0 dt)
                     feet))
-  (look-around!)
+  (if (planet-idle?)
+      (begin (set! ground '()) (set! things '()))
+      (look-around!))
   (unless (or airborne? down-until)
     ;; Feet and jaws.
     (eat-within! (frame-up frame) (* 0.28 height))
     (eat-within! (ahead (* 0.65 height)) (* 0.28 height)))
   (unless down-until (update-attacks! dt))
   (update-army! dt)
-  (update-rival! dt)
+  (unless flight (update-rival! dt))
   (set! look (turn-toward look facing 22.0 dt))
   (set! puffs (let loop ((ps puffs) (out '()))
                 (cond ((null? ps) out)
@@ -691,6 +890,7 @@
                       (else (loop (cdr ps) (cons (car ps) out))))))
   (km/set-state! "height" height)
   (km/set-state! "perched" perched?)
+  (km/set-state! "place" (if flight "space" (planet here 0)))
   (km/set-state! "fire" (gauge-level fire))
   (km/set-state! "health" health)
   (km/set-state! "stage" (stage-of height))
@@ -722,17 +922,20 @@
 (define (draw-space!)
   (km/clear 8 10 24)
   (do ((i 0 (+ i 1))) ((= i 90))
-    (km/rect (modulo (* i 7919) (exact (round (km/width)))) (modulo (* i i 311) (exact (round (km/height))))
-             2 2 200 205 230 (+ 60 (modulo (* i 53) 180))))
+    ;; In space the stars slide by, brighter ones faster.
+    (let* ((bright (modulo (* i 53) 180)) (k (* 0.12 bright)) (slide (lambda (meters) (exact (round (* k meters))))))
+      (km/rect (modulo (- (* i 7919) (slide star-x)) (exact (round (km/width))))
+               (modulo (+ (* i i 311) (slide star-y)) (exact (round (km/height))))
+               2 2 200 205 230 (+ 60 bright))))
   ;; Atmosphere: the planet's outline sits a little off the projected center, so aim between edges.
-  (let* ((eye (camera-eye cam)) (out (sqrt (dot eye eye))) (reach (acos (/ planet-radius out)))
+  (let* ((glow (planet here 2)) (eye (camera-eye cam)) (out (sqrt (dot eye eye))) (reach (acos (/ planet-radius out)))
          (fr (make-frame eye (frame-ahead frame)))
          (edge (lambda (dir) (project cam (scale (frame-up (frame-walk fr 0.0 dir reach)) planet-radius))))
          (top (edge 1.0)) (bottom (edge -1.0)))
-    (when (and (seen? top) (seen? bottom))
-      (let* ((radius (* 0.5 (- (sy bottom) (sy top)))) (y (* 0.5 (+ (sy bottom) (sy top)))))
-        (km/circle (sx top) y (* 1.05 radius) 60 110 190 70)
-        (km/circle (sx top) y (* 1.02 radius) 110 170 230 90)))))
+    (when (and (seen? top) (seen? bottom) (planet-in-view? cam))
+      (let* ((radius (* 0.5 (- (sy bottom) (sy top)))) (x (* 0.5 (+ (sx bottom) (sx top)))) (y (* 0.5 (+ (sy bottom) (sy top)))))
+        (km/circle x y (* 1.05 radius) (tint glow 0 1.0) (tint glow 1 1.0) (tint glow 2 1.0) 70)
+        (km/circle x y (* 1.02 radius) (tint glow 0 1.4) (tint glow 1 1.4) (tint glow 2 1.4) 90)))))
 
 (define (draw-ground! node)
   (let* ((c (node-corners node))
@@ -826,6 +1029,28 @@
       ((cow) (draw-cow! node t base))
       ((rock) (draw-box! node t base rock-taper alpha))
       (else (draw-box! node t base 1.0 alpha)))))
+
+;; -- Asteroids ---------------------------------------------------------------------------------
+
+;; A lumpy nine-sided rock that turns slowly, lit from the upper left like everything else.
+(define (draw-rock! r p)
+  (let* ((kind (rock-kind r)) (radius (* (rock-radius r) body-unit (px p))) (seed (* 40.0 (rock-radius r)))
+         (color (case kind ((pebble) #(236 196 96)) ((small) #(166 140 116)) (else #(104 98 122))))
+         (at (lambda (i k)
+               (let ((a (+ (* i (/ pi 4.5)) seed (* now (/ 0.12 (rock-radius r))))) (lump (* k radius (+ 0.9 (* 0.14 (sin (+ seed (* 2.7 (modulo i 9)))))))))
+                 (vector (+ (sx p) (* lump (cos a))) (+ (sy p) (* lump (sin a))) a))))
+         (x (- (sx p) (* 0.22 radius))) (y (- (sy p) (* 0.26 radius))))
+    (do ((i 0 (+ i 1))) ((= i 9))
+      (let ((a (at i 1.1)) (b (at (+ i 1) 1.1)))
+        (km/triangle (sx p) (sy p) (sx a) (sy a) (sx b) (sy b) 14 14 26 255)))
+    (do ((i 0 (+ i 1))) ((= i 9))
+      (let* ((a (at i 1.0)) (b (at (+ i 1) 1.0))
+             (light (- 0.82 (* 0.3 (cos (- (vector-ref a 2) 0.45))) (* 0.12 (if (odd? i) 1.0 0.0)))))
+        (km/triangle x y (sx a) (sy a) (sx b) (sy b) (tint color 0 light) (tint color 1 light) (tint color 2 light) 255)))
+    (when (eq? kind 'big)
+      (for-each (lambda (a k size)
+                  (let ((c (at a k))) (km/circle (sx c) (sy c) (* size radius) 70 64 88 255)))
+                '(1 4 7) '(0.5 0.62 0.4) '(0.16 0.12 0.2)))))
 
 ;; -- The kaiju: a string of balls with legs and back plates, in units of body height ----------
 
@@ -1118,7 +1343,16 @@
     (km/text (string-append (whole height) " m") 24 22 4.0 255 236 190)
     (km/text (string-append "STAGE " (whole stage)) 280 26 2.0 226 150 90)
     (km/text (if (>= height 2000.0) "taller than the planet's radius" (compare-size height)) 24 60 1.5 220 226 236)
-    (km/text (string-append (whole home) " m from the egg") 24 78 1.5 160 176 196)
+    (km/text (cond (flight (string-append "in space, " (whole (* 0.001 body-unit (max 0.0 (- trip-length (flight-y flight))))) " km from "
+                                          (planet (destination) 0)))
+                   ((= here 0) (string-append (whole home) " m from the egg"))
+                   (else (string-append "on " (planet here 0) ", " (whole home) " m from its biggest town")))
+             24 78 1.5 160 176 196)
+    (when flight
+      (km/rect 12 164 372 26 8 12 22 170)
+      (km/text "TRIP" 24 171 1.5 255 214 90)
+      (km/rect 84 171 288 12 40 44 58 255)
+      (km/rect 84 171 (* 288.0 (min 1.0 (/ (flight-y flight) trip-length))) 12 232 190 80 255))
     (km/rect 12 134 372 26 8 12 22 170)
     (km/text "HEALTH" 24 141 1.5 255 150 150)
     (km/rect 108 141 264 12 40 44 58 255)
@@ -1140,26 +1374,44 @@
       (km/rect 0 (- h 134) w 44 8 12 22 170)
       (km/text message (- (/ w 2) (* 6.0 (string-length message))) (- h 120) 2.0 255 236 190))
     (km/rect 0 (- h 30) w 30 8 12 22 170)
-    (km/text "WASD walk  SHIFT run  CLICK attack  RIGHT CLICK fire  SPACE jump (hold)  Q/R turn view  -/+ size  M mute"
+    (km/text (if flight
+                 "WASD steer  SHIFT boost  SPACE dodge  CLICK attack  RIGHT CLICK fire  M mute"
+                 "WASD walk  SHIFT run  CLICK attack  RIGHT CLICK fire  SPACE jump (hold)  Q/R turn view  -/+ size  M mute")
              16 (- h 21) 1.5 200 208 222)))
 
+;; Adds (projected point . rock) for each asteroid.
+(define (place-rocks my-cam out)
+  (let loop ((rs rocks) (out out))
+    (if (null? rs) out
+        (let ((p (project my-cam (rock-point (car rs)))))
+          (loop (cdr rs) (if (seen? p) (cons (cons p (car rs)) out) out))))))
+
+;; The way to the destination, while it's out of sight.
+(define (draw-destination!)
+  (let ((ahead (sideways (* -1.0 body-unit (flight-x flight)) (* body-unit (- trip-length (flight-y flight))))))
+    (unless (and (not (= here trip-from)) (planet-in-view? (planet-camera)))
+      (draw-warning! (add (body-point) ahead) 15 #t 255 214 90))))
+
 (define (km-draw)
-  (set! cam (the-camera))
+  (define my-cam (the-camera))
+  (set! cam (planet-camera))
   (set! eye-radius (sqrt (dot (camera-eye cam) (camera-eye cam))))
   (when (> shake 0.0)
     (let ((kick (* 14.0 shake)))
-      (vector-set! cam 13 (+ (vector-ref cam 13) (* kick (sin (* 90.0 now)))))
-      (vector-set! cam 14 (+ (vector-ref cam 14) (* kick (cos (* 73.0 now)))))))
+      (for-each (lambda (c)
+                  (vector-set! c 13 (+ (vector-ref c 13) (* kick (sin (* 90.0 now)))))
+                  (vector-set! c 14 (+ (vector-ref c 14) (* kick (cos (* 73.0 now))))))
+                (list cam my-cam))))
   (draw-space!)
   ;; Beyond the horizon, the ground covers its lower half.
   (when (and rival (>= (rival-sunk) 0.0) (not (rival-hidden?))) (draw-kaiju! (rival-pose)))
-  (for-each draw-ground! ground)
-  (let* ((me (project cam (scale (frame-up frame) feet)))
+  (when (planet-in-view? cam) (for-each draw-ground! ground))
+  (let* ((me (project my-cam (scale (frame-up frame) feet)))
          (w (km/width)) (h (km/height))
          (placed (let loop ((ns things) (out '()))
                    (if (null? ns)
                        (let ((p (and rival (< (rival-sunk) 0.0) (project cam (rival-point 0.0)))))
-                         (place-units (if (and p (seen? p)) (cons (cons p rival) out) out) #t))
+                         (place-rocks my-cam (place-units (if (and p (seen? p)) (cons (cons p rival) out) out) #t)))
                        (let* ((p (project cam (thing-point (car ns) 0.0)))
                               (room (* (px p) (max (thing-height (node-thing (car ns)))
                                                    (cell-size (node-level (car ns)))))))
@@ -1170,7 +1422,7 @@
          (sorted (list-sort (lambda (a b) (< (px (car a)) (px (car b)))) placed)))
     (define on-roof? (> (floor-below feet) (+ (ground-here) 0.01)))
     (define pose (my-pose))
-    (define (my-shadow!) (draw-kaiju-shadow! pose (floor-below feet)))
+    (define (my-shadow!) (unless flight (draw-kaiju-shadow! pose (floor-below feet))))
     (when (and rival (< (rival-sunk) 0.0)) (draw-kaiju-shadow! (rival-pose) rival-feet))
     (draw-danger!)
     (unless on-roof? (my-shadow!))
@@ -1179,10 +1431,13 @@
     (let loop ((es sorted) (drawn? #f))
       (cond ((and (not drawn?) (or (null? es) (> (px (caar es)) (px me))))
              (when on-roof? (my-shadow!))
+             ;; High up, the kaiju may not be straight above the planet. Everything from here on is nearer.
+             (set! cam my-cam)
              (draw-kaiju! pose) (loop es #t))
             ((pair? es)
              (cond ((node? (cdar es)) (draw-thing! (cdar es) (caar es) me))
                    ((eq? (cdar es) rival) (draw-kaiju! (rival-pose)))
+                   ((rock? (cdar es)) (draw-rock! (cdar es) (caar es)))
                    (else (draw-tank! (cdar es) (caar es))))
              (loop (cdr es) drawn?))))
     (for-each draw-puff! puffs)
@@ -1191,11 +1446,12 @@
     (for-each draw-shell! shells)
     (draw-slashes! pose)
     (for-each (lambda (u) (draw-warning! (unit-point u) 10 #f 255 84 60)) units)
-    (when rival
+    (when (and rival (not flight))
       (when (and (< (rival-sunk) 0.0) (not (rival-winding? rival))) (draw-slashes! (rival-pose)))
       (unless (rival-hidden?) (draw-rival-health!))
       (draw-warning! (rival-point 0.5) 15 (rival-hidden?) 206 110 255)))
   (when (or down-until (< (- now hurt-at) 0.12))
     (km/rect 0 0 (km/width) (km/height) 150 20 20
              (if down-until (exact (round (clamp (* 80.0 (- 3.0 (- down-until now))) 40.0 230.0))) 45)))
+  (when flight (draw-destination!))
   (draw-hud!))
