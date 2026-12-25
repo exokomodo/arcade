@@ -1,24 +1,31 @@
 # Kaiju (prototype)
 
-A small prototype for the kaiju game described in [#4](https://github.com/exokomodo/arcade/issues/4). It exists to answer two questions: does walking around a round planet feel good from a tilted overhead camera, and does growing feel like growing? The name and the numbers are placeholders.
+A small prototype for the kaiju game described in [#4](https://github.com/exokomodo/arcade/issues/4). Walk around small round planets seen from a tilted overhead camera, eat and grow through six stages, customize your kaiju, pick Molt Perks, explore landmarks on a globe minimap, and launch across a five-body solar system to confront cosmic rivals.
 
 ```bash
 bazel run -c opt //kaiju
 ```
 
-Pass `-- --seed 3` for a different planet. The default build works too, but runs slower.
+Pass `-- --seed 3` for a different solar system seed. The default build works too, but runs slower.
+
+## Controls
 
 | Key | Action |
 | --- | --- |
-| `W` `A` `S` `D` | Walk, relative to the screen |
-| `Shift` | Run |
-| `Q` / `R` | Turn the view |
-| `Space` | Jump. A tap is a hop; hold for up to a second to jump higher |
+| `W` `A` `S` `D` | Walk on the planet (or steer, speed up, and brake in space) |
+| `Shift` | Run on the ground / boost in space |
+| `Q` / `R` | Turn the view (scaled by Comfort turn speed) |
+| `Space` | Jump (tap for a hop, hold up to 1s for higher; hold in midair with wings to glide; dodge in space) |
 | Click or `F` | Attack: claw, claw, tail spin. In the air, slam down |
 | Right click or `E` | Breathe fire/frost/plasma/acid while the gauge lasts. Let go to recharge |
-| `C` or `Tab` | Open the kaiju editor (shape, parts, paint, presets) |
+| `C` or `Tab` | Open the Kaiju Editor (shape, parts, paint, presets, build codes) |
+| `P` | Open Molt Perks & Progression (perks, skill mastery, world quests, planet affinity) |
+| `N` | Open the Star Map to pick your next planetary destination |
+| `G` | Toggle the orthographic globe minimap |
+| `K` | Open Comfort & Accessibility settings |
+| `O` / `L` | Save / load progress (also autosaves on planetary landing) |
 | `-` / `+` | Shrink or grow, for testing. `[` and `]` work too |
-| `M` | Mute |
+| `M` | Mute / unmute audio |
 
 Walk into anything shorter than about three quarters of your height to eat it and grow. Taller things block you until you knock them down to size. Eating is digested over time, so growth has a top speed. Wrecking towns raises an alert that brings tanks, then helicopters and jets as you grow; arrows at the screen edge show where they are. Shells take about a second to land, so keep moving. Eating or staying out of trouble restores health. If you're beaten, you wake at the egg having lost some growth, but never a stage.
 
@@ -26,41 +33,66 @@ Once you reach 25 m, one rival kaiju roams the planet; the purple arrow points t
 
 Jump on top of a building or rock to stand on it; walk off the edge to drop. Eaten things grow back after a minute.
 
-## Kaiju Editor
+## Kaiju Editor (`C` / `Tab`)
 
-Press `C` or `Tab` on the ground to open the turntable editor (`Esc`, `C`, or `Tab` closes it, `Z` undoes). Shape your body proportions (`Bulk`, `Legs`, `Tail`, `Jaw`), equip stage-gated parts across six slots (`Head`, `Arms`, `Back`, `Tail`, `Breath`, `Legs`) within a complexity budget (6 at Stage 1, 9 at Stage 2, 12 at Stage 3, 15 at Stage 4+), paint hide/belly/plates, pick presets, randomize, and preview attacks live. Parts change how the kaiju plays, including `Glide Wings` (hold `Space` in midair to glide), `Scythes` (longer claw reach), `Carapace` / `Armor Crest` (damage reduction), and alternate breath elements (`Frost` slows rivals and lasts longer, `Plasma` hits harder and refills faster, `Acid` is wider and keeps more food).
+Press `C` or `Tab` on the ground to open the turntable editor (`Esc`, `C`, or `Tab` closes it, `Z` undoes). Shape your body proportions (`Bulk`, `Legs`, `Tail`, `Jaw`), equip stage-gated parts across six slots (`Head`, `Arms`, `Back`, `Tail`, `Breath`, `Legs`) within a complexity budget (6 at Stage 1, 9 at Stage 2, 12 at Stage 3, 15 at Stage 4+), paint hide/belly/plates, pick presets, randomize, and preview attacks live. Parts change how the kaiju plays, including `Glide Wings`, `Scythes`, `Carapace` / `Armor Crest`, and alternate breath elements (`Frost`, `Plasma`, `Acid`). The Presets tab shows your shareable `KJ1-...` build code.
 
-## Space
+## Progression & Molt Perks (`P`)
 
-A full jump beats escape velocity once you're tall enough, and carries you to the next planet. Bigger planets pull harder, so they take a bigger kaiju to leave; the top left of the screen says how big. Houses and trees are the same size everywhere, so a bigger planet just has more of them. The third planet leads back to the first, and each stays as you left it.
+- **Skill Mastery**: Using `Claws`, `Tail`, `Breath` (throttled to 1 use per 0.8s of active breathing), `Leap`, and `Feast` levels each skill up to Lv 8 (up to +50% bonus with diminishing returns).
+- **Molt Perks (Stages 2–6)**: Reaching Stages 2–6 announces your perk slot without interrupting play. Press `P` to choose 1 of 3 deterministic perks (`1`/`2`/`3` or click a card), or press `R` to respec.
+- **World Quests & Planet Affinity**: Four diegetic quests per planet (`Rival's Challenge`, `Ancient Monolith`, `Dying Forest`, `Orbital Signal`) advance through devouring rivals, discovering landmarks, defeating space kaiju, and landing on new worlds. Completed quests shift each planet's affinity stance (`NEUTRAL`, `WORSHIPED`, `FEARED`, `FOUGHT`) and grant stacking bonuses.
 
-| Planet | Radius | Height needed to leave |
-| --- | --- | --- |
-| Home | 2 km | 250 m |
-| Ember | 4 km | 1,000 m |
-| Frost | 6 km | 2,250 m |
+## Globe Minimap, Biomes & Landmarks (`G`)
 
-A trip takes a little over a minute, and the gold arrow shows the way.
+A lightweight orthographic globe minimap sits in the top-right corner during ground play (toggle with `G`). It caches sparse biome samples (`ocean`, `coast`, `plains`, `forest`, `highland`, `peak`, `ashfield`, `glacier`), plots units, your rival, and 6 seeded landmarks per planet (clamping back-hemisphere landmarks and rivals to the rim), and displays your current biome and nearest landmark. Approaching landmarks discovers them and advances matching world quests.
 
-| Key | Action in space |
-| --- | --- |
-| `W` `A` `S` `D` | Steer, speed up, and brake |
-| `Shift` | Boost |
-| `Space` | Dodge. Nothing hits you while you do |
-| Click or `F`, right click or `E` | Attack and breathe fire, as on the ground |
+## Solar System & Space Encounters (`N`)
 
-Eat the golden pebbles, smash the brown rocks, and dodge the big gray ones, which nothing breaks. You land hard, so steer onto something worth crushing. If you're beaten on the way, you wake up on the planet you left, with the usual loss of growth.
+A full jump beats escape velocity once you're tall enough, carrying you to the destination selected on the Star Map (`N`, click a body or press `1`–`5`, `Tab` to cycle). Each planet keeps its own terrain and size-scaled growth pacing (`planet-nutrition-scale`):
+
+| Body | Radius | Height needed to leave | Nutrition scale |
+| --- | --- | --- | --- |
+| Moon | 1 km | 62.5 m | `1.15x` |
+| Home | 2 km | 250 m | `1.00x` |
+| Pelagia | 4 km | 1,000 m | `~0.82x` |
+| Ember | 4 km | 1,000 m | `~0.82x` |
+| Frost | 6 km | 2,250 m | `~0.62x` |
+
+During interplanetary flights, eat golden pebbles, smash small asteroids, dodge big gray ones, and confront roaming space kaiju (`Void Stalker`, `Nebula Leviathan`, `Moon Wurm`). Defeat and devour space kaiju for bonus growth, or boost past them to trigger a retreat.
+
+## Comfort, Accessibility & Audio (`K`, `M`)
+
+Press `K` to open Comfort & Accessibility settings (also accessible in space):
+- **Shake Scale** (`0%–100%`) and **Flash Scale** (`0%–100%`)
+- **Turn Speed** (`0.4x–2.0x`) for `Q`/`R` camera turning
+- **Camera Tilt** (`20°–50°`, default `30°`)
+- **Mute Audio** (synced with `M`)
+- **SFX Subtitles** (diegetic captions like `[ROAR]`, `[SMASH]`, `[FROST BREATH]`, `[WHOOSH]`, `[ASTEROID]`)
+- **Reduced Motion** (zeroes shake & flash while remembering your previous values)
+
+Audio includes element-matched breath sounds (`fire`, `frost`, `plasma`, `acid`), `roar` (rivals & space kaiju), `asteroid` (impacts & smashes), and `whoosh` (dodges, slam start, and planet escape), alongside `step`, `eat`, `smash`, `land`, `jump`, `swing`, `shot`, and `boom`.
+
+## Save & Load (`O` / `L`)
+
+Press `O` to save and `L` to load atomically from `~/.kaiju-save.scm` (with `.tmp` staging and crash recovery). Landing on a planet autosaves your seed, planet, height, health, build, and eaten-object log.
 
 ## Code
 
-- [`lib/kaiju/sphere.sld`](lib/kaiju/sphere.sld): the current planet's size and gravity, walking on a sphere, jumping, and the camera.
-- [`lib/kaiju/world.sld`](lib/kaiju/world.sld): the seeded planet, its terrain, and everything standing on it.
-- [`lib/kaiju/attack.sld`](lib/kaiju/attack.sld): the fire gauge, flames, reach, jump strength, and aiming.
-- [`lib/kaiju/army.sld`](lib/kaiju/army.sld): growth limits, alert, units, and damage.
-- [`lib/kaiju/rival.sld`](lib/kaiju/rival.sld): how the rival moves, picks attacks, and trades damage.
-- [`lib/kaiju/space.sld`](lib/kaiju/space.sld): steering between planets, and the asteroid belt.
-- [`lib/kaiju/build.sld`](lib/kaiju/build.sld): body proportions, part catalog, budgets, palettes, presets, and derived stats.
-- [`main.scm`](main.scm): input, rules, editor UI, and drawing. The numbers worth tuning are at the top.
+- [`lib/kaiju/sphere.sld`](lib/kaiju/sphere.sld): current planet radius/gravity, tangent frames, jumping, and tilted camera (optional tilt angle).
+- [`lib/kaiju/world.sld`](lib/kaiju/world.sld): seeded planet, terrain quadtree, and standing objects.
+- [`lib/kaiju/attack.sld`](lib/kaiju/attack.sld): fire/element gauge, flame cone, reach, jump strength, and aiming.
+- [`lib/kaiju/army.sld`](lib/kaiju/army.sld): growth digestion limits, alert, military units, and damage.
+- [`lib/kaiju/rival.sld`](lib/kaiju/rival.sld): rival kaiju AI, telegraphed attacks, and damage.
+- [`lib/kaiju/space.sld`](lib/kaiju/space.sld): flight plane steering, dodging, and asteroid belt.
+- [`lib/kaiju/build.sld`](lib/kaiju/build.sld): body proportions, stage-gated parts, budgets, palettes, presets, and stats.
+- [`lib/kaiju/save.sld`](lib/kaiju/save.sld): atomic save/load serialization and `KJ1-...` build sharing codes.
+- [`lib/kaiju/solar.sld`](lib/kaiju/solar.sld): 5-body solar system catalog, orbital positions, and route helpers.
+- [`lib/kaiju/encounter.sld`](lib/kaiju/encounter.sld): cosmic space kaiju encounters (`Void Stalker`, `Nebula Leviathan`, `Moon Wurm`).
+- [`lib/kaiju/progression.sld`](lib/kaiju/progression.sld): skill mastery, Stage 2–6 Molt Perks, world quests, and planet affinity.
+- [`lib/kaiju/map.sld`](lib/kaiju/map.sld): orthographic globe projection, biomes, seeded landmarks, and minimap markers.
+- [`lib/kaiju/comfort.sld`](lib/kaiju/comfort.sld): comfort/accessibility scales, toggles, reduced motion, and `planet-nutrition-scale`.
+- [`main.scm`](main.scm): input, rules, editor/star-map/molt/comfort/minimap UI, audio hooks, and rendering.
 
 The sounds come from [`sounds/make_sounds.py`](sounds/make_sounds.py).
 
