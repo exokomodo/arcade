@@ -24,4 +24,31 @@
 (check-equal "long words get their own line" '("a" "abcdefghij" "b") (word-wrap "a abcdefghij b" 4))
 (check-equal "empty text" '() (word-wrap "" 10))
 
+;; Multi-NPC dialogue for eccentric Cinderfell townsfolk.
+(check-equal "townsfolk roster" '(ilsa orlo mirella barnaby) npc-ids)
+(check-equal "ilsa title matches npc-name" npc-name (npc-title 'ilsa))
+(check-equal "orlo title" "Orlo the Bone-Graft" (npc-title 'orlo))
+(check-equal "mirella title" "Mirella the Odd-Broker" (npc-title 'mirella))
+(check-equal "barnaby title" "Brother Barnaby" (npc-title 'barnaby))
+(check-true "every npc has greeting"
+            (let loop ((ids npc-ids))
+              (or (null? ids)
+                  (and (> (string-length (npc-greeting (car ids) 0)) 0)
+                       (loop (cdr ids))))))
+(check-true "every npc has topics and responses"
+            (let loop ((ids npc-ids))
+              (or (null? ids)
+                  (let ((ts (npc-topics (car ids) 0)))
+                    (and (pair? ts)
+                         (let tloop ((ts ts))
+                           (or (null? ts)
+                               (and (> (string-length (npc-topic-response (car ids) (caar ts) 0)) 0)
+                                    (tloop (cdr ts)))))
+                         (loop (cdr ids)))))))
+(check-equal "orlo opens graft bench" 'open-graft (npc-topic-action 'orlo 'graft-bench 0))
+(check-false "orlo lore topic has no action" (npc-topic-action 'orlo 'organs 0))
+(check-equal "mirella sells potions" 'buy-potion (npc-topic-action 'mirella 'buy-potion 0))
+(check-false "barnaby lore topic has no action" (npc-topic-action 'barnaby 'falling-stars 0))
+(check-equal "ilsa action delegates to quest effect" 10 (npc-topic-action 'ilsa 'barrow 0))
+
 (check-done)
