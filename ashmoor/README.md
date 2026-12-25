@@ -19,7 +19,12 @@ In Cinderfell, seek out **Ilsa Marrow** (north, *The Ember Reliquary*), **Orlo t
 - **Directional & Charged Combat:** Attacks select `Chop` (standing), `Thrust` (moving forward/back), or `Slash` (strafing). Hold `Space` or Left Click to charge damage and stamina, or tap for a quick strike. Block incoming blows with `B` or Right Click.
 - **Lovecraftian Bestiary & Organ Harvesting:** Vel Aruun Barrow spawns Gulp-Hounds, Chitin-Stalkers, Lantern-Maws, Mire-Shoggoths, Sunken Thralls, Pale Choirists, Ocular Sentinels, and The Hollow Choir alongside the Barrow-Wight. Press `E` near slain corpses to harvest organs.
 - **Organ-Forged Living Weapons:** Bring harvested hilts, edges, and catalysts to Orlo to graft custom living weapons (or buy weapons with marks). First-person view renders your equipped weapon directly from its modular pixel-art rows—a `gaping-maw` hilt literally clamps onto the blade in its toothed gullet—and living traits (`leech`, `bleed`, `true-sight`, `siphon`, `caustic`, `whisper`) fire on hit.
-- **Whimsical Spellbook:** *Cinder Dart*, *Gulp-Bile Bolt*, *Mend Flesh*, *Icarian Vault*, *Mark*, *Recall*, *Detect Horrors*, *Whisper-Veil*, and *Maddening Murmur*.
+- **Whimsical Spellbook (12 Spells):** *Cinder Dart*, *Gulp-Bile Bolt*, *Mend Flesh*, *Icarian Vault*, *Mark*, *Recall*, *Detect Horrors*, *Whisper-Veil*, *Maddening Murmur*, *Unlatch*, *Beckon Hand*, and *Feather-Stride*.
+- **Armor, Inventory & Organ Alchemy:** Equip light/medium/heavy/chitin armor sets across helm/cuirass/greaves/shield slots with encumbrance and block bonuses. Press `I` (or visit Mirella) to manage gear and distill harvested barrow organs into potent potions with whimsical Lovecraftian side effects.
+- **Joinable Factions & Branching Quests:** Swear into **The Hearth-Keepers**, **The Graft-Guild**, and **The Deep-Watchers** via keyword dialogue with Ilsa, Orlo, and Barnaby. Cross-faction dispositions shape merchant prices, rank promotions require skills/attributes/reputation, and quests resolve via *Burn*, *Spare*, or *Harvest*.
+- **Multi-Level Descending Crypts & Interactivity:** Descend through three cached, scaled crypt tiers — **Sunken Ossuary** (Depth 1), **Whispering Catacombs** (Depth 2), and **Abyssal Nave** (Depth 3). Pick locked doors and treasure chests (or cast *Unlatch*), detect and disarm eldritch traps (`maw-snare`, `ichor-vent`, `whisper-eye`), and reveal cracked secret illusion walls hiding bonus loot.
+- **Persistent Atomic Save / Load:** Quick-save (`O`) and load (`L`) full character, inventory, armor, brewed potions, grafted weapons, organs, factions, journal, Mark/Recall, and crypt depth state to `$HOME/.ashmoor-save.scm`. Save files are never auto-loaded on startup so runs stay deterministic.
+- **Procedural Audio & Crypt Atmosphere:** Real-time synthesized swing, hit, `maw-chomp`, block, stagger, harvest, graft, spell, footstep, and deep subterranean drone cues via `km/play-tone`, with depth-graded crypt fog and lighting. Toggle mute anytime with `V`.
 - **Responsive Fullscreen Layout:** The raycaster, z-buffer, horizon, first-person weapon, automap, HUD, and menus dynamically scale to the active window size while preserving exact `960x540` geometry for deterministic smoke testing.
 
 ### Controls
@@ -27,18 +32,21 @@ In Cinderfell, seek out **Ilsa Marrow** (north, *The Ember Reliquary*), **Orlo t
 | Key | Action |
 |---|---|
 | `W` `S` / `↑` `↓` | Walk forward and back (in menus: move selection) |
-| `A` `D` | Strafe (in chargen/graft: switch column or cycle part) |
+| `A` `D` | Strafe (in chargen/graft/alchemy: switch column or cycle part) |
 | `←` `→` / Mouse | Turn & look (click once to capture mouse) |
 | `Space` / Left Click | Tap to swing, or hold to charge directional strike |
 | `B` / Right Click | Block incoming strikes |
-| `1`–`9` / `[` `]` | Select active spell |
+| `1`–`9` / `0` / `[` `]` | Select active spell (`0` = *Unlatch*) |
 | `F` / `H` | Cast active spell / quick-cast *Mend Flesh* |
-| `E` | Talk, take loot, harvest corpse, enter door/stairs |
+| `E` | Talk, take loot, harvest corpse, pick lock, disarm trap, reveal secret wall, use doors/stairs |
 | `X` | Cycle equipped weapons |
 | `Q` | Drink a potion of mending |
 | `R` | Rest (8 hours; triggers level-up when ready) |
+| `I` | Open / close Inventory & Organ Alchemy |
 | `M` / `J` / `C` | Automap / journal / character sheet |
-| `Tab` | Switch tabs in Orlo's Bench & Shop (or close menus) |
+| `O` / `L` | Quick-save chronicle / load chronicle |
+| `V` | Toggle audio mute (`[MUTED]` badge on HUD) |
+| `Tab` | Switch tabs in Orlo's Bench & Shop or Inventory (or close menus) |
 | `Esc` | Release mouse; pause / close panel |
 
 ## Test
@@ -47,4 +55,4 @@ In Cinderfell, seek out **Ilsa Marrow** (north, *The Ember Reliquary*), **Orlo t
 bazel test //ashmoor/...
 ```
 
-Every library under [`lib/ashmoor/`](lib/ashmoor/) has a headless test in [`tests/`](tests/). `game_test` exercises the quest, directional combat, organ harvesting, grafting, weapon shopping, whimsical spells, and townsfolk through the game API, and `smoke_test` replays [`tests/smoke.dron`](tests/smoke.dron) twice and requires identical frames.
+Every library under [`lib/ashmoor/`](lib/ashmoor/) has a headless test in [`tests/`](tests/). `game_test` exercises the core quest, directional combat, organ harvesting, grafting, weapon shopping, whimsical spells, and townsfolk; `rpg_systems_test` covers armor, alchemy, and factions; `crypt_save_audio_test` covers multi-level crypts, locks, traps, secret walls, full save/load round-trips, and audio cues; and `smoke_test` replays [`tests/smoke.dron`](tests/smoke.dron) twice and requires identical frames.

@@ -3,9 +3,21 @@
 (import (scheme base) (scheme cxr) (scheme inexact) (scheme process-context)
         (ashmoor world) (ashmoor raycast) (ashmoor character) (ashmoor combat)
         (ashmoor creature) (ashmoor dialogue) (ashmoor weapons) (ashmoor magic)
-        (ashmoor alchemy) (ashmoor factions) (ashmoor game))
+        (ashmoor alchemy) (ashmoor factions) (ashmoor dungeon_interact)
+        (ashmoor save) (ashmoor audio) (ashmoor game))
 
 (define game (make-game))
+(define audio-mixer (make-audio-mixer))
+(define crypt-drone (make-drone-scheduler 4.5))
+
+(define (play-audio-cue! cue)
+  (for-each
+    (lambda (n)
+      (km/play-tone (symbol->string (note-wave n))
+                    (note-freq n)
+                    (note-duration n)
+                    (note-volume n)))
+    (mixer-cue-notes audio-mixer cue)))
 
 (define pi (* 4 (atan 1)))
 (define screen-w 960)
@@ -55,13 +67,14 @@
 
 ;; Note: 'b' (98) and mouse button 2 handle hold-to-block in explore mode;
 ;; 'space' (32) triggers hold-to-charge in explore mode and confirm in menus.
+;; 'm' (109) toggles automap; 'v' (118) toggles audio mute; 'o' saves; 'l' loads.
 (define key-codes
   (append
     '((13 . return) (27 . escape) (8 . backspace) (32 . space) (9 . tab)
       (128 . left) (129 . right) (130 . up) (131 . down)
-      (91 . prev-spell) (93 . next-spell))
+      (91 . prev-spell) (93 . next-spell) (118 . toggle-mute))
     (map (lambda (c) (cons (char->integer c) (string->symbol (string c))))
-         (string->list "wasdefhqrjcmxi"))
+         (string->list "wasdefhqrjcmxiol"))
     (map (lambda (c) (cons (char->integer c) c)) (string->list "0123456789"))))
 
 (define (any-down? . codes)
@@ -90,7 +103,9 @@
                   (when (and (km/key-pressed? code)
                              (not (and uncaptured-by-esc? (= code 27)))
                              (not (and started-in-explore? (= code 32))))
-                    (game-key! game sym))))
+                    (if (eq? sym 'toggle-mute)
+                        (mixer-toggle-mute! audio-mixer)
+                        (game-key! game sym)))))
               key-codes)
     ;; Click captures the mouse for relative look; hold Space/LMB to charge, B/RMB to block.
     (if (eq? (game-state game) 'explore)
@@ -120,6 +135,10 @@
                   (axis (any-down? 115 131) (any-down? 119 130))
                   (axis (km/key-down? 97) (km/key-down? 100))
                   (axis (km/key-down? 128) (km/key-down? 129)))
+    (for-each play-audio-cue! (game-drain-audio-cues! game))
+    (when (and (eq? (game-state game) 'explore) (> (game-crypt-depth game) 0))
+      (let ((dc (drone-step! crypt-drone dt)))
+        (when dc (play-audio-cue! dc))))
     (for-each (lambda (s) (ash-update! s dt)) ash)
     (publish-state!)))
 
@@ -274,6 +293,33 @@
 (define art-bile
   '("..cccc.." ".cGGGGc." "cGGCCGGc" "cGcGGcGc" "cGGCCGGc" "cGGGGGGc" ".kcccck." "..kkkk.."))
 
+(define art-chest-locked
+  '("................" "................" "..BBBBBBBBBBBB.." ".BbyyyyyyyyyybB."
+    ".BbBBBBBBBBBBbB." ".bbyyyyyyyyyybb." ".bBBBByyyyBBBBb." ".bBBBByOOyBBBBb."
+    ".bBBBByOOyBBBBb." ".bBBBByyyyBBBBb." ".bBBBBBBBBBBBBb." ".kBBBBBBBBBBBBk."
+    "..kkkkkkkkkkkk.." "................"))
+
+(define art-chest-open
+  '("..BBBBBBBBBBBB.." ".BbbbbbbbbbbbbB." ".BkkkkkkkkkkkkB." ".BkkkkkkkkkkkkB."
+    "..bkkkkkkkkkkb.." ".bbyyyyyyyyyybb." ".bBBBBBBBBBBBBb." ".bBBBByyyyBBBBb."
+    ".bBBBBBBBBBBBBb." ".bBBBBBBBBBBBBb." ".kBBBBBBBBBBBBk." "..kkkkkkkkkkkk.."
+    "................" "................"))
+
+(define art-trap-maw-snare
+  '("................" "................" "....krr..rrk...." "..rRwkwkkwkwRr.."
+    ".RkpkkkkkkkkpkR." ".rRkwkwkkwkwRr.." "..rRrrrrrrrrRr.." "...kkkkkkkkkk..."
+    "................" "................"))
+
+(define art-trap-ichor-vent
+  '("................" "................" "......cGGc......" "....kcccccck...."
+    "...kcGkkkkGck..." "..kcckGGGGkcck.." "...kcckkkkcck..." "....kcccccck...."
+    ".....kkkkkk....." "................"))
+
+(define art-trap-whisper-eye
+  '("................" "................" "....vvCCCCvv...." "..vVCwwwwwwCVv.."
+    ".vVCwwrGGrwwCVv." ".vVCwwrkkrwwCVv." "..vVCwwwwwwCVv.." "....vvCCCCvv...."
+    "................" "................"))
+
 (define (art->texture rows)
   (let* ((h (length rows)) (w (string-length (car rows)))
          (tex (km/create-texture w h "nearest")))
@@ -356,6 +402,28 @@
 (define (stairs-shade x y n)
   (if (< (modulo y 6) 2) (scale-rgb n 150 145 135) (scale-rgb n 85 80 75)))
 
+(define (locked-door-shade x y n)
+  (cond ((or (< x 3) (> x 28) (< y 3)) (stone-shade x y n))
+        ((and (<= 13 x 18) (<= 14 y 21))
+         (if (and (<= 15 x 16) (<= 16 y 19)) (list 24 20 18) (scale-rgb n 215 175 65)))
+        ((or (= (modulo x 6) 2) (<= 7 y 9) (<= 24 y 26)) (scale-rgb n 75 78 88))
+        (else (scale-rgb n 62 42 28))))
+
+(define (secret-wall-shade x y n)
+  (let ((diag (abs (- x (- 31 y)))))
+    (cond ((and (<= 7 x 24) (<= 5 y 27) (<= diag 0))
+           (scale-rgb n 42 52 56))
+          ((and (<= 10 x 21) (<= 12 y 23) (= (abs (- x (+ 8 (quotient y 2)))) 1))
+           (scale-rgb n 58 95 72))
+          (else (moss-shade x y n)))))
+
+(define (stairs-down-shade x y n)
+  (cond ((or (< x 5) (> x 26) (< y 4)) (stone-shade x y n))
+        ((< (modulo y 5) 2)
+         (let ((fade (clamp (- 1.0 (/ y 36.0)) 0.25 0.9)))
+           (scale-rgb (* n fade) 75 155 165)))
+        (else (scale-rgb n 28 38 46))))
+
 (define wall-textures #f)
 (define sprites #f)
 (define weapon-tex #f)
@@ -380,7 +448,10 @@
             (paint-texture (tiled stone-shade)) (paint-texture (tiled house-shade))
             (paint-texture (tiled cliff-shade)) (paint-texture door-stories)
             (paint-texture (tiled stairs-shade)) (paint-texture (tiled shrine-shade))
-            (paint-texture (tiled moss-shade))))
+            (paint-texture (tiled moss-shade))
+            (paint-texture (tiled locked-door-shade))
+            (paint-texture (tiled secret-wall-shade))
+            (paint-texture (tiled stairs-down-shade))))
   (set! sprites
     (list (cons 'npc (art->texture art-npc))
           (cons 'npc-orlo (art->texture art-npc-orlo))
@@ -401,7 +472,12 @@
           (cons 'gold (art->texture art-gold))
           (cons 'potion (art->texture art-potion))
           (cons 'dart (art->texture art-dart))
-          (cons 'bile (art->texture art-bile))))
+          (cons 'bile (art->texture art-bile))
+          (cons 'chest-locked (art->texture art-chest-locked))
+          (cons 'chest-open (art->texture art-chest-open))
+          (cons 'trap-maw-snare (art->texture art-trap-maw-snare))
+          (cons 'trap-ichor-vent (art->texture art-trap-ichor-vent))
+          (cons 'trap-whisper-eye (art->texture art-trap-whisper-eye))))
   (set! weapon-tex (km/create-texture 16 24 "nearest"))
   (set! graft-preview-tex (km/create-texture 16 24 "nearest"))
   (set! cached-weapon-id #f)
@@ -503,15 +579,21 @@
                        (tx (int (* hit 32)))
                        (tx (if (or (and (= side 0) (> rdx 0)) (and (= side 1) (< rdy 0))) (- 31 tx) tx))
                        (side-shade (if (= side 1) 0.8 1.0))
+                       (depth-lvl (game-crypt-depth game))
+                       (falloff (cond ((>= depth-lvl 3) 0.08)
+                                      ((= depth-lvl 2) 0.07)
+                                      (else 0.06)))
                        (shade (if town?
                                   (* light side-shade)
-                                  (/ (* side-shade flicker) (+ 1 (* 0.06 dist dist)))))
-                       (v (int (* 255 shade)))
+                                  (/ (* side-shade flicker) (+ 1 (* falloff dist dist)))))
+                       (vr (int (* (cond (town? 255) ((>= depth-lvl 3) 180) ((= depth-lvl 2) 195) (else 255)) shade)))
+                       (vg (int (* (cond (town? 255) ((>= depth-lvl 3) 205) ((= depth-lvl 2) 225) (else 215)) shade)))
+                       (vb (int (* (cond (town? 255) ((>= depth-lvl 3) 245) ((= depth-lvl 2) 205) (else 170)) shade)))
                        (haze (if town? (clamp (/ (- dist 5) 18) 0 0.85) 0)))
                   (vector-set! zbuf c dist)
                   (km/sprite (vector-ref wall-textures tile) tx (- 64 (* 32 stories)) 1 (* 32 stories)
                              (* c col-w) top col-w (* stories line)
-                             0 #f #f v (if town? v (int (* 215 shade))) (if town? v (int (* 170 shade))) 255)
+                             0 #f #f vr vg vb 255)
                   (loop (+ c 1)
                         (if (> haze 0)
                             (cons (list (* c col-w) top col-w (* stories line)
@@ -547,7 +629,36 @@
          (game-creatures game))
     (map (lambda (p) (list (projectile-kind p) (projectile-x p) (projectile-y p)
                            0.2 0.35 0 0.0 #f #t #t))
-         (game-projectiles game))))
+         (game-projectiles game))
+    (let loop ((ls (game-locks game)) (acc '()))
+      (if (null? ls)
+          (reverse acc)
+          (let* ((le (car ls))
+                 (l (lock-entry-lock le)))
+            (loop (cdr ls)
+                  (if (eq? (lock-kind l) 'chest)
+                      (cons (list (if (lock-opened? l) 'chest-open 'chest-locked)
+                                  (lock-entry-x le) (lock-entry-y le)
+                                  0.38 0 0 0.0 #f #t #t)
+                            acc)
+                      acc)))))
+    (let loop ((ts (game-traps game)) (acc '()))
+      (if (null? ts)
+          (reverse acc)
+          (let* ((te (car ts))
+                 (tr (trap-entry-trap te)))
+            (loop (cdr ts)
+                  (if (and (trap-detected? tr)
+                           (not (trap-disarmed? tr))
+                           (not (trap-triggered? tr)))
+                      (let ((sk (case (trap-kind tr)
+                                  ((maw-snare) 'trap-maw-snare)
+                                  ((ichor-vent) 'trap-ichor-vent)
+                                  (else 'trap-whisper-eye))))
+                        (cons (list sk (trap-entry-x te) (trap-entry-y te)
+                                    0.24 0 0 0.0 #f #t #t)
+                              acc))
+                      acc)))))))
 
 (define (filter keep? xs)
   (cond ((null? xs) '())
@@ -591,7 +702,9 @@
                    (alive? (list-ref b 8))
                    (harvested? (list-ref b 9))
                    (creature? (not (or (npc-kind? (car b))
-                                       (memq (car b) '(reliquary gold potion dart bile)))))
+                                       (memq (car b) '(reliquary gold potion dart bile
+                                                       chest-locked chest-open
+                                                       trap-maw-snare trap-ichor-vent trap-whisper-eye)))))
                    (sense-glow? (and creature? alive?
                                      (or detect? (and true-sight? (< depth 6.0)))))
                    (wobble (if staggered? (* 6 (sin (* 45 (km/time)))) 0))
@@ -795,6 +908,19 @@
                            " " (number->string (int (ceiling (game-side-effect-time game)))) "s")
             x y (* 1.2 s) 235 140 200 235)
       (set! y (+ y step)))
+    (when (> (game-beckon-time game) 0.0)
+      (text (string-append "Beckon Hand " (number->string (int (ceiling (game-beckon-time game)))) "s")
+            x y (* 1.2 s) 170 235 245 235)
+      (set! y (+ y step)))
+    (when (> (game-feather-time game) 0.0)
+      (text (string-append "Feather-Stride " (number->string (int (ceiling (game-feather-time game)))) "s")
+            x y (* 1.2 s) 205 245 190 235)
+      (set! y (+ y step)))
+    (when (and (> (game-trap-status-time game) 0.0) (game-trap-status game))
+      (text (string-append (title-case (game-trap-status game))
+                           " " (number->string (int (ceiling (game-trap-status-time game)))) "s")
+            x y (* 1.2 s) 255 120 110 245)
+      (set! y (+ y step)))
     (when (game-blocking? game)
       (text "BLOCKING" x y (* 1.2 s) 255 225 120 245))))
 
@@ -828,9 +954,17 @@
       (text wline x (- by (* 34 s)) (* 1.15 s) 225 205 165 220)
       (text-center sline (- screen-h (* 32 s)) (* 1.2 s) 160 215 245 235)))
   (let* ((s (ui-scale))
-         (where (string-append (world-name (game-world game)) "   " (hours->clock (game-hours game)))))
+         (loc-label (if (> (game-crypt-depth game) 0)
+                        (string-append (game-crypt-tier-name game)
+                                       " (Depth " (number->string (game-crypt-depth game)) ")")
+                        (world-name (game-world game))))
+         (where (string-append loc-label "   " (hours->clock (game-hours game)))))
     (text where (- screen-w (* 12 s) (* 6 (* 1.2 s) (string-length where)))
-          (- screen-h (* 24 s)) (* 1.2 s) 230 210 160 220))
+          (- screen-h (* 24 s)) (* 1.2 s) 230 210 160 220)
+    (when (mixer-muted? audio-mixer)
+      (let ((mb "[MUTED]"))
+        (text mb (- screen-w (* 12 s) (* 6 (* 1.2 s) (string-length mb)))
+              (* 12 s) (* 1.2 s) 245 140 120 240))))
   (draw-compass)
   (let ((s (ui-scale)))
     (km/rect (- (/ screen-w 2) 1) (- horizon (* 6 s)) 2 (* 12 s) 255 240 210 160)
@@ -851,6 +985,11 @@
          (true-sight? (weapon-has-trait? (game-weapon game) 'true-sight)))
     (km/rect (- x0 6) (- y0 6) (+ 12 (* cell ww)) (+ 12 (* cell wh)) 30 24 18 220)
     (km/rect-lines (- x0 6) (- y0 6) (+ 12 (* cell ww)) (+ 12 (* cell wh)) 1 200 170 120 220)
+    (let ((label (if (> (game-crypt-depth game) 0)
+                     (string-append (game-crypt-tier-name game)
+                                    " (D" (number->string (game-crypt-depth game)) ")")
+                     (world-name w))))
+      (text label (- x0 4) (- y0 (* 16 s)) (* 1.0 s) 235 215 170 235))
     (km/draw-rects-instanced
       (let loop ((i 0) (acc '()))
         (if (= i (* ww wh))
@@ -862,9 +1001,37 @@
                           (cons (cond ((= t tile:floor) (list (+ x0 (* x cell)) (+ y0 (* y cell)) cell cell 170 150 115 255))
                                       ((or (= t tile:door) (= t tile:stairs))
                                        (list (+ x0 (* x cell)) (+ y0 (* y cell)) cell cell 230 140 40 255))
+                                      ((= t tile:stairs-down)
+                                       (list (+ x0 (* x cell)) (+ y0 (* y cell)) cell cell 70 215 225 255))
+                                      ((= t tile:locked-door)
+                                       (list (+ x0 (* x cell)) (+ y0 (* y cell)) cell cell 235 195 60 255))
+                                      ((and (= t tile:secret) detect?)
+                                       (list (+ x0 (* x cell)) (+ y0 (* y cell)) cell cell 180 105 235 255))
                                       (else (list (+ x0 (* x cell)) (+ y0 (* y cell)) cell cell 70 58 45 255)))
                                 acc))
                         acc))))))
+    ;; Explored locked chests and detected active traps
+    (for-each
+      (lambda (le)
+        (let ((l (lock-entry-lock le)))
+          (when (and (eq? (lock-kind l) 'chest)
+                     (not (lock-opened? l))
+                     (explored? w (int (lock-entry-x le)) (int (lock-entry-y le))))
+            (km/rect (+ x0 (* cell (lock-entry-x le)) -2)
+                     (+ y0 (* cell (lock-entry-y le)) -2)
+                     4 4 245 205 60 255))))
+      (game-locks game))
+    (for-each
+      (lambda (te)
+        (let ((tr (trap-entry-trap te)))
+          (when (and (trap-detected? tr)
+                     (not (trap-disarmed? tr))
+                     (not (trap-triggered? tr)))
+            (km/circle (+ x0 (* cell (trap-entry-x te)))
+                       (+ y0 (* cell (trap-entry-y te)))
+                       (max 2.0 (* 0.35 cell))
+                       255 110 60 245))))
+      (game-traps game))
     ;; Detect Horrors / true-sight enemy markers
     (when (or detect? true-sight?)
       (for-each
@@ -888,8 +1055,8 @@
 
 (define (draw-key-hints)
   (let ((s (ui-scale)))
-    (text-center "WASD move  SPACE charge  B/RMB block  1-9/[] spell  F cast  H mend  E use/harvest  X weapon  I inv  M map  J journal  C self"
-                 (- screen-h (* 14 s)) (* 0.9 s) 180 160 130 200)))
+    (text-center "WASD move  SPACE charge  B block  1-9/0/[] spell  F cast  E use  I inv  M map  J journal  C self  O save  L load  V mute"
+                 (- screen-h (* 14 s)) (* 0.85 s) 180 160 130 200)))
 
 ;; The world view
 
@@ -899,9 +1066,16 @@
         (gradient 0 horizon (sky-top light) (sky-horizon light) 16)
         (draw-volcano light)
         (gradient horizon screen-h (scale-rgb light 95 80 65) (scale-rgb light 60 48 40) 12))
-      (begin
-        (gradient 0 horizon '(22 18 16) '(6 5 5) 10)
-        (gradient horizon screen-h '(6 5 5) '(48 38 30) 10)))
+      (let ((d (game-crypt-depth game)))
+        (cond ((>= d 3)
+               (gradient 0 horizon '(12 14 24) '(3 4 8) 10)
+               (gradient horizon screen-h '(3 4 8) '(26 30 44) 10))
+              ((= d 2)
+               (gradient 0 horizon '(14 20 18) '(4 6 6) 10)
+               (gradient horizon screen-h '(4 6 6) '(32 42 36) 10))
+              (else
+               (gradient 0 horizon '(22 18 16) '(6 5 5) 10)
+               (gradient horizon screen-h '(6 5 5) '(48 38 30) 10)))))
   (draw-walls)
   (draw-billboards)
   (when (in-town?) (draw-ash (daylight))))
@@ -1493,20 +1667,20 @@
           (text (string-append "Rep " (number->string rep) "   Disp " (number->string disp))
                 (+ px (* 400 s)) fy (* 1.08 s) 210 210 190 255))
         (loop (cdr fids) (+ fy (* 16 s)))))
-    (text "SPELLBOOK (1-9 / [] select, F cast, H Mend Flesh)"
+    (text "SPELLBOOK (1-9 / 0 / [] select, F cast, H Mend Flesh)"
           (+ px (* 18 s)) (+ py (* 358 s)) (* 1.2 s) 240 200 120 255)
     (let loop ((sp (game-spells game)) (i 0))
       (when (pair? sp)
-        (let* ((col (if (< i 5) 0 1))
-               (row (if (< i 5) i (- i 5)))
+        (let* ((col (if (< i 6) 0 1))
+               (row (if (< i 6) i (- i 6)))
                (sx (+ px (* (+ 18 (* col 390)) s)))
-               (sy (+ py (* (+ 378 (* row 18)) s)))
+               (sy (+ py (* (+ 376 (* row 15)) s)))
                (sel? (= i (game-spell-index game))))
           (text (string-append (if sel? "> " "  ")
                                (number->string (+ i 1)) " " (magic-spell-name (car sp))
                                " (" (number->string (magic-spell-cost (car sp))) "M, "
                                (number->string (magic-cast-chance c (car sp))) "%)")
-                sx sy (* 1.08 s) (if sel? 160 215) (if sel? 235 205) (if sel? 255 180) 255))
+                sx sy (* 1.02 s) (if sel? 160 215) (if sel? 235 205) (if sel? 255 180) 255))
         (loop (cdr sp) (+ i 1))))
     (text "ESC or C to close   (* major, + minor)"
           (+ px (* 18 s)) (+ py ph (* -20 s)) (* 1.1 s) 170 150 120 255)))
@@ -1557,7 +1731,9 @@
             (+ bx (* 8 s)) (+ by (* 7 s)) (* 1.5 s) 255 210 150 255))
     (text-center "Press ENTER to begin your journey" (* 370 s) (* 1.5 s) 230 200 160
                  (int (* 255 (+ 0.7 (* 0.3 (sin (* 3 (km/time))))))))
-    (text-center "ESC to quit" (* 400 s) (* 1.2 s) 170 140 110 200)))
+    (when (game-save-exists?)
+      (text-center "L: Load Chronicle" (* 396 s) (* 1.4 s) 170 225 190 235))
+    (text-center "ESC to quit" (* 420 s) (* 1.2 s) 170 140 110 200)))
 
 (define (draw-chargen)
   (let* ((s (ui-scale))
@@ -1654,8 +1830,8 @@
         (let ((s (ui-scale)))
           (km/rect 0 0 screen-w screen-h 0 0 0 160)
           (text-center "PAUSED" (- (/ screen-h 2) (* 50 s)) (* 3.0 s) 245 200 140 255)
-          (text-center "ENTER to resume   Q to quit to the title"
-                       (/ screen-h 2) (* 1.5 s) 220 200 170 255)))
+          (text-center "ENTER resume   O: Save Chronicle   L: Load Chronicle   V: Mute   Q: Title"
+                       (/ screen-h 2) (* 1.35 s) 220 200 170 255)))
        ((dead)
         (let ((s (ui-scale)))
           (km/rect 0 0 screen-w screen-h 90 0 0 170)
