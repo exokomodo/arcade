@@ -1,7 +1,7 @@
 ;; Kaiju prototype: walk around a small round planet, seen from above, and grow.
 ;; Rules and numbers come from the design tickets (exokomodo/arcade#4). Lengths are in meters.
 (import (scheme base) (scheme inexact) (scheme sort) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju army) (kaiju rival)
-        (kaiju space) (kaiju build))
+        (kaiju space) (kaiju build) (kaiju save))
 
 ;; -- Tuning ----------------------------------------------------------------------------------
 (define camera-bodies 6.0)     ; camera distance in body heights
@@ -38,11 +38,15 @@
                   '#(110 170 210) 6000.0 #f #f #f)))
 (define (planet i part) (vector-ref (vector-ref planets i) part))
 (define here 0)                ; which planet is underneath
+(define world-seed-base (km/seed))
+(define eaten-log '())
+(define eaten-log-len 0)
+(define pending-eaten '())
 (define (set-foot-on! i)
   (let ((p (vector-ref planets i)))
     (use-planet-radius! (vector-ref p 3))
     (unless (vector-ref p 4)
-      (let* ((w (make-world (+ (km/seed) (* 7919 i)) (vector-ref p 1))) (start (world-start w))
+      (let* ((w (make-world (+ world-seed-base (* 7919 i)) (vector-ref p 1))) (start (world-start w))
              ;; Everywhere but home, come down in the biggest town.
              (fr (if (= i 0) start (frame-walk start 0.0 1.0 (/ 400.0 (planet-radius))))))
         (vector-set! p 4 w) (vector-set! p 5 fr) (vector-set! p 6 (frame-up fr))))
@@ -237,9 +241,47 @@
       ((cow) (* 20.0 w w h))
       (else (* (if (eq? (thing-kind t) 'rock) 0.35 1.0) h (square (* w (cell-size (node-level node)))))))))
 
+(define (take-n xs n)
+  (if (or (<= n 0) (null? xs)) '() (cons (car xs) (take-n (cdr xs) (- n 1)))))
+
+(define (record-eaten! node)
+  (let ((c (node-center node)))
+    (set! eaten-log (cons (list here (node-level node) (vector-ref c 0) (vector-ref c 1) (vector-ref c 2))
+                          eaten-log))
+    (set! eaten-log-len (+ eaten-log-len 1))
+    (when (> eaten-log-len max-eaten)
+      (set! eaten-log (take-n eaten-log max-eaten))
+      (set! eaten-log-len max-eaten))))
+
+(define (eaten-matches? entry node)
+  (and (= (list-ref entry 0) here)
+       (= (list-ref entry 1) (node-level node))
+       (let ((c (node-center node)))
+         (> (+ (* (vector-ref c 0) (list-ref entry 2))
+               (* (vector-ref c 1) (list-ref entry 3))
+               (* (vector-ref c 2) (list-ref entry 4)))
+            0.999999))))
+
+(define (apply-pending-eaten! seen-things)
+  (for-each
+   (lambda (node)
+     (let ((t (node-thing node)))
+       (unless (thing-eaten? t)
+         (let loop ((es pending-eaten) (keep '()) (matched? #f))
+           (cond ((null? es)
+                  (when matched?
+                    (thing-eat! t now)
+                    (set! pending-eaten (reverse keep))))
+                 ((and (not matched?) (eaten-matches? (car es) node))
+                  (loop (cdr es) keep #t))
+                 (else
+                  (loop (cdr es) (cons (car es) keep) matched?)))))))
+   seen-things))
+
 (define (swallow! node share)
   (let ((t (node-thing node)))
     (thing-eat! t now)
+    (record-eaten! node)
     (puff! (thing-point node 0.0) (max (* 0.12 height) (collision-radius node)))
     (when (>= now next-eat-sound)
       (set! next-eat-sound (+ now 0.11))
@@ -808,6 +850,7 @@
   (start-move! 'slam)
   (set! rise (* -0.4 (escape-speed feet)))
   (set! move-time 1.0)         ; far enough to land with full force
+  (save-state!)
   (say! (string-append "Falling to " (planet here 0) ". Steer to pick a landing spot.") 5.0))
 
 ;; A rock's distance to the right of and ahead of the kaiju, in body heights.
@@ -820,7 +863,7 @@
 (define (update-rocks! dt)
   (let loop ()
     (when (and (< next-row rows) (< (* 2.5 next-row) (+ (flight-y flight) 8.0)))
-      (set! rocks (append (make-row (+ (km/seed) (* 131 trip-from)) next-row) rocks))
+      (set! rocks (append (make-row (+ world-seed-base (* 131 trip-from)) next-row) rocks))
       (set! next-row (+ next-row 1))
       (loop)))
   (remove-rocks!
@@ -902,6 +945,7 @@
                                  (> (distance-to n) (* 2.0 height)))
                         (thing-revive! t))))
                   seen-things)
+        (when (pair? pending-eaten) (apply-pending-eaten! seen-things))
         (set! things (if (< shrink 0.1)
                          (remove-finest (remove-eaten seen-things))
                          (remove-eaten seen-things)))))))
@@ -935,6 +979,91 @@
   (set! editor-preview-fire 0.0)
   (set! editor-flames '()))
 
+(define (current-save-data)
+  (make-save-data world-seed-base here height player-build health eaten-log))
+
+(define (save-state! . opt-path)
+  (if (pair? opt-path)
+      (write-save-file! (current-save-data) (car opt-path))
+      (write-save-file! (current-save-data))))
+
+(define (reset-planets!)
+  (do ((i 0 (+ i 1))) ((= i (vector-length planets)))
+    (let ((p (vector-ref planets i)))
+      (vector-set! p 4 #f)
+      (vector-set! p 5 #f)
+      (vector-set! p 6 #f))))
+
+(define (load-state! . opt-path)
+  (let ((data (if (pair? opt-path)
+                  (read-save-file (car opt-path))
+                  (read-save-file))))
+    (and data
+         (begin
+           (set! world-seed-base (save-data-seed data))
+           (reset-planets!)
+           (set! flight #f)
+           (set! rocks '())
+           (set! units '())
+           (set! shells '())
+           (set! flames '())
+           (set! puffs '())
+           (set! rival #f)
+           (set! next-rival 0.0)
+           (set! rival-slow-until -100.0)
+           (set! down-until #f)
+           (set! move #f)
+           (set! queued? #f)
+           (set! charge 0.0)
+           (set! alert 0.0)
+           (set! meal 0.0)
+           (set! fire full-gauge)
+           (set! off-x 0.0)
+           (set! off-y 0.0)
+           (set! spaciness 0.0)
+           (set! space-pull 0.0)
+           (set! airborne? #f)
+           (set! perched? #f)
+           (set! escaping? #f)
+           (set! gliding? #f)
+           (set! rise 0.0)
+           (set! air-rate 1.0)
+           (set! hurt-at -100.0)
+           (set! trouble-at -100.0)
+           (set! facing 0.0)
+           (set! look 0.0)
+           (set! stride 0.0)
+           (set! last-move #f)
+           (set! combo-until 0.0)
+           (set! shake 0.0)
+           (set! bite-until 0.0)
+           (set! eaten-log (save-data-eaten data))
+           (set! eaten-log-len (length eaten-log))
+           (set! pending-eaten (save-data-eaten data))
+           (set-foot-on! (save-data-planet data))
+           (set! height (save-data-height data))
+           (set! body-h height)
+           (set! camera-h height)
+           (set! last-stage (stage-of height))
+           (set! health (save-data-health data))
+           (set-player-build! (save-data-build data))
+           (set! editor-undo '())
+           (set! feet (ground-here))
+           (set! footing feet)
+           (set! split-budget 100000)
+           (look-around!)
+           #t))))
+
+(define (copy-build-code)
+  (encode-build player-build))
+
+(define (apply-build-code! code)
+  (let ((b (decode-build code)))
+    (and b
+         (begin
+           (apply-build! (build-fit-stage b (stage-of height)))
+           #t))))
+
 (define (sync-state!)
   (km/set-state! "height" height)
   (km/set-state! "perched" perched?)
@@ -958,7 +1087,14 @@
     ((and (not flight) (not down-until) (or (km/key-pressed? 99) (km/key-pressed? 9)))
      (open-editor!)
      (sync-state!))
+    ((and (not flight) (not down-until) (km/key-pressed? 108)) ; L
+     (if (load-state!)
+         (say! (string-append "Loaded " (planet here 0) " (" (whole height) " m).") 3.0)
+         (say! "No valid save found." 2.5))
+     (sync-state!))
     (else
+     (when (and (not flight) (not down-until) (km/key-pressed? 111)) ; O
+       (if (save-state!) (say! "Game saved." 2.5) (say! "Save failed." 2.5)))
      (update-game! dt)
      (sync-state!))))
 
@@ -1712,7 +1848,7 @@
     (km/rect 0 (- h 30) w 30 8 12 22 170)
     (km/text (if flight
                  "WASD steer  SHIFT boost  SPACE dodge  CLICK attack  RIGHT CLICK breath  M mute"
-                 "WASD walk  SHIFT run  CLICK attack  R-CLICK breath  SPACE jump  C edit  Q/R view  -/+ size  M mute")
+                 "WASD walk  SHIFT run  CLICK attack  R-CLICK breath  SPACE jump  C edit  O/L save/load  Q/R view  -/+ size  M mute")
              16 (- h 21) 1.5 200 208 222)))
 
 ;; -- Kaiju Editor (pure Scheme, shared layout for rendering and hit testing) ----------------
@@ -2184,7 +2320,12 @@
              (let ((rgb (vector-ref skin (case d ((0) 0) ((1) 1) (else 3)))))
                (km/circle (- (+ x bw) (+ 22.0 (* d 22.0))) (+ y 22.0) 8.0
                           (vector-ref rgb 0) (vector-ref rgb 1) (vector-ref rgb 2) 255)))
-           (loop (cdr ps) (+ i 1)))))))
+           (loop (cdr ps) (+ i 1))))
+     (let ((info-y (+ by bh -30.0))
+           (code (or (copy-build-code) "")))
+       (km/rect (+ px pad) info-y iw 26.0 12 16 26 255)
+       (km/rect-lines (+ px pad) info-y iw 26.0 1.0 58 76 108 255)
+       (km/text (string-append "BUILD CODE: " code) (+ px pad 8.0) (+ info-y 9.0) 1.0 212 222 236)))))
   ;; Utility bar: UNDO, RANDOM, RESET, DONE.
   (let ((labels '#("UNDO (Z)" "RANDOM" "RESET" "DONE (C)"))
         (undo? (pair? editor-undo)))
