@@ -79,6 +79,9 @@ def main():
     save("land", mix((thump(1.1, 85, 36, 0.24, 3.0), 1.0), (rumble(rng, 1.1, 500, 80, 0.28), 0.7)))
     save("jump", mix((rumble(rng, 0.55, 250, 1500, 0.22, attack=0.16), 1.0)))
 
+    save("swing", mix((rumble(rng, 0.26, 2200, 500, 0.09, attack=0.05), 1.0)))
+    save("fire", mix((rumble(rng, 0.5, 1300, 500, 0.2, attack=0.07), 1.0), (rumble(rng, 0.5, 160, 90, 0.25, attack=0.05), 0.8)))
+
 
 if __name__ == "__main__":
     main()
