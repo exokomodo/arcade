@@ -13,6 +13,7 @@ cd arcade
 
 bazel run //ashmoor
 bazel run //rogue-type
+bazel run -c opt //kaiju
 bazel run //komodo-demo
 bazel test //...
 ```
@@ -27,6 +28,14 @@ A first-person RPG on a volcanic moor and a spiritual successor to *Daggerfall* 
 - **Cartridge:** [`ashmoor/main.scm`](ashmoor/main.scm), with game rules in [`ashmoor/lib/ashmoor/`](ashmoor/lib/ashmoor/)
 - **Tests:** [`ashmoor/tests/`](ashmoor/tests/)
 - **Guide:** [`ashmoor/README.md`](ashmoor/README.md)
+
+### [`kaiju`](kaiju/) (prototype)
+
+Hatch two stories tall, eat a town, and grow until you can jump off the planet. An early prototype of the game planned in [#4](https://github.com/exokomodo/arcade/issues/4): a small round planet you can walk all the way around, seen from a tilted overhead camera.
+
+- **Cartridge:** [`kaiju/main.scm`](kaiju/main.scm), with the planet and movement math in [`kaiju/lib/kaiju/`](kaiju/lib/kaiju/)
+- **Tests:** [`kaiju/tests/`](kaiju/tests/)
+- **Guide:** [`kaiju/README.md`](kaiju/README.md)
 
 ### [`komodo-demo`](komodo-demo/)
 

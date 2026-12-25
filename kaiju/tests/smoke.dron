@@ -1,0 +1,6 @@
+{
+  :seed 7
+  :frames (
+    {:mx 0.0 :my 0.0 :mb () :keys (93 119) :text ""}
+  )
+}

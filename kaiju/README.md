@@ -1,0 +1,31 @@
+# Kaiju (prototype)
+
+A small prototype for the kaiju game described in [#4](https://github.com/exokomodo/arcade/issues/4). It exists to answer two questions: does walking around a round planet feel good from a tilted overhead camera, and does growing feel like growing? The name and the numbers are placeholders.
+
+```bash
+bazel run -c opt //kaiju
+```
+
+Pass `-- --seed 3` for a different planet. The default build works too, but runs slower.
+
+| Key | Action |
+| --- | --- |
+| `W` `A` `S` `D` | Walk, relative to the screen |
+| `Shift` | Run |
+| `Q` / `R` | Turn the view |
+| `Space` | Jump. Hold for up to a second to jump higher |
+| Click or `F` | Swipe in front of you: eats what fits, knocks down what doesn't |
+| `-` / `+` | Shrink or grow, for testing. `[` and `]` work too |
+| `M` | Mute |
+
+Walk into anything shorter than about three quarters of your height to eat it and grow. Taller things block you until you knock them down to size. Jump on top of a building or rock to stand on it; walk off the edge to drop. Eaten things grow back after a minute. At about 250 m tall, a full jump beats escape velocity, but there is nowhere to go yet, so you fall back down.
+
+## Code
+
+- [`lib/kaiju/sphere.sld`](lib/kaiju/sphere.sld): walking on a sphere, jumping, and the camera.
+- [`lib/kaiju/world.sld`](lib/kaiju/world.sld): the seeded planet, its terrain, and everything standing on it.
+- [`main.scm`](main.scm): input, rules, and drawing. The numbers worth tuning are at the top.
+
+The sounds come from [`sounds/make_sounds.py`](sounds/make_sounds.py).
+
+Test with `bazel test //kaiju/...`.

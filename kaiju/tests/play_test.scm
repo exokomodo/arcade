@@ -1,0 +1,75 @@
+;; Drives the real cartridge with fake keys.
+(import (scheme base) (scheme inexact) (scheme load) (check) (kaiju sphere) (kaiju world))
+(load "kaiju/main.scm")
+
+(define held '())
+(set! km/key-down? (lambda (k) (and (memv k held) #t)))
+(set! km/key-pressed? (lambda (k) #f))
+(define (run! seconds keys)
+  (set! held keys)
+  (do ((i 0 (+ i 1))) ((>= i (* 60 seconds))) (km-update (/ 1.0 60.0))))
+(define (find ok?)
+  (let loop ((ns things)) (cond ((null? ns) #f) ((ok? (car ns)) (car ns)) (else (loop (cdr ns))))))
+(define (go-to! up) (set! frame (make-frame up (frame-ahead frame))) (look-around!))
+(define (grow-to! h) (set! height h) (set! body-h h) (set! camera-h h) (set! feet (ground-here))
+  (set! split-budget 100000) (look-around!))
+(define (building? n) (eq? 'building (thing-kind (node-thing n))))
+
+(km-init)
+(define town (frame-up (frame-walk frame 0.0 1.0 0.2)))
+
+;; Drop onto a tower from just above it, then walk off.
+(grow-to! 8.0)
+(set! split-budget 100000)
+(go-to! town)
+(define tower (find (lambda (n) (and (building? n) (= 5 (node-level n))))))
+(go-to! (node-center tower))
+(set! feet (+ (roof-radius tower) 10.0))
+(set! airborne? #t)
+(run! 3 '())
+(check-false "landed" airborne?)
+(check-true "standing on a roof" perched?)
+(check-near "at roof height" (roof-radius tower) feet)
+(km-draw)
+(run! 1 '(119))
+(check-true "walks around up there" perched?)
+(run! 12 '(119))
+(check-false "walked off the edge" (< (abs (- feet (roof-radius tower))) 1.0))
+(check-false "and landed again" airborne?)
+
+;; A jump beside a building clears it and lands on top.
+(define low (begin (go-to! town) (find (lambda (n) (and (building? n) (< 10.0 (thing-height (node-thing n)) 14.0))))))
+(let* ((c (node-center low)) (fr (make-frame c (frame-ahead frame))))
+  (set! frame (frame-walk fr 0.0 -1.0 (/ (+ (collision-radius low) 3.0) planet-radius)))
+  (set! airborne? #f) (set! perched? #f) (set! rise 0.0)
+  (set! feet (ground-here))
+  (look-around!)
+  (set! things (list low)) ; nothing else in the way
+  (set! look-around! (lambda () #f))
+  (run! 0.5 '(32))
+  (let loop ((i 0)) ; steer over the roof, then let go
+    (run! 0.017 (if (< (distance-to low) 2.0) '() '(119)))
+    (when (and (< i 400) (or (= i 0) airborne?)) (loop (+ i 1)))))
+(check-true "jumped onto a building" perched?)
+
+;; A strike reaches the same distance in body heights at every size, and only in front.
+(define (swipe-at h kind-height bodies)
+  (let* ((node low) (t (node-thing node)) (c (node-center node)))
+    (thing-revive! t)
+    (thing-height-set! t kind-height)
+    (set! height h) (set! facing 0.0) (set! airborne? #f)
+    (set! frame (frame-walk (make-frame c (frame-ahead frame)) 0.0 -1.0
+                            (/ (* (if (< bodies 0.0) -1.0 1.0) (+ (* (abs bodies) h) (collision-radius node))) planet-radius)))
+    (set! feet (ground-here))
+    (set! things (list node))
+    (strike!)
+    (or (thing-eaten? t) (< (thing-height t) kind-height))))
+(for-each
+ (lambda (h)
+   (check-true "hits a tall thing in front" (swipe-at h (* 1.5 h) 1.0))
+   (check-true "eats food in front" (swipe-at h (* 0.2 h) 1.0))
+   (check-false "misses beyond its reach" (swipe-at h (* 1.5 h) 1.4))
+   (check-false "misses behind" (swipe-at h (* 1.5 h) -0.8)))
+ '(8.0 80.0 250.0 800.0))
+
+(check-done)
