@@ -1,5 +1,24 @@
 (import (scheme base) (scheme inexact) (check) (kaiju sphere) (kaiju world))
 
+;; Home is the planet it was before planets had sizes.
+(let* ((w (make-world 7 home-look)) (fr (world-start w)) (ground 0.0) (count 0) (tall 0.0) (wide 0.0) (red 0)
+       (see! (lambda (angle level)
+               (visit-world w (frame-up fr) angle level 100000
+                            (lambda (n) (set! red (+ red (vector-ref (node-color n) 0))))
+                            (lambda (n)
+                              (set! count (+ count 1))
+                              (set! tall (+ tall (thing-full-height (node-thing n))))
+                              (set! wide (+ wide (thing-width (node-thing n)))))))))
+  (do ((i 0 (+ i 1))) ((= i 60))
+    (set! ground (+ ground (terrain-radius w (frame-up (frame-walk fr (cos (* i 1.0)) (sin (* i 1.0)) (* 0.05 i)))))))
+  (see! 0.15 8)
+  (see! 3.0 4)
+  (check-near "home terrain" 120253.76009839596 ground)
+  (check-equal "home things" 1226 count)
+  (check-near "their heights" 39099.28558617866 tall)
+  (check-near "their widths" 8149.34 wide)
+  (check-equal "home colors" 350060 red))
+
 (define world (make-world 7 home-look))
 (define start (world-start world))
 
@@ -31,7 +50,7 @@
 (check-true "a cell sits under the egg"
             (let loop ((ns (car near)))
               (and (pair? ns)
-                   (or (> (dot (node-center (car ns)) (frame-up start)) (cos (/ (cell-size 8) planet-radius)))
+                   (or (> (dot (node-center (car ns)) (frame-up start)) (cos (/ (cell-size 8) (planet-radius))))
                        (loop (cdr ns))))))
 (check-true "ground stays near the planet's radius"
             (let loop ((ns (car near)))
@@ -68,7 +87,7 @@
        (beside (lambda (meters) ; toward the middle of one edge
                  (let* ((c (node-corners tower)) (edge (add (vector-ref c 0) (vector-ref c 1)))
                         (fr (make-frame up (add edge (scale up (- (dot edge up)))))))
-                   (frame-up (frame-walk fr 0.0 1.0 (/ meters planet-radius))))))
+                   (frame-up (frame-walk fr 0.0 1.0 (/ meters (planet-radius)))))))
        (floor-at (lambda (up limit margin) (floor-radius world (list tower) up limit margin all))))
   (check-true "the tower is tall" (> (- roof ground) 50.0))
   (check-near "lands on the roof" roof (floor-at up (+ roof 1.0) 0.0))
@@ -94,6 +113,46 @@
 ;; Every seed finds dry land to start on.
 (do ((seed 1 (+ seed 1))) ((> seed 12))
   (let ((w (make-world seed home-look)))
-    (check-true "dry start" (> (terrain-radius w (frame-up (world-start w))) (- planet-radius 20.0)))))
+    (check-true "dry start" (> (terrain-radius w (frame-up (world-start w))) (- (planet-radius) 20.0)))))
+
+;; Bigger planets have more of everything, at the same sizes.
+(define (survey radius meters)
+  (use-planet-radius! radius)
+  (let* ((w (make-world 7 home-look)) (start (world-start w)) (town (frame-walk start 0.0 1.0 (/ 420.0 radius)))
+         (buildings 0) (tall 0.0) (wide 0.0) (steep 0.0) (cell (cell-size (max-level))))
+    (visit-world w (frame-up town) (/ meters radius) (- (max-level) 2) 100000 (lambda (n) #f)
+                 (lambda (n)
+                   (let ((t (node-thing n)))
+                     (when (eq? 'building (thing-kind t))
+                       (set! buildings (+ buildings 1))
+                       (set! tall (max tall (thing-full-height t)))
+                       (set! wide (max wide (* (thing-width t) (cell-size (node-level n)))))))))
+    ;; The steepest slope along a walk, in meters per meter.
+    (let loop ((i 0) (fr start) (last (terrain-radius w (frame-up start))))
+      (when (< i 400)
+        (let* ((fr (frame-walk fr 0.6 0.8 (/ 20.0 radius))) (r (terrain-radius w (frame-up fr))))
+          (set! steep (max steep (/ (abs (- r last)) 20.0)))
+          (loop (+ i 1) fr r))))
+    (check-true "dry start" (> (terrain-radius w (frame-up start)) (sea-radius)))
+    (check-true "a town ahead" (town-near? w (frame-up town)))
+    (check-true "of about the same size" (< 400 buildings 1600))
+    (check-true "with towers" (< 70.0 tall 130.0))
+    (check-true "no wider than home's" (< 35.0 wide 60.0))
+    (check-true "hills about as steep as home's" (< 0.08 steep 0.6))
+    (check-true "cells for the smallest things" (< 4.0 cell 7.0))
+    (check-equal "coarsest" 4 (level-at 5000.0))))
+(for-each (lambda (radius) (survey radius 380.0)) '(2000.0 4000.0 6000.0))
+
+;; Things big enough for a giant to see are in the coarse cells it is shown.
+(define (specks radius)
+  (use-planet-radius! radius)
+  (let ((w (make-world 7 home-look)) (count 0) (tallest 0.0))
+    (visit-world w #(0.0 0.0 1.0) 0.7 4 100000 (lambda (n) #f)
+                 (lambda (n) (set! count (+ count 1)) (set! tallest (max tallest (thing-full-height (node-thing n))))))
+    (list count tallest)))
+(let ((big (specks 6000.0)))
+  (check-true "plenty of them" (> (car big) 20))
+  (check-true "and tall" (< 150.0 (cadr big) 300.0)))
+(use-planet-radius! 2000.0)
 
 (check-done)

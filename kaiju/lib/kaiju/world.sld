@@ -1,5 +1,7 @@
 ;; The planet: seeded terrain on a cube split into quadtrees and pushed out to a sphere.
 ;; Nodes are made the first time they are visited and kept, so their colors and heights are cached.
+;; Planets come in any size, set by use-planet-radius! before making or visiting a world. Everything
+;; on them keeps its real size, so bigger planets have more of it, not bigger versions.
 (define-library (kaiju world)
   (export sea-radius node? hash home-look make-world world-start terrain-radius town-near? rock-taper
           ground-level cell-size max-level visit-world
@@ -9,16 +11,18 @@
           roof-radius floor-radius)
   (import (scheme base) (scheme inexact) (kaiju sphere))
   (begin
-    (define max-level 9) ; cells about 6 m across
-    (define face-size (* planet-radius (/ pi 2.0)))
-    (define (cell-size level) (/ face-size (expt 2.0 level)))
+    ;; Extra levels it takes for a bigger planet's cells to get as small as home's.
+    (define (deeper) (exact (ceiling (/ (log (pull)) (log 2.0)))))
+    (define (max-level) (+ 9 (deeper))) ; cells about 6 m across
+    (define (face-size) (* (planet-radius) (/ pi 2.0)))
+    (define (cell-size level) (/ (face-size) (expt 2.0 level)))
 
     ;; Ground cells are about half a body height across. Returns the level and how far (0 to 1) the
     ;; kaiju still is from outgrowing it, which main uses to sink small things out of sight.
     (define (ground-level height)
-      (let* ((x (+ 0.5 (/ (log (/ face-size (* 0.55 height))) (log 2.0)))) (level (floor x)))
+      (let* ((x (+ 0.5 (/ (log (/ (face-size) (* 0.55 height))) (log 2.0)))) (level (floor x)))
         (cond ((< level 4.0) (values 4 1.0))
-              ((>= level max-level) (values max-level 1.0))
+              ((>= level (max-level)) (values (max-level) 1.0))
               (else (values (exact level) (- x level))))))
 
     ;; Integer hash to a float in [0, 1).
@@ -36,7 +40,8 @@
              (r (sqrt (- 1.0 (* z z)))))
         (vector (* r (cos a)) z (* r (sin a)))))
 
-    ;; Smooth noise: a sum of sine waves #(kx ky kz phase amplitude).
+    ;; Smooth noise: a sum of sine waves #(kx ky kz phase amplitude). `lo` and `hi` are how many
+    ;; radians of wave fit in the planet's radius.
     (define (make-waves seed base count lo hi amplitude)
       (let loop ((n 0) (out '()))
         (if (= n count)
@@ -66,9 +71,9 @@
       (roots world-roots %world-roots-set!))
 
     (define sea -20.0)
-    (define sea-radius (+ planet-radius sea))
+    (define (sea-radius) (+ (planet-radius) sea))
     (define (land-height world d) (waves-at (world-hills world) d))
-    (define (terrain-radius world d) (+ planet-radius (max sea (land-height world d))))
+    (define (terrain-radius world d) (+ (planet-radius) (max sea (land-height world d))))
 
     ;; A planet's colors: the ground, then trees from cactus size up, then desert rocks and others.
     (define home-look
@@ -77,19 +82,23 @@
 
     (define (make-world seed look)
       (let ((world (%make-world seed look
-                                (append (make-waves seed 100 5 4.0 13.0 15.0)
-                                        (make-waves seed 200 2 45.0 60.0 2.5))
+                                (let ((k (pull)))
+                                  ;; Hills are as wide and steep everywhere. Bigger planets have
+                                  ;; continents under them, or they look like noise from space.
+                                  (append (make-waves seed 100 5 (* 4.0 k) (* 13.0 k) (if (> k 1.0) 9.0 15.0))
+                                          (if (> k 1.0) (make-waves seed 400 4 3.0 7.0 14.0) '())
+                                          (make-waves seed 200 2 (* 45.0 k) (* 60.0 k) 2.5)))
                                 (make-waves seed 300 4 3.0 8.0 0.5)
                                 '() #f)))
         ;; Towns go on dry land. The first is the biggest, and is where the kaiju hatches.
         (let loop ((n 0) (towns '()))
-          (if (= (length towns) 12)
+          (if (= (length towns) (round (* 12.0 (square (pull)))))
               (%world-towns-set! world (reverse towns))
               (let ((d (random-direction seed (+ 1000 n))))
                 (loop (+ n 1)
                       (if (if (null? towns) (good-start? world d) (> (land-height world d) 0.0))
                           (cons (cons d (cos (/ (if (null? towns) 380.0 (+ 120.0 (* 160.0 (hash seed n 5))))
-                                                planet-radius)))
+                                                (planet-radius))))
                                 towns)
                           towns)))))
         (%world-roots-set! world (map (lambda (f) (make-node world 0 f 0 0 #f)) '(0 1 2 3 4 5)))
@@ -101,7 +110,7 @@
            (let ((fr (make-frame d #(0.0 1.0 0.0))))
              (let loop ((a 0.0))
                (or (> a 6.0)
-                   (and (> (land-height world (frame-up (frame-walk fr (cos a) (sin a) 0.2))) sea)
+                   (and (> (land-height world (frame-up (frame-walk fr (cos a) (sin a) (/ 400.0 (planet-radius))))) sea)
                         (loop (+ a 0.7))))))))
 
     (define (town-near? world d)
@@ -112,7 +121,7 @@
     (define (world-start world)
       (let* ((town (car (world-towns world)))
              (fr (make-frame (car town) #(0.0 1.0 0.0))))
-        (frame-walk fr 0.0 -1.0 (+ (acos (cdr town)) (/ 40.0 planet-radius)))))
+        (frame-walk fr 0.0 -1.0 (+ (acos (cdr town)) (/ 40.0 (planet-radius))))))
 
     ;; -- Quadtree nodes ----------------------------------------------------------------------
 
@@ -153,7 +162,7 @@
                          (make-thing world level roll town? climate
                                      (hash (world-seed world) level face i j 9)))))
         (%make-node level face i j center (list->vector corners)
-                    (+ planet-radius (max sea height))
+                    (+ (planet-radius) (max sea height))
                     (ground-color (world-look world) height town? climate center corners roll)
                     thing (or parent-full? (and thing #t)) #f)))
 
@@ -190,10 +199,10 @@
     ;; `budget` cells are split for the first time per call, so new ground fades in over a few
     ;; frames instead of stalling one. Until then the coarser cell stands in.
     (define (visit-world world center angle level budget on-ground on-thing)
-      (let* ((deepest (min max-level (+ level 1)))
+      (let* ((deepest (min (max-level) (+ level 1)))
              (limits (let ((v (make-vector (+ deepest 1) -2.0)))
                        (do ((l 0 (+ l 1))) ((> l deepest) v)
-                         (let ((a (+ angle (/ (* 0.85 (cell-size l)) planet-radius))))
+                         (let ((a (+ angle (/ (* 0.85 (cell-size l)) (planet-radius)))))
                            (when (< a pi) (vector-set! v l (cos a))))))))
         (let visit ((node (car (world-roots world))) (rest (cdr (world-roots world))))
           (let ((l (node-level node)))
@@ -264,13 +273,17 @@
 
     (define (make-thing world level roll town? climate vary)
       (define (between lo hi) (+ lo (* vary (- hi lo))))
+      ;; Home's level with cells about this size, and how much wider those are.
+      (define size (- level (deeper)))
+      (define wider (/ (expt 2.0 (deeper)) (pull)))
       (define (thing kind chance width height color)
-        (and (< roll chance) (%make-thing kind width height height color #f)))
+        (and (< roll (/ chance (square wider)))
+             (%make-thing kind (if (memq kind '(building car rock)) (* wider width) width) height height color #f)))
       (define (pick colors) (vector-ref colors (exact (floor (* vary (vector-length colors))))))
       (define (look i) (vector-ref (world-look world) i))
       (cond
        (town?
-        (case level
+        (case size
           ((5) (thing 'building 0.22 0.55 (between 70.0 130.0) (pick walls)))
           ((6) (thing 'building 0.40 0.6 (between 24.0 60.0) (pick walls)))
           ((7) (thing 'building 0.45 0.62 (between 10.0 22.0) (pick walls)))
@@ -278,15 +291,17 @@
           ((9) (thing 'car 0.18 0.32 1.7 (pick walls)))
           (else #f)))
        ((> climate 0.55) ; desert
-        (case level
+        (case size
           ((4) (thing 'rock 0.10 0.6 (between 60.0 150.0) (look 13)))
-          ((5 6 7) (thing 'rock 0.10 0.55 (* 0.4 (between 0.6 1.2) (cell-size level)) (look 13)))
+          ((2 3 5 6 7) (thing 'rock 0.10 0.55 (* 0.4 (between 0.6 1.2) (cell-size level)) (look 13)))
           ((8) (thing 'tree 0.15 1.6 (between 3.0 6.0) (look 8)))
           ((9) (thing 'cow 0.16 1.3 2.2 #(214 170 110)))
           (else #f)))
        (else
         (let ((forest (if (< climate -0.45) 2.2 1.0)))
-          (case level
+          (case size
+            ;; Only planets bigger than home have the first of these.
+            ((2 3) (thing 'rock 0.07 0.55 (* 0.4 (between 0.6 1.2) (cell-size level)) (look 14)))
             ((4) (thing 'rock 0.07 0.6 (between 60.0 150.0) (look 14)))
             ((5) (thing 'tree (* forest 0.10) 17.0 (between 34.0 50.0) (look 12)))
             ((6) (thing 'tree (* forest 0.13) 9.0 (between 18.0 28.0) (look 11)))

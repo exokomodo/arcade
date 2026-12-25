@@ -1,15 +1,24 @@
 ;; Math for living on a ball: tangent frames, jumps, and the tilted overhead camera.
 ;; Vectors are #(x y z) in meters from the planet's center.
 (define-library (kaiju sphere)
-  (export planet-radius pi dot cross scale add normalize
+  (export planet-radius use-planet-radius! pull height-to-leave pi dot cross scale add normalize
           make-frame frame-up frame-ahead frame-right frame-walk frame-turn
           walk-speed jump-speed escape-speed fall-step stage-of
           make-camera camera-eye project)
   (import (scheme base) (scheme inexact))
   (begin
     (define pi (acos -1.0))
-    (define planet-radius 2000.0)
-    (define surface-gravity 10.0)
+    (define home-radius 2000.0)
+    (define home-gravity 10.0)
+    ;; The planet everything here is about.
+    ;; ponytail: one at a time. Pass the radius around if two are ever live at once.
+    (define radius home-radius)
+    (define (planet-radius) radius)
+    (define (use-planet-radius! r) (set! radius r))
+    ;; Gravity at the surface, compared with home's. All planets have the same density.
+    (define (pull) (/ radius home-radius))
+    ;; The size at which a full jump of 8 bodies gets away.
+    (define (height-to-leave) (/ (* radius radius) (* 8.0 home-radius)))
 
     (define (dot a b)
       (+ (* (vector-ref a 0) (vector-ref b 0))
@@ -52,14 +61,15 @@
 
     (define (walk-speed height) (* 2.83 (sqrt height)))
 
-    ;; Launch speed for a jump of `bodies` body heights if gravity never weakened.
-    (define (jump-speed height bodies) (sqrt (* 2.0 surface-gravity bodies height)))
-    (define gm (* surface-gravity planet-radius planet-radius))
-    (define (escape-speed r) (sqrt (/ (* 2.0 gm) r)))
+    ;; Launch speed for a jump of `bodies` body heights at home, if gravity never weakened.
+    ;; Legs are as strong on every planet, so jumps are lower on bigger ones.
+    (define (jump-speed height bodies) (sqrt (* 2.0 home-gravity bodies height)))
+    (define (gm) (* home-gravity (pull) radius radius))
+    (define (escape-speed r) (sqrt (/ (* 2.0 (gm)) r)))
 
     ;; One velocity-Verlet step of radial fall. Returns new radius and speed.
     (define (fall-step r v dt)
-      (let* ((a (- (/ gm (* r r))))
+      (let* ((gm (gm)) (a (- (/ gm (* r r))))
              (r2 (max 1.0 (+ r (* v dt) (* 0.5 a dt dt))))
              (a2 (- (/ gm (* r2 r2)))))
         (values r2 (+ v (* 0.5 (+ a a2) dt)))))

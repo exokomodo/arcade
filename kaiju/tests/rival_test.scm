@@ -3,9 +3,9 @@
 (define here #(0.0 1.0 0.0))
 (define fr (make-frame here #(0.0 0.0 1.0)))
 (define dt (/ 1.0 60.0))
-(define (gap r) (* planet-radius (acos (min 1.0 (dot here (rival-up r))))))
+(define (gap r) (* (planet-radius) (acos (min 1.0 (dot here (rival-up r))))))
 ;; A rival `bodies` of its height up the screen from the target, facing away from it.
-(define (rival-at bodies h) (make-rival (frame-walk fr 0.0 1.0 (/ (* bodies h) planet-radius)) h))
+(define (rival-at bodies h) (make-rival (frame-walk fr 0.0 1.0 (/ (* bodies h) (planet-radius))) h))
 ;; Steps against a target of height `hp` standing still. Returns the strikes, newest first.
 (define (run! r seconds hp roll)
   (let loop ((i 0) (hits '()))

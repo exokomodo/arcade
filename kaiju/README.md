@@ -27,7 +27,15 @@ Jump on top of a building or rock to stand on it; walk off the edge to drop. Eat
 
 ## Space
 
-At about 250 m tall, a full jump beats escape velocity and carries you to another planet. There are two for now, and each stays as you left it. The trip takes a little over a minute, and the gold arrow shows the way.
+A full jump beats escape velocity once you're tall enough, and carries you to the next planet. Bigger planets pull harder, so they take a bigger kaiju to leave; the top left of the screen says how big. Houses and trees are the same size everywhere, so a bigger planet just has more of them. The third planet leads back to the first, and each stays as you left it.
+
+| Planet | Radius | Height needed to leave |
+| --- | --- | --- |
+| Home | 2 km | 250 m |
+| Ember | 4 km | 1,000 m |
+| Frost | 6 km | 2,250 m |
+
+A trip takes a little over a minute, and the gold arrow shows the way.
 
 | Key | Action in space |
 | --- | --- |
@@ -40,7 +48,7 @@ Eat the golden pebbles, smash the brown rocks, and dodge the big gray ones, whic
 
 ## Code
 
-- [`lib/kaiju/sphere.sld`](lib/kaiju/sphere.sld): walking on a sphere, jumping, and the camera.
+- [`lib/kaiju/sphere.sld`](lib/kaiju/sphere.sld): the current planet's size and gravity, walking on a sphere, jumping, and the camera.
 - [`lib/kaiju/world.sld`](lib/kaiju/world.sld): the seeded planet, its terrain, and everything standing on it.
 - [`lib/kaiju/attack.sld`](lib/kaiju/attack.sld): the fire gauge, flames, reach, jump strength, and aiming.
 - [`lib/kaiju/army.sld`](lib/kaiju/army.sld): growth limits, alert, units, and damage.

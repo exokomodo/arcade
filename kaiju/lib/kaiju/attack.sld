@@ -33,7 +33,9 @@
            (< (abs side) (+ 0.12 radius (* 0.3 (max 0.0 (- front 0.4)))))))
 
     ;; Charge from 0 to 1 gives jump height. A tap is a hop, and most of the range is at the top.
-    (define (jump-bodies charge) (+ 0.35 (* 7.65 charge charge)))
+    ;; A tap is as high on every planet, and a full charge pushes off as hard.
+    (define (jump-bodies charge)
+      (let ((hop (* 0.35 (pull)))) (+ hop (* (- 8.0 hop) charge charge))))
 
     ;; Which way to face, clockwise from the top of the screen, to look at a screen point on the
     ;; ground around a kaiju at radius r.
