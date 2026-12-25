@@ -1,7 +1,7 @@
 ;; The planet: seeded terrain on a cube split into quadtrees and pushed out to a sphere.
 ;; Nodes are made the first time they are visited and kept, so their colors and heights are cached.
 (define-library (kaiju world)
-  (export make-world world-start terrain-radius town-near? rock-taper
+  (export sea-radius node? make-world world-start terrain-radius town-near? rock-taper
           ground-level cell-size max-level visit-world
           node-level node-center node-corners node-radius node-color node-thing
           thing-kind thing-height thing-height-set! thing-width thing-full-height
@@ -65,6 +65,7 @@
       (roots world-roots %world-roots-set!))
 
     (define sea -20.0)
+    (define sea-radius (+ planet-radius sea))
     (define (land-height world d) (waves-at (world-hills world) d))
     (define (terrain-radius world d) (+ planet-radius (max sea (land-height world d))))
 

@@ -80,6 +80,8 @@ def main():
     save("jump", mix((rumble(rng, 0.55, 250, 1500, 0.22, attack=0.16), 1.0)))
 
     save("swing", mix((rumble(rng, 0.26, 2200, 500, 0.09, attack=0.05), 1.0)))
+    save("shot", mix((thump(0.2, 260, 90, 0.035), 0.8), (rumble(rng, 0.2, 2600, 400, 0.035), 0.6)))
+    save("boom", mix((thump(0.7, 130, 45, 0.12), 1.0), (rumble(rng, 0.7, 1800, 150, 0.16), 0.9)))
     save("fire", mix((rumble(rng, 0.5, 1300, 500, 0.2, attack=0.07), 1.0), (rumble(rng, 0.5, 160, 90, 0.25, attack=0.05), 0.8)))
 
 

@@ -1,13 +1,15 @@
 ;; Kaiju prototype: walk around a small round planet, seen from above, and grow.
 ;; Rules and numbers come from the design tickets (exokomodo/arcade#4). Lengths are in meters.
-(import (scheme base) (scheme inexact) (scheme sort) (kaiju sphere) (kaiju world) (kaiju attack))
+(import (scheme base) (scheme inexact) (scheme sort) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju army))
 
 ;; -- Tuning ----------------------------------------------------------------------------------
 (define camera-bodies 6.0)     ; camera distance in body heights
 (define sprint 2.5)            ; Shift multiplies walking speed
 (define crush-ratio 0.75)      ; anything shorter than this much of the kaiju is food
 (define nutrition 0.4)         ; mass gained per unit of volume eaten at 8 m
-(define late-nutrition 0.35)   ; how fast that rises with size, so late growth doesn't crawl
+(define late-nutrition 0.35)   ; how fast that rises with size, and
+(define giant-nutrition 1.9)   ; how much faster past 80 m, where food gets relatively small
+(define calm-seconds 6.0)      ; time without trouble before alert falls and health returns
 (define regrow-seconds 60.0)
 ;; Reach of each attack, in body heights.
 (define claw-ahead 0.7)        ; claws hit around a spot this far in front
@@ -45,6 +47,15 @@
 (define fire full-gauge)
 (define flames '())
 (define next-fire-sound 0.0)
+(define meal 0.0)              ; growth still being digested
+(define health 100.0)
+(define hurt-at -100.0)        ; when the kaiju was last hit
+(define alert 0.0)             ; 0 to 5
+(define trouble-at -100.0)     ; when it last caused trouble
+(define units '())
+(define shells '())            ; #(position velocity born kind), in meters
+(define next-unit 0.0)
+(define down-until #f)         ; set while knocked out
 (define bite-until 0.0)        ; the head dips after eating
 (define shake 0.0)
 (define now 0.0)
@@ -83,6 +94,8 @@
 (define jump-sound (load-sound "jump"))
 (define swing-sound (load-sound "swing"))
 (define fire-sound (load-sound "fire"))
+(define shot-sound (load-sound "shot"))
+(define boom-sound (load-sound "boom"))
 (define muted? #f)
 (define next-eat-sound 0.0)
 ;; Bigger kaiju sound deeper. A little variation keeps repeats from sounding mechanical.
@@ -94,6 +107,7 @@
 ;; -- Update ----------------------------------------------------------------------------------
 
 (define (key-axis neg pos) (- (if (km/key-down? pos) 1.0 0.0) (if (km/key-down? neg) 1.0 0.0)))
+(define (sprinting?) (odd? (km/mods))) ; bit 0 is Shift
 
 (define (collision-radius node)
   (let ((t (node-thing node)))
@@ -137,10 +151,18 @@
     (when (>= now next-eat-sound)
       (set! next-eat-sound (+ now 0.11))
       (play! eat-sound (clamp (* 0.7 (/ (thing-full-height t) height)) 0.12 0.5)))
-    (set! height (min max-height
-                      (expt (+ (* height height height)
-                               (* share nutrition (expt (/ height min-height) late-nutrition) (volume node)))
-                            (/ 1.0 3.0))))))
+    (when (memq (thing-kind t) '(building car)) (cause-trouble! 0.07))
+    (feed! (* share (volume node)))))
+
+(define (feed! amount)
+  (let ((gain (/ (* nutrition (expt (/ height min-height) late-nutrition)
+                    (expt (max 1.0 (/ height 80.0)) giant-nutrition) amount)
+                 (* 3.0 height height height))))
+    (set! meal (add-meal meal gain))
+    (unless down-until (set! health (min 100.0 (+ health (min 3.0 (* 150.0 gain))))))))
+(define (cause-trouble! amount)
+  (set! trouble-at now)
+  (set! alert (min 5.0 (+ alert amount))))
 
 (define (eat-within! spot reach)
   (for-each
@@ -183,12 +205,31 @@
             ((and (not (food? (node-thing (car ns)))) (touching? (car ns) spot reach)) (loop (cdr ns) (cons (car ns) out)))
             (else (loop (cdr ns) out)))))
   (eat-within! spot reach)
+  (when (crush-units! spot reach 1.25) (set! hit? #t))
   (for-each (lambda (n) (unless (under? n) (knock! n))) targets)
   (unless (or hit? (< (length things) count))
     (for-each (lambda (n) (when (touching? n (frame-up frame) (* 0.15 height)) (knock! n))) targets))
   (when hit?
     (set! shake 0.15)
     (play! smash-sound 0.55)))
+
+;; Destroy units within reach of `spot` and up to `top` body heights above the feet.
+(define (crush-units! spot reach top)
+  (crush-units-if! (lambda (u d)
+                     (and (< (unit-top u) (* top height))
+                          (< (* planet-radius (sqrt (dot d d))) (+ reach (* 0.5 (unit-size u)))))) spot))
+(define (unit-top u) (- (+ (terrain-radius world (unit-up u)) (unit-altitude u height)) feet))
+(define (crush-units-if! doomed? spot)
+  (let loop ((us units) (keep '()) (any? #f))
+    (cond ((null? us) (set! units keep) any?)
+          ((doomed? (car us) (add (unit-up (car us)) (scale spot -1.0)))
+           (puff! (unit-point (car us)) (max (unit-size (car us)) (* 0.12 height)))
+           (play! boom-sound 0.4)
+           (cause-trouble! 0.12)
+           (feed! (* 0.4 (expt (unit-size (car us)) 3.0)))
+           (loop (cdr us) keep #t))
+          (else (loop (cdr us) (cons (car us) keep) any?)))))
+(define (unit-point u) (scale (unit-up u) (+ (terrain-radius world (unit-up u)) (unit-altitude u height))))
 
 (define (claw!) (hit! (ahead (* claw-ahead height)) (* claw-reach height) 0.3))
 (define (tail-spin!) (hit! (frame-up frame) (* tail-reach height) 0.45))
@@ -278,7 +319,96 @@
          ;; Burned food still feeds, but not as well.
          (when (< (thing-height t) (* 0.15 (min height (thing-full-height t)))) (swallow! node 0.6)))))
    things)
-  (set! things (remove-eaten things)))
+  (set! things (remove-eaten things))
+  (crush-units-if!
+   (lambda (u d)
+     (let ((k (/ planet-radius height)))
+       (and (< (unit-top u) (* 2.0 height))
+            (in-flames? (* k (dot d r)) (* k (dot d f)) (/ (* 0.7 (unit-size u)) height)))))
+   (frame-up frame)))
+
+;; -- The army ---------------------------------------------------------------------------------
+
+(define (update-army! dt)
+  (when (> (- now trouble-at) calm-seconds) (set! alert (max 0.0 (- alert (* 0.12 dt)))))
+  (when (> (- now hurt-at) calm-seconds) (set! health (min 100.0 (+ health (* 3.0 dt)))))
+  ;; Reinforcements come from out of view, and units left far behind go home.
+  (set! units (let loop ((us units) (out '()))
+                (cond ((null? us) out)
+                      ((< (dot (unit-up (car us)) (frame-up frame)) (cos (min 3.0 (/ (+ 900.0 (* 14.0 height)) planet-radius))))
+                       (loop (cdr us) out))
+                      (else (loop (cdr us) (cons (car us) out))))))
+  (when (and (> now next-unit) (< (length units) (wanted-units alert)))
+    (set! next-unit (+ now 1.2))
+    (let* ((a (km/rand-range 0.0 (* 2.0 pi)))
+           (up (frame-up (frame-walk frame (sin a) (cos a) (min 2.5 (/ (+ 50.0 (* 5.0 height)) planet-radius)))))
+           (kind (pick-kind height (km/rand-range 0.0 0.999))))
+      ;; Tanks don't start in the sea.
+      (unless (and (eq? kind 'tank) (<= (terrain-radius world up) (+ sea-radius 0.5)))
+        (when (null? units) (say! "They're coming for you." 3.0))
+        (set! units (cons (make-unit kind up height (km/rand-range 0.0 0.999)) units)))))
+  (for-each (lambda (u) (when (and (unit-step! u (frame-up frame) height dt) (not escaping?)) (shoot! u))) units)
+  (unless airborne? (crush-units! (frame-up frame) (* 0.25 height) 0.3))
+  (update-shells! dt))
+
+(define shell-seconds 1.6)
+(define (shoot! u)
+  (let* ((from (add (unit-point u) (scale (unit-up u) (* 0.3 (unit-size u)))))
+         (gap (add (body-point) (scale from -1.0)))
+         ;; Shells take about a second to arrive, so moving targets dodge them.
+         (velocity (scale gap (/ 1.0 (max 0.7 (min 1.2 (/ (sqrt (dot gap gap)) 70.0)))))))
+    (set! shells (cons (vector from velocity now (unit-kind u)) shells))
+    (when (>= now next-shot-sound)
+      (set! next-shot-sound (+ now 0.15))
+      (play! shot-sound 0.25))))
+(define next-shot-sound 0.0)
+(define (body-point) (scale (frame-up frame) (+ feet (* 0.45 height))))
+
+(define (update-shells! dt)
+  (let loop ((ss shells) (out '()))
+    (if (null? ss)
+        (set! shells out)
+        (let* ((s (car ss)) (p (add (vector-ref s 0) (scale (vector-ref s 1) dt)))
+               (d (add p (scale (body-point) -1.0))))
+          (vector-set! s 0 p)
+          (cond ((< (dot d d) (square (* 0.32 height)))
+                 (puff! p (* 0.12 height))
+                 (hurt! (hit-damage (vector-ref s 3) height))
+                 (loop (cdr ss) out))
+                ((or (> (- now (vector-ref s 2)) shell-seconds)
+                     (< (dot p p) (square (- (terrain-radius world (normalize p)) 1.0))))
+                 (loop (cdr ss) out))
+                (else (loop (cdr ss) (cons s out))))))))
+
+(define (hurt! damage)
+  (unless down-until
+    (set! hurt-at now)
+    (set! health (max 0.0 (- health damage)))
+    (set! shake (max shake 0.12))
+    (when (= health 0.0)
+      (set! down-until (+ now 3.0))
+      (set! move #f)
+      (set! queued? #f)
+      (set! charge 0.0)
+      (play! land-sound 0.8 0.7)
+      (say! "You collapse, burrow away, and lose some growth." 4.5))))
+
+(define (wake-up!)
+  (set! down-until #f)
+  (set! frame (world-start world))
+  (set! height (height-after-defeat height))
+  (set! meal 0.0)
+  (set! health 100.0)
+  (set! fire full-gauge)
+  (set! alert 0.0)
+  (set! units '())
+  (set! shells '())
+  (set! airborne? #f)
+  (set! perched? #f)
+  (set! escaping? #f)
+  (set! rise 0.0)
+  (set! feet (ground-here))
+  (set! footing feet))
 
 (define (try-walk! mx my angle)
   (let ((old frame))
@@ -293,8 +423,7 @@
   (let* ((x (+ (key-axis 97 100))) (y (key-axis 115 119)) (len (sqrt (+ (* x x) (* y y)))))
     (when (> len 0.0)
       (let* ((mx (/ x len)) (my (/ y len))
-             (pace (* (walk-speed height) (if (odd? (km/mods)) sprint 1.0) ; bit 0 is Shift
-                     ))
+             (pace (* (walk-speed height) (if (sprinting?) sprint 1.0)))
              (angle (/ (* pace dt air-rate) feet))
              )
         ;; Attacks and fire keep their aim while walking.
@@ -432,23 +561,29 @@
     (set! frame (frame-turn frame turn))
     (set! facing (- facing turn))
     (set! look (- look turn)))
-  (walk! dt)
+  (call-with-values (lambda () (digest meal dt))
+    (lambda (growth left)
+      (set! meal left)
+      (set! height (min max-height (* height (+ 1.0 growth))))))
+  (when (and down-until (> now down-until)) (wake-up!))
+  (unless down-until (walk! dt))
   (if airborne?
       (fly! dt)
       (begin
         (stand!)
-        (cond (airborne? #f)
+        (cond ((or airborne? down-until) #f)
               ((km/key-down? 32) (set! charge (min 1.0 (+ charge dt))))
               ((> charge 0.0) (jump!)))))
   (set! footing (if (or airborne? perched? (> (abs (- footing feet)) (* 0.1 height)))
                     (ease footing (if airborne? (floor-below feet) feet) 5.0 dt)
                     feet))
   (look-around!)
-  (unless airborne?
+  (unless (or airborne? down-until)
     ;; Feet and jaws.
     (eat-within! (frame-up frame) (* 0.28 height))
     (eat-within! (ahead (* 0.65 height)) (* 0.28 height)))
-  (update-attacks! dt)
+  (unless down-until (update-attacks! dt))
+  (update-army! dt)
   (set! look (turn-toward look facing 22.0 dt))
   (set! puffs (let loop ((ps puffs) (out '()))
                 (cond ((null? ps) out)
@@ -457,6 +592,7 @@
   (km/set-state! "height" height)
   (km/set-state! "perched" perched?)
   (km/set-state! "fire" (gauge-level fire))
+  (km/set-state! "health" health)
   (km/set-state! "stage" (stage-of height))
   (km/set-state! "moved" (< (dot egg (frame-up frame)) 0.99999999)))
 
@@ -606,7 +742,7 @@
          (yaw (+ look (* -0.45 arm swing) (if (eq? move 'tail) (* 2.0 pi p p (- 3.0 (* 2.0 p))) 0.0)))
          (c (cos yaw)) (s (sin yaw))
          (fwd (add (scale f c) (scale r s))) (side (add (scale r c) (scale f (- s))))
-         (step (sin stride)) (crouch (+ (* 0.1 charge) (if (eq? move 'slam) 0.08 0.0)))
+         (step (sin stride)) (crouch (+ (if down-until 0.45 0.0) (* 0.1 charge) (if (eq? move 'slam) 0.08 0.0)))
          (lunge (+ (* 0.1 (abs arm) swing) (* -0.05 burning)))
          (dip (* 0.3 (if (or move (= burning 1.0)) 0.0 (max 0.0 (sin (* pi (/ (- bite-until now) 0.2)))))))
          (air (if airborne? 1.0 0.0))
@@ -696,6 +832,72 @@
         (km/circle (sx s) (sy s) r 206 192 170 (max 0 al))
         (km/circle-lines (sx s) (sy s) (* 1.2 r) 3.0 240 230 210 (max 0 al))))))
 
+;; -- Drawing the army --------------------------------------------------------------------------
+
+;; Adds (projected point . unit) for tanks, or for flyers.
+(define (place-units out ground?)
+  (let loop ((us units) (out out))
+    (if (null? us)
+        out
+        (let ((p (project cam (unit-point (car us)))))
+          (loop (cdr us) (if (and (eq? ground? (unit-ground? (car us))) (seen? p)) (cons (cons p (car us)) out) out))))))
+
+(define speck 15.0) ; smallest a unit is drawn, in pixels
+;; Projects a point `x` right and `y` ahead of a unit, in unit lengths. Specks are drawn bigger.
+(define (unit-corner u p)
+  (let* ((up (unit-up u)) (ahead (unit-heading u)) (side (cross ahead up)) (c (unit-point u))
+         (size (max (unit-size u) (/ speck (px p)))))
+    (lambda (x y) (project cam (add c (add (scale side (* x size)) (scale ahead (* y size))))))))
+
+(define (draw-tank! u p)
+  (let* ((at (unit-corner u p)) (a (at -0.3 -0.5)) (b (at 0.3 -0.5)) (c (at 0.3 0.5)) (d (at -0.3 0.5))
+         (aim (project cam (add (unit-point u) (scale (normalize (add (body-point) (scale (unit-point u) -1.0)))
+                                                      (* 0.75 (max (unit-size u) (/ speck (px p)))))))))
+    (when (and (seen? a) (seen? b) (seen? c) (seen? d) (seen? aim))
+      (let ((k (* 0.2 (max speck (* (px p) (unit-size u))))))
+        (quad (at -0.38 -0.56) (at 0.38 -0.56) (at 0.38 0.56) (at -0.38 0.56) 40 44 34 255)
+        (quad a b c d 112 122 74 255)
+        (km/line (sx p) (sy p) (sx aim) (sy aim) (max 1.5 (* 0.4 k)) 52 56 40 255)
+        (km/circle (sx p) (sy p) (* 1.1 k) 140 150 92 255)))))
+
+(define (draw-flyer-shadow! u)
+  (unless (unit-ground? u)
+    (let ((p (project cam (scale (unit-up u) (terrain-radius world (unit-up u))))))
+      (when (seen? p) (km/circle (sx p) (sy p) (max 2.0 (* 0.3 (unit-size u) (px p))) 14 22 34 80)))))
+
+(define (draw-flyer! u p)
+  (let* ((at (unit-corner u p)) (k (max speck (* (px p) (unit-size u)))))
+    (if (eq? (unit-kind u) 'jet)
+        (let ((nose (at 0.0 0.6)) (l (at -0.42 -0.4)) (r (at 0.42 -0.4)) (tail (at 0.0 -0.2)))
+          (km/triangle (sx nose) (sy nose) (sx l) (sy l) (sx tail) (sy tail) 196 204 216 255)
+          (km/triangle (sx nose) (sy nose) (sx r) (sy r) (sx tail) (sy tail) 150 160 176 255))
+        (let ((nose (at 0.0 0.22)) (boom (at 0.0 -0.6)))
+          (km/line (sx p) (sy p) (sx boom) (sy boom) (max 1.5 (* 0.08 k)) 70 84 76 255)
+          (km/circle (sx p) (sy p) (* 0.17 k) 92 110 98 255)
+          (km/circle (sx nose) (sy nose) (* 0.12 k) 150 190 206 255)
+          (km/circle (sx p) (sy p) (* 0.45 k) 220 226 230 40)
+          (let ((a (* 31.0 now)) (reach (* 0.45 k)))
+            (km/line (- (sx p) (* reach (cos a))) (- (sy p) (* reach (sin a)))
+                     (+ (sx p) (* reach (cos a))) (+ (sy p) (* reach (sin a))) (max 1.0 (* 0.04 k)) 30 34 38 220))))))
+
+(define (draw-shell! s)
+  (let ((p (project cam (vector-ref s 0))) (q (project cam (add (vector-ref s 0) (scale (vector-ref s 1) -0.05)))))
+    (when (and (seen? p) (seen? q))
+      (let ((r (max 3.0 (* 0.022 height (px p)))))
+        (km/line (sx p) (sy p) (sx q) (sy q) r 255 170 70 170)
+        (km/circle (sx p) (sy p) r 255 240 190 255)))))
+
+;; An arrow at the edge of the screen for a unit that's out of view.
+(define (draw-warning! u)
+  (let* ((p (project cam (unit-point u))) (w (km/width)) (h (- (km/height) 30)))
+    (unless (and (seen? p) (< 0 (sx p) w) (< 0 (sy p) h))
+      (let* ((up (frame-up frame)) (x (dot (unit-up u) (frame-right frame))) (y (- (dot (unit-up u) (frame-ahead frame))))
+             (len (max 1e-9 (sqrt (+ (* x x) (* y y))))) (x (/ x len)) (y (/ y len))
+             (k (min (/ (- (/ w 2.0) 26.0) (max 1e-6 (abs x))) (/ (- (/ h 2.0) 26.0) (max 1e-6 (abs y)))))
+             (cx (+ (/ w 2.0) (* k x))) (cy (+ (/ h 2.0) (* k y))))
+        (km/triangle (+ cx (* 16 x)) (+ cy (* 16 y)) (- cx (* 10 y)) (+ cy (* 10 x)) (+ cx (* 10 y)) (- cy (* 10 x))
+                     255 84 60 230)))))
+
 ;; Streaks that follow the claws, or the tail's tip, across the ground they hit.
 (define (draw-slashes!)
   (when (and move (not (eq? move 'slam)))
@@ -743,6 +945,15 @@
     (km/text (string-append "STAGE " (whole stage)) 280 26 2.0 226 150 90)
     (km/text (if (>= height 2000.0) "taller than the planet's radius" (compare-size height)) 24 60 1.5 220 226 236)
     (km/text (string-append (whole home) " m from the egg") 24 78 1.5 160 176 196)
+    (km/rect 12 134 372 26 8 12 22 170)
+    (km/text "HEALTH" 24 141 1.5 255 150 150)
+    (km/rect 108 141 264 12 40 44 58 255)
+    (km/rect 108 141 (* 2.64 health) 12 (if (< (- now hurt-at) 0.15) 255 214) (if (< (- now hurt-at) 0.15) 220 64) 72 255)
+    (when (>= alert 0.5)
+      (km/rect 12 164 372 26 8 12 22 170)
+      (km/text "ALERT" 24 171 1.5 255 120 90)
+      (do ((i 0 (+ i 1))) ((= i 5))
+        (km/rect (+ 108 (* i 30)) 171 24 12 (if (>= alert (+ i 0.5)) 232 40) (if (>= alert (+ i 0.5)) 60 44) (if (>= alert (+ i 0.5)) 48 58) 255)))
     (let* ((level (gauge-level fire)) (ready? (or (gauge-burning? fire) (>= level 0.2))))
       (km/rect 12 104 372 26 8 12 22 170)
       (km/text "FIRE" 24 111 1.5 (if ready? 255 130) (if ready? 176 130) (if ready? 90 140))
@@ -771,7 +982,7 @@
          (w (km/width)) (h (km/height))
          (placed (let loop ((ns things) (out '()))
                    (if (null? ns)
-                       out
+                       (place-units out #t)
                        (let* ((p (project cam (thing-point (car ns) 0.0)))
                               (room (* (px p) (max (thing-height (node-thing (car ns)))
                                                    (cell-size (node-level (car ns)))))))
@@ -782,13 +993,22 @@
          (sorted (list-sort (lambda (a b) (< (px (car a)) (px (car b)))) placed)))
     (define on-roof? (> (floor-below feet) (+ (ground-here) 0.01)))
     (unless on-roof? (draw-kaiju-shadow!))
-    (for-each (lambda (e) (draw-shadow! (cdr e) (car e))) sorted)
+    (for-each (lambda (e) (if (node? (cdr e)) (draw-shadow! (cdr e) (car e)))) sorted)
+    (for-each draw-flyer-shadow! units)
     (let loop ((es sorted) (drawn? #f))
       (cond ((and (not drawn?) (or (null? es) (> (px (caar es)) (px me))))
              (when on-roof? (draw-kaiju-shadow!))
              (draw-kaiju!) (loop es #t))
-            ((pair? es) (draw-thing! (cdar es) (caar es) me) (loop (cdr es) drawn?))))
+            ((pair? es)
+             (if (node? (cdar es)) (draw-thing! (cdar es) (caar es) me) (draw-tank! (cdar es) (caar es)))
+             (loop (cdr es) drawn?))))
     (for-each draw-puff! puffs)
+    (for-each (lambda (e) (draw-flyer! (cdr e) (car e))) (place-units '() #f))
     (for-each draw-flame! flames)
-    (draw-slashes!))
+    (for-each draw-shell! shells)
+    (draw-slashes!)
+    (for-each draw-warning! units))
+  (when (or down-until (< (- now hurt-at) 0.12))
+    (km/rect 0 0 (km/width) (km/height) 150 20 20
+             (if down-until (exact (round (clamp (* 80.0 (- 3.0 (- down-until now))) 40.0 230.0))) 45)))
   (draw-hud!))
