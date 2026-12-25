@@ -2,7 +2,7 @@
 ;; right, and y is how far along the trip.
 (define-library (kaiju space)
   (export trip-length lane rows
-          make-flight flight-x flight-y flight-vx flight-step! flight-safe? dodge-ready? arrived? bump!
+          make-flight flight-x flight-y flight-vx flight-step! flight-step-scaled! flight-safe? dodge-ready? arrived? bump!
           make-row make-rock rock? rock-kind rock-x rock-y rock-radius rock-step! touches? rock-damage)
   (import (scheme base) (scheme inexact) (only (kaiju world) hash))
   (begin
@@ -32,7 +32,7 @@
     (define (ease from to rate dt) (+ from (* (- to from) (- 1.0 (exp (- (* rate dt)))))))
 
     ;; `x` and `y` steer, from -1 to 1.
-    (define (flight-step! f x y boost? dodge? dt)
+    (define (flight-step-scaled! f x y boost? dodge? speed-mult dodge-rate dt)
       (define left (- trip-length (flight-y f)))
       (when (and dodge? (dodge-ready? f))
         (flight-dodge-set! f dodge-seconds)
@@ -40,17 +40,19 @@
         (flight-way-set! f (cond ((> x 0.0) 1.0) ((< x 0.0) -1.0) ((> (flight-x f) 0.0) -1.0) (else 1.0)))
         (flight-rest-set! f 1.2)
         (flight-safe-set! f (max (flight-safe f) 0.4)))
-      (flight-vy-set! f (ease (flight-vy f) (* drift (+ 1.0 (* 0.4 y)) (if boost? 2.0 1.0)) 2.0 dt))
+      (flight-vy-set! f (ease (flight-vy f) (* drift speed-mult (+ 1.0 (* 0.4 y)) (if boost? 2.0 1.0)) 2.0 dt))
       (flight-vx-set! f (if (> (flight-dodge f) 0.0)
                             (* 9.0 (flight-way f))
-                            (ease (flight-vx f) (* 3.4 x) 6.0 dt)))
+                            (ease (flight-vx f) (* 3.4 speed-mult x) 6.0 dt)))
       (flight-y-set! f (+ (flight-y f) (* dt (flight-vy f))))
       (flight-x-set! f (max (- lane) (min lane (+ (flight-x f) (* dt (flight-vx f))))))
       (when (< left pull-in)
         (flight-x-set! f (ease (flight-x f) 0.0 (* 3.0 (- 1.0 (/ (max 0.0 left) pull-in))) dt)))
-      (for-each (lambda (get set) (set f (max 0.0 (- (get f) dt))))
-                (list flight-dodge flight-rest flight-safe)
-                (list flight-dodge-set! flight-rest-set! flight-safe-set!)))
+      (flight-dodge-set! f (max 0.0 (- (flight-dodge f) dt)))
+      (flight-rest-set! f (max 0.0 (- (flight-rest f) (* dt dodge-rate))))
+      (flight-safe-set! f (max 0.0 (- (flight-safe f) dt))))
+    (define (flight-step! f x y boost? dodge? dt)
+      (flight-step-scaled! f x y boost? dodge? 1.0 1.0 dt))
 
     ;; Hitting something solid.
     (define (bump! f rock)

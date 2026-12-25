@@ -15,7 +15,8 @@ Pass `-- --seed 3` for a different planet. The default build works too, but runs
 | `Q` / `R` | Turn the view |
 | `Space` | Jump. A tap is a hop; hold for up to a second to jump higher |
 | Click or `F` | Attack: claw, claw, tail spin. In the air, slam down |
-| Right click or `E` | Breathe fire while the gauge lasts. Let go to recharge |
+| Right click or `E` | Breathe fire/frost/plasma/acid while the gauge lasts. Let go to recharge |
+| `C` or `Tab` | Open the kaiju editor (shape, parts, paint, presets) |
 | `-` / `+` | Shrink or grow, for testing. `[` and `]` work too |
 | `M` | Mute |
 
@@ -24,6 +25,10 @@ Walk into anything shorter than about three quarters of your height to eat it an
 Once you reach 25 m, one rival kaiju roams the planet; the purple arrow points to it. It leaves you alone until you come close or hurt it. The ground lights up red where it is about to strike: jump over claws and tail, and step out of its fire. Beat it and walk over it to devour it, which heals you and makes you about a quarter taller. The next one turns up a couple of minutes later.
 
 Jump on top of a building or rock to stand on it; walk off the edge to drop. Eaten things grow back after a minute.
+
+## Kaiju Editor
+
+Press `C` or `Tab` on the ground to open the turntable editor (`Esc`, `C`, or `Tab` closes it, `Z` undoes). Shape your body proportions (`Bulk`, `Legs`, `Tail`, `Jaw`), equip stage-gated parts across six slots (`Head`, `Arms`, `Back`, `Tail`, `Breath`, `Legs`) within a complexity budget (6 at Stage 1, 9 at Stage 2, 12 at Stage 3, 15 at Stage 4+), paint hide/belly/plates, pick presets, randomize, and preview attacks live. Parts change how the kaiju plays, including `Glide Wings` (hold `Space` in midair to glide), `Scythes` (longer claw reach), `Carapace` / `Armor Crest` (damage reduction), and alternate breath elements (`Frost` slows rivals and lasts longer, `Plasma` hits harder and refills faster, `Acid` is wider and keeps more food).
 
 ## Space
 
@@ -54,7 +59,8 @@ Eat the golden pebbles, smash the brown rocks, and dodge the big gray ones, whic
 - [`lib/kaiju/army.sld`](lib/kaiju/army.sld): growth limits, alert, units, and damage.
 - [`lib/kaiju/rival.sld`](lib/kaiju/rival.sld): how the rival moves, picks attacks, and trades damage.
 - [`lib/kaiju/space.sld`](lib/kaiju/space.sld): steering between planets, and the asteroid belt.
-- [`main.scm`](main.scm): input, rules, and drawing. The numbers worth tuning are at the top.
+- [`lib/kaiju/build.sld`](lib/kaiju/build.sld): body proportions, part catalog, budgets, palettes, presets, and derived stats.
+- [`main.scm`](main.scm): input, rules, editor UI, and drawing. The numbers worth tuning are at the top.
 
 The sounds come from [`sounds/make_sounds.py`](sounds/make_sounds.py).
 
