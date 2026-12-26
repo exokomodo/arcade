@@ -11,7 +11,8 @@
           quest? quest-catalog find-quest
           quest-id quest-title quest-goal quest-description quest-reward-summary
           quest-state quest-progress quest-complete?
-          activate-quest! advance-quest! planet-affinity)
+          activate-quest! advance-quest! planet-affinity
+          progression->sexp sexp->progression)
   (import (scheme base) (scheme inexact))
   (begin
     ;; -- Local helpers -----------------------------------------------------------------------
@@ -451,4 +452,82 @@
                         numeric-bonus-keys))
              (armor (alist-ref nums 'armor 1.0))
              (flags (map (lambda (k) (cons k (alist-ref pb k #f))) flag-bonus-keys)))
-        (append nums (list (cons 'damage-taken (/ 1.0 armor))) flags)))))
+        (append nums (list (cons 'damage-taken (/ 1.0 armor))) flags)))
+
+    ;; -- Save data ---------------------------------------------------------------------------
+    ;; ((skills (claws 3) ...) (perks (2 titan-hide) ...) (quests (0 dying-forest active 1) ...))
+    ;; Empty perk slots and idle quests are left out.
+    (define planet-count 5)
+
+    (define (progression->sexp prog)
+      (list (cons 'skills (map (lambda (sk) (list sk (skill-uses prog sk))) skill-list))
+            (cons 'perks
+                  (let loop ((stage 6) (out '()))
+                    (if (< stage 2)
+                        out
+                        (let ((p (stage-perk prog stage)))
+                          (loop (- stage 1) (if p (cons (list stage (perk-id p)) out) out))))))
+            (cons 'quests
+                  (let loop ((planet (- planet-count 1)) (out '()))
+                    (if (< planet 0)
+                        out
+                        (loop (- planet 1)
+                              (append
+                               (filter-list
+                                (lambda (e) (not (eq? (list-ref e 2) 'idle)))
+                                (map (lambda (q)
+                                       (let ((qid (quest-id q)))
+                                         (list planet qid (quest-state prog qid planet)
+                                               (quest-progress prog qid planet))))
+                                     quest-catalog))
+                               out)))))))
+
+    ;; Runs `restore!` on every entry, stopping with #f at the first one it refuses.
+    (define (restore-all? restore! xs)
+      (and (list? xs)
+           (let loop ((xs xs))
+             (or (null? xs)
+                 (and (restore! (car xs)) (loop (cdr xs)))))))
+
+    (define (entry-of-length? e n) (and (list? e) (= (length e) n)))
+
+    ;; Builds a new progression from untrusted data, or returns #f if any of it is invalid.
+    (define (sexp->progression sexp)
+      (let ((prog (make-progression)))
+        (define (restore-skill! e)
+          (and (entry-of-length? e 2)
+               (memq (car e) skill-list)
+               (exact-integer? (cadr e))
+               (>= (cadr e) 0)
+               (begin (vector-set! (%prog-skills prog) (skill-index (car e)) (cadr e)) #t)))
+        (define (restore-perk! e)
+          (and (entry-of-length? e 2)
+               (exact-integer? (car e))
+               (not (stage-perk prog (car e)))
+               (pick-perk! prog (car e) (cadr e))))
+        (define (restore-quest! e)
+          (and (entry-of-length? e 4)
+               (let ((planet (list-ref e 0)) (q (find-quest (list-ref e 1)))
+                     (state (list-ref e 2)) (progress (list-ref e 3)))
+                 (and (exact-integer? planet) (<= 0 planet (- planet-count 1))
+                      q
+                      (eq? (quest-state prog (quest-id q) planet) 'idle)
+                      (exact-integer? progress)
+                      (case state
+                        ((active) (and (>= progress 0) (< progress (quest-goal q))))
+                        ((complete) (= progress (quest-goal q)))
+                        (else #f))
+                      (let ((entry (vector-ref (ensure-planet-quests! prog planet) (quest-index (quest-id q)))))
+                        (vector-set! entry 0 state)
+                        (vector-set! entry 1 progress)
+                        #t)))))
+        (and (entry-of-length? sexp 3)
+             (pair? (list-ref sexp 0)) (pair? (list-ref sexp 1)) (pair? (list-ref sexp 2))
+             (equal? (map car sexp) '(skills perks quests))
+             (let ((skills (cdr (list-ref sexp 0))))
+               (and (restore-all? restore-skill! skills)
+                    (= (length skills) (length skill-list))
+                    (restore-all? (lambda (sk) (assq sk skills)) skill-list)))
+             (restore-all? restore-perk! (cdr (list-ref sexp 1)))
+             (restore-all? restore-quest! (cdr (list-ref sexp 2)))
+             prog)))))
