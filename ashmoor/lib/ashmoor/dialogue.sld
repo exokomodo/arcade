@@ -73,7 +73,8 @@
         (icarian . "Icarian Vault")))
 
     (define barnaby-topics
-      '((falling-stars . "falling stars")
+      '((open-spellmake . "Craft Custom Spell")
+        (falling-stars . "falling stars")
         (beneath-moor . "things beneath the moor")
         (birthsigns . "the crooked signs")
         (hollow-choir . "the Hollow Choir")))
@@ -141,6 +142,8 @@
 
     (define (barnaby-response id)
       (case id
+        ((open-spellmake)
+         "Ah, you want to write in the margins! Name it, knot up to four effects together, and leave the marks on the sill. The sky charges by the syllable.")
         ((falling-stars)
          "Folk call them embers from the mountain. Nonsense! Stars are brass clockwork buttons shaking loose from the firmament. One landed in the peat and began whispering in three-quarter time.")
         ((beneath-moor)
@@ -165,7 +168,8 @@
             ((and (eq? id 'reliquary) (= stage 20)) 30)
             (else #f)))
 
-    ;; Generalized topic action: integer quest stage, 'open-graft, 'buy-potion, 'open-alchemy, or #f.
+    ;; Generalized topic action: integer quest stage, 'open-graft, 'buy-potion,
+    ;; 'open-alchemy, 'open-spellmake, or #f.
     (define (npc-topic-action npc-id id stage)
       (case npc-id
         ((ilsa) (topic-effect id stage))
@@ -175,6 +179,7 @@
            ((buy-potion) 'buy-potion)
            ((brew-alchemy) 'open-alchemy)
            (else #f)))
+        ((barnaby) (if (eq? id 'open-spellmake) 'open-spellmake #f))
         (else #f)))
 
     (define (journal-text stage)
