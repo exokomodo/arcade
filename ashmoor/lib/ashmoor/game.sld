@@ -1,5 +1,6 @@
 ;; Session state machine:
-;; title -> chargen (<-> custom-class) -> explore <-> dialogue / quest-site / graft / inventory / journal / sheet / levelup / paused, explore -> dead.
+;; title -> chargen (<-> custom-class) -> explore <-> dialogue / quest-site / graft / spellmake /
+;; inventory / journal / sheet / levelup / paused, explore -> dead.
 ;; Menus stop the clock, as in the old games.
 (define-library (ashmoor game)
   (export make-game start-run! game-state game-seed game-seed-input game-class-index
@@ -39,7 +40,10 @@
           game-graft-hilt-index game-graft-edge-index game-graft-catalyst-index
           game-shop-index game-graft-bases game-available-organs
           game-graft-preview game-graft! game-buy-weapon!
-          game-spells game-spell-index game-active-spell game-select-spell! game-cast-spell! game-learn-spell!
+          game-spells game-spell-index game-active-spell game-select-spell! game-cast-spell!
+          game-spellmake-name game-spellmake-effects game-spellmake-row game-spellmake-field
+          game-spellmake-note game-spellmake-row-kind game-spellmake-naming?
+          game-spellmake-preview game-spellmake-price game-craft-spell!
           game-spell-cost game-cast-chance
           game-mark game-vault-time game-vault-z game-detect-time game-veil-time game-murmur-time
           game-crypt-depth game-crypt-tier game-crypt-tier-name
@@ -48,7 +52,7 @@
           lock-entry? lock-entry-lock lock-entry-x lock-entry-y lock-entry-loot
           trap-entry? trap-entry-trap trap-entry-x trap-entry-y
           game-descend-crypt! game-ascend-crypt!
-          game-beckon-time game-feather-time
+          game-beckon-time game-feather-time game-swift-time game-detect-range
           game-trap-status game-trap-status-time
           game->save-data game-save! game-load! game-save-exists?
           game-drain-audio-cues!
@@ -117,8 +121,8 @@
       (y item-y)
       (amount item-amount))
 
-    ;; A projectile is a vector: #(x y dx dy kind speed weapon charge), kind is
-    ;; 'dart, 'bile, or 'arrow. Only arrows carry a weapon.
+    ;; A projectile is a vector: #(x y dx dy kind speed cargo charge), kind is
+    ;; 'dart, 'bile, or 'arrow. An arrow's cargo is its weapon; a spell's, its effects.
     (define spell-projectile-speed 8)
     (define (projectile-x p) (vector-ref p 0))
     (define (projectile-y p) (vector-ref p 1))
@@ -137,6 +141,7 @@
       (index draft-index %draft-index-set!))
 
     ;; A DoT entry is a vector: #(creature ticks interval timer damage label).
+    ;; With the label 'mend it heals instead, and may hold the player's character.
     (define-record-type <game>
       (%make-game state seed-input class-index race-index birthsign-index chargen-column
                   dialogue-npc charging? charge blocking? block-time strike-kind
@@ -153,7 +158,8 @@
                   crypt-depth crypt-levels
                   beckon-time feather-time
                   trap-status trap-status-time trap-scan-cd
-                  step-acc audio-cues class-draft custom-spells)
+                  step-acc audio-cues
+                  custom-spells swift-time buff-mags class-draft)
       game?
       (state game-state %state-set!)
       (seed-input game-seed-input %seed-input-set!)
@@ -243,9 +249,15 @@
       (trap-scan-cd %trap-scan-cd %trap-scan-cd-set!)
       (step-acc %step-acc %step-acc-set!)
       (audio-cues %audio-cues %audio-cues-set!)
-      (class-draft %class-draft)
-      ;; Spells beyond magic-spells, oldest first.
-      (custom-spells %custom-spells %custom-spells-set!))
+      (custom-spells %custom-spells %custom-spells-set!)
+      (swift-time game-swift-time %swift-time-set!) ; fortify-speed
+      (buff-mags %buff-mags %buff-mags-set!)
+      (spellmake-name game-spellmake-name %spellmake-name-set!)
+      (spellmake-effects game-spellmake-effects %spellmake-effects-set!)
+      (spellmake-row game-spellmake-row %spellmake-row-set!)
+      (spellmake-field game-spellmake-field %spellmake-field-set!) ; effect magnitude duration range
+      (spellmake-note game-spellmake-note %spellmake-note-set!)
+      (class-draft %class-draft))
 
     (define (make-starter-inventory)
       (let ((inv (make-inventory))
@@ -273,8 +285,8 @@
                   0.0 0.0
                   #f 0.0 0.0
                   0.0 '()
-                  (make-class-draft "Oath-Stitcher" 'combat '() '() '() 'name 0)
-                  '()))
+                  '() 0.0 '()
+                  (make-class-draft "Oath-Stitcher" 'combat '() '() '() 'name 0)))
 
     (define (emit-cue! g cue)
       (%audio-cues-set! g (cons cue (%audio-cues g))))
@@ -288,17 +300,7 @@
     (define (game-brewed-potions g) (inv-potions (game-inventory g)))
 
     (define (game-spells g) (append magic-spells (%custom-spells g)))
-    (define (game-active-spell g)
-      (let ((spells (game-spells g)))
-        (list-ref spells (modulo (game-spell-index g) (length spells)))))
-
-    ;; Adds a custom spell to the spellbook; #f when its name is already there.
-    (define (game-learn-spell! g spell)
-      (let ((name (magic-spell-name spell)))
-        (and (all? (lambda (known) (not (string=? (magic-spell-name known) name))) (game-spells g))
-             (begin
-               (%custom-spells-set! g (append (%custom-spells g) (list spell)))
-               #t))))
+    (define (game-active-spell g) (list-ref (game-spells g) (game-spell-index g)))
 
     (define (game-select-spell! g idx)
       (let ((n (length (game-spells g))))
@@ -802,13 +804,15 @@
         (%murmur-time-set! g 0.0)
         (%beckon-time-set! g 0.0)
         (%feather-time-set! g 0.0)
+        (%swift-time-set! g 0.0)
+        (%buff-mags-set! g '())
         (%trap-status-set! g #f)
         (%trap-status-time-set! g 0.0)
         (%trap-scan-cd-set! g 0.0)
         (%step-acc-set! g 0.0)
         (%audio-cues-set! g '())
-        (%spell-index-set! g 0)
         (%custom-spells-set! g '())
+        (%spell-index-set! g 0)
         (%mark-set! g #f)
         (%inventory-set! g (make-starter-inventory))
         (%factions-set! g (make-faction-state))
@@ -908,6 +912,7 @@
         ((dialogue) (dialogue-key! g key))
         ((quest-site) (quest-site-key! g key))
         ((graft) (graft-key! g key))
+        ((spellmake) (spellmake-key! g key))
         ((inventory) (inventory-key! g key))
         ((journal sheet)
          (when (memq key '(escape return j c tab)) (set-state! g 'explore)))
@@ -1006,17 +1011,21 @@
           (filter (lambda (y) (not (eq? x y))) xs)
           (append xs (list x))))
 
-    ;; Letters that begin a word are capitalized, so names need no Shift key.
-    (define (type-custom-name! d ch)
-      (let* ((name (draft-name d))
-             (n (string-length name))
+    ;; The name with ch typed onto it, or unchanged if ch does not fit. Letters
+    ;; that begin a word are capitalized, so names need no Shift key.
+    (define (type-name name ch limit)
+      (let* ((n (string-length name))
              (word-start? (or (= n 0) (memv (string-ref name (- n 1)) '(#\space #\-)))))
-        (when (and (< n custom-name-max)
-                   (or (char<=? #\a (char-downcase ch) #\z)
-                       (char<=? #\0 ch #\9)
-                       (memv ch '(#\- #\'))
-                       (and (char=? ch #\space) (> n 0))))
-          (%draft-name-set! d (string-append name (string (if word-start? (char-upcase ch) ch)))))))
+        (if (and (< n limit)
+                 (or (char<=? #\a (char-downcase ch) #\z)
+                     (char<=? #\0 ch #\9)
+                     (memv ch '(#\- #\'))
+                     (and (char=? ch #\space) (> n 0))))
+            (string-append name (string (if word-start? (char-upcase ch) ch)))
+            name)))
+
+    (define (type-custom-name! d ch)
+      (%draft-name-set! d (type-name (draft-name d) ch custom-name-max)))
 
     (define (custom-class-key! g key)
       (let* ((d (%class-draft g))
@@ -1438,6 +1447,7 @@
                       (%graft-edge-index-set! g 0)
                       (%graft-catalyst-index-set! g 0)
                       (set-state! g 'graft))
+                     ((eq? action 'open-spellmake) (open-spellmake! g))
                      ((eq? action 'open-alchemy)
                       (%inv-tab-set! g 'alchemy)
                       (%inv-index-set! g 0)
@@ -1529,10 +1539,11 @@
       (block-chance (game-character g)
                     (+ 15 (equipped-block-bonus (game-inventory g)))))
 
-    (define (encumbrance-speed-mult c inv)
-      (let* ((enc (armor-encumbrance inv))
+    ;; relief is the weight a Feather effect lifts.
+    (define (encumbrance-speed-mult c inv relief)
+      (let* ((enc (max 0 (- (armor-encumbrance inv) relief)))
              (cap (max 1 (inv-capacity c)))
-             (load-ratio (/ (inv-weight inv) cap))
+             (load-ratio (/ (max 0 (- (inv-weight inv) relief)) cap))
              (armor-drag (min 0.25 (* 0.004 enc)))
              (overload-drag (if (> load-ratio 1.0)
                                 (min 0.20 (* 0.20 (- load-ratio 1.0)))
@@ -1541,9 +1552,10 @@
 
     (define (game-walk-speed g)
       (let* ((c (game-character g))
-             (base-speed (+ 2.0 (/ (character-attribute c 'speed) 50)
+             (swift (if (> (game-swift-time g) 0.0) (buff-mag g game-swift-time) 0))
+             (base-speed (+ 2.0 (/ (+ (character-attribute c 'speed) swift) 50)
                             (/ (character-skill c 'athletics) 100)))
-             (feather? (> (game-feather-time g) 0.0))
+             (feather (if (> (game-feather-time g) 0.0) (buff-mag g game-feather-time) 0))
              (trap-mult (if (> (game-trap-status-time g) 0.0)
                             (case (game-trap-status g)
                               ((snared) 0.55)
@@ -1552,9 +1564,9 @@
                             1.0)))
         (* base-speed
            (if (> (game-vault-time g) 0.0) 2.0 1.0)
-           (if feather? 1.3 1.0)
+           (+ 1.0 (* 0.01 feather))
            (if (character-has-trait? c 'slow-walk) 0.85 1.0)
-           (if feather? 1.0 (encumbrance-speed-mult c (game-inventory g)))
+           (encumbrance-speed-mult c (game-inventory g) feather)
            trap-mult
            (if (and (> (game-side-effect-time g) 0.0)
                     (eq? (game-active-side-effect g) 'lead-sluggishness))
@@ -1877,6 +1889,178 @@
                        (%alchemy-idx-2-set! g (cycle (%alchemy-idx-2 g) 1 (- (length os) 1))))))
                 ((return space e) (game-brew-potion! g)))))))))
 
+    ;; Spellmaking at Brother Barnaby. The draft is a list of 1 to 4 valid effects.
+    ;; Rows are the name, each effect, "add effect" while there is room, and "craft".
+
+    (define spellmake-max-effects 4)
+    (define spellmake-name-limit 24)
+
+    (define (game-spellmake-row-kind g)
+      (let ((row (game-spellmake-row g))
+            (n (length (game-spellmake-effects g))))
+        (cond ((= row 0) 'name)
+              ((<= row n) 'effect)
+              ((and (= row (+ n 1)) (< n spellmake-max-effects)) 'add)
+              (else 'craft))))
+
+    (define (spellmake-row-count g)
+      (let ((n (length (game-spellmake-effects g))))
+        (+ n (if (< n spellmake-max-effects) 3 2))))
+
+    (define (game-spellmake-naming? g)
+      (and (eq? (game-state g) 'spellmake) (= (game-spellmake-row g) 0)))
+
+    ;; The nearest valid effect to the one asked for.
+    (define (fit-effect id mag dur range)
+      (let ((spec (find-effect-spec id)))
+        (make-spell-effect id
+                           (clamp mag (effect-spec-min-magnitude spec) (effect-spec-max-magnitude spec))
+                           (clamp dur (effect-spec-min-duration spec) (effect-spec-max-duration spec))
+                           (if (memq range (effect-spec-ranges spec))
+                               range
+                               (car (effect-spec-ranges spec))))))
+
+    ;; Steps through the catalog past effects the draft already uses.
+    (define (unused-effect-id g id delta)
+      (let ((used (map spell-effect-id (game-spellmake-effects g))))
+        (let loop ((id id))
+          (if (memq id used)
+              (loop (step-in (map effect-spec-id effect-catalog) id delta))
+              id))))
+
+    (define (find-known-spell g name)
+      (let loop ((ss (game-spells g)))
+        (cond ((null? ss) #f)
+              ((string=? (magic-spell-name (car ss)) name) (car ss))
+              (else (loop (cdr ss))))))
+
+    (define (default-spell-name g)
+      (let ((base "Barnaby's Hex"))
+        (let loop ((n 1))
+          (let ((name (if (= n 1) base (string-append base " " (number->string n)))))
+            (if (find-known-spell g name) (loop (+ n 1)) name)))))
+
+    (define (open-spellmake! g)
+      (%spellmake-name-set! g (default-spell-name g))
+      (%spellmake-effects-set! g (list (fit-effect (effect-spec-id (car effect-catalog)) 5 5 'self)))
+      (%spellmake-row-set! g 1)
+      (%spellmake-field-set! g 'effect)
+      (%spellmake-note-set! g "")
+      (set-state! g 'spellmake))
+
+    (define (game-spellmake-preview g)
+      (let ((name (game-spellmake-name g)))
+        (craft-custom-spell (if (string=? name "") "Unnamed" name) (game-spellmake-effects g))))
+
+    (define (spell-price g spell)
+      (merchant-buy-price (magic-spell-value spell) (game-character g) (game-factions g)
+                          (npc-faction 'barnaby)))
+
+    (define (game-spellmake-price g) (spell-price g (game-spellmake-preview g)))
+
+    (define (blank? str)
+      (let loop ((cs (string->list str)))
+        (or (null? cs) (and (char=? (car cs) #\space) (loop (cdr cs))))))
+
+    ;; Buys a spell and selects it. Returns the spell, or #f after saying why not.
+    (define (game-craft-spell! g name effects)
+      (define (refuse text)
+        (%spellmake-note-set! g text)
+        (say! g text)
+        #f)
+      (cond
+        ((blank? name) (refuse "A spell needs a name."))
+        ((find-known-spell g name)
+         (refuse (string-append "You already know a spell called " name ".")))
+        (else
+         (let* ((spell (craft-custom-spell name effects))
+                (price (spell-price g spell))
+                (c (game-character g)))
+           (if (< (character-gold c) price)
+               (refuse (string-append "You need " (number->string price) " marks for " name "."))
+               (begin
+                 (character-gold-set! c (- (character-gold c) price))
+                 (%custom-spells-set! g (append (%custom-spells g) (list spell)))
+                 (%spell-index-set! g (- (length (game-spells g)) 1))
+                 (exercise-and-tell! g 'mercantile 8)
+                 (say! g (string-append "Learned " name " for " (number->string price) " marks."))
+                 spell))))))
+
+    ;; Changes the selected field: numbers by step, choices one at a time.
+    (define (tune-spellmake! g delta step)
+      (let* ((i (- (game-spellmake-row g) 1))
+             (effects (game-spellmake-effects g))
+             (eff (list-ref effects i))
+             (id (spell-effect-id eff))
+             (mag (spell-effect-magnitude eff))
+             (dur (spell-effect-duration eff))
+             (range (spell-effect-range eff))
+             (tuned (case (game-spellmake-field g)
+                      ((effect) (fit-effect (unused-effect-id g id delta) mag dur range))
+                      ((magnitude) (fit-effect id (+ mag (* delta step)) dur range))
+                      ((duration) (fit-effect id mag (+ dur (* delta step)) range))
+                      (else (fit-effect id mag dur
+                                        (step-in (effect-spec-ranges (find-effect-spec id))
+                                                  range delta))))))
+        (%spellmake-effects-set! g (append (take-n effects i)
+                                           (list tuned)
+                                           (list-tail effects (+ i 1))))))
+
+    (define (remove-spellmake-effect! g)
+      (let ((effects (game-spellmake-effects g)))
+        (if (null? (cdr effects))
+            (%spellmake-note-set! g "A spell needs at least one effect.")
+            (let ((left (remove-at effects (- (game-spellmake-row g) 1))))
+              (%spellmake-effects-set! g left)
+              (%spellmake-row-set! g (min (game-spellmake-row g) (length left)))))))
+
+    (define (spellmake-key! g key)
+      (let ((kind (game-spellmake-row-kind g))
+            (move! (lambda (delta)
+                     (%spellmake-row-set! g (cycle (game-spellmake-row g) delta
+                                                   (spellmake-row-count g))))))
+        (%spellmake-note-set! g "")
+        (case key
+          ((escape) (set-state! g 'explore))
+          ((up) (move! -1))
+          ((down) (move! 1))
+          (else
+           (if (eq? kind 'name)
+               (let ((name (game-spellmake-name g)))
+                 (cond ((char? key)
+                        (%spellmake-name-set! g (type-name name key spellmake-name-limit)))
+                       ((memq key '(return tab)) (move! 1))
+                       ((and (eq? key 'backspace) (not (string=? name "")))
+                        (%spellmake-name-set! g (substring name 0 (- (string-length name) 1))))))
+               (case key
+                 ((w) (move! -1))
+                 ((s) (move! 1))
+                 ((return space e)
+                  (case kind
+                    ((effect) (move! 1))
+                    ((add)
+                     (%spellmake-effects-set!
+                       g
+                       (append (game-spellmake-effects g)
+                               (list (fit-effect
+                                       (unused-effect-id g (effect-spec-id (car effect-catalog)) 1)
+                                       5 5 'self))))
+                     (%spellmake-field-set! g 'effect))
+                    (else
+                     (when (game-craft-spell! g (game-spellmake-name g) (game-spellmake-effects g))
+                       (set-state! g 'explore)))))
+                 (else
+                  (when (eq? kind 'effect)
+                    (case key
+                      ((left a) (tune-spellmake! g -1 1))
+                      ((right d) (tune-spellmake! g 1 1))
+                      ((prev-spell) (tune-spellmake! g -1 10))
+                      ((next-spell) (tune-spellmake! g 1 10))
+                      ((tab)
+                       (%spellmake-field-set! g (step-in '(effect magnitude duration range)
+                                                          (game-spellmake-field g) 1)))
+                      ((backspace x) (remove-spellmake-effect! g)))))))))))
+
     ;; Grafting & weapon shop
 
     (define (category-default category)
@@ -2143,9 +2327,10 @@
     (define (spend-fatigue! c amount)
       (character-fatigue-set! c (max 0 (- (character-fatigue c) amount))))
 
+    ;; How near a veiled player may come unseen; unveiled, beasts wake at 8.
     (define (stealth-aggro-radius g)
-      (let ((c (game-character g)))
-        (if (character-has-trait? c 'bright-aura) 4.0 2.5)))
+      (min 8.0 (* (if (character-has-trait? (game-character g) 'bright-aura) 4.0 2.5)
+                  (/ 35.0 (buff-mag g game-veil-time)))))
 
     ;; Combat: directional attacks, hold-to-charge, blocking, living weapon traits.
 
@@ -2227,12 +2412,12 @@
               (emit-cue! g 'miss)
               (say! g (string-append "You miss the " (creature-name target) "."))))))
 
-    ;; Sends a projectile along the player's facing. Spells pass #f for weapon.
-    (define (launch! g kind speed weapon charge)
+    ;; Sends a projectile along the player's facing.
+    (define (launch! g kind speed cargo charge)
       (let ((dx (cos (game-angle g))) (dy (sin (game-angle g))))
         (%projectiles-set! g (cons (vector (+ (game-px g) (* 0.3 dx))
                                            (+ (game-py g) (* 0.3 dy))
-                                           dx dy kind speed weapon charge)
+                                           dx dy kind speed cargo charge)
                                    (game-projectiles g)))))
 
     (define (apply-weapon-traits! g w target damage)
@@ -2291,11 +2476,102 @@
 
     ;; Whimsical spells
 
-    (define (resolve-spell ref)
+    (define (resolve-spell g ref)
       (cond ((spell-record? ref) ref)
-            ((string? ref) (find-magic-spell ref))
+            ((string? ref) (or (find-known-spell g ref) (error "unknown spell" ref)))
             (else (error "invalid spell" ref))))
 
+    ;; Buffs from spells. A buff is named by its timer getter; its magnitude lives
+    ;; in buff-mags while the timer runs. Defaults apply to potion-granted buffs.
+
+    (define buff-default-mags
+      (list (cons game-detect-time 20) (cons game-veil-time 35)
+            (cons game-beckon-time 12) (cons game-feather-time 30)
+            (cons game-swift-time 0)))
+
+    (define (buff-mag g timer)
+      (cdr (or (assq timer (%buff-mags g)) (assq timer buff-default-mags))))
+
+    (define (without-buff-mag g timer)
+      (filter (lambda (e) (not (eq? (car e) timer))) (%buff-mags g)))
+
+    ;; Overlapping casts keep the longer time and the greater magnitude.
+    (define (start-buff! g timer set-timer! mag dur)
+      (let ((mag (if (> (timer g) 0.0) (max mag (buff-mag g timer)) mag)))
+        (%buff-mags-set! g (cons (cons timer mag) (without-buff-mag g timer)))
+        (set-timer! g (max (timer g) (inexact dur)))))
+
+    (define (expire-buff-mags! g)
+      (%buff-mags-set! g (filter (lambda (e) (> ((car e) g) 0.0)) (%buff-mags g))))
+
+    ;; How far, in tiles, Detect Horrors senses beasts.
+    (define (game-detect-range g) (buff-mag g game-detect-time))
+
+    (define (beckon-reach-mult g)
+      (if (> (game-beckon-time g) 0.0) (+ 1.0 (/ (buff-mag g game-beckon-time) 8.0)) 1.0))
+
+    (define touch-reach 2.0)
+    (define target-reach 7.0)
+
+    ;; The creature a touch or target effect lands on, or #f.
+    (define (spell-victim g range)
+      (define (nearest-living near?)
+        (nearest (filter (lambda (cr) (and (creature-alive? cr) (near? cr))) (game-creatures g))
+                 (lambda (cr) (distance g (creature-x cr) (creature-y cr)))))
+      (case range
+        ((touch)
+         (nearest-living
+           (lambda (cr) (in-front? g (creature-x cr) (creature-y cr) touch-reach 0.75))))
+        ((target)
+         (or (nearest-living
+               (lambda (cr) (in-front? g (creature-x cr) (creature-y cr) target-reach 0.55)))
+             (nearest-living
+               (lambda (cr)
+                 (and (<= (distance g (creature-x cr) (creature-y cr)) 4.5)
+                      (line-of-sight? (game-world g) (game-px g) (game-py g)
+                                      (creature-x cr) (creature-y cr)))))))
+        (else #f)))
+
+    ;; Fire and poison deal their magnitude at once, then again each further second.
+    (define (damage-with-effect! g cr eff)
+      (when (creature-alive? cr)
+        (let ((mag (spell-effect-magnitude eff))
+              (dur (spell-effect-duration eff))
+              (fire? (eq? (spell-effect-id eff) 'fire-damage)))
+          (if fire?
+              (strike! g cr mag)
+              (strike-extra! g cr mag "is splashed by bile"))
+          (when (and (creature-alive? cr) (> dur 1))
+            (add-dot! g cr (- dur 1) 1.0 mag (if fire? "burns" "sizzles with bile"))))))
+
+    ;; who is the player's character or a creature.
+    (define (mend! g who amount)
+      (if (character? who)
+          (heal! who amount)
+          (creature-heal! who (effective-tier-damage g amount))))
+
+    (define (bolt-effect? eff)
+      (and (memq (spell-effect-id eff) '(fire-damage poison-damage))
+           (eq? (spell-effect-range eff) 'target)))
+
+    ;; One projectile carries every fire and poison effect cast at target range.
+    (define (launch-bolt! g effects)
+      (let ((kind (if (eq? (spell-effect-id (car effects)) 'fire-damage) 'dart 'bile)))
+        (launch! g kind spell-projectile-speed effects 0.0)
+        (when (eq? kind 'bile)
+          (say! g "You lob a wobbling sac of gulp-bile!"))))
+
+    ;; Effects of one spell sound together, so each cue is queued once.
+    (define (cast-cue! g cue)
+      (unless (memq cue (%audio-cues g)) (emit-cue! g cue)))
+
+    ;; Recall needs a Mark, either standing or made earlier in the same spell.
+    (define (lacks-mark? g effects)
+      (let loop ((es effects))
+        (cond ((or (game-mark g) (null? es)) #f)
+              ((eq? (spell-effect-id (car es)) 'mark) #f)
+              ((eq? (spell-effect-id (car es)) 'recall) #t)
+              (else (loop (cdr es))))))
     ;; An equipped staff takes 15% off the magicka cost, and the cheaper spell is
     ;; easier to cast.
     (define (game-spell-cost g spell)
@@ -2309,12 +2585,12 @@
 
     (define (game-cast-spell! g spell-ref)
       (let* ((c (game-character g))
-             (spell (resolve-spell spell-ref))
-             (primary (spell-effect-id (car (magic-spell-effects spell)))))
+             (spell (resolve-spell g spell-ref))
+             (effects (magic-spell-effects spell)))
         (cond
           ((not (eq? (game-state g) 'explore)) #f)
           ((> (%cooldown g) 0.0) #f)
-          ((and (eq? primary 'recall) (not (game-mark g)))
+          ((lacks-mark? g effects)
            (say! g "You have no Mark to Recall to.")
            #f)
           ((< (character-magicka c) (game-spell-cost g spell))
@@ -2329,124 +2605,135 @@
                  (emit-cue! g 'fizzle)
                  (say! g "Your spell fizzles.")
                  #f)
-               (begin
-                 (case primary
-                   ((fire-damage)
-                    (launch! g 'dart spell-projectile-speed #f 0.0)
-                    (emit-cue! g 'cast)
-                    (exercise-and-tell! g 'destruction 8))
-                   ((poison-damage)
-                    (launch! g 'bile spell-projectile-speed #f 0.0)
-                    (emit-cue! g 'cast)
-                    (say! g "You lob a wobbling sac of gulp-bile!")
-                    (exercise-and-tell! g 'destruction 8))
-                   ((restore-health)
-                    (heal! c (rng-int! (%rng g) 12 20))
-                    (emit-cue! g 'cast)
-                    (say! g "Warmth knits your wounds.")
-                    (exercise-and-tell! g 'restoration 8))
-                   ((fortify-jump)
-                    (let ((vz (if (or (character-has-trait? c 'high-jump)
-                                      (character-has-trait? c 'jump-bonus))
-                                  3.1 2.4)))
-                      (%vault-time-set! g 3.5)
-                      (%vault-vz-set! g vz)
-                      (emit-cue! g 'icarian)
-                      (say! g "The moor drops away! You bound skyward!")
-                      (exercise-and-tell! g 'alteration 10)
-                      (exercise-and-tell! g 'acrobatics 6)))
-                   ((mark)
-                    (%mark-set! g (vector (game-world g) (game-px g) (game-py g) (game-angle g)
-                                          (game-crypt-depth g)))
-                    (emit-cue! g 'cast)
-                    (say! g "A thread of memory pins this stone.")
-                    (exercise-and-tell! g 'mysticism 8))
-                   ((recall)
-                    (let ((m (game-mark g)))
-                      (%crypt-depth-set! g (if (>= (vector-length m) 5) (vector-ref m 4) 0))
-                      (enter-world! g (vector-ref m 0) (vector-ref m 1)
-                                    (vector-ref m 2) (vector-ref m 3))
-                      (emit-cue! g 'recall)
-                      (say! g "The moor folds, yanking you back to your Mark.")
-                      (exercise-and-tell! g 'mysticism 10)))
-                   ((detect-horrors)
-                    (%detect-time-set! g 15.0)
-                    (scan-detect-horrors! g)
-                    (emit-cue! g 'cast)
-                    (say! g "Your teeth hum toward hidden horrors.")
-                    (exercise-and-tell! g 'mysticism 8))
-                   ((chameleon)
-                    (%veil-time-set! g 12.0)
-                    (emit-cue! g 'cast)
-                    (say! g "Pale swamp-static veils your silhouette.")
-                    (exercise-and-tell! g 'illusion 8))
-                   ((frenzy)
-                    (%murmur-time-set! g 0.4)
-                    (emit-cue! g 'cast)
-                    (let ((target
-                            (or (nearest (filter (lambda (cr)
-                                                   (and (creature-alive? cr)
-                                                        (in-front? g (creature-x cr) (creature-y cr) 7.0 0.55)))
-                                                 (game-creatures g))
-                                         (lambda (cr) (distance g (creature-x cr) (creature-y cr))))
-                                (nearest (filter (lambda (cr)
-                                                   (and (creature-alive? cr)
-                                                        (<= (distance g (creature-x cr) (creature-y cr)) 4.5)
-                                                        (line-of-sight? (game-world g)
-                                                                        (game-px g) (game-py g)
-                                                                        (creature-x cr) (creature-y cr))))
-                                                 (game-creatures g))
-                                         (lambda (cr) (distance g (creature-x cr) (creature-y cr)))))))
-                      (if target
-                          (let ((dmg (rng-int! (%rng g) 2 5)))
-                            (creature-stagger! target 0.6)
-                            (creature-frenzy! target (+ 8.0 (* 0.04 (character-skill c 'illusion))))
-                            (emit-cue! g 'stagger)
-                            (strike-extra! g target dmg "reels from maddening whispers"))
-                          (say! g "A tiny bickering choir echoes into empty stone.")))
-                    (exercise-and-tell! g 'illusion 10))
-                   ((open-lock)
-                    (let* ((power (spell-effect-magnitude (car (magic-spell-effects spell))))
-                           (range (if (> (game-beckon-time g) 0.0) 5.5 3.5))
-                           (entry (nearest (filter (lambda (le)
-                                                     (and (not (lock-opened? (lock-entry-lock le)))
-                                                          (lock-visible-in-front? g le range 0.85)))
-                                                   (game-locks g))
-                                           (lambda (le) (distance g (lock-entry-x le) (lock-entry-y le))))))
-                      (if entry
-                          (if (try-unlatch-spell! c (lock-entry-lock entry) (%rng g) power)
-                              (begin
-                                (open-lock-entry! g entry)
-                                (emit-cue! g 'cast)
-                                (say! g "Unlatch springs the ward open!")
-                                (exercise-and-tell! g 'alteration 10))
-                              (begin
-                                (emit-cue! g 'fizzle)
-                                (say! g "The lock resists your Unlatch spell.")
-                                (exercise-and-tell! g 'alteration 4)))
-                          (begin
-                            (emit-cue! g 'cast)
-                            (say! g "No lock lies ahead to unlatch.")
-                            (exercise-and-tell! g 'alteration 2)))))
-                   ((telekinesis)
-                    (%beckon-time-set! g 15.0)
-                    (emit-cue! g 'cast)
-                    (let ((loot (nearest (filter (lambda (it)
-                                                   (and (not (npc-item? it))
-                                                        (in-front? g (item-x it) (item-y it) 5.0 0.75)))
-                                                 (game-items g))
-                                         (lambda (it) (distance g (item-x it) (item-y it))))))
-                      (if loot
-                          (take! g loot)
-                          (say! g "A chilly phantom hand extends your reach.")))
-                    (exercise-and-tell! g 'mysticism 8))
-                   ((feather)
-                    (%feather-time-set! g 15.0)
-                    (emit-cue! g 'cast)
-                    (say! g "Your boots grow light as ash-down!")
-                    (exercise-and-tell! g 'alteration 8))
-                   (else #f))
+               (let ((bolt (filter bolt-effect? effects))
+                     ;; Practice is shared out, so padding a spell teaches nothing extra.
+                     (train! (lambda (skill amount)
+                               (exercise-and-tell! g skill
+                                                   (max 1 (quotient amount (length effects)))))))
+                 (for-each
+                   (lambda (eff)
+                     (when (and (pair? bolt) (eq? eff (car bolt)))
+                       (launch-bolt! g bolt))
+                     (apply-spell-effect! g eff train!))
+                   effects)
                  #t))))))
+
+    ;; Applies one effect of a successful cast. Kindly effects at touch or target
+    ;; range land on whatever creature is there, and otherwise settle on the caster.
+    (define (apply-spell-effect! g eff train!)
+      (let* ((c (game-character g))
+             (id (spell-effect-id eff))
+             (mag (spell-effect-magnitude eff))
+             (dur (spell-effect-duration eff))
+             (range (spell-effect-range eff))
+             (gift? (memq id '(restore-health fortify-jump chameleon feather fortify-speed)))
+             (gifted (and gift? (spell-victim g range))))
+        (cast-cue! g (cond (gifted 'cast)
+                           ((eq? id 'fortify-jump) 'icarian)
+                           ((eq? id 'recall) 'recall)
+                           (else 'cast)))
+        (when gifted
+          (say! g (string-append "Your " (effect-spec-name (find-effect-spec id))
+                                 " settles on the " (creature-name gifted) ".")))
+        (case id
+          ((fire-damage poison-damage)
+           (unless (bolt-effect? eff)
+             (let ((foe (spell-victim g range)))
+               (if foe
+                   (damage-with-effect! g foe eff)
+                   (say! g "Your touch finds only air."))))
+           (train! 'destruction 8))
+          ((restore-health)
+           (let ((who (or gifted c)))
+             (mend! g who mag)
+             (when (> dur 1) (add-dot! g who (- dur 1) 1.0 mag 'mend)))
+           (unless gifted (say! g "Warmth knits your wounds."))
+           (train! 'restoration 8))
+          ((fortify-jump)
+           (unless gifted
+             (let ((vz (if (or (character-has-trait? c 'high-jump)
+                               (character-has-trait? c 'jump-bonus))
+                           3.1 2.4)))
+               ;; Launch speed goes as the root of magnitude, so height is linear in it.
+               (%vault-time-set! g (max (game-vault-time g) (inexact dur)))
+               (%vault-vz-set! g (* vz (sqrt (/ mag 100.0))))
+               (say! g "The moor drops away! You bound skyward!")))
+           (train! 'alteration 10)
+           (train! 'acrobatics 6))
+          ((mark)
+           (%mark-set! g (vector (game-world g) (game-px g) (game-py g) (game-angle g)
+                                 (game-crypt-depth g)))
+           (say! g "A thread of memory pins this stone.")
+           (train! 'mysticism 8))
+          ((recall)
+           (let ((m (game-mark g)))
+             (%crypt-depth-set! g (if (>= (vector-length m) 5) (vector-ref m 4) 0))
+             (enter-world! g (vector-ref m 0) (vector-ref m 1)
+                           (vector-ref m 2) (vector-ref m 3))
+             (say! g "The moor folds, yanking you back to your Mark.")
+             (train! 'mysticism 10)))
+          ((detect-horrors)
+           (start-buff! g game-detect-time %detect-time-set! mag dur)
+           (scan-detect-horrors! g)
+           (say! g "Your teeth hum toward hidden horrors.")
+           (train! 'mysticism 8))
+          ((chameleon)
+           (unless gifted
+             (start-buff! g game-veil-time %veil-time-set! mag dur)
+             (say! g "Pale swamp-static veils your silhouette."))
+           (train! 'illusion 8))
+          ((frenzy)
+           (%murmur-time-set! g 0.4)
+           (let ((foe (spell-victim g range)))
+             (if foe
+                 (begin
+                   (creature-stagger! foe 0.6)
+                   (creature-frenzy! foe (+ dur (* 0.04 (character-skill c 'illusion))))
+                   (cast-cue! g 'stagger)
+                   (strike-extra! g foe (max 1 (quotient mag 5)) "reels from maddening whispers"))
+                 (say! g "A tiny bickering choir echoes into empty stone.")))
+           (train! 'illusion 10))
+          ((open-lock)
+           (let* ((reach (max (if (eq? range 'target) 8.0 3.5) (* 2.2 (beckon-reach-mult g))))
+                  (entry (nearest (filter (lambda (le)
+                                            (and (not (lock-opened? (lock-entry-lock le)))
+                                                 (lock-visible-in-front? g le reach 0.85)))
+                                          (game-locks g))
+                                  (lambda (le) (distance g (lock-entry-x le) (lock-entry-y le))))))
+             (cond ((not entry)
+                    (say! g "No lock lies ahead to unlatch.")
+                    (train! 'alteration 2))
+                   ((try-unlatch-spell! c (lock-entry-lock entry) (%rng g) mag)
+                    (open-lock-entry! g entry)
+                    (say! g "Unlatch springs the ward open!")
+                    (train! 'alteration 10))
+                   (else
+                    (cast-cue! g 'fizzle)
+                    (say! g "The lock resists your Unlatch spell.")
+                    (train! 'alteration 4)))))
+          ((telekinesis)
+           (start-buff! g game-beckon-time %beckon-time-set! mag dur)
+           (let* ((reach (* 2.0 (beckon-reach-mult g)))
+                  (loot (nearest (filter (lambda (it)
+                                           (and (not (npc-item? it))
+                                                (in-front? g (item-x it) (item-y it) reach 0.75)))
+                                         (game-items g))
+                                 (lambda (it) (distance g (item-x it) (item-y it))))))
+             (if loot
+                 (take! g loot)
+                 (say! g "A chilly phantom hand extends your reach.")))
+           (train! 'mysticism 8))
+          ((feather)
+           (unless gifted
+             (start-buff! g game-feather-time %feather-time-set! mag dur)
+             (say! g "Your boots grow light as ash-down!"))
+           (train! 'alteration 8))
+          ((fortify-speed)
+           (unless gifted
+             (start-buff! g game-swift-time %swift-time-set! mag dur)
+             (say! g "Your heels itch to be elsewhere!"))
+           (train! 'restoration 8))
+          (else (error "unhandled spell effect" id)))))
 
     (define (quaff! g)
       (if (> (game-potions g) 0)
@@ -2576,21 +2863,22 @@
 
     (define (scan-detect-horrors! g)
       (when (in-dungeon? g)
-        (let ((c (game-character g)))
+        (let ((c (game-character g))
+              (range (game-detect-range g)))
           (for-each
             (lambda (te)
               (let ((tr (trap-entry-trap te)))
                 (when (and (not (trap-detected? tr))
                            (not (trap-disarmed? tr))
                            (not (trap-triggered? tr))
-                           (<= (distance g (trap-entry-x te) (trap-entry-y te)) 6.0))
+                           (<= (distance g (trap-entry-x te) (trap-entry-y te)) (* 3/10 range)))
                   (when (detect-trap! c tr (%rng g) 100)
                     (say! g (string-append "You sense a " (title-words (trap-kind tr)) "!"))))))
             (game-traps g))
           (for-each
             (lambda (sw)
               (when (and (not (secret-wall-revealed? sw))
-                         (<= (distance g (+ (secret-wall-x sw) 0.5) (+ (secret-wall-y sw) 0.5)) 4.5))
+                         (<= (distance g (+ (secret-wall-x sw) 0.5) (+ (secret-wall-y sw) 0.5)) (* 9/40 range)))
                 (reveal-secret-wall! g sw)))
             (game-secrets g)))))
 
@@ -2631,7 +2919,7 @@
     ;; (lock . lock-entry), (trap . trap-entry), (secret . secret-wall),
     ;; (door), (stairs), (stairs-down), or #f.
     (define (activation-target g)
-      (let* ((reach-mult (if (> (game-beckon-time g) 0.0) 2.5 1.0))
+      (let* ((reach-mult (beckon-reach-mult g))
              (items (game-items g))
              (npc (nearest (filter (lambda (it) (and (npc-item? it)
                                                      (in-front? g (item-x it) (item-y it) 2.0 0.6)))
@@ -2832,6 +3120,8 @@
           (%murmur-time-set! g (max 0.0 (- (game-murmur-time g) dt)))
           (%beckon-time-set! g (max 0.0 (- (game-beckon-time g) dt)))
           (%feather-time-set! g (max 0.0 (- (game-feather-time g) dt)))
+          (%swift-time-set! g (max 0.0 (- (game-swift-time g) dt)))
+          (expire-buff-mags! g)
           (%trap-status-time-set! g (max 0.0 (- (game-trap-status-time g) dt)))
           (when (<= (game-trap-status-time g) 0.0) (%trap-status-set! g #f))
           (when (and (eq? (game-trap-status g) 'ichor-slick)
@@ -2955,16 +3245,12 @@
       (case (projectile-kind p)
         ((arrow)
          (resolve-weapon-strike! g (vector-ref p 6) victim 'thrust (vector-ref p 7)))
-        ((bile)
-         (emit-cue! g 'hit)
-         (strike-extra! g victim (rng-int! (%rng g) 5 10) "is splashed by bile")
-         (when (creature-alive? victim)
-           (add-dot! g victim 4 1.0 3 "sizzles with bile")))
         (else
          (emit-cue! g 'hit)
-         (strike! g victim (rng-int! (%rng g)
-                                     (spell-min (car spells))
-                                     (spell-max (car spells)))))))
+         (for-each (lambda (eff) (damage-with-effect! g victim eff)) (vector-ref p 6)))))
+
+    (define (living? who)
+      (if (character? who) (alive? who) (creature-alive? who)))
 
     (define (update-dots! g dt)
       (%dots-set!
@@ -2978,12 +3264,14 @@
                   (dmg (vector-ref d 4))
                   (label (vector-ref d 5)))
               (cond
-                ((or (not (creature-alive? cr)) (<= ticks 0)) #f)
+                ((or (not (living? cr)) (<= ticks 0)) #f)
                 ((<= timer 0.0)
-                 (strike-extra! g cr dmg label)
+                 (if (eq? label 'mend)
+                     (mend! g cr dmg)
+                     (strike-extra! g cr dmg label))
                  (vector-set! d 1 (- ticks 1))
                  (vector-set! d 3 (+ timer interval))
-                 (and (creature-alive? cr) (> (vector-ref d 1) 0)))
+                 (and (living? cr) (> (vector-ref d 1) 0)))
                 (else
                  (vector-set! d 3 timer)
                  #t))))
@@ -3218,13 +3506,22 @@
                 (cons 'favored (class-favored cls))
                 (cons 'specialization (class-specialization cls)))))
 
-    (define (encode-spell sp)
+    (define (spell->alist sp)
       (list (cons 'name (magic-spell-name sp))
             (cons 'desc (magic-spell-desc sp))
             (cons 'effects (map (lambda (e)
                                   (list (spell-effect-id e) (spell-effect-magnitude e)
                                         (spell-effect-duration e) (spell-effect-range e)))
                                 (magic-spell-effects sp)))))
+
+    ;; Saves may also name preset spells as strings; those are always known.
+    ;; Raises on effects outside the catalog's limits, which refuses the load.
+    (define (restore-custom-spells entries)
+      (map (lambda (al)
+             (let ((desc (assq 'desc al)))
+               (apply craft-custom-spell (cdr (assq 'name al)) (cdr (assq 'effects al))
+                      (if desc (list (cdr desc)) '()))))
+           (filter pair? entries)))
 
     (define (cell v) (exact (floor v)))
 
@@ -3339,8 +3636,8 @@
                            (cons 'max-fatigue mf)
                            (cons 'fatigue (clamp (character-fatigue c) 0 mf))
                            (cons 'gold (max 0 (exact (round (character-gold c)))))
+                           (cons 'spells (map spell->alist (%custom-spells g)))
                            (cons 'traits (character-traits c))
-                           (cons 'spells (map encode-spell (%custom-spells g)))
                            (cons 'factions (encode-factions (game-factions g)))))
                    (cur-wid (weapon-id (game-weapon g)))
                    (ws (map (lambda (w) (weapon->alist w (eq? (weapon-id w) cur-wid)))
@@ -3589,6 +3886,8 @@
                                              eq-weapon))
                      (fac-p (assq 'factions char-alist))
                      (fst (restore-factions c (and fac-p (cdr fac-p))))
+                     (spells-p (assq 'spells char-alist))
+                     (customs (restore-custom-spells (if spells-p (cdr spells-p) '())))
                      (qstage (save-data-quest-stage data))
                      (reliquary? (save-data-reliquary? data))
                      (rng (make-rng seed))
@@ -3616,14 +3915,6 @@
                                         nl)))))
                      (_ (for-each (lambda (e) (apply-crypt-delta! (get-lvl (car e)) (cdr e)))
                                   (save-data-crypts data)))
-                     (spells-p (assq 'spells char-alist))
-                     ;; Plain names are standard spells, which every spellbook holds.
-                     (custom-spells
-                       (map (lambda (sp)
-                              (let ((desc (assq 'desc sp)))
-                                (apply craft-custom-spell (cdr (assq 'name sp)) (cdr (assq 'effects sp))
-                                       (if desc (list (cdr desc)) '()))))
-                            (filter pair? (if spells-p (cdr spells-p) '()))))
                      (mark-data (save-data-mark data))
                      (mark-vec
                        (and mark-data
@@ -3653,8 +3944,9 @@
                 (%crypt-depth-set! g target-depth)
                 (%inventory-set! g inv)
                 (%factions-set! g fst)
-                (%custom-spells-set! g custom-spells)
-                (%spell-index-set! g (modulo (game-spell-index g) (length (game-spells g))))
+                (%custom-spells-set! g customs)
+                (when (>= (game-spell-index g) (length (game-spells g)))
+                  (%spell-index-set! g 0))
                 (%weapons-set! g weapons)
                 (%weapon-set! g eq-weapon)
                 (%mark-set! g mark-vec)
@@ -3679,6 +3971,8 @@
                 (%murmur-time-set! g 0.0)
                 (%beckon-time-set! g 0.0)
                 (%feather-time-set! g 0.0)
+                (%swift-time-set! g 0.0)
+                (%buff-mags-set! g '())
                 (%shield-time-set! g 0.0)
                 (%shield-bonus-set! g 0)
                 (%fortify-time-set! g 0.0)

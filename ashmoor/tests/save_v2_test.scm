@@ -110,12 +110,9 @@
       (brew! g 'gaping-maw 'ichor-sac)
       (brew! g 'rib-knuckle 'gaping-maw)
       (train! c 'alchemy 30))
-    (check-true "learns a custom spell"
-                (game-learn-spell! g (craft-custom-spell "Mire Whisper"
-                                                         '((frenzy 20 6 target) (detect-horrors 15 8 self))
-                                                         "Bickering, but glowing.")))
-    (check-false "refuses a name already known"
-                 (game-learn-spell! g (craft-custom-spell "Cinder Dart" '((fire-damage 10 1 target)))))
+    (character-gold-set! (game-character g) 5000)
+    (check-true "crafts a custom spell"
+                (game-craft-spell! g "Mire Whisper" '((frenzy 20 6 target) (detect-horrors 15 8 self))))
     (enter-crypt! g)
     ;; Slay two, harvest one.
     (creature-hurt! (car (game-creatures g)) 9999)

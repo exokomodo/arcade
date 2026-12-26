@@ -116,4 +116,15 @@
   (check-true "plasma hits harder and refills faster"
               (and (> (stats-breath-power sp) 1.4) (> (stats-breath-refill sp) 1.25))))
 
+;; Every planet has its own rival, in planet order: Home, Ember, Frost, Moon, Pelagia.
+(define rivals (map rival-build-for '(0 1 2 3 4)))
+(let loop ((bs rivals))
+  (when (pair? bs)
+    (for-each (lambda (b) (check-false "rivals differ" (build-equal? (car bs) b))) (cdr bs))
+    (loop (cdr bs))))
+(check-equal "rival elements" '(fire fire frost plasma acid) (map build-breath rivals))
+(check-equal "moon rival has spring legs" 'hopper (build-stance (list-ref rivals 3)))
+(check-true "pelagia rival glides" (stats-glide? (build-stats (list-ref rivals 4))))
+(for-each (lambda (b) (check-true "rival fits a full budget" (build-valid? b 4))) rivals)
+
 (check-done)
