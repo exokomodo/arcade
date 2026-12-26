@@ -8,7 +8,8 @@
           creature-drops creature-harvested? creature-harvest!
           creature-windup creature-windup-duration creature-winding?
           creature-stagger creature-stagger! creature-staggered?
-          creature-special creature-event hymn-radius)
+          creature-special creature-event hymn-radius
+          creature-frenzy creature-frenzy! creature-frenzied?)
   (import (scheme base) (scheme inexact) (ashmoor world) (ashmoor raycast))
   (begin
     ;; kind name hp attack defense min-dmg max-dmg speed reach cooldown scale windup drops
@@ -43,7 +44,8 @@
 
     (define-record-type <creature>
       (%make-creature kind stats x y hp aggro cooldown flash harvested windup stagger
-                      special special-cooldown event dash dash-x dash-y)
+                      special special-cooldown event dash dash-x dash-y
+                      frenzy-timer)
       creature?
       (kind creature-kind)
       (stats %stats)
@@ -64,18 +66,19 @@
       ;; Seconds of pounce left, and its unit direction.
       (dash %dash %dash-set!)
       (dash-x %dash-x %dash-x-set!)
-      (dash-y %dash-y %dash-y-set!))
+      (dash-y %dash-y %dash-y-set!)
+      (frenzy-timer creature-frenzy %frenzy-set!))
 
     (define (make-creature kind x y)
       (let ((entry (assq kind creature-kinds)))
         (unless entry (error "unknown creature kind" kind))
         (let ((stats (cdr entry)))
           (%make-creature kind stats x y (list-ref stats 1) #f 0.5 0.0 #f 0.0 0.0
-                          #f 2.0 #f 0.0 0.0 0.0))))
+                          #f 2.0 #f 0.0 0.0 0.0 0.0))))
 
     ;; Shooters advance at half pace while the target is in their firing band.
     (define (walk-speed c dist)
-      (let ((sp (special-of c)))
+      (let ((sp (usable-special c)))
         (if (and sp
                  (memq (list-ref sp 1) '(enemy-bile gaze-orb))
                  (<= (list-ref sp 2) dist (list-ref sp 3)))
@@ -100,6 +103,14 @@
 
     (define (special-of c) (assq (creature-kind c) specials))
 
+    ;; A frenzied horror can still pounce, but is too maddened to spit, gaze, or
+    ;; sing: those only ever strike the player, and it may be after another horror.
+    (define (usable-special c)
+      (let ((sp (special-of c)))
+        (and sp
+             (or (not (creature-frenzied? c)) (eq? (list-ref sp 1) 'pounce))
+             sp)))
+
     (define (interrupt! c)
       (%windup-set! c 0.0)
       (%special-set! c #f)
@@ -108,6 +119,7 @@
     (define (creature-alive? c) (> (creature-hp c) 0))
     (define (creature-winding? c) (> (creature-windup c) 0.0))
     (define (creature-staggered? c) (> (creature-stagger c) 0.0))
+    (define (creature-frenzied? c) (> (creature-frenzy c) 0.0))
 
     (define (creature-hurt! c amount)
       (%hp-set! c (max 0 (- (creature-hp c) amount)))
@@ -115,7 +127,8 @@
       (%flash-set! c 0.2)
       (when (= (creature-hp c) 0)
         (interrupt! c)
-        (%stagger-set! c 0.0)))
+        (%stagger-set! c 0.0)
+        (%frenzy-set! c 0.0)))
 
     ;; Harvests organ parts once from a slain creature; returns '() otherwise.
     (define (creature-harvest! c)
@@ -130,6 +143,12 @@
       (when (and (creature-alive? c) (> duration 0))
         (%stagger-set! c (max (creature-stagger c) duration))
         (interrupt! c)))
+
+    ;; Maddens a living creature for duration seconds. The caller picks its target.
+    (define (creature-frenzy! c duration)
+      (when (and (creature-alive? c) (> duration 0))
+        (%frenzy-set! c (max (creature-frenzy c) duration))
+        (%aggro-set! c #t)))
 
     (define radius 0.25)
 
@@ -146,7 +165,7 @@
 
     ;; True when the creature's special is ready and the target is in its band.
     (define (special-ready? c w px py dist)
-      (let ((sp (special-of c)))
+      (let ((sp (usable-special c)))
         (and sp
              (<= (%special-cooldown c) 0.0)
              (<= (list-ref sp 2) dist (list-ref sp 3))
@@ -198,6 +217,7 @@
       (%cooldown-set! c (max 0.0 (- (%cooldown c) dt)))
       (%special-cooldown-set! c (max 0.0 (- (%special-cooldown c) dt)))
       (%stagger-set! c (max 0.0 (- (creature-stagger c) dt)))
+      (%frenzy-set! c (max 0.0 (- (creature-frenzy c) dt)))
       (cond
         ((or (not (creature-alive? c)) (creature-staggered? c))
          (interrupt! c)

@@ -95,7 +95,7 @@ Legacy barrow foes live alongside eldritch crypt denizens, each with telegraphed
 | Ocular Sentinel | `vitreous-eye`, `chitin-shard` | Unblinking watcher with sweeping reach |
 | The Hollow Choir | `gaping-maw`, `vitreous-eye`, `hollow-bell` | Multi-organ sanctum apex horror |
 
-Some horrors have a special attack with its own windup and cooldown. All need line of sight, and Stagger interrupts any of them. `creature-update!` still returns `#t` only when a melee strike or pounce lands; `creature-event` reports the other specials for `(ashmoor game)` to resolve. A raised guard can block every one.
+Some horrors have a special attack with its own windup and cooldown. All need line of sight, and Stagger interrupts any of them. `creature-update!` still returns `#t` only when a melee strike or pounce lands; `creature-event` reports the other specials for `(ashmoor game)` to resolve. A raised guard can block every one. A frenzied horror can still pounce, but does not spit, gaze, or sing.
 
 | Special | Horrors | Starts at | Effect |
 |---|---|---|---|
@@ -120,7 +120,7 @@ Weapons are assembled from a base chassis (`longsword`, `dirk`, `mace`, `staff`,
 Five schools (`destruction`, `restoration`, `alteration`, `illusion`, `mysticism`), three ranges (`self`, `touch`, `target`), and 13 composable effects power 12 preset spells:
 
 - **Combat & survival:** *Cinder Dart* (fire damage), *Gulp-Bile Bolt* (lingering bile rot), *Mend Flesh* (restore health), *Feather-Stride* (feather + fortify speed).
-- **Classic whimsical Morrowind utility:** *Icarian Vault* (absurd Tarhiel-grade jump boost; landing arrangements sold separately), *Mark* & *Recall* (pin and snap back to a tether sigil across moor and crypt), *Detect Horrors* (sense beasts through stone), *Whisper-Veil* (chameleon ash-static), *Maddening Murmur* (frenzy), *Unlatch* (open locks), *Beckon Hand* (telekinesis).
+- **Classic whimsical Morrowind utility:** *Icarian Vault* (absurd Tarhiel-grade jump boost; landing arrangements sold separately), *Mark* & *Recall* (pin and snap back to a tether sigil across moor and crypt), *Detect Horrors* (sense beasts through stone), *Whisper-Veil* (chameleon ash-static), *Maddening Murmur* (frenzy: a foe turns on its nearest neighbor), *Unlatch* (open locks), *Beckon Hand* (telekinesis).
 - **Spellmaking:** `craft-custom-spell` weaves 1–8 validated effects into a bespoke spell, automatically determining dominant school, widest range, balanced magicka cost, and gold value. Cast chance scales with school skill, Willpower, Luck, spell cost, and fatigue.
 
 ### Cinderfell Townsfolk & Factions

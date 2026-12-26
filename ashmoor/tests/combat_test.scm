@@ -206,6 +206,25 @@
     (creature-update! cr 0.2 open-arena 7.0 4.5)
     (check-true "resumes chasing after stagger" (> (creature-x cr) x1))))
 
+;; Frenzy ticks down on update, dies with the creature, and never lands on a corpse.
+(let ((cr (make-creature 'skeleton 4.5 4.5)))
+  (check-equal "calm by default" 0.0 (creature-frenzy cr))
+  (check-false "not frenzied by default" (creature-frenzied? cr))
+  (creature-frenzy! cr 1.0)
+  (check-true "frenzied" (creature-frenzied? cr))
+  (creature-frenzy! cr 0.5)
+  (check-near "a shorter frenzy does not cut a longer one" 1.0 (creature-frenzy cr))
+  (creature-stagger! cr 0.6)
+  (creature-update! cr 0.4 open-arena 5.0 4.5)
+  (check-near "frenzy ticks while staggered" 0.6 (creature-frenzy cr))
+  (creature-update! cr 0.7 open-arena 5.0 4.5)
+  (check-false "frenzy expires" (creature-frenzied? cr))
+  (creature-frenzy! cr 5.0)
+  (creature-hurt! cr 999)
+  (check-false "death ends frenzy" (creature-frenzied? cr))
+  (creature-frenzy! cr 5.0)
+  (check-false "corpses cannot be frenzied" (creature-frenzied? cr)))
+
 ;; Special attacks: each horror telegraphs its own, then reports it via creature-event.
 (define (dist-to cr x y)
   (sqrt (+ (square (- (creature-x cr) x)) (square (- (creature-y cr) y)))))
@@ -296,5 +315,14 @@
               (creature-update! cr 1/60 open-arena 4.5 4.5)
               (loop (+ i 1) (or sang? (eq? (creature-event cr) 'hymn))))))))
   '(pale-choirist hollow-choir))
+;; Frenzy leaves the pounce but silences attacks that could only strike the player.
+(for-each
+  (lambda (entry)
+    (let ((cr (make-creature (car entry) 1.5 4.5)))
+      (creature-frenzy! cr 60)
+      (check-equal "special while frenzied" (cdr entry)
+                   (and (step-until! cr 7.0 4.5 600 creature-special) (creature-special cr)))))
+  '((gulp-hound . pounce) (lantern-maw . #f) (ocular-sentinel . #f) (pale-choirist . #f)))
+
 
 (check-done)
