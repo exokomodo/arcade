@@ -37,6 +37,8 @@ Jump on top of a building or rock to stand on it; walk off the edge to drop. Eat
 
 Press `C` or `Tab` on the ground to open the turntable editor (`Esc`, `C`, or `Tab` closes it, `Z` undoes). Shape your body proportions (`Bulk`, `Legs`, `Tail`, `Jaw`), equip stage-gated parts across six slots (`Head`, `Arms`, `Back`, `Tail`, `Breath`, `Legs`) within a complexity budget (6 at Stage 1, 9 at Stage 2, 12 at Stage 3, 15 at Stage 4+), paint hide/belly/plates, pick presets, randomize, and preview attacks live. Parts change how the kaiju plays, including `Glide Wings`, `Scythes`, `Carapace` / `Armor Crest`, and alternate breath elements (`Frost`, `Plasma`, `Acid`). The Presets tab shows your shareable `KJ1-...` build code.
 
+To use someone else's code, click `IMPORT CODE` in the Presets tab, type it, and press `Enter` (`Esc` leaves the box). Parts your stage can't carry yet are trimmed. `SAVE AS RIVAL` adds your current build to `~/.kaiju-rivals.scm`, which holds up to 32 codes, one per line, and drops the oldest when full. While it holds any valid codes, planet rivals are picked from it.
+
 ## Progression & Molt Perks (`P`)
 
 - **Skill Mastery**: Using `Claws`, `Tail`, `Breath` (throttled to 1 use per 0.8s of active breathing), `Leap`, and `Feast` levels each skill up to Lv 8 (up to +50% bonus with diminishing returns).
@@ -86,7 +88,7 @@ Press `O` to save and `L` to load atomically from `~/.kaiju-save.scm` (with `.tm
 - [`lib/kaiju/rival.sld`](lib/kaiju/rival.sld): rival kaiju AI, telegraphed attacks, and damage.
 - [`lib/kaiju/space.sld`](lib/kaiju/space.sld): flight plane steering, dodging, and asteroid belt.
 - [`lib/kaiju/build.sld`](lib/kaiju/build.sld): body proportions, stage-gated parts, budgets, palettes, presets, and stats.
-- [`lib/kaiju/save.sld`](lib/kaiju/save.sld): atomic save/load serialization and `KJ1-...` build sharing codes.
+- [`lib/kaiju/save.sld`](lib/kaiju/save.sld): atomic save/load serialization, `KJ1-...` build sharing codes, and the local rival pool.
 - [`lib/kaiju/solar.sld`](lib/kaiju/solar.sld): 5-body solar system catalog, orbital positions, and route helpers.
 - [`lib/kaiju/encounter.sld`](lib/kaiju/encounter.sld): cosmic space kaiju encounters (`Void Stalker`, `Nebula Leviathan`, `Moon Wurm`).
 - [`lib/kaiju/progression.sld`](lib/kaiju/progression.sld): skill mastery, Stage 2–6 Molt Perks, world quests, and planet affinity.

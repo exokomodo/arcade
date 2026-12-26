@@ -335,7 +335,7 @@ Each system owns exactly one job so progression never collapses into redundant n
 
 - Compact encoded text strings (recipe only, never meshes) storing format version, 4 body proportions, 6 part slots, and 3 paint colors.
 - **Untrusted input rule:** Import parses strictly as data (never evaluated code) and clamps/validates every version tag, part ID, and slider bound against the active catalog.
-- Shared files dropped locally can optionally seed roaming rival builds.
+- `$HOME/.kaiju-rivals.scm` holds up to 32 codes, one per line, that seed roaming planet rivals. The editor's `SAVE AS RIVAL` adds to it; invalid lines are ignored.
 
 ---
 
