@@ -88,7 +88,7 @@
       (let ((s (stats kind))) (* (vector-ref s 4) (min 1.0 (sqrt (/ (vector-ref s 5) height))))))
 
     (define (height-after-defeat height)
-      (let loop ((floor-height 8.0) (stages '(25.0 80.0 250.0 800.0)))
+      (let loop ((floor-height 8.0) (stages '(25.0 80.0 250.0 800.0 2500.0)))
         (if (and (pair? stages) (>= height (car stages)))
             (loop (car stages) (cdr stages))
             (max floor-height (* 0.8 height)))))))

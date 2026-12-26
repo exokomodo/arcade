@@ -53,5 +53,6 @@
 ;; Defeat costs growth but never a stage.
 (check-true "loses some" (< (height-after-defeat 70.0) 70.0))
 (check-near "keeps the stage" 25.0 (height-after-defeat 26.0))
+(check-near "even the last one" 2500.0 (height-after-defeat 2500.0))
 (check-near "or the start" 8.0 (height-after-defeat 8.5))
 (check-done)

@@ -165,7 +165,7 @@
                   "+25% armor, +20% space speed, +20% dodge" 5
                   '((armor . 1.25) (space-speed . 1.20) (dodge . 1.20)))
        (make-perk 'world-eater "World Eater"
-                  "+30% growth, +30% rival feast, +15% melee & breath" 6
+                  "+30% growth & feast, +15% attacks, swallow giants" 6
                   '((growth . 1.30) (rival-reward . 1.30)
                     (melee . 1.15) (breath . 1.15) (world-eater . #t)))))
 

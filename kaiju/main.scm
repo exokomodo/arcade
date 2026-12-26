@@ -1,7 +1,7 @@
 ;; Kaiju prototype: walk around a small round planet, seen from above, and grow.
 ;; Rules and numbers come from the design tickets (exokomodo/arcade#4). Lengths are in meters.
 (import (scheme base) (scheme inexact) (scheme sort) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju army) (kaiju rival)
-        (kaiju space) (kaiju build) (kaiju save)
+        (kaiju space) (kaiju build) (kaiju campaign) (kaiju save)
         (rename (kaiju solar) (body-radius solar-body-radius))
         (kaiju encounter)
         (kaiju progression) (kaiju map) (kaiju comfort))
@@ -10,6 +10,8 @@
 (define camera-bodies 6.0)     ; camera distance in body heights
 (define sprint 2.5)            ; Shift multiplies walking speed
 (define crush-ratio 0.75)      ; anything shorter than this much of the kaiju is food
+(define eater-crush 0.92)      ; and with the World Eater perk, which also
+(define eater-reach 1.25)      ; stretches how far the feet and jaws swallow
 (define nutrition 0.4)         ; mass gained per unit of volume eaten at 8 m
 (define late-nutrition 0.35)   ; how fast that rises with size, and
 (define giant-nutrition 1.9)   ; how much faster past 80 m, where food gets relatively small
@@ -51,6 +53,9 @@
 (define pending-eaten '())
 (define prog (make-progression))
 (define molt-open? #f)
+(define campaign (new-campaign)) ; what this run has done so far
+(define victory-open? #f)
+(define victory-age 0.0)       ; seconds the overlay has been up
 (define molt-stage 2)
 (define breath-use-acc 0.0)
 (define planet-lms (make-vector 5 #f))
@@ -291,6 +296,7 @@
          (p (if (and (pair? rest) (pair? (cdr rest))) (cadr rest) here))
          (q (find-quest qid))
          (completed? (advance-quest! prog qid delta p)))
+    (when completed? (set! campaign (campaign-add campaign 'quests 1)))
     (when (and completed? q)
       (let ((stance (bonus-ref (planet-affinity prog p) 'stance)))
         (say! (string-append "QUEST COMPLETE: " (quest-title q)
@@ -323,7 +329,12 @@
 ;; The spot `meters` in front of the kaiju.
 (define (ahead meters) (frame-up (frame-walk frame (sin facing) (cos facing) (/ meters feet))))
 
-(define (food? t) (<= (thing-height t) (* crush-ratio height)))
+;; Asked for every thing in view, so this looks at the one slot that can hold the perk instead of
+;; adding up all bonuses.
+(define (world-eater?)
+  (let ((p (stage-perk prog 6))) (and p (bonus-ref (perk-effects p) 'world-eater))))
+(define (food? t) (<= (thing-height t) (* (if (world-eater?) eater-crush crush-ratio) height)))
+(define (swallow-reach) (* 0.28 (stats-eat-reach player-stats) (if (world-eater?) eater-reach 1.0) height))
 
 ;; Something too tall to eat is in the way, unless the kaiju is above it. Moving away from it is always allowed, so growing or
 ;; landing up against a building never traps the kaiju.
@@ -696,24 +707,57 @@
 
 (define (rival-standing?) (and rival (not (eq? (rival-mood rival) 'dead))))
 
+;; "GORRAK, TYRANT OF HOME", or `stray` for a rival without a name.
+(define (rival-title stray) (if (rival-apex rival) (apex-name (rival-apex rival)) stray))
+
 (define (wound-rival! power)
-  (when (rival-hurt! rival (blow power height (rival-height rival)) now)
+  (define phase (rival-phase rival))
+  (define felled? (rival-hurt! rival (blow power height (rival-height rival)) now))
+  (when (and (not felled?) (> (rival-phase rival) phase))
+    (set! shake 0.4)
+    (play-sfx! 'roar roar-sound 0.9 0.75 "[ROAR]")
+    (say! (if (= (rival-phase rival) 2)
+              "THE PRIME PROGENITOR IS ENRAGED! Jump over its shockwaves."
+              "THE PRIME PROGENITOR IS DESPERATE! It hardly stops to breathe.")
+          5.0))
+  (when felled?
+    (set! campaign (campaign-add campaign 'rivals 1))
+    (when (and (rival-apex rival) (not (rival-boss? rival))) (set! campaign (campaign-mark campaign 'rulers here)))
     (set! rival-fell now)
     (set! shake 0.6)
     (puff! (scale (rival-up rival) rival-feet) (* 0.8 (rival-height rival)))
     (play! land-sound 0.9 0.6)
     (play-sfx! 'roar roar-sound 0.8 0.7 "[ROAR]")
-    (say! "Your rival falls! Walk over it to devour it." 5.0)))
+    (say! (string-append (rival-title "Your rival") " falls! Walk over it to devour it.") 5.0)))
+
+;; The Prime Progenitor waits on Frost for a kaiju at Stage 6, which is 2,500 m.
+(define frost 2)
+(define (progenitor-due?)
+  (and (= here frost) (= (stage-of height) 6) (not (campaign-ref campaign 'won))))
+;; A planet's ruler turns up until it has fallen once. After that, strays move in.
+(define (next-apex)
+  (cond ((progenitor-due?) prime-progenitor)
+        ((campaign-marked? campaign 'rulers here) #f)
+        (else (apex-for here))))
+(define (spawn-rival! apex)
+  (let ((a (km/rand-range 0.0 (* 2.0 pi))))
+    (set! rival-build (if apex (apex-build apex) (rival-build-for (modulo here 3))))
+    (set! rival-slow-until -100.0)
+    (set! rival (make-rival (frame-walk frame (sin a) (cos a) (min 2.2 (/ (+ 500.0 (* 14.0 height)) (planet-radius))))
+                            (* height (if apex (apex-scale apex) (km/rand-range 0.8 1.25)))
+                            apex))
+    (play-sfx! 'roar roar-sound 0.65 0.9 "[ROAR]")
+    (say! (cond ((rival-boss? rival) "THE PRIME PROGENITOR, source of the eggs, has woken. Follow the purple arrow.")
+                (apex (string-append (apex-name apex) " rules here. Follow the purple arrow."))
+                (else "Another kaiju is on your planet. Follow the purple arrow."))
+          6.0)))
 
 (define (update-rival! dt)
-  (when (and (not rival) (>= height rival-stage) (> now next-rival))
-    (let ((a (km/rand-range 0.0 (* 2.0 pi))))
-      (set! rival-build (rival-build-for (modulo here 3)))
-      (set! rival-slow-until -100.0)
-      (set! rival (make-rival (frame-walk frame (sin a) (cos a) (min 2.2 (/ (+ 500.0 (* 14.0 height)) (planet-radius))))
-                              (* height (km/rand-range 0.8 1.25))))
-      (play-sfx! 'roar roar-sound 0.65 0.9 "[ROAR]")
-      (say! "Another kaiju is on your planet. Follow the purple arrow." 5.0)))
+  (when (progenitor-due?)
+    ;; It doesn't wait its turn, but lets the kaiju finish a fight or a meal.
+    (set! next-rival (min next-rival (+ now 30.0)))
+    (when (and rival (not (rival-boss? rival)) (eq? (rival-mood rival) 'roam)) (spawn-rival! prime-progenitor)))
+  (when (and (not rival) (>= height rival-stage) (> now next-rival)) (spawn-rival! (next-apex)))
   (when rival
     (let* ((before (rival-mood rival)) (h (rival-height rival))
            (eff-dt (* dt (if (< now rival-slow-until) 0.55 1.0)))
@@ -722,14 +766,14 @@
       (set! rival-feet (terrain-radius world (rival-up rival)))
       (when (and (eq? before 'roam) (eq? (rival-mood rival) 'fight))
         (play-sfx! 'roar roar-sound 0.75 1.0 "[ROAR]")
-        (say! "Your rival attacks! Jump over its claws and tail." 4.0))
+        (say! (string-append (rival-title "Your rival") " attacks! Jump over its claws and tail.") 4.0))
       (when strike (rival-strike! strike eff-dt))
       ;; It walks through whatever is in the way, however tall.
       (when (< gap (* 16.0 height))
         (topple-if! (lambda (n) (touching? n (rival-up rival) (* 0.25 h))) (* 5.0 dt)))
       (cond ((and (eq? (rival-mood rival) 'dead) (> (- now rival-fell) 1.2))
              (cond ((and (not airborne?) (not down-until) (< gap (* 0.35 (+ height h)))) (devour-rival!))
-                   ((> (- now rival-fell) 90.0) (lose-rival! rival-gap))))
+                   ((and (> (- now rival-fell) 90.0) (not (rival-boss? rival))) (lose-rival! rival-gap))))
             ;; One the player has far outgrown, or shrunk away from, makes room for a better match.
             ((or (> h (* 4.0 height)) (and (< h (* 0.3 height)) (> gap (* 9.0 height)))) (lose-rival! 5.0))))))
 
@@ -744,9 +788,14 @@
   (set! bite-until (+ now 0.2))
   (puff! (scale (rival-up rival) rival-feet) (* 0.7 (rival-height rival)))
   (play! eat-sound 0.8 0.7)
-  (say! "You devour your rival and grow!" 4.0)
+  (say! (string-append "You devour " (rival-title "your rival") " and grow!") 4.0)
   (advance-world-quest! 'rival-challenge)
-  (lose-rival! rival-gap))
+  (let ((boss? (rival-boss? rival)))
+    (lose-rival! rival-gap)
+    (when boss?
+      (set! campaign (campaign-win campaign))
+      (save-state!)
+      (open-victory!))))
 
 (define (rival-strike! kind dt)
   (let ((h (rival-height rival)) (fr (rival-frame rival)))
@@ -762,9 +811,15 @@
                         (let ((d (add (node-center n) (scale up -1.0))))
                           (in-flames? (* k (dot d r)) (* k (dot d f)) (/ (collision-radius n) h))))
                       (* 2.5 dt)))
-        (let ((spot (if (eq? kind 'tail) (rival-up rival) (frame-up (frame-walk fr 0.0 1.0 (/ (* claw-ahead h) (planet-radius)))))))
-          (play! swing-sound 0.4 0.7)
-          (topple-if! (lambda (n) (touching? n spot (* (if (eq? kind 'tail) tail-reach claw-reach) h))) 0.5)))))
+        (let ((spot (if (eq? kind 'claw) (frame-up (frame-walk fr 0.0 1.0 (/ (* claw-ahead h) (planet-radius)))) (rival-up rival))))
+          (if (eq? kind 'stomp)
+              (begin
+                (set! shake (max shake 0.5))
+                (puff! (scale (rival-up rival) rival-feet) (/ (* stomp-reach h) 1.9)) ; dust spreads to 1.9 times its size
+                (play-sfx! 'land land-sound 0.9 0.6 "[SHOCKWAVE]"))
+              (play! swing-sound 0.4 0.7))
+          (topple-if! (lambda (n) (touching? n spot (* (case kind ((claw) claw-reach) ((tail) tail-reach) (else stomp-reach)) h)))
+                      0.5)))))
 
 ;; Bring down everything `doomed?` by `share` of its size, and clear what's left.
 (define (topple-if! doomed? share)
@@ -1068,6 +1123,7 @@
   (set! flight #f)
   (set! rocks '())
   (set! selected-dest #f)
+  (set! campaign (campaign-mark campaign 'visited here))
   (set! space-enc #f)
   (set! space-enc-event #f)
   (set! space-hurls '())
@@ -1266,6 +1322,7 @@
       (when defeated?
         (set! space-enc-event #f)
         (set! shake (max shake 0.55))
+        (set! campaign (campaign-add campaign 'space 1))
         (advance-world-quest! 'orbital-signal)
         (say! (string-append sp-name " defeated! Fly into it to devour it.") 5.0)))))
 
@@ -1391,7 +1448,7 @@
   (set! editor-flames '()))
 
 (define (current-save-data)
-  (make-save-data world-seed-base here height player-build health eaten-log))
+  (make-save-data world-seed-base here height player-build health eaten-log campaign))
 
 (define (save-state! . opt-path)
   (if (pair? opt-path)
@@ -1414,73 +1471,86 @@
   (let ((data (if (pair? opt-path)
                   (read-save-file (car opt-path))
                   (read-save-file))))
-    (and data
-         (begin
-           (set! world-seed-base (save-data-seed data))
-           (reset-planets!)
-           (set! flight #f)
-           (set! rocks '())
-           (set! starmap-open? #f)
-           (set! molt-open? #f)
-           (set! comfort-open? #f)
-           (set! breath-use-acc 0.0)
-           (set! selected-dest #f)
-           (set! space-enc #f)
-           (set! space-enc-hurt-at -100.0)
-           (set! space-enc-event #f)
-           (set! space-hurls '())
-           (set! space-hurl-dmg 10.0)
-           (set! space-recoil-x 0.0)
-           (set! space-recoil-y 0.0)
-           (set! units '())
-           (set! shells '())
-           (set! flames '())
-           (set! puffs '())
-           (set! rival #f)
-           (set! next-rival 0.0)
-           (set! rival-slow-until -100.0)
-           (set! down-until #f)
-           (set! move #f)
-           (set! queued? #f)
-           (set! charge 0.0)
-           (set! alert 0.0)
-           (set! meal 0.0)
-           (set! fire full-gauge)
-           (set! off-x 0.0)
-           (set! off-y 0.0)
-           (set! spaciness 0.0)
-           (set! space-pull 0.0)
-           (set! airborne? #f)
-           (set! perched? #f)
-           (set! escaping? #f)
-           (set! gliding? #f)
-           (set! rise 0.0)
-           (set! air-rate 1.0)
-           (set! hurt-at -100.0)
-           (set! trouble-at -100.0)
-           (set! facing 0.0)
-           (set! look 0.0)
-           (set! stride 0.0)
-           (set! last-move #f)
-           (set! combo-until 0.0)
-           (set! shake 0.0)
-           (set! bite-until 0.0)
-           (set! eaten-log (save-data-eaten data))
-           (set! eaten-log-len (length eaten-log))
-           (set! pending-eaten (save-data-eaten data))
-           (set-foot-on! (save-data-planet data))
-           (set! height (save-data-height data))
-           (set! body-h height)
-           (set! camera-h height)
-           (set! last-stage (stage-of height))
-           (set! health (save-data-health data))
-           (set-player-build! (save-data-build data))
-           (set! editor-undo '())
-           (set! feet (ground-here))
-           (set! footing feet)
-           (set! split-budget 100000)
-           (look-around!)
-           #t))))
+    (and data (begin (restore-state! data) #t))))
+
+;; Everything not in a save starts from rest. That includes rivals, so a boss fight starts over.
+(define (restore-state! data)
+  (set! world-seed-base (save-data-seed data))
+  (reset-planets!)
+  (set! flight #f)
+  (set! rocks '())
+  (set! starmap-open? #f)
+  (set! molt-open? #f)
+  (set! comfort-open? #f)
+  (set! victory-open? #f)
+  (set! breath-use-acc 0.0)
+  (set! selected-dest #f)
+  (set! space-enc #f)
+  (set! space-enc-hurt-at -100.0)
+  (set! space-enc-event #f)
+  (set! space-hurls '())
+  (set! space-hurl-dmg 10.0)
+  (set! space-recoil-x 0.0)
+  (set! space-recoil-y 0.0)
+  (set! units '())
+  (set! shells '())
+  (set! flames '())
+  (set! puffs '())
+  (set! rival #f)
+  (set! next-rival 0.0)
+  (set! rival-slow-until -100.0)
+  (set! down-until #f)
+  (set! move #f)
+  (set! queued? #f)
+  (set! charge 0.0)
+  (set! alert 0.0)
+  (set! meal 0.0)
+  (set! fire full-gauge)
+  (set! off-x 0.0)
+  (set! off-y 0.0)
+  (set! spaciness 0.0)
+  (set! space-pull 0.0)
+  (set! airborne? #f)
+  (set! perched? #f)
+  (set! escaping? #f)
+  (set! gliding? #f)
+  (set! rise 0.0)
+  (set! air-rate 1.0)
+  (set! hurt-at -100.0)
+  (set! trouble-at -100.0)
+  (set! facing 0.0)
+  (set! look 0.0)
+  (set! stride 0.0)
+  (set! last-move #f)
+  (set! combo-until 0.0)
+  (set! shake 0.0)
+  (set! bite-until 0.0)
+  (set! eaten-log (save-data-eaten data))
+  (set! eaten-log-len (length eaten-log))
+  (set! pending-eaten (save-data-eaten data))
+  (set-foot-on! (save-data-planet data))
+  (set! campaign (campaign-mark (save-data-campaign data) 'visited here))
+  (set! height (save-data-height data))
+  (set! body-h height)
+  (set! camera-h height)
+  (set! last-stage (stage-of height))
+  (set! health (save-data-health data))
+  (set-player-build! (save-data-build data))
+  (set! editor-undo '())
+  (set! feet (ground-here))
+  (set! footing feet)
+  (set! split-budget 100000)
+  (look-around!))
+
+;; Another egg, in another solar system. The build carries over; growth, perks, mastery, and quests
+;; don't. The finished run is saved first, so loading goes back to it.
+(define (new-game-plus!)
+  (let ((cycle (+ 1 (campaign-ref campaign 'cycle))))
+    (save-state!)
+    (set! prog (make-progression))
+    (restore-state! (make-save-data (next-seed world-seed-base) 0 min-height player-build 100.0 '() (new-campaign cycle)))
+    (km-init)
+    (say! (string-append "NEW GAME+ " (whole cycle) ": your egg hatches under another sun.") 6.0)))
 
 (define (copy-build-code)
   (encode-build player-build))
@@ -1506,6 +1576,9 @@
   (when (km/key-pressed? 109) ; M
     (toggle-mute!))
   (cond
+    (victory-open?
+     (update-victory! dt)
+     (sync-state!))
     (editor-open?
      (if (or (km/key-pressed? 99) (km/key-pressed? 9) (km/key-pressed? 27))
          (close-editor!)
@@ -1535,6 +1608,9 @@
     ((and (not flight) (not down-until) (km/key-pressed? 112)) ; P
      (open-molt!)
      (sync-state!))
+    ((and (campaign-ref campaign 'won) (not flight) (not down-until) (km/key-pressed? 118)) ; V
+     (open-victory!)
+     (sync-state!))
     ((and (not down-until) (km/key-pressed? 107)) ; K
      (open-comfort!)
      (sync-state!))
@@ -1553,6 +1629,7 @@
 
 (define (update-game! dt)
   (set! now (+ now dt))
+  (set! campaign (campaign-add campaign 'time dt))
   (set! shake (max 0.0 (- shake dt)))
   ;; - and =, or [ and ]
   (let ((resize (clamp (+ (key-axis 45 61) (key-axis 91 93)) -1.0 1.0)))
@@ -1571,7 +1648,11 @@
     (when (> st last-stage)
       (set! last-stage st)
       (if (and (>= st 2) (<= st 6) (not (stage-perk prog st)))
-          (say! (string-append "STAGE " (whole st) "! Press P to choose a Molt Perk, C to edit.") 5.0)
+          (say! (string-append "STAGE " (whole st) "! Press P to choose a Molt Perk, C to edit."
+                               ;; Nothing else would point the way to the ending.
+                               (if (and (= st 6) (not (= here frost)) (not (campaign-ref campaign 'won)))
+                                   " Something calls from FROST." ""))
+                5.0)
           (say! (string-append "STAGE " (whole st) "! Budget " (whole (stage-budget st)) " - press C to edit your kaiju.") 5.0)))
     (when (< st last-stage)
       (set! last-stage st)))
@@ -1602,7 +1683,7 @@
       (look-around!))
   (unless (or airborne? down-until)
     ;; Feet and jaws.
-    (let ((eat-r (* 0.28 (stats-eat-reach player-stats) height)))
+    (let ((eat-r (swallow-reach)))
       (eat-within! (frame-up frame) eat-r)
       (eat-within! (ahead (* 0.65 height)) eat-r)))
   (unless down-until (update-attacks! dt))
@@ -1795,7 +1876,9 @@
          (stride (rival-stride rival)))
     (make-pose (rival-frame rival) rival-feet (rival-height rival) 0.0 stride
                (case kind ((claw) (if (odd? (exact (floor stride))) 'left 'right)) ((tail) 'tail) (else #f)) p
-               (cond (dead? (min 0.5 (* 1.2 (- now rival-fell)))) ((rival-winding? rival) (* 0.25 p)) (else 0.0))
+               (cond (dead? (min 0.5 (* 1.2 (- now rival-fell))))
+                     ((rival-winding? rival) (* (if (eq? kind 'stomp) 0.6 0.25) p))
+                     (else 0.0))
                (if (eq? kind 'fire) (min 1.0 (/ p 0.3)) 0.0) 0.0 0.0
                (cond (dead? dead-skin)
                      ((< (- now (rival-hurt-at rival)) 0.1) hurt-skin)
@@ -2179,10 +2262,11 @@
                    (let loop ((i 0) (out '()))
                      (if (> i 20) out
                          (let ((a (* i (/ pi 10.0)))) (loop (+ i 1) (cons (at (* radius (sin a)) (+ y (* radius (cos a)))) out)))))))
-           (middle (case kind ((claw) claw-ahead) ((tail) 0.0) (else 1.3)))
+           (middle (case kind ((claw) claw-ahead) ((tail stomp) 0.0) (else 1.3)))
            (edge (case kind
                    ((claw) (ring middle claw-reach))
                    ((tail) (ring middle tail-reach))
+                   ((stomp) (ring middle stomp-reach))
                    (else (list (at -0.12 0.4) (at -0.6 2.0) (at -0.32 2.3) (at 0.0 flame-length) (at 0.32 2.3) (at 0.6 2.0) (at 0.12 0.4)
                                (at -0.12 0.4)))))
            (c (at 0.0 middle)) (alpha (exact (round (+ 50 (* 110 ready))))))
@@ -2201,6 +2285,17 @@
         (km/text (string-append "RIVAL " (whole (rival-height rival)) " m") x (- y 20) 1.5 226 180 250)
         (km/rect (- x 2) (- y 2) 144 14 8 12 22 200)
         (km/rect x y (* 1.4 (rival-health rival)) 10 196 96 232 255)))))
+
+;; The name of a ruler or the boss, on screen for as long as the fight lasts.
+(define (draw-nameplate!)
+  (when (and (rival-apex rival) (eq? (rival-mood rival) 'fight))
+    (let* ((boss? (rival-boss? rival)) (x 396) (y 50) (w 330))
+      (km/rect x y w 46 8 12 22 200)
+      (km/rect-lines x y w 46 (if boss? 2.0 1.2) (if boss? 255 196) (if boss? 196 96) (if boss? 90 232) 230)
+      (km/text (apex-name (rival-apex rival)) (+ x 12) (+ y 9) 1.5 255 226 250)
+      (when boss? (km/text (string-append "PHASE " (whole (rival-phase rival))) (+ x w -72) (+ y 11) 1.2 255 170 90))
+      (km/rect (+ x 12) (+ y 28) (- w 24) 10 40 44 58 255)
+      (km/rect (+ x 12) (+ y 28) (* 0.01 (- w 24) (rival-health rival)) 10 (if boss? 232 196) (if boss? 72 96) (if boss? 96 232) 255))))
 
 ;; Streaks that follow the claws, or the tail's tip, across the ground they hit.
 (define (draw-slashes! b)
@@ -2316,7 +2411,9 @@
     (km/text (if flight
                  "WASD steer  SHIFT boost  SPACE dodge  CLICK attack  R-CLICK breath  K comfort  M mute"
                  "WASD move  SPACE jump  CLICK/E attack  C edit  P perks  N stars  G globe  K comfort  O/L save  M mute")
-             16 (- h 21) 1.35 200 208 222)))
+             16 (- h 21) 1.35 200 208 222)
+    (when (and (campaign-ref campaign 'won) (not flight))
+      (km/text "V ending" (- w 90) (- h 21) 1.35 255 214 90))))
 
 ;; -- Kaiju Editor (pure Scheme, shared layout for rendering and hit testing) ----------------
 
@@ -3596,8 +3693,68 @@
     (km/text "Click controls to adjust  M mute  K/ESC close"
              16 (- h 21.0) 1.35 200 208 222)))
 
+;; -- Victory Overlay (V once the Prime Progenitor has been devoured) -------------------------
+
+(define (open-victory!)
+  (set! victory-open? #t)
+  (set! victory-age 0.0)
+  (set! charge 0.0)
+  (set! move #f)
+  (set! queued? #f))
+(define (close-victory!) (set! victory-open? #f))
+
+(define (victory-lines)
+  (let ((count (lambda (key) (whole (campaign-ref campaign key)))))
+    (list (cons "TIME PLAYED" (format-time (campaign-ref campaign 'time)))
+          (cons "PLANETS VISITED" (string-append (whole (length (campaign-ref campaign 'visited))) " / "
+                                                 (whole (vector-length planets))))
+          (cons "QUESTS COMPLETED" (count 'quests))
+          (cons "RIVALS DEFEATED" (count 'rivals))
+          (cons "SPACE KAIJU DEFEATED" (count 'space))
+          (cons "FINAL HEIGHT" (string-append (whole height) " m"))
+          (cons "BUILD CODE" (or (copy-build-code) "")))))
+
+(define victory-w 620.0)
+(define victory-h 420.0)
+(define (victory-corner) (cons (* 0.5 (- (km/width) victory-w)) (* 0.5 (- (km/height) victory-h))))
+(define (victory-button-rect i) ; 0 keeps roaming, 1 starts New Game+
+  (let ((c (victory-corner)))
+    (vector (+ (car c) 30.0 (* i 290.0)) (+ (cdr c) victory-h -66.0) 270.0 42.0)))
+
+(define (update-victory! dt)
+  (define (clicked? i)
+    (let ((rc (victory-button-rect i)))
+      (and (km/mouse-pressed? 0)
+           (in-rect? (km/mouse-x) (km/mouse-y) (vector-ref rc 0) (vector-ref rc 1) (vector-ref rc 2) (vector-ref rc 3)))))
+  (set! victory-age (+ victory-age dt))
+  ;; It opens in the middle of a fight, so the first clicks and keys aren't meant for it.
+  (when (> victory-age 0.6)
+    (cond ((or (clicked? 0) (km/key-pressed? 118) (km/key-pressed? 27) (km/key-pressed? 13)) (close-victory!))
+          ((or (clicked? 1) (km/key-pressed? 110)) (new-game-plus!)))))
+
+(define (draw-victory!)
+  (let* ((c (victory-corner)) (x (car c)) (y (cdr c)) (mid (+ x (* 0.5 victory-w))))
+    (km/clear 8 12 22)
+    (km/rect x y victory-w victory-h 16 22 36 244)
+    (km/rect-lines x y victory-w victory-h 2.0 255 214 90 255)
+    (ed-text-cx "VICTORY" mid (+ y 24.0) 3.0 255 232 178)
+    (ed-text-cx "The Prime Progenitor is no more. The eggs are yours." mid (+ y 62.0) 1.3 190 210 236)
+    (let loop ((ls (victory-lines)) (ly (+ y 98.0)))
+      (when (pair? ls)
+        (km/text (caar ls) (+ x 40.0) ly 1.5 160 176 196)
+        (km/text (cdar ls) (+ x 330.0) ly 1.5 255 236 190)
+        (loop (cdr ls) (+ ly 34.0))))
+    (for-each
+     (lambda (i label)
+       (let* ((rc (victory-button-rect i)) (bx (vector-ref rc 0)) (by (vector-ref rc 1)) (bw (vector-ref rc 2)) (bh (vector-ref rc 3)))
+         (km/rect bx by bw bh (if (= i 0) 36 74) (if (= i 0) 44 58) (if (= i 0) 62 24) 255)
+         (km/rect-lines bx by bw bh 1.6 (if (= i 0) 96 242) (if (= i 0) 124 188) (if (= i 0) 162 76) 255)
+         (ed-text-cx label (+ bx (* 0.5 bw)) (+ by (* 0.4 bh)) 1.4 240 242 246)))
+     '(0 1) '("KEEP ROAMING (ESC)" "NEW GAME+ (N)"))))
+
 (define (km-draw)
-  (cond (editor-open? (draw-editor!))
+  (cond (victory-open? (draw-victory!))
+        (editor-open? (draw-editor!))
         (starmap-open? (draw-starmap!))
         (molt-open? (draw-molt!))
         (comfort-open? (draw-comfort!))
@@ -3674,5 +3831,6 @@
     (draw-destination!)
     (when space-enc (draw-space-encounter-hud!)))
   (draw-hud!)
+  (when (and rival (not flight)) (draw-nameplate!))
   (when (and (not flight) minimap-open?)
     (draw-minimap!)))

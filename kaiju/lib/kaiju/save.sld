@@ -12,13 +12,13 @@
   (export save-version max-eaten
           make-save-data save-data?
           save-data-version save-data-seed save-data-planet
-          save-data-height save-data-build save-data-health save-data-eaten
+          save-data-height save-data-build save-data-health save-data-eaten save-data-campaign
           save->sexp sexp->save
           save-path write-save-file! read-save-file
           encode-build decode-build)
   (import (scheme base) (scheme char) (scheme file) (scheme inexact)
           (scheme process-context) (scheme read) (scheme write)
-          (kaiju build))
+          (kaiju build) (kaiju campaign))
   (begin
     (define save-version 1)
     (define max-eaten 256)
@@ -29,7 +29,7 @@
 
     ;; -- Save record -------------------------------------------------------------------------
     (define-record-type <save-data>
-      (%make-save-data version seed planet height build health eaten)
+      (%make-save-data version seed planet height build health eaten campaign)
       save-data?
       (version save-data-version)
       (seed save-data-seed)
@@ -37,10 +37,12 @@
       (height save-data-height)
       (build save-data-build)
       (health save-data-health)
-      (eaten save-data-eaten))
+      (eaten save-data-eaten)
+      (campaign save-data-campaign))
 
-    (define (make-save-data seed planet height build health eaten)
-      (%make-save-data save-version seed planet height build health eaten))
+    (define (make-save-data seed planet height build health eaten . opt-campaign)
+      (%make-save-data save-version seed planet height build health eaten
+                       (if (pair? opt-campaign) (car opt-campaign) (new-campaign))))
 
     ;; -- Validation helpers ------------------------------------------------------------------
     (define (exact-int-in? x lo hi)
@@ -167,7 +169,8 @@
                  (list 'height (save-data-height data))
                  (list 'health (save-data-health data))
                  (cons 'build (build->alist (save-data-build data)))
-                 (list 'eaten (save-data-eaten data)))))
+                 (list 'eaten (save-data-eaten data))
+                 (cons 'campaign (campaign->entries (save-data-campaign data))))))
 
     (define (sexp->save sexp)
       (and (list? sexp)
@@ -181,7 +184,9 @@
                   (height (alist-scalar entries 'height))
                   (health (alist-scalar entries 'health))
                   (build-entries (alist-build entries))
-                  (eaten-entry (alist-entry entries 'eaten)))
+                  (eaten-entry (alist-entry entries 'eaten))
+                  ;; Saves from before campaigns have no such entry.
+                  (campaign-entry (assq 'campaign entries)))
              (and (exact-integer? ver)
                   (= ver save-version)
                   (exact-integer? seed)
@@ -191,11 +196,13 @@
                   build-entries
                   eaten-entry
                   (let ((bld (parse-build build-entries))
-                        (clean-eaten (parse-eaten (cadr eaten-entry))))
+                        (clean-eaten (parse-eaten (cadr eaten-entry)))
+                        (campaign (if campaign-entry (entries->campaign (cdr campaign-entry)) (new-campaign))))
                     (and bld
                          clean-eaten
+                         campaign
                          (%make-save-data save-version seed planet
-                                          (inexact height) bld (inexact health) clean-eaten)))))))
+                                          (inexact height) bld (inexact health) clean-eaten campaign)))))))
 
     ;; -- File I/O ----------------------------------------------------------------------------
     (define (save-path)
