@@ -42,6 +42,7 @@ komodo_cartridge(
             "tests/driver.scm",
             ":glue",
             ":lib",
+            ":sounds",
         ],
         entry = src,
         lib_paths = [

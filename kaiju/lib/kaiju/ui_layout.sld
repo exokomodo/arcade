@@ -6,7 +6,7 @@
           ed-swatch-rect ed-preset-rect ed-import-rect ed-save-rival-rect
           starmap-layout starmap-body-pos starmap-body-rect starmap-list-rect
           molt-layout molt-stage-rect molt-respec-rect molt-card-rect
-          comfort-row-rect
+          comfort-rows comfort-panel-rect comfort-row-rect
           ed-fmt-2 fmt-pct format-leave-height)
   (import (scheme base) (kaiju math_util) (only (kaiju solar) solar-body-ref body-radius star-map-positions))
   (begin
@@ -171,9 +171,11 @@
         (vector (+ px 20.0 (* i (+ cw gap))) (+ py 90.0) cw ch)))
 
     ;; -- Comfort --
+    (define comfort-rows 9)
+    (define (comfort-panel-rect w h)
+      (let ((pw (clamp (* 0.62 w) 480.0 660.0))
+            (ph (+ 84.0 (* 44.0 comfort-rows))))
+        (vector (* 0.5 (- w pw)) (* 0.5 (- h ph)) pw ph)))
     (define (comfort-row-rect w h row)
-      (let* ((pw (clamp (* 0.62 w) 480.0 660.0))
-             (ph 404.0)
-             (px (* 0.5 (- w pw)))
-             (py (* 0.5 (- h ph))))
-        (vector (+ px 24.0) (+ py 64.0 (* row 44.0)) (- pw 48.0) 36.0)))))
+      (let ((p (comfort-panel-rect w h)))
+        (vector (+ (vector-ref p 0) 24.0) (+ (vector-ref p 1) 64.0 (* row 44.0)) (- (vector-ref p 2) 48.0) 36.0)))))

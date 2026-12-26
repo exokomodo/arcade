@@ -136,7 +136,7 @@
             (ed-text-cx label (sx p) (- by 14.0) 1.2 246 210 255)
             (km/rect (- bx 2.0) (- by 2.0) 148.0 12.0 8 12 22 200)
             (km/rect bx by (* 144.0 hp-frac) 8.0 218 86 226 255))))
-    (draw-warning! (flight-point ex ey) 14 #f
+    (draw-warning! (if dead? 'devour 'space) (flight-point ex ey) 14 #f
                    (if dead? 255 224) (if dead? 214 100) (if dead? 90 255))))
 
 ;; Adds (projected point . rock) for each asteroid.
@@ -150,4 +150,4 @@
 (define (draw-destination!)
   (let ((ahead (sideways (* -1.0 body-unit (flight-x flight)) (* body-unit (- (flight-length flight) (flight-y flight))))))
     (unless (and (not (= here trip-from)) (planet-in-view? (planet-camera)))
-      (draw-warning! (add (body-point) ahead) 15 #t 255 214 90))))
+      (draw-warning! 'destination (add (body-point) ahead) 15 #t 255 214 90))))
