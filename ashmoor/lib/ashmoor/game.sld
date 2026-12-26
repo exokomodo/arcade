@@ -10,7 +10,7 @@
           game-character game-world game-town game-dungeon game-px game-py game-angle
           game-creatures game-items game-projectiles game-messages game-journal
           game-quest-stage game-hours game-potions game-has-reliquary? game-kills
-          game-swing-time game-hurt-time game-show-map?
+          game-swing-time game-hurt-time game-shake-time game-show-map?
           game-dialogue-npc game-dialogue-index game-dialogue-text
           game-levelup-index game-levelup-chosen
           game-weapon game-weapons game-organs
@@ -51,7 +51,7 @@
           game->save-data game-save! game-load! game-save-exists?
           game-drain-audio-cues!
           item-kind item-x item-y item-amount projectile-x projectile-y projectile-kind
-          game-prompt game-key! game-turn! game-teleport! game-update! hours->clock)
+          game-prompt game-key! game-turn! game-teleport! game-set-creatures! game-update! hours->clock)
   (import (scheme base) (scheme char) (scheme cxr) (scheme file) (scheme inexact)
           (ashmoor rng) (ashmoor world) (ashmoor raycast) (ashmoor character)
           (ashmoor combat) (ashmoor creature) (ashmoor dialogue)
@@ -106,7 +106,8 @@
       (amount item-amount))
 
     ;; A projectile is a vector: #(x y dx dy kind speed weapon charge), kind is
-    ;; 'dart, 'bile, or 'arrow. Only arrows carry a weapon.
+    ;; 'dart, 'bile, or 'arrow from the player, 'enemy-bile or 'gaze-orb from a
+    ;; horror. The weapon slot holds an arrow's bow or a horror's shooter.
     (define spell-projectile-speed 8)
     (define (projectile-x p) (vector-ref p 0))
     (define (projectile-y p) (vector-ref p 1))
@@ -172,6 +173,9 @@
       (swing game-swing-time %swing-set!)
       (cooldown %cooldown %cooldown-set!)
       (hurt game-hurt-time %hurt-set!)
+      (shake game-shake-time %shake-set!) ; seconds left of a hymn rattling the view
+      (bile-ticks %bile-ticks %bile-ticks-set!) ; burns left from enemy bile
+      (bile-timer %bile-timer %bile-timer-set!)
       (walked %walked %walked-set!)
       (show-map game-show-map? %show-map-set!)
       (dialogue-npc game-dialogue-npc %dialogue-npc-set!)
@@ -711,6 +715,9 @@
         (%swing-set! g 0.0)
         (%cooldown-set! g 0.0)
         (%hurt-set! g 0.0)
+        (%shake-set! g 0.0)
+        (%bile-ticks-set! g 0)
+        (%bile-timer-set! g 0.0)
         (%walked-set! g 0.0)
         (%show-map-set! g #f)
         (%dialogue-npc-set! g 'ilsa)
@@ -2709,6 +2716,10 @@
       (%py-set! g y)
       (%angle-set! g angle))
 
+    ;; Replaces the current crypt level's creatures, for tests and debugging.
+    (define (game-set-creatures! g creatures)
+      (%level-creatures-set! (current-crypt-level g) creatures))
+
     (define (game-turn! g radians)
       (%angle-set! g (+ (game-angle g) radians)))
 
@@ -2721,6 +2732,7 @@
           (%cooldown-set! g (max 0.0 (- (%cooldown g) dt)))
           (%swing-set! g (max 0.0 (- (game-swing-time g) dt)))
           (%hurt-set! g (max 0.0 (- (game-hurt-time g) dt)))
+          (%shake-set! g (max 0.0 (- (game-shake-time g) dt)))
           (%block-time-set! g (max 0.0 (- (game-block-time g) dt)))
           (%vault-time-set! g (max 0.0 (- (game-vault-time g) dt)))
           (%detect-time-set! g (max 0.0 (- (game-detect-time g) dt)))
@@ -2772,6 +2784,7 @@
             (check-step-traps! g))
           (update-projectiles! g dt)
           (update-dots! g dt)
+          (update-bile-burn! g dt)
           (update-creatures! g dt)
           (unless (alive? c)
             (say! g "You have died.")
@@ -2824,7 +2837,8 @@
                                    (game-projectiles g))))
 
     ;; Flies one projectile for dt, in short steps so that a slow frame cannot
-    ;; carry it through a creature or wall. False once it has struck something.
+    ;; carry it through its target or a wall. Horrors' shots pass other horrors and
+    ;; strike only the player. False once it has struck something.
     (define (fly-projectile! g p dt)
       (let* ((travel (* (vector-ref p 5) dt))
              (steps (max 1 (exact (ceiling (/ travel 0.4)))))
@@ -2835,14 +2849,16 @@
                 (vector-set! p 0 (+ (vector-ref p 0) (* step (vector-ref p 2))))
                 (vector-set! p 1 (+ (vector-ref p 1) (* step (vector-ref p 3))))
                 (let* ((x (vector-ref p 0)) (y (vector-ref p 1))
-                       (victim (let find ((cs (game-creatures g)))
-                                 (cond ((null? cs) #f)
-                                       ((and (creature-alive? (car cs))
-                                             (< (+ (square (- x (creature-x (car cs))))
-                                                   (square (- y (creature-y (car cs)))))
-                                                0.2))
-                                        (car cs))
-                                       (else (find (cdr cs)))))))
+                       (victim (if (enemy-projectile? p)
+                                   (and (< (distance g x y) 0.4) 'player)
+                                   (let find ((cs (game-creatures g)))
+                                     (cond ((null? cs) #f)
+                                           ((and (creature-alive? (car cs))
+                                                 (< (+ (square (- x (creature-x (car cs))))
+                                                       (square (- y (creature-y (car cs)))))
+                                                    0.2))
+                                            (car cs))
+                                           (else (find (cdr cs))))))))
                   (cond (victim (projectile-hit! g p victim) #f)
                         ((solid? (game-world g) x y) #f)
                         (else (loop (+ i 1))))))))))
@@ -2851,6 +2867,16 @@
       (case (projectile-kind p)
         ((arrow)
          (resolve-weapon-strike! g (vector-ref p 6) victim 'thrust (vector-ref p 7)))
+        ((enemy-bile)
+         (when (take-blow! g (vector-ref p 6)
+                           (absorb-damage (rng-int! (%rng g) 4 8) (game-total-armor-rating g))
+                           "'s bile" "'s bile splashes you for ")
+           (%bile-ticks-set! g 3)
+           (%bile-timer-set! g 0.8)))
+        ((gaze-orb) ; arcane, so armor does not help
+         (when (take-blow! g (vector-ref p 6) (rng-int! (%rng g) 4 8)
+                           "'s gaze" "'s gaze sears you for ")
+           (spend-fatigue! (game-character g) 25)))
         ((bile)
          (emit-cue! g 'hit)
          (strike-extra! g victim (rng-int! (%rng g) 5 10) "is splashed by bile")
@@ -2861,6 +2887,85 @@
          (strike! g victim (rng-int! (%rng g)
                                      (spell-min (car spells))
                                      (spell-max (car spells)))))))
+
+    (define (enemy-projectile? p)
+      (and (memq (projectile-kind p) '(enemy-bile gaze-orb)) #t))
+
+    ;; Sends a horror's shot at where the player stands now.
+    (define (launch-at-player! g cr kind speed)
+      (let* ((d (max 0.001 (distance g (creature-x cr) (creature-y cr))))
+             (dx (/ (- (game-px g) (creature-x cr)) d))
+             (dy (/ (- (game-py g) (creature-y cr)) d)))
+        (%projectiles-set! g (cons (vector (creature-x cr) (creature-y cr)
+                                           dx dy kind speed cr 0.0)
+                                   (game-projectiles g)))))
+
+    ;; Deals an enemy's blow, which a raised guard may turn. blocked and landed
+    ;; follow the creature's name in the message. #t if it landed in full.
+    (define (take-blow! g cr damage blocked landed)
+      (let ((c (game-character g)))
+        (if (and (game-blocking? g)
+                 (> (character-fatigue c) 0)
+                 (roll! (%rng g) (game-block-chance g)))
+            (let ((reduced (exact (floor (* damage 0.25)))))
+              (%block-time-set! g 0.25)
+              (spend-fatigue! c 4)
+              (emit-cue! g 'block)
+              (when (> reduced 0) (hurt! c reduced))
+              (exercise-and-tell! g 'block 6)
+              (say! g (string-append "You block the " (creature-name cr) blocked
+                                     "! (" (number->string reduced) " damage)"))
+              #f)
+            (begin
+              (hurt! c damage)
+              (%hurt-set! g 0.3)
+              (emit-cue! g 'hit)
+              (say! g (string-append "The " (creature-name cr) landed
+                                     (number->string damage) "."))
+              (exercise-and-tell! g 'armor 4)
+              #t))))
+
+    (define (update-bile-burn! g dt)
+      (when (> (%bile-ticks g) 0)
+        (let ((timer (- (%bile-timer g) dt)))
+          (if (<= timer 0.0)
+              (begin
+                (hurt! (game-character g) 1)
+                (%bile-ticks-set! g (- (%bile-ticks g) 1))
+                (%bile-timer-set! g (+ timer 0.8)))
+              (%bile-timer-set! g timer)))))
+
+    (define (resolve-creature-event! g cr)
+      (case (creature-event cr)
+        ((enemy-bile)
+         (launch-at-player! g cr 'enemy-bile 5.0)
+         (emit-cue! g 'maw-chomp)
+         (say! g (string-append "The " (creature-name cr) " spits caustic bile!")))
+        ((gaze-orb)
+         (launch-at-player! g cr 'gaze-orb 3.5)
+         (emit-cue! g 'cast)
+         (say! g (string-append "The " (creature-name cr) " looses its gaze!")))
+        ((hymn)
+         (emit-cue! g 'stagger)
+         (when (and (<= (distance g (creature-x cr) (creature-y cr)) hymn-radius)
+                    (line-of-sight? (game-world g) (creature-x cr) (creature-y cr)
+                                    (game-px g) (game-py g)))
+           (%shake-set! g 0.5)
+           (when (take-blow! g cr (rng-int! (%rng g) 6 12)
+                             "'s hymn" "'s hymn rattles you for ")
+             (push-player! g cr 1.2))))
+        (else #f)))
+
+    ;; Shoves the player away from a creature, in steps too short to cross a wall.
+    (define (push-player! g cr amount)
+      (let* ((d (max 0.001 (distance g (creature-x cr) (creature-y cr))))
+             (dx (* 0.1 (/ (- (game-px g) (creature-x cr)) d)))
+             (dy (* 0.1 (/ (- (game-py g) (creature-y cr)) d))))
+        (do ((left amount (- left 0.1))) ((< left 0.05))
+          (let ((p (move-with-collision (game-world g) (game-px g) (game-py g) dx dy)))
+            (%px-set! g (car p))
+            (%py-set! g (cdr p))))
+        (explore! (game-world g) (game-px g) (game-py g) 3)))
 
     (define (update-dots! g dt)
       (%dots-set!
@@ -2896,33 +3001,20 @@
                                  (> (distance g (creature-x cr) (creature-y cr)) stealth-r)))
                    (tx (if hidden? 9999.0 (game-px g)))
                    (ty (if hidden? 9999.0 (game-py g))))
+              (define singing? (eq? (creature-special cr) 'hymn))
               (when (creature-update! cr dt (game-world g) tx ty)
                 (if (roll! (%rng g) (defense-chance c (creature-attack cr)))
                     (let ((damage (absorb-damage
                                     (rng-int! (%rng g) (creature-min-damage cr) (creature-max-damage cr))
                                     (game-total-armor-rating g))))
-                      (if (and (game-blocking? g)
-                               (> (character-fatigue c) 0)
-                               (roll! (%rng g) (game-block-chance g)))
-                          (let ((reduced (exact (floor (* damage 0.25)))))
-                            (%block-time-set! g 0.25)
-                            (spend-fatigue! c 4)
-                            (creature-stagger! cr 0.35)
-                            (emit-cue! g 'block)
-                            (when (> reduced 0) (hurt! c reduced))
-                            (exercise-and-tell! g 'block 6)
-                            (say! g (string-append "You block the " (creature-name cr)
-                                                   "'s blow! (" (number->string reduced) " damage)")))
-                          (begin
-                            (hurt! c damage)
-                            (%hurt-set! g 0.3)
-                            (emit-cue! g 'hit)
-                            (say! g (string-append "The " (creature-name cr) " hits you for "
-                                                   (number->string damage) "."))
-                            (exercise-and-tell! g 'armor 4))))
+                      (unless (take-blow! g cr damage "'s blow" " hits you for ")
+                        (creature-stagger! cr 0.35)))
                     (begin
                       (emit-cue! g 'miss)
-                      (say! g (string-append "The " (creature-name cr) " misses you.")))))))
+                      (say! g (string-append "The " (creature-name cr) " misses you.")))))
+              (when (and (not singing?) (eq? (creature-special cr) 'hymn))
+                (say! g "A discordant hymn swells! Stagger the singer or fall back!"))
+              (resolve-creature-event! g cr)))
           (game-creatures g))))
 
     ;; Persistent atomic save / load (#74)
@@ -3442,6 +3534,9 @@
                 (%swing-set! g 0.0)
                 (%cooldown-set! g 0.0)
                 (%hurt-set! g 0.0)
+                (%shake-set! g 0.0)
+                (%bile-ticks-set! g 0)
+                (%bile-timer-set! g 0.0)
                 (%walked-set! g 0.0)
                 (%vault-z-set! g 0.0)
                 (%vault-vz-set! g 0.0)

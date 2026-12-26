@@ -95,6 +95,15 @@ Legacy barrow foes live alongside eldritch crypt denizens, each with telegraphed
 | Ocular Sentinel | `vitreous-eye`, `chitin-shard` | Unblinking watcher with sweeping reach |
 | The Hollow Choir | `gaping-maw`, `vitreous-eye`, `hollow-bell` | Multi-organ sanctum apex horror |
 
+Some horrors have a special attack with its own windup and cooldown. All need line of sight, and Stagger interrupts any of them. `creature-update!` still returns `#t` only when a melee strike or pounce lands; `creature-event` reports the other specials for `(ashmoor game)` to resolve. A raised guard can block every one.
+
+| Special | Horrors | Starts at | Effect |
+|---|---|---|---|
+| Pounce | Gulp-Hound | 2.0–4.0 tiles | Crouches, then dashes at where you stood |
+| Caustic bile | Lantern-Maw, Mire-Shoggoth | 2.5–6.5 tiles | Glob at 5 tiles/s; light damage, then three 1-damage burns unless blocked |
+| Gaze orb | Ocular Sentinel | 2.5–7.0 tiles | Slow orb at 3.5 tiles/s; ignores armor and drains 25 fatigue |
+| Discordant hymn | Pale Choirist, The Hollow Choir | within 3.0 tiles | Hurts, shakes, and shoves a player in line of sight within 3.5 tiles, ignoring armor |
+
 ### Organ-Forged Weapons (`(ashmoor weapons)`)
 
 Weapons are assembled from a base chassis (`longsword`, `dirk`, `mace`, `staff`, `spear`, `bow`) and three modular part slots:
