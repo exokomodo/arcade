@@ -1,0 +1,444 @@
+;; The mutable session record shared by the (ashmoor game*) libraries, with the accessors
+;; and small helpers that more than one of them needs. Cartridges import (ashmoor game).
+(define-library (ashmoor game_state)
+  (export projectile-x projectile-y projectile-kind draft-name %draft-name-set!
+          draft-specialization %draft-specialization-set! draft-favored %draft-favored-set!
+          draft-majors %draft-majors-set! draft-minors %draft-minors-set! draft-section
+          %draft-section-set! draft-index %draft-index-set! game-state game-seed-input
+          %seed-input-set! game-class-index %class-index-set! game-race-index
+          %race-index-set! game-birthsign-index %birthsign-index-set! game-chargen-column
+          %chargen-column-set! game-seed %seed-set! %rng %rng-set! game-character
+          %character-set! game-town %town-set! game-dungeon %dungeon-set! game-world
+          %town-items-set! %dungeon-items-set! %creatures-set! game-projectiles
+          %projectiles-set! game-px %px-set! game-py %py-set! game-angle %angle-set!
+          game-quest-stage %stage-set! game-journal %journal-set! game-messages
+          %messages-set! game-hours %hours-set! game-potions %potions-set!
+          game-has-reliquary? %reliquary-set! game-kills %kills-set! game-swing-time
+          %swing-set! %cooldown %cooldown-set! game-hurt-time %hurt-set! game-shake-time
+          %shake-set! %bile-ticks %bile-ticks-set! %bile-timer %bile-timer-set! %walked
+          %walked-set! game-show-map? %show-map-set! game-dialogue-npc %dialogue-npc-set!
+          game-dialogue-index %dialogue-index-set! game-dialogue-text %dialogue-text-set!
+          game-site-quest %site-quest-set! game-site-index %site-index-set!
+          game-levelup-index %levelup-index-set! game-levelup-chosen %levelup-chosen-set!
+          game-charging? %charging-set! game-charge %charge-set! game-blocking?
+          %blocking-set! game-block-time %block-time-set! game-strike-kind %strike-kind-set!
+          game-vault-z %vault-z-set! %vault-vz %vault-vz-set! game-vault-time
+          %vault-time-set! game-detect-time %detect-time-set! game-veil-time %veil-time-set!
+          game-murmur-time %murmur-time-set! game-spell-index %spell-index-set! game-mark
+          %mark-set! game-inventory %inventory-set! game-factions %factions-set! game-weapon
+          %weapon-set! game-weapons %weapons-set! %dots %dots-set! %last-forward
+          %last-forward-set! %last-strafe %last-strafe-set! game-graft-tab %graft-tab-set!
+          game-graft-row %graft-row-set! game-graft-base-index %graft-base-index-set!
+          game-graft-hilt-index %graft-hilt-index-set! game-graft-edge-index
+          %graft-edge-index-set! game-graft-catalyst-index %graft-catalyst-index-set!
+          game-shop-index %shop-index-set! game-armor-shop-index %armor-shop-index-set!
+          game-sell-index %sell-index-set! game-inv-tab %inv-tab-set! game-inv-index
+          %inv-index-set! game-alchemy-row %alchemy-row-set! %alchemy-idx-1
+          %alchemy-idx-1-set! %alchemy-idx-2 %alchemy-idx-2-set! game-shield-time
+          %shield-time-set! game-shield-bonus %shield-bonus-set! game-fortify-time
+          %fortify-time-set! game-fortify-bonus %fortify-bonus-set! game-side-effect-time
+          %side-effect-time-set! game-active-side-effect %active-side-effect-set! %regen-acc
+          %regen-acc-set! game-crypt-depth %crypt-depth-set! %crypt-levels
+          %crypt-levels-set! game-beckon-time %beckon-time-set! game-feather-time
+          %feather-time-set! game-trap-status %trap-status-set! game-trap-status-time
+          %trap-status-time-set! %trap-scan-cd %trap-scan-cd-set! %step-acc %step-acc-set!
+          %audio-cues %audio-cues-set! %custom-spells %custom-spells-set! game-swift-time
+          %swift-time-set! %buff-mags %buff-mags-set! game-spellmake-name
+          %spellmake-name-set! game-spellmake-effects %spellmake-effects-set!
+          game-spellmake-row %spellmake-row-set! game-spellmake-field %spellmake-field-set!
+          game-spellmake-note %spellmake-note-set! %class-draft make-starter-inventory
+          make-game emit-cue! game-drain-audio-cues! game-organs game-brewed-potions
+          game-spells game-active-spell game-select-spell! in-dungeon? current-crypt-level
+          game-crypt-tier game-crypt-tier-name game-tier-hp-scale
+          game-creature-effective-max-hp game-creatures game-items set-items! game-locks
+          game-traps game-secrets game-quest-sites set-state! say! clamp hours->clock
+          npc-item? item->npc-id enter-world! add-journal! set-stage! cycle step-in
+          type-name title-words remove-eq exercise-and-tell! spend-fatigue! buff-mag)
+  (import (scheme base) (scheme char) (ashmoor world) (ashmoor character) (ashmoor creature)
+          (ashmoor dialogue) (ashmoor weapons) (ashmoor magic) (ashmoor alchemy)
+          (ashmoor factions) (ashmoor dungeon_interact) (ashmoor game_crypt))
+  (begin
+    (define (projectile-x p) (vector-ref p 0))
+    (define (projectile-y p) (vector-ref p 1))
+    (define (projectile-kind p) (vector-ref p 4))
+
+    ;; The custom class being built; section is one of custom-sections.
+    (define-record-type <class-draft>
+      (make-class-draft name specialization favored majors minors section index)
+      class-draft?
+      (name draft-name %draft-name-set!)
+      (specialization draft-specialization %draft-specialization-set!)
+      (favored draft-favored %draft-favored-set!)
+      (majors draft-majors %draft-majors-set!)
+      (minors draft-minors %draft-minors-set!)
+      (section draft-section %draft-section-set!)
+      (index draft-index %draft-index-set!))
+
+    ;; A DoT entry is a vector: #(creature ticks interval timer damage label).
+    ;; With the label 'mend it heals instead, and may hold the player's character.
+    (define-record-type <game>
+      (%make-game state seed-input class-index race-index birthsign-index chargen-column
+                  dialogue-npc charging? charge blocking? block-time strike-kind
+                  vault-z vault-vz vault-time detect-time veil-time murmur-time
+                  spell-index mark inventory factions weapon weapons dots
+                  last-forward last-strafe
+                  graft-tab graft-row graft-base-index graft-hilt-index
+                  graft-edge-index graft-catalyst-index shop-index
+                  armor-shop-index sell-index
+                  inv-tab inv-index alchemy-row alchemy-idx-1 alchemy-idx-2
+                  shield-time shield-bonus fortify-time fortify-bonus
+                  side-effect-time active-side-effect
+                  regen-acc
+                  crypt-depth crypt-levels
+                  beckon-time feather-time
+                  trap-status trap-status-time trap-scan-cd
+                  step-acc audio-cues
+                  custom-spells swift-time buff-mags class-draft)
+      game?
+      (state game-state %state-set!)
+      (seed-input game-seed-input %seed-input-set!)
+      (class-index game-class-index %class-index-set!)
+      (race-index game-race-index %race-index-set!)
+      (birthsign-index game-birthsign-index %birthsign-index-set!)
+      (chargen-column game-chargen-column %chargen-column-set!)
+      (seed game-seed %seed-set!)
+      (rng %rng %rng-set!)
+      (character game-character %character-set!)
+      (town game-town %town-set!)
+      (dungeon game-dungeon %dungeon-set!)
+      (world game-world %world-set!)
+      (town-items %town-items %town-items-set!)
+      (dungeon-items %dungeon-items %dungeon-items-set!)
+      (creatures %creatures %creatures-set!)
+      (projectiles game-projectiles %projectiles-set!)
+      (px game-px %px-set!)
+      (py game-py %py-set!)
+      (angle game-angle %angle-set!)
+      (stage game-quest-stage %stage-set!)
+      (journal game-journal %journal-set!) ; newest first: (hours . text)
+      (messages game-messages %messages-set!) ; (text . seconds-left)
+      (hours game-hours %hours-set!)
+      (potions game-potions %potions-set!)
+      (reliquary game-has-reliquary? %reliquary-set!)
+      (kills game-kills %kills-set!)
+      (swing game-swing-time %swing-set!)
+      (cooldown %cooldown %cooldown-set!)
+      (hurt game-hurt-time %hurt-set!)
+      (shake game-shake-time %shake-set!) ; seconds left of a hymn rattling the view
+      (bile-ticks %bile-ticks %bile-ticks-set!) ; burns left from enemy bile
+      (bile-timer %bile-timer %bile-timer-set!)
+      (walked %walked %walked-set!)
+      (show-map game-show-map? %show-map-set!)
+      (dialogue-npc game-dialogue-npc %dialogue-npc-set!)
+      (dialogue-index game-dialogue-index %dialogue-index-set!)
+      (dialogue-text game-dialogue-text %dialogue-text-set!)
+      (site-quest game-site-quest %site-quest-set!)
+      (site-index game-site-index %site-index-set!)
+      (levelup-index game-levelup-index %levelup-index-set!)
+      (levelup-chosen game-levelup-chosen %levelup-chosen-set!)
+      (charging? game-charging? %charging-set!)
+      (charge game-charge %charge-set!)
+      (blocking? game-blocking? %blocking-set!)
+      (block-time game-block-time %block-time-set!)
+      (strike-kind game-strike-kind %strike-kind-set!)
+      (vault-z game-vault-z %vault-z-set!)
+      (vault-vz %vault-vz %vault-vz-set!)
+      (vault-time game-vault-time %vault-time-set!)
+      (detect-time game-detect-time %detect-time-set!)
+      (veil-time game-veil-time %veil-time-set!)
+      (murmur-time game-murmur-time %murmur-time-set!)
+      (spell-index game-spell-index %spell-index-set!)
+      (mark game-mark %mark-set!)
+      (inventory game-inventory %inventory-set!)
+      (factions game-factions %factions-set!)
+      (weapon game-weapon %weapon-set!)
+      (weapons game-weapons %weapons-set!)
+      (dots %dots %dots-set!)
+      (last-forward %last-forward %last-forward-set!)
+      (last-strafe %last-strafe %last-strafe-set!)
+      (graft-tab game-graft-tab %graft-tab-set!)
+      (graft-row game-graft-row %graft-row-set!)
+      (graft-base-index game-graft-base-index %graft-base-index-set!)
+      (graft-hilt-index game-graft-hilt-index %graft-hilt-index-set!)
+      (graft-edge-index game-graft-edge-index %graft-edge-index-set!)
+      (graft-catalyst-index game-graft-catalyst-index %graft-catalyst-index-set!)
+      (shop-index game-shop-index %shop-index-set!)
+      (armor-shop-index game-armor-shop-index %armor-shop-index-set!)
+      (sell-index game-sell-index %sell-index-set!)
+      (inv-tab game-inv-tab %inv-tab-set!)
+      (inv-index game-inv-index %inv-index-set!)
+      (alchemy-row game-alchemy-row %alchemy-row-set!)
+      (alchemy-idx-1 %alchemy-idx-1 %alchemy-idx-1-set!)
+      (alchemy-idx-2 %alchemy-idx-2 %alchemy-idx-2-set!)
+      (shield-time game-shield-time %shield-time-set!)
+      (shield-bonus game-shield-bonus %shield-bonus-set!)
+      (fortify-time game-fortify-time %fortify-time-set!)
+      (fortify-bonus game-fortify-bonus %fortify-bonus-set!)
+      (side-effect-time game-side-effect-time %side-effect-time-set!)
+      (active-side-effect game-active-side-effect %active-side-effect-set!)
+      (regen-acc %regen-acc %regen-acc-set!)
+      (crypt-depth game-crypt-depth %crypt-depth-set!)
+      (crypt-levels %crypt-levels %crypt-levels-set!)
+      (beckon-time game-beckon-time %beckon-time-set!)
+      (feather-time game-feather-time %feather-time-set!)
+      (trap-status game-trap-status %trap-status-set!)
+      (trap-status-time game-trap-status-time %trap-status-time-set!)
+      (trap-scan-cd %trap-scan-cd %trap-scan-cd-set!)
+      (step-acc %step-acc %step-acc-set!)
+      (audio-cues %audio-cues %audio-cues-set!)
+      (custom-spells %custom-spells %custom-spells-set!)
+      (swift-time game-swift-time %swift-time-set!) ; fortify-speed
+      (buff-mags %buff-mags %buff-mags-set!)
+      (spellmake-name game-spellmake-name %spellmake-name-set!)
+      (spellmake-effects game-spellmake-effects %spellmake-effects-set!)
+      (spellmake-row game-spellmake-row %spellmake-row-set!)
+      (spellmake-field game-spellmake-field %spellmake-field-set!) ; effect magnitude duration range
+      (spellmake-note game-spellmake-note %spellmake-note-set!)
+      (class-draft %class-draft))
+
+    (define (make-starter-inventory)
+      (let ((inv (make-inventory))
+            (cuirass (find-armor 'moor-hide-cuirass)))
+        (inv-add-weapon! inv starting-weapon)
+        (inv-equip! inv 'weapon starting-weapon)
+        (inv-add-item! inv cuirass)
+        (inv-equip! inv cuirass)
+        inv))
+
+    (define (make-game)
+      (%make-game 'title "" 0 0 0 0
+                  'ilsa #f 0.0 #f 0.0 'chop
+                  0.0 0.0 0.0 0.0 0.0 0.0
+                  0 #f (make-starter-inventory) (make-faction-state)
+                  starting-weapon (list starting-weapon) '()
+                  0 0
+                  'graft 0 0 0 0 0 0
+                  0 0
+                  'armor 0 0 0 0
+                  0.0 0 0.0 0
+                  0.0 #f
+                  0.0
+                  0 '()
+                  0.0 0.0
+                  #f 0.0 0.0
+                  0.0 '()
+                  '() 0.0 '()
+                  (make-class-draft "Oath-Stitcher" 'combat '() '() '() 'name 0)))
+
+    (define (emit-cue! g cue)
+      (%audio-cues-set! g (cons cue (%audio-cues g))))
+
+    (define (game-drain-audio-cues! g)
+      (let ((cues (reverse (%audio-cues g))))
+        (%audio-cues-set! g '())
+        cues))
+
+    (define (game-organs g) (inv-organs (game-inventory g)))
+    (define (game-brewed-potions g) (inv-potions (game-inventory g)))
+
+    (define (game-spells g) (append magic-spells (%custom-spells g)))
+    (define (game-active-spell g) (list-ref (game-spells g) (game-spell-index g)))
+
+    (define (game-select-spell! g idx)
+      (let ((n (length (game-spells g))))
+        (when (and (>= idx 0) (< idx n))
+          (%spell-index-set! g idx))))
+
+    (define (in-dungeon? g) (> (game-crypt-depth g) 0))
+
+    (define (current-crypt-level g)
+      (let ((entry (assv (game-crypt-depth g) (%crypt-levels g))))
+        (and entry (cdr entry))))
+
+    (define (game-crypt-tier g)
+      (and (> (game-crypt-depth g) 0)
+           (tier-for-depth (game-crypt-depth g))))
+
+    (define (game-crypt-tier-name g)
+      (let ((t (game-crypt-tier g)))
+        (and t (tier-name t))))
+
+    (define (game-tier-hp-scale g)
+      (let ((t (game-crypt-tier g)))
+        (if t (tier-hp-scale t) 1.0)))
+
+    (define (game-creature-effective-max-hp g cr)
+      (exact (round (* (creature-max-hp cr) (game-tier-hp-scale g)))))
+
+    (define (game-creatures g)
+      (let ((lvl (current-crypt-level g)))
+        (if lvl (level-creatures lvl) '())))
+
+    (define (game-items g)
+      (let ((lvl (current-crypt-level g)))
+        (if lvl (level-items lvl) (%town-items g))))
+
+    (define (set-items! g items)
+      (let ((lvl (current-crypt-level g)))
+        (if lvl
+            (begin
+              (%level-items-set! lvl items)
+              (when (= (game-crypt-depth g) 1)
+                (%dungeon-items-set! g items)))
+            (%town-items-set! g items))))
+
+    (define (game-locks g)
+      (let ((lvl (current-crypt-level g)))
+        (if lvl (level-locks lvl) '())))
+
+    (define (game-traps g)
+      (let ((lvl (current-crypt-level g)))
+        (if lvl (level-traps lvl) '())))
+
+    (define (game-secrets g)
+      (let ((lvl (current-crypt-level g)))
+        (if lvl (level-secrets lvl) '())))
+
+    ;; Sites on the current level whose quest is accepted but not yet decided.
+    (define (game-quest-sites g)
+      (let ((lvl (current-crypt-level g)) (fst (game-factions g)))
+        (if lvl
+            (filter (lambda (s)
+                      (let ((qid (quest-site-quest s)))
+                        (and (eq? (quest-state fst qid) 'active)
+                             (not (quest-choice fst qid)))))
+                    (level-sites lvl))
+            '())))
+
+    (define (clear-combat-holds! g)
+      (%charging-set! g #f)
+      (%charge-set! g 0.0)
+      (%blocking-set! g #f))
+
+    (define (set-state! g new-state)
+      (unless (eq? new-state 'explore)
+        (clear-combat-holds! g))
+      (%state-set! g new-state))
+
+    (define (say! g text)
+      (%messages-set! g (cons (cons text 6.0) (game-messages g))))
+
+    (define (clamp v lo hi) (max lo (min hi v)))
+
+    ;; "Day 2, 14:05"
+    (define (hours->clock hours)
+      (let* ((minutes (exact (floor (* 60 hours))))
+             (day (+ 1 (quotient minutes 1440)))
+             (hh (quotient (modulo minutes 1440) 60))
+             (mm (modulo minutes 60)))
+        (string-append "Day " (number->string day) ", "
+                       (if (< hh 10) "0" "") (number->string hh) ":"
+                       (if (< mm 10) "0" "") (number->string mm))))
+
+    ;; NPC mapping helpers
+
+    (define (npc-item? it)
+      (and (memq (item-kind it) '(npc npc-orlo npc-mirella npc-barnaby)) #t))
+
+    (define (item->npc-id it)
+      (case (item-kind it)
+        ((npc) 'ilsa)
+        ((npc-orlo) 'orlo)
+        ((npc-mirella) 'mirella)
+        ((npc-barnaby) 'barnaby)
+        (else 'ilsa)))
+
+    (define (enter-world! g w x y angle)
+      (%world-set! g w)
+      (%px-set! g x)
+      (%py-set! g y)
+      (%angle-set! g angle)
+      (%projectiles-set! g '())
+      (explore! w x y 3))
+
+    (define (add-journal! g text)
+      (%journal-set! g (cons (cons (game-hours g) text) (game-journal g)))
+      (say! g "Your journal has been updated."))
+
+    (define (set-stage! g stage)
+      (%stage-set! g stage)
+      (add-journal! g (journal-text stage)))
+
+    (define (cycle i delta n) (modulo (+ i delta) n))
+
+    (define (step-in xs x delta)
+      (let loop ((rest xs) (i 0))
+        (if (eq? (car rest) x)
+            (list-ref xs (cycle i delta (length xs)))
+            (loop (cdr rest) (+ i 1)))))
+
+    ;; The name with ch typed onto it, or unchanged if ch does not fit. Letters
+    ;; that begin a word are capitalized, so names need no Shift key.
+    (define (type-name name ch limit)
+      (let* ((n (string-length name))
+             (word-start? (or (= n 0) (memv (string-ref name (- n 1)) '(#\space #\-)))))
+        (if (and (< n limit)
+                 (or (char<=? #\a (char-downcase ch) #\z)
+                     (char<=? #\0 ch #\9)
+                     (memv ch '(#\- #\'))
+                     (and (char=? ch #\space) (> n 0))))
+            (string-append name (string (if word-start? (char-upcase ch) ch)))
+            name)))
+
+    (define (ascii-upcase ch)
+      (if (and (char>=? ch #\a) (char<=? ch #\z))
+          (integer->char (- (char->integer ch) 32))
+          ch))
+
+    (define (title-words sym)
+      (let ((s (symbol->string sym)))
+        (let loop ((i 0) (cap? #t) (acc '()))
+          (if (= i (string-length s))
+              (list->string (reverse acc))
+              (let ((ch (string-ref s i)))
+                (if (char=? ch #\-)
+                    (loop (+ i 1) #t (cons #\space acc))
+                    (loop (+ i 1) #f (cons (if cap? (ascii-upcase ch) ch) acc))))))))
+
+    (define (remove-eq x xs)
+      (cond ((null? xs) '())
+            ((eq? x (car xs)) (cdr xs))
+            (else (cons (car xs) (remove-eq x (cdr xs))))))
+
+    (define (exercise-and-tell! g skill amount)
+      (let ((c (game-character g)))
+        (when (exercise! c skill amount)
+          (say! g (string-append "Your " (skill-title skill) " skill increased to "
+                                 (number->string (character-skill c skill)) "."))
+          (when (= (character-level-progress c) 10)
+            (say! g "You should rest and reflect on what you have learned.")))))
+
+    (define (skill-title skill)
+      (case skill
+        ((blade) "Blade")
+        ((armor) "Armor")
+        ((athletics) "Athletics")
+        ((destruction) "Destruction")
+        ((restoration) "Restoration")
+        ((short-blade) "Short Blade")
+        ((blunt) "Blunt")
+        ((spear) "Spear")
+        ((marksman) "Marksman")
+        ((block) "Block")
+        ((acrobatics) "Acrobatics")
+        ((alteration) "Alteration")
+        ((illusion) "Illusion")
+        ((mysticism) "Mysticism")
+        ((alchemy) "Alchemy")
+        ((mercantile) "Mercantile")
+        ((grafting) "Grafting")
+        (else "Skill")))
+
+    (define (spend-fatigue! c amount)
+      (character-fatigue-set! c (max 0 (- (character-fatigue c) amount))))
+
+    ;; Buffs from spells. A buff is named by its timer getter; its magnitude lives
+    ;; in buff-mags while the timer runs. Defaults apply to potion-granted buffs.
+
+    (define buff-default-mags
+      (list (cons game-detect-time 20) (cons game-veil-time 35)
+            (cons game-beckon-time 12) (cons game-feather-time 30)
+            (cons game-swift-time 0)))
+
+    (define (buff-mag g timer)
+      (cdr (or (assq timer (%buff-mags g)) (assq timer buff-default-mags))))))
