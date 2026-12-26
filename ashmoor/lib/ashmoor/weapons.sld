@@ -14,7 +14,7 @@
           weapon-chop-range weapon-slash-range weapon-thrust-range weapon-range
           weapon-reach weapon-speed weapon-weight weapon-value weapon-traits
           weapon-hilt-part weapon-edge-part weapon-catalyst-part
-          weapon-has-trait? find-weapon
+          weapon-has-trait? weapon-staff? find-weapon
           graft-weapon weapon-sprite-rows)
   (import (scheme base))
   (begin
@@ -196,6 +196,13 @@
     (define (weapon-has-trait? w trait)
       (and (memq trait (weapon-traits w)) #t))
 
+    ;; Staves share the blunt skill with maces, so the id tells them apart:
+    ;; "staff:..." when grafted, "...-staff" when bought.
+    (define (weapon-staff? w)
+      (let* ((id (symbol->string (weapon-id w))) (n (string-length id)))
+        (or (and (>= n 6) (string=? (substring id 0 6) "staff:"))
+            (and (>= n 6) (string=? (substring id (- n 6) n) "-staff")))))
+
     (define starting-weapon
       (make-weapon 'ash-iron-longsword "Ash-Iron Longsword" 'blade
                    '(4 . 11) '(3 . 9) '(2 . 7)
@@ -287,9 +294,9 @@
              (old-e (resolve-part (weapon-edge-part w) 'edge 'ash-iron))
              (old-c (resolve-part (weapon-catalyst-part w) 'catalyst 'none))
              (old-synergy (if (>= (count-eldritch old-h old-e old-c) 2) 25 0)))
-        (list (skill->base-key (weapon-skill w))
+        (list (if (weapon-staff? w) 'staff (skill->base-key (weapon-skill w)))
               (weapon-skill w)
-              (skill->noun (weapon-skill w))
+              (if (weapon-staff? w) "Staff" (skill->noun (weapon-skill w)))
               (sub-range (weapon-chop-range w)
                          (organ-part-chop-mod old-h)
                          (organ-part-chop-mod old-e)

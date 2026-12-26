@@ -1,7 +1,7 @@
 ;; Tests atomic save/load, build sharing codes, and cartridge integration.
 (import (scheme base) (scheme char) (scheme file) (scheme inexact) (scheme load)
         (scheme process-context) (scheme write) (check)
-        (kaiju sphere) (kaiju world) (kaiju build) (kaiju save)
+        (kaiju sphere) (kaiju world) (kaiju build) (kaiju campaign) (kaiju save)
         (kaiju progression) (kaiju map) (kaiju comfort))
 (load "kaiju/tests/driver.scm")
 
@@ -390,6 +390,15 @@
           (comfort-with 'reduced-motion '())
           (with-section full-sexp 'comfort '((shake 1.0))))))
 (for-each (lambda (bad) (check-false "v2 rejects bad extras" (sexp->save bad))) bad-v2)
+
+;; The campaign record is optional, so saves from before it still load.
+(let* ((camp (campaign-win (campaign-mark (campaign-add (new-campaign 1) 'rivals 3) 'visited 2)))
+       (sexp (save->sexp (make-save-data 5 2 2500.0 sample-build 100.0 '()
+                                         (make-progression) '() (make-comfort) camp))))
+  (check-equal "campaign round-trips" camp (save-data-campaign (sexp->save sexp)))
+  (check-equal "older save starts a fresh campaign" (new-campaign)
+               (save-data-campaign (sexp->save (sexp-without-field sexp 'campaign))))
+  (check-false "damaged campaign rejected" (sexp->save (sexp-with-field sexp 'campaign 'junk))))
 
 ;; -- File I/O in TEST_TMPDIR ---------------------------------------------------------------
 (define test-dir (or (get-environment-variable "TEST_TMPDIR") "/tmp"))

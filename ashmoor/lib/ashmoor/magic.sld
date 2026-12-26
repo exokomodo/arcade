@@ -278,14 +278,16 @@
               ((string=? (magic-spell-name (car ss)) name) (car ss))
               (else (loop (cdr ss))))))
 
-    ;; Same core odds formula as (ashmoor combat).
-    (define (magic-cast-chance c spell)
+    ;; Same core odds formula as (ashmoor combat). An optional cost overrides
+    ;; the spell's own, for casters who pay less than its base price.
+    (define (magic-cast-chance c spell . opt-cost)
       (when (not (spell-record? spell))
         (error "expected a spell record" spell))
       (let* ((skill (character-skill c (magic-spell-school spell)))
              (will (/ (character-attribute c 'willpower) 5))
              (luck (/ (character-attribute c 'luck) 10))
              (fatigue-term (+ 0.75 (* 0.5 (/ (character-fatigue c) (max 1 (max-fatigue c))))))
-             (raw (exact (round (* (- (+ (* 2 skill) will luck) (magic-spell-cost spell))
+             (cost (if (null? opt-cost) (magic-spell-cost spell) (car opt-cost)))
+             (raw (exact (round (* (- (+ (* 2 skill) will luck) cost)
                                    fatigue-term)))))
         (max 0 (min 100 raw))))))
