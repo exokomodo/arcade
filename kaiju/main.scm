@@ -1,6 +1,6 @@
 ;; Kaiju prototype: walk around a small round planet, seen from above, and grow.
 ;; Rules and numbers come from the design tickets (exokomodo/arcade#4). Lengths are in meters.
-(import (scheme base) (scheme inexact) (scheme sort) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju army) (kaiju rival)
+(import (scheme base) (scheme char) (scheme inexact) (scheme sort) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju army) (kaiju rival)
         (kaiju space) (kaiju build) (kaiju save)
         (rename (kaiju solar) (body-radius solar-body-radius))
         (kaiju encounter)
@@ -72,7 +72,9 @@
   (let ((p (vector-ref planets i)))
     (use-planet-radius! (vector-ref p 3))
     (unless (vector-ref p 4)
-      (let* ((w (make-world (+ world-seed-base (* 7919 i)) (vector-ref p 1))) (start (world-start w))
+      (let* ((w (make-world (+ world-seed-base (* 7919 i)) (vector-ref p 1)
+                            (body-theme (solar-body-ref (planet->solar-idx i)))))
+             (start (world-start w))
              ;; Everywhere but home, come down in the biggest town.
              (fr (if (= i 0) start (frame-walk start 0.0 1.0 (/ 400.0 (planet-radius))))))
         (vector-set! p 4 w) (vector-set! p 5 fr) (vector-set! p 6 (frame-up fr))))
@@ -194,6 +196,10 @@
 (define editor-hover-info "")
 (define editor-time 0.0)
 (define editor-next-fire 0.0)
+(define import-text "")        ; build code being typed in the PRESETS tab
+(define import-focus? #f)      ; while set, keys type into it instead of driving the editor
+(define preset-note "")        ; feedback on the last import or saved rival
+(define preset-note-ok? #t)
 
 (define (clamp x lo hi) (max lo (min hi x)))
 (define (ease from to rate dt) (+ from (* (- to from) (- 1.0 (exp (- (* rate dt)))))))
@@ -348,7 +354,7 @@
     (case (thing-kind t)
       ((tree) (* 2.5 w w h))
       ((cow) (* 20.0 w w h))
-      (else (* (if (eq? (thing-kind t) 'rock) 0.35 1.0) h (square (* w (cell-size (node-level node)))))))))
+      (else (* (if (memq (thing-kind t) '(building car)) 1.0 0.35) h (square (* w (cell-size (node-level node)))))))))
 
 (define (take-n xs n)
   (if (or (<= n 0) (null? xs)) '() (cons (car xs) (take-n (cdr xs) (- n 1)))))
@@ -396,7 +402,7 @@
     (when (>= now next-eat-sound)
       (set! next-eat-sound (+ now 0.11))
       (play! eat-sound (clamp (* 0.7 (/ (thing-full-height t) height)) 0.12 0.5)))
-    (when (memq (thing-kind t) '(building car)) (cause-trouble! 0.07))
+    (when (memq (thing-kind t) '(building car dome antenna)) (cause-trouble! 0.07))
     (feed! (* share (volume node)))))
 
 (define (feed! amount)
@@ -707,10 +713,17 @@
     (play-sfx! 'roar roar-sound 0.8 0.7 "[ROAR]")
     (say! "Your rival falls! Walk over it to devour it." 5.0)))
 
+;; A creature from the local rival pool, or the planet's own rival if the pool is empty.
+(define (pick-rival-build)
+  (let* ((pool (load-rival-pool)) (n (length pool)))
+    (if (= n 0)
+        (rival-build-for (modulo here 3))
+        (decode-build (list-ref pool (min (- n 1) (exact (floor (* n (km/rand))))))))))
+
 (define (update-rival! dt)
   (when (and (not rival) (>= height rival-stage) (> now next-rival))
     (let ((a (km/rand-range 0.0 (* 2.0 pi))))
-      (set! rival-build (rival-build-for (modulo here 3)))
+      (set! rival-build (pick-rival-build))
       (set! rival-slow-until -100.0)
       (set! rival (make-rival (frame-walk frame (sin a) (cos a) (min 2.2 (/ (+ 500.0 (* 14.0 height)) (planet-radius))))
                               (* height (km/rand-range 0.8 1.25))))
@@ -1395,12 +1408,16 @@
   (set! editor-preview-fire 0.0)
   (set! editor-flames '())
   (set! editor-hover-info "")
+  (set! import-text "")
+  (set! import-focus? #f)
+  (set! preset-note "")
   (set! charge 0.0)
   (set! move #f)
   (set! queued? #f))
 
 (define (close-editor!)
   (set! editor-open? #f)
+  (set! import-focus? #f)
   (set! editor-drag? #f)
   (set! editor-active-slider #f)
   (set! editor-preview-move #f)
@@ -1509,6 +1526,43 @@
            (apply-build! (build-fit-stage b (stage-of height)))
            #t))))
 
+(define (preset-note! ok? text)
+  (set! preset-note text)
+  (set! preset-note-ok? ok?))
+
+(define (import-build!)
+  (cond ((not (apply-build-code! import-text)) (preset-note! #f "Invalid build code"))
+        (else
+         (set! import-focus? #f)
+         (preset-note! #t (if (build-equal? player-build (decode-build import-text))
+                              "Imported!"
+                              (string-append "Imported! Trimmed to Stage "
+                                             (number->string (stage-of height)) " budget"))))))
+
+(define (save-as-rival!)
+  (let* ((pool (load-rival-pool)) (code (copy-build-code)))
+    (cond ((member code pool) (preset-note! #t "Already in your rival pool"))
+          ((save-rival-pool! (rival-pool-add pool code))
+           (preset-note! #t (string-append "Saved as rival ("
+                                           (number->string (min max-rivals (+ 1 (length pool)))) "/"
+                                           (number->string max-rivals) ")")))
+          (else (preset-note! #f "Could not save rival")))))
+
+(define import-keys "-0123456789abcdefghjkmnpqrstvwxyz") ; Crockford Base32 has no I, L, O, or U
+(define import-length (string-length "KJ1-XXXX-XXXX-XXXX"))
+
+(define (update-import-keys!)
+  (define (edit! text) (set! import-text text) (set! preset-note ""))
+  (string-for-each
+   (lambda (ch)
+     (when (and (km/key-pressed? (char->integer ch)) (< (string-length import-text) import-length))
+       (edit! (string-append import-text (string (char-upcase ch))))))
+   import-keys)
+  (when (and (km/key-pressed? 8) (> (string-length import-text) 0)) ; Backspace
+    (edit! (substring import-text 0 (- (string-length import-text) 1))))
+  (cond ((km/key-pressed? 13) (import-build!)) ; Enter
+        ((km/key-pressed? 27) (set! import-focus? #f)))) ; Esc
+
 (define (sync-state!)
   (km/set-state! "height" height)
   (km/set-state! "perched" perched?)
@@ -1520,11 +1574,11 @@
   (km/set-state! "moved" (< (dot egg (frame-up frame)) 0.99999999)))
 
 (define (km-update dt)
-  (when (km/key-pressed? 109) ; M
+  (when (and (not import-focus?) (km/key-pressed? 109)) ; M
     (toggle-mute!))
   (cond
     (editor-open?
-     (if (or (km/key-pressed? 99) (km/key-pressed? 9) (km/key-pressed? 27))
+     (if (and (not import-focus?) (or (km/key-pressed? 99) (km/key-pressed? 9) (km/key-pressed? 27)))
          (close-editor!)
          (update-editor! dt))
      (sync-state!))
@@ -1769,8 +1823,7 @@
     (case (thing-kind t)
       ((tree) (draw-tree! node t base alpha))
       ((cow) (draw-cow! node t base))
-      ((rock) (draw-box! node t base rock-taper alpha))
-      (else (draw-box! node t base 1.0 alpha)))))
+      (else (draw-box! node t base (thing-taper t) alpha)))))
 
 ;; -- Monuments at landmarks --------------------------------------------------------------------
 
@@ -2534,8 +2587,18 @@
 (define (ed-preset-rect lay i)
   (let* ((px (vector-ref lay 3)) (pad (vector-ref lay 5)) (iw (vector-ref lay 6))
          (by (vector-ref lay 9)) (bh (vector-ref lay 10))
-         (row-h (clamp (/ (- bh 12.0) 4.0) 68.0 96.0)))
+         (row-h (clamp (/ (- bh 80.0) 4.0) 68.0 96.0)))
     (vector (+ px pad) (+ by (* i row-h)) iw (- row-h 10.0))))
+
+;; Below the presets: the import box, a line of feedback, then the build code and SAVE AS RIVAL.
+(define (ed-import-rect lay)
+  (vector (+ (vector-ref lay 3) (vector-ref lay 5)) (+ (vector-ref lay 9) (vector-ref lay 10) -78.0)
+          (vector-ref lay 6) 26.0))
+
+(define (ed-save-rival-rect lay)
+  (let ((bw 110.0))
+    (vector (- (+ (vector-ref lay 3) (vector-ref lay 5) (vector-ref lay 6)) bw)
+            (+ (vector-ref lay 9) (vector-ref lay 10) -30.0) bw 26.0)))
 
 (define (ed-prop-get b prop)
   (case prop
@@ -2589,11 +2652,15 @@
   (define cur-stage (stage-of height))
   (set! editor-time (+ editor-time dt))
   (set! editor-hover-info "")
-  (when (km/key-pressed? 122) (undo-build!)) ; Z
-  (let ((rot (+ (key-axis 97 100) (key-axis 113 114))))
-    (when (not (= rot 0.0))
-      (set! editor-spin? #f)
-      (set! editor-yaw (+ editor-yaw (* 2.0 dt rot)))))
+  (cond
+    (import-focus? (update-import-keys!))
+    (else
+     (when (km/key-pressed? 122) (undo-build!)) ; Z
+     (let ((rot (+ (key-axis 97 100) (key-axis 113 114))))
+       (when (not (= rot 0.0))
+         (set! editor-spin? #f)
+         (set! editor-yaw (+ editor-yaw (* 2.0 dt rot)))))))
+  (when click? (set! import-focus? #f)) ; a click on the box itself sets it again below
   (when (and editor-spin? (not editor-drag?) (not editor-preview-move) (<= editor-preview-fire 0.0))
     (set! editor-yaw (+ editor-yaw (* 0.45 dt))))
   ;; Preview animations.
@@ -2716,7 +2783,13 @@
          (let ((rc (ed-preset-rect lay i)))
            (when (and click? (in-rect? mx my (vector-ref rc 0) (vector-ref rc 1) (vector-ref rc 2) (vector-ref rc 3)))
              (apply-build! (build-fit-stage (vector-ref (car ps) 2) cur-stage)))
-           (loop (cdr ps) (+ i 1))))))))
+           (loop (cdr ps) (+ i 1)))))
+     (let ((rc (ed-import-rect lay)))
+       (when (and click? (in-rect? mx my (vector-ref rc 0) (vector-ref rc 1) (vector-ref rc 2) (vector-ref rc 3)))
+         (set! import-focus? #t)))
+     (let ((rc (ed-save-rival-rect lay)))
+       (when (and click? (in-rect? mx my (vector-ref rc 0) (vector-ref rc 1) (vector-ref rc 2) (vector-ref rc 3)))
+         (save-as-rival!))))))
 
 (define (draw-editor-turntable! ecam)
   (let* ((segs 32)
@@ -2922,11 +2995,27 @@
                (km/circle (- (+ x bw) (+ 22.0 (* d 22.0))) (+ y 22.0) 8.0
                           (vector-ref rgb 0) (vector-ref rgb 1) (vector-ref rgb 2) 255)))
            (loop (cdr ps) (+ i 1))))
-     (let ((info-y (+ by bh -30.0))
-           (code (or (copy-build-code) "")))
-       (km/rect (+ px pad) info-y iw 26.0 12 16 26 255)
-       (km/rect-lines (+ px pad) info-y iw 26.0 1.0 58 76 108 255)
-       (km/text (string-append "BUILD CODE: " code) (+ px pad 8.0) (+ info-y 9.0) 1.0 212 222 236)))))
+     (let* ((rc (ed-import-rect lay))
+            (x (vector-ref rc 0)) (y (vector-ref rc 1)) (bw (vector-ref rc 2)) (bht (vector-ref rc 3))
+            (on? import-focus?)
+            (hint? (and (not on?) (string=? import-text "")))
+            (caret (if (and on? (< (- editor-time (floor editor-time)) 0.5)) "_" "")))
+       (km/rect x y bw bht (if on? 24 12) (if on? 32 16) (if on? 48 26) 255)
+       (km/rect-lines x y bw bht (if on? 2.0 1.0) (if on? 240 58) (if on? 182 76) (if on? 76 108) 255)
+       (km/text (string-append "IMPORT CODE: " (if hint? "click to type a KJ1-... code" (string-append import-text caret)))
+                (+ x 8.0) (+ y 9.0) 1.0 (if hint? 130 236) (if hint? 146 240) (if hint? 170 246))
+       (km/text (if (and on? (string=? preset-note "")) "ENTER imports, ESC cancels" preset-note)
+                (+ x 8.0) (+ y bht 7.0) 1.0
+                (if preset-note-ok? 128 244) (if preset-note-ok? 220 112) (if preset-note-ok? 140 108)))
+     (let* ((rc (ed-save-rival-rect lay))
+            (x (vector-ref rc 0)) (y (vector-ref rc 1)) (bw (vector-ref rc 2)) (bht (vector-ref rc 3))
+            (code (or (copy-build-code) "")))
+       (km/rect (+ px pad) y (- iw bw 6.0) bht 12 16 26 255)
+       (km/rect-lines (+ px pad) y (- iw bw 6.0) bht 1.0 58 76 108 255)
+       (km/text (string-append "BUILD CODE: " code) (+ px pad 8.0) (+ y 9.0) 1.0 212 222 236)
+       (km/rect x y bw bht 36 44 62 255)
+       (km/rect-lines x y bw bht 1.2 90 112 146 255)
+       (ed-text-cx "SAVE AS RIVAL" (+ x (* 0.5 bw)) (+ y (* 0.5 bht)) 1.0 220 228 242)))))
   ;; Utility bar: UNDO, RANDOM, RESET, DONE.
   (let ((labels '#("UNDO (Z)" "RANDOM" "RESET" "DONE (C)"))
         (undo? (pair? editor-undo)))
@@ -3326,6 +3415,7 @@
     ((peak) "PEAK")
     ((ashfield) "ASHFIELD")
     ((glacier) "GLACIER")
+    ((crater) "CRATER")
     (else "TERRAIN")))
 
 (define (refresh-minimap-cache!)

@@ -90,7 +90,7 @@
         ((overlook) overlook)
         ((volcano) volcano)
         ((basin trench) basin)
-        ((beacon vault) beacon)
+        ((beacon vault array) beacon)
         ((nest) nest)
         ((town) town)
         ((ridge) ridge)
@@ -102,7 +102,7 @@
           (case kind
             ((volcano) #(255 128 48))
             ((basin trench) #(72 220 214))
-            ((beacon vault) #(255 240 150))
+            ((beacon vault array) #(255 240 150))
             ((nest ridge) #(150 240 120))
             ((town) #(236 84 72))
             (else #(120 210 255)))

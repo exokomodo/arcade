@@ -106,7 +106,7 @@ Orientation is never stored as latitude/longitude. Instead, a **frame** is an or
 - **Topology:** Six equal-angle cube faces projected onto the unit sphere eliminate polar pinching.
 - **Streaming:** Lazy quadtree nodes are created on first visit and cached in memory. Per-frame creation is capped at `split-budget = 12` (unlimited only on frame 0) so new ground refines over a few frames with zero stutter.
 - **Cell resolution:** Finest level is `max-level = 9 + ceiling(log2(pull))`, keeping finest ground cells roughly ~6 m across on every planet regardless of radius.
-- **Terrain & climate:** Deterministic integer `hash` feeds sums of sine waves for hills, continents (added for planets larger than Home so orbital views read as landmasses rather than noise), and climate zones (water `sea = -20 m`, shore, temperate, forest, desert, polar ice above `|y| > 0.9`, mountains above `42 m`).
+- **Terrain & climate:** Deterministic integer `hash` feeds sums of sine waves for hills, continents (added for planets larger than Home so orbital views read as landmasses rather than noise), and climate zones (water `sea = -20 m`, shore, temperate, forest, desert, polar ice above `|y| > 0.9`, mountains above `42 m`). `make-world` takes an optional theme (`moon`, `temperate`, `ocean`, `volcanic`, `glacial`) that reshapes those hills and picks the props: craters, domes, and antennas; ocean and islands; calderas and spires; snow ridges and crystals.
 - **Real-size props:** Buildings, cars, trees, cows, and rocks keep their real-world heights on every planet. Bigger worlds hold *more* towns and terrain (`round(12 × pull²)` dry-land towns), never oversized houses.
 
 ### Cities & Destruction (`#14`)
@@ -335,7 +335,7 @@ Each system owns exactly one job so progression never collapses into redundant n
 
 - Compact encoded text strings (recipe only, never meshes) storing format version, 4 body proportions, 6 part slots, and 3 paint colors.
 - **Untrusted input rule:** Import parses strictly as data (never evaluated code) and clamps/validates every version tag, part ID, and slider bound against the active catalog.
-- Shared files dropped locally can optionally seed roaming rival builds.
+- `$HOME/.kaiju-rivals.scm` holds up to 32 codes, one per line, that seed roaming planet rivals. The editor's `SAVE AS RIVAL` adds to it; invalid lines are ignored.
 
 ---
 

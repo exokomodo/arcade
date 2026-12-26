@@ -7,7 +7,11 @@
         (kaiju encounter) (kaiju progression) (kaiju map) (kaiju comfort) (kaiju monument))
 (load "kaiju/tests/driver.scm")
 
-(define kinds '(monolith gate arch spire citadel overlook volcano basin trench beacon vault nest town ridge))
+(define kinds '(monolith gate arch spire citadel overlook volcano basin trench beacon vault array nest town ridge))
+
+(do ((p 0 (+ p 1))) ((= p 5))
+  (for-each (lambda (lm) (check-true "every landmark's kind is covered here" (memq (landmark-kind lm) kinds)))
+            (planet-landmarks 1 p 2000.0)))
 
 ;; -- Shapes and culling --------------------------------------------------------------------
 (for-each

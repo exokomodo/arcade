@@ -37,6 +37,8 @@ Jump on top of a building or rock to stand on it; walk off the edge to drop. Eat
 
 Press `C` or `Tab` on the ground to open the turntable editor (`Esc`, `C`, or `Tab` closes it, `Z` undoes). Shape your body proportions (`Bulk`, `Legs`, `Tail`, `Jaw`), equip stage-gated parts across six slots (`Head`, `Arms`, `Back`, `Tail`, `Breath`, `Legs`) within a complexity budget (6 at Stage 1, 9 at Stage 2, 12 at Stage 3, 15 at Stage 4+), paint hide/belly/plates, pick presets, randomize, and preview attacks live. Parts change how the kaiju plays, including `Glide Wings`, `Scythes`, `Carapace` / `Armor Crest`, and alternate breath elements (`Frost`, `Plasma`, `Acid`). The Presets tab shows your shareable `KJ1-...` build code.
 
+To use someone else's code, click `IMPORT CODE` in the Presets tab, type it, and press `Enter` (`Esc` leaves the box). Parts your stage can't carry yet are trimmed. `SAVE AS RIVAL` adds your current build to `~/.kaiju-rivals.scm`, which holds up to 32 codes, one per line, and drops the oldest when full. While it holds any valid codes, planet rivals are picked from it.
+
 ## Progression & Molt Perks (`P`)
 
 - **Skill Mastery**: Using `Claws`, `Tail`, `Breath` (throttled to 1 use per 0.8s of active breathing), `Leap`, and `Feast` levels each skill up to Lv 8 (up to +50% bonus with diminishing returns).
@@ -45,13 +47,13 @@ Press `C` or `Tab` on the ground to open the turntable editor (`Esc`, `C`, or `T
 
 ## Globe Minimap, Biomes & Landmarks (`G`)
 
-A lightweight orthographic globe minimap sits in the top-right corner during ground play (toggle with `G`). It caches sparse biome samples (`ocean`, `coast`, `plains`, `forest`, `highland`, `peak`, `ashfield`, `glacier`), plots units, your rival, and 6 seeded landmarks per planet (clamping back-hemisphere landmarks and rivals to the rim), and displays your current biome and nearest landmark. It points the way to monuments.
+A lightweight orthographic globe minimap sits in the top-right corner during ground play (toggle with `G`). It caches sparse biome samples (`ocean`, `coast`, `plains`, `forest`, `highland`, `peak`, `ashfield`, `glacier`, and `crater` on the Moon), plots units, your rival, and 6 seeded landmarks from each planet's own catalog (clamping back-hemisphere landmarks and rivals to the rim), and displays your current biome and nearest landmark. It points the way to monuments.
 
 A monument stands at each landmark: rune-carved monoliths and gates, towers and citadels, glowing craters and sunken basins, beacons, a cracked nest, town banners, and jagged crests. They are dull and dark until you walk up to one, or attack or breathe (`E`) from a little further off. Then it lights up for good with a chime and a spreading ring, and matching world quests advance. They never block your way.
 
 ## Solar System & Space Encounters (`N`)
 
-A full jump beats escape velocity once you're tall enough, carrying you to the destination selected on the Star Map (`N`, click a body or press `1`–`5`, `Tab` to cycle). Each planet keeps its own terrain and size-scaled growth pacing (`planet-nutrition-scale`):
+A full jump beats escape velocity once you're tall enough, carrying you to the destination selected on the Star Map (`N`, click a body or press `1`–`5`, `Tab` to cycle). Each planet keeps its own terrain (dry cratered plains and research domes on the Moon, island archipelagos on Pelagia, calderas and basalt spires on Ember, snow ridges and crystals on Frost) and size-scaled growth pacing (`planet-nutrition-scale`):
 
 | Body | Radius | Height needed to leave | Nutrition scale |
 | --- | --- | --- | --- |
@@ -88,7 +90,7 @@ Press `O` to save and `L` to load atomically from `~/.kaiju-save.scm` (with `.tm
 - [`lib/kaiju/rival.sld`](lib/kaiju/rival.sld): rival kaiju AI, telegraphed attacks, and damage.
 - [`lib/kaiju/space.sld`](lib/kaiju/space.sld): flight plane steering, dodging, and asteroid belt.
 - [`lib/kaiju/build.sld`](lib/kaiju/build.sld): body proportions, stage-gated parts, budgets, palettes, presets, and stats.
-- [`lib/kaiju/save.sld`](lib/kaiju/save.sld): atomic save/load serialization and `KJ1-...` build sharing codes.
+- [`lib/kaiju/save.sld`](lib/kaiju/save.sld): atomic save/load serialization, `KJ1-...` build sharing codes, and the local rival pool.
 - [`lib/kaiju/solar.sld`](lib/kaiju/solar.sld): 5-body solar system catalog, orbital positions, and route helpers.
 - [`lib/kaiju/encounter.sld`](lib/kaiju/encounter.sld): cosmic space kaiju encounters (`Void Stalker`, `Nebula Leviathan`, `Moon Wurm`).
 - [`lib/kaiju/progression.sld`](lib/kaiju/progression.sld): skill mastery, Stage 2–6 Molt Perks, world quests, and planet affinity.
