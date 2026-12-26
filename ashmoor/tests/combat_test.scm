@@ -1,4 +1,4 @@
-(import (scheme base) (check) (ashmoor rng) (ashmoor character)
+(import (scheme base) (scheme inexact) (check) (ashmoor rng) (ashmoor character)
         (ashmoor weapons) (ashmoor combat) (ashmoor world) (ashmoor creature))
 
 (define ashguard (make-character (car classes)))
@@ -224,5 +224,105 @@
   (check-false "death ends frenzy" (creature-frenzied? cr))
   (creature-frenzy! cr 5.0)
   (check-false "corpses cannot be frenzied" (creature-frenzied? cr)))
+
+;; Special attacks: each horror telegraphs its own, then reports it via creature-event.
+(define (dist-to cr x y)
+  (sqrt (+ (square (- (creature-x cr) x)) (square (- (creature-y cr) y)))))
+
+;; Steps until pred holds; #f if it never does within n frames.
+(define (step-until! cr px py n pred)
+  (let loop ((i 0))
+    (cond ((pred cr) #t)
+          ((= i n) #f)
+          (else (creature-update! cr 1/60 open-arena px py) (loop (+ i 1))))))
+
+(define (winds-up? kind x px)
+  (let ((cr (make-creature kind x 4.5)))
+    (and (step-until! cr px 4.5 240 creature-special) (creature-special cr))))
+
+(check-equal "legacy foes have no special" #f (winds-up? 'skeleton 1.5 6.5))
+(check-equal "hound crouches" 'pounce (winds-up? 'gulp-hound 1.5 7.0))
+(check-equal "maw gathers bile" 'enemy-bile (winds-up? 'lantern-maw 1.5 6.5))
+(check-equal "shoggoth gathers bile" 'enemy-bile (winds-up? 'mire-shoggoth 1.5 6.5))
+(check-equal "sentinel focuses" 'gaze-orb (winds-up? 'ocular-sentinel 1.5 6.5))
+(check-equal "choirist inhales" 'hymn (winds-up? 'pale-choirist 2.5 4.5))
+(check-equal "hollow choir inhales" 'hymn (winds-up? 'hollow-choir 2.5 4.5))
+
+;; Pounce: rooted crouch, then a dash far beyond walking pace.
+(let ((cr (make-creature 'gulp-hound 1.5 4.5)))
+  (check-true "hound crouches in range"
+              (step-until! cr 7.0 4.5 240 (lambda (c) (eq? (creature-special c) 'pounce))))
+  (let ((x0 (creature-x cr)))
+    (check-true "pounces at mid range" (<= 2.0 (dist-to cr 7.0 4.5) 4.0))
+    (creature-update! cr 0.1 open-arena 7.0 4.5)
+    (check-equal "crouch holds still" x0 (creature-x cr))
+    (let loop ((i 0) (hit? #f))
+      (if (or hit? (= i 60))
+          (begin
+            (check-true "pounce lands as a strike" hit?)
+            (check-true "pounce closes distance" (> (- (creature-x cr) x0) 1.5)))
+          (loop (+ i 1) (creature-update! cr 1/60 open-arena 7.0 4.5))))))
+
+;; The leap is aimed at takeoff, so a sidestep makes it miss.
+(let ((cr (make-creature 'gulp-hound 1.5 4.5)))
+  (step-until! cr 7.0 4.5 240 creature-special)
+  (step-until! cr 7.0 4.5 60 (lambda (c) (not (creature-special c))))
+  (let loop ((i 0) (hit? #f))
+    (if (= i 18)
+        (check-false "sidestepped pounce misses" hit?)
+        (loop (+ i 1) (or (creature-update! cr 1/60 open-arena 7.0 7.4) hit?)))))
+
+;; Walls stop a pounce even on a slow frame.
+(let ((cr (make-creature 'gulp-hound 4.5 4.5)))
+  (step-until! cr 7.4 4.5 240 creature-special)
+  (creature-update! cr 1.0 open-arena 7.4 4.5)
+  (creature-update! cr 1.0 open-arena 7.4 7.4)
+  (check-false "pounce stays out of walls" (solid? open-arena (creature-x cr) (creature-y cr))))
+
+;; Ranged specials are released once, and never count as a melee strike.
+(for-each
+  (lambda (kind)
+    (let ((cr (make-creature kind 1.5 4.5)))
+      (step-until! cr 6.5 4.5 240 creature-special)
+      (let ((special (creature-special cr)))
+        (check-false "release is not a melee hit" (creature-update! cr 1.0 open-arena 6.5 4.5))
+        (check-equal "release reports the special" special (creature-event cr))
+        (creature-update! cr 1/60 open-arena 6.5 4.5)
+        (check-false "event lasts one update" (creature-event cr))
+        (check-false "special goes on cooldown" (creature-special cr)))))
+  '(lantern-maw mire-shoggoth ocular-sentinel))
+
+(define split-arena
+  (parse-world 'dungeon "Split" '("#########" "#...#...#" "#########")))
+(let ((cr (make-creature 'lantern-maw 1.5 1.5)))
+  (creature-hurt! cr 1)
+  (do ((i 0 (+ i 1))) ((= i 240)) (creature-update! cr 1/60 split-arena 7.0 1.5))
+  (check-false "no spitting through walls" (creature-special cr)))
+
+;; Stagger interrupts a hymn, and the choir must wait to try again.
+(for-each
+  (lambda (kind)
+    (let ((cr (make-creature kind 2.5 4.5)))
+      (check-true "hymn begins"
+                  (step-until! cr 4.5 4.5 240 (lambda (c) (eq? (creature-special c) 'hymn))))
+      (creature-stagger! cr 0.5)
+      (check-false "stagger ends the hymn" (creature-special cr))
+      (check-false "stagger ends the telegraph" (creature-winding? cr))
+      (let loop ((i 0) (sang? #f))
+        (if (= i 150)
+            (check-false "interrupted hymn never sounds" sang?)
+            (begin
+              (creature-update! cr 1/60 open-arena 4.5 4.5)
+              (loop (+ i 1) (or sang? (eq? (creature-event cr) 'hymn))))))))
+  '(pale-choirist hollow-choir))
+;; Frenzy leaves the pounce but silences attacks that could only strike the player.
+(for-each
+  (lambda (entry)
+    (let ((cr (make-creature (car entry) 1.5 4.5)))
+      (creature-frenzy! cr 60)
+      (check-equal "special while frenzied" (cdr entry)
+                   (and (step-until! cr 7.0 4.5 600 creature-special) (creature-special cr)))))
+  '((gulp-hound . pounce) (lantern-maw . #f) (ocular-sentinel . #f) (pale-choirist . #f)))
+
 
 (check-done)
