@@ -24,6 +24,18 @@
   (check-true "breath still on" (comfort-breath-toggle? t))
   (check-false "breath toggle off" (comfort-toggle-breath! t)))
 
+;; The toggles are saved. Older saves lack them and mean hold.
+(let ((t (make-comfort)))
+  (comfort-toggle-sprint! t)
+  (let* ((sexp (comfort->sexp t)) (back (sexp->comfort sexp)))
+    (check-true "sprint toggle survives a save" (comfort-sprint-toggle? back))
+    (check-false "breath toggle survives a save" (comfort-breath-toggle? back))
+    (let ((old (sexp->comfort (let loop ((es sexp)) (cond ((null? es) '()) ((memq (caar es) '(sprint-toggle? breath-toggle?)) (loop (cdr es)))
+                                                          (else (cons (car es) (loop (cdr es)))))))))
+      (check-true "an older save loads" (comfort? old))
+      (check-false "and holds to sprint" (comfort-sprint-toggle? old)))
+    (check-false "a bad toggle is rejected" (sexp->comfort (cons '(sprint-toggle? 3) sexp)))))
+
 ;; latch-step: only a fresh press flips it, and only in toggle mode.
 (check-true "press latches" (latch-step #f #t #t #f))
 (check-true "holding keeps it" (latch-step #t #t #t #t))

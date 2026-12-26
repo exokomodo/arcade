@@ -3,7 +3,7 @@
 (define-library (kaiju map)
   (export globe-project globe-unproject
           surface-angle surface-distance
-          planet-landmarks
+          planet-landmarks landmark-ids
           make-landmark landmark? landmark-id landmark-name landmark-kind landmark-up
           landmark-discovered? landmark-discovered-set!
           discover-nearby! discovered-landmarks nearest-landmark
@@ -113,6 +113,8 @@
            (ancient-monolith "Ancient Monolith" monolith)
            (harbor-town "Harbor Town" town)
            (sunken-trench "Sunken Trench" trench)))))
+
+    (define (landmark-ids planet-idx) (map car (landmark-catalog planet-idx)))
 
     ;; Produces 6 deterministic, well-spaced landmarks on a planet using a seeded rotated
     ;; octahedron with bounded tangent jitter (< 0.25 rad), guaranteeing > 1.07 rad separation.

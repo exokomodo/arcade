@@ -238,13 +238,33 @@ Wrecking buildings and cars raises `alert` (`0.0 → 5.0`, decaying after 6 s ca
 
 ### Ground Rivals (`(kaiju rival)`, `#26`)
 
-- Appear starting at `25 m` (`0.8–1.25×` player height), marked by a **purple edge arrow**.
+- Appear starting at `25 m` (strays at `0.8–1.25×` player height), marked by a **purple edge arrow**.
 - **Behavior:** Roam, slowly grow (`+0.1%/s`), and heal until approached (`< min(3.5 h, 1.75 R)`) or provoked by damage; walking far away breaks aggro.
 - **Telegraphed moves:** Ground highlights red before every strike:
   - `claw`: `0.65 s` wind-up, `1.0 s` total — cleared by hopping (`lift ≥ 0.15 h`) or sidestepping.
   - `tail`: `0.8 s` wind-up, `1.35 s` total — cleared by hopping (`lift ≥ 0.15 h`).
   - `fire`: `1.0 s` wind-up, `2.3 s` total, `7.0 s` cooldown — cleared by jumping high (`lift ≥ 0.6 h`) or stepping out of the cone.
-- **Defeat & devour:** Falling rival stays devourable for `90 s`. Walking over it restores `100` HP and multiplies height by `1.0 + 0.25 × clamp(h_r / h_p, 0.1, 1.5)` (next rival spawns `120 s` later). Planet-specific rulers crown each body in the solar system.
+- **Defeat & devour:** Falling rival stays devourable for `90 s`. Walking over it restores `100` HP and multiplies height by `1.0 + 0.25 × clamp(h_r / h_p, 0.1, 1.5)` (next rival spawns `120 s` later).
+
+### Planetary Rulers & the Prime Progenitor (`#104`)
+
+- **Rulers:** The first rival on each planet is its named ruler, and it returns until it has been beaten once. Then strays take over. Each has its own build, size relative to the player, and toughness (divides damage taken). A nameplate shows while it fights.
+
+| Planet | Ruler | Size | Toughness | Look |
+| --- | --- | --- | --- | --- |
+| Home | Gorrak, Tyrant of Home | `1.05×` | `1.2` | Horns, spines, bone club, fire |
+| Ember | Cindermaw, Ember Warlord | `1.15×` | `1.4` | Armored quadruped, crushers, plasma |
+| Frost | Hoarfang, Glacier Warden | `1.20×` | `1.4` | Carapace, scythes, twin fins, frost |
+| Moon | Selene, Ridge Stalker | `0.90×` | `1.1` | Gaunt long-legged hopper, whip tail, acid |
+| Pelagia | Thalassor, Tide Sovereign | `1.10×` | `1.3` | Frilled, finned, low-slung, acid |
+
+- **Prime Progenitor trigger:** On Frost at **Stage 6 (`≥ 2,500 m`)**, until it has been devoured. Stage 6 was chosen over the 2,250 m escape height because it is an announced milestone and the one that unlocks *World Eater*. It replaces a roaming rival at once, and lets a fight or a meal finish first. It appears within `30 s` even if a rival was just beaten.
+- **Phases** (`1.2×` size, toughness `2.0`), set by its health:
+  1. Claw, tail, and frost breath at normal speed.
+  2. **Enraged, below 50%:** moves play `1.35×` faster, rests drop from `0.7 s` to `0.4 s`, and it adds the `stomp`: a `1.0 s` wind-up at normal speed, then a shockwave `1.4 h` all around, cleared by hopping (`lift ≥ 0.15 h`).
+  3. **Desperate, below 25%:** `1.6×` faster, `0.1 s` rests, and a stomp half the time.
+- **Losing:** The player wakes still at Stage 6, and the Progenitor returns after `30 s` at full health. Its body never expires.
+- **Victory:** Devouring it saves the game and opens the summary, with *Keep Roaming* and *New Game+*. New Game+ hatches at 8 m under a new seed and keeps the whole build recipe, even beyond the Stage 1 budget. Perks, mastery, quests, and the campaign record start over.
 
 ---
 
@@ -254,14 +274,17 @@ Wrecking buildings and cars raises `alert` (`0.0 → 5.0`, decaying after 6 s ca
 
 Interplanetary trips remain playable from the tilted overhead camera on a flat 2D flight plane measured in **body heights at takeoff**:
 
-- **Corridor:** `x ∈ [-12.0, 12.0]` lateral lane, `y ∈ [0.0, 130.0]` trip length (`pull-in` draws the kaiju to center over the last `16` units).
-- **Pacing:** Steady forward drift `1.8 / s` (`W`/`S` throttle ±40%, `Shift` boost `2×`). Unboosted trip takes ~60–90 s; boosted ~25–50 s.
-- **Dodge:** `Space` dashes laterally (`9.0 / s` for `0.25 s`, `0.4 s` i-frames, `1.2 s` cooldown).
+- **Corridor:** `x ∈ [-12.0, 12.0]` lateral lane, `y ∈ [0.0, length]`, where `length` is `(route-trip-length from to)` in `(kaiju solar)`, from ~`101` (Home ↔ Moon) to ~`184` (Moon ↔ Frost); `130.0` is the default (`pull-in` draws the kaiju to center over the last `16` units).
+- **Pacing:** Steady forward drift `1.8 / s` (`W`/`S` throttle ±40%, `Shift` boost `2×`). Unboosted trip at the default length takes ~60–90 s; boosted ~25–50 s.
+- **Dodge:** `Space` dashes laterally (`9.0 / s` for `0.25 s`, `0.4 s` i-frames, `1.2 s` cooldown) and leaves fading afterimages.
+- **Slipstream rings:** Seeded from the route, about one every `26` units. Flying through one multiplies speed by `1.7` for `2.5 s`, resets the dodge cooldown, and restores `5` health.
+- **Speed lines:** Drawn while boosting or in a slipstream, except with reduced motion on.
+- **Planetary rings:** Tilted ice rings around Frost and ash rings around Ember, fading in with `spaciness`.
 - **Seeded asteroid belt:** Generated row by row (`row-gap = 2.5`), thickest at trip midpoint:
   - `pebble` (gold) — edible for growth (`0` damage).
   - `small` (brown) — breakable with claws, tail, or breath; `7` damage on collision.
   - `big` (gray) — indestructible hazard to dodge; `14` damage and `bump!` knockback.
-- **Seamless swap:** Destination planet replaces departure planet at `y > 0.5 × trip-length` while neither planet is visible.
+- **Seamless swap:** Destination planet replaces departure planet at `y > 0.5 × length` while neither planet is visible.
 
 ### Space Kaiju Encounters (`(kaiju encounter)`, `#29`, `#63`)
 
@@ -394,7 +417,8 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 | `(kaiju attack)` | Live | Breath gauge state machine, claw/tail/flame hit volumes, jump charge, ray aim |
 | `(kaiju army)` | Live | Stomach/digestion cap, alert scaling, tank/helicopter/jet/destroyer/mech AI, damage fade, defeat floor |
 | `(kaiju rival)` | Live | Surface rival AI, telegraphed moves, size-scaled combat, defeat & devour reward |
-| `(kaiju space)` | Live | Flight plane steering/boost/dodge, seeded asteroid belt, bumps, arrival |
+| `(kaiju campaign)` | Live | Run record for the victory summary, saves, and New Game+ |
+| `(kaiju space)` | Live | Flight plane steering/boost/dodge, seeded slipstream rings and asteroid belt, bumps, arrival |
 | `(kaiju encounter)` | Live | Space kaiju species, deterministic per-trip spawning, telegraphed attacks, recoil, escape, rewards |
 | `editor`, `map`, `progression`, `save` | Planned | Modular editor (`#55`), star-map & globe minimap (`#65`, `#71`), perks/quests (`#69`), atomic saves & share codes (`#67`) |
 
