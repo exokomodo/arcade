@@ -293,6 +293,11 @@
   '("............" "............" ".....yy....." "....yYyy...." "...yyyYyy..."
     "..yYyyyyYy.." ".yyyYyyyyYy." "YYYYYYYYYYYY"))
 
+(define art-key
+  '("...yyyyyy..." "..yyYYYYyy.." "..yY.OO.Yy.." "..yYOkkOYy.." "..yY.OO.Yy.."
+    "..yyYYYYyy.." "...yyyyyy..." ".....yY....." ".....yY....." ".....yY....."
+    ".....yYyyy.." ".....yYYYy.." ".....yY....." ".....yYyy..." ".....yYYy..." ".....YY....."))
+
 (define art-potion
   '("...hh..." "...CC..." "...CC..." "..CccC.." ".CccccC." "CccccccC"
     "CccccccC" "CccccccC" "CccccccC" ".CccccC." "..CCCC.." "........"))
@@ -492,6 +497,7 @@
           (cons 'hollow-choir (art->texture art-hollow-choir))
           (cons 'reliquary (art->texture art-reliquary))
           (cons 'gold (art->texture art-gold))
+          (cons 'crypt-key (art->texture art-key))
           (cons 'potion (art->texture art-potion))
           (cons 'dart (art->texture art-dart))
           (cons 'bile (art->texture art-bile))
@@ -729,7 +735,7 @@
                    (alive? (list-ref b 8))
                    (harvested? (list-ref b 9))
                    (creature? (not (or (npc-kind? (car b))
-                                       (memq (car b) '(reliquary gold potion dart bile quest-site
+                                       (memq (car b) '(reliquary gold crypt-key potion dart bile quest-site
                                                        chest-locked chest-open
                                                        trap-maw-snare trap-ichor-vent trap-whisper-eye)))))
                    (sense-glow? (and creature? alive?
@@ -1439,6 +1445,12 @@
                        (km/rect-lines bx (+ py (* 32 s)) (* 104 s) (* 24 s) 1 200 170 120 255)
                        (text label (+ bx (* 10 s)) (+ py (* 38 s)) (* 1.15 s) 245 225 180 255)))))
     (panel px py pw ph "Inventory & Organ Alchemy")
+    (let ((keys (game-crypt-keys game)) (art (cdr (assq 'crypt-key sprites))))
+      (when (pair? keys)
+        (km/sprite (vector-ref art 0) 0 0 (vector-ref art 1) (vector-ref art 2)
+                   (+ px (* 330 s)) (+ py (* 2 s)) (* 15 s) (* 20 s) 0 #f #f 255 255 255 255)
+        (text (string-append "Crypt Keys: " (join keys))
+              (+ px (* 352 s)) (+ py (* 8 s)) (* 1.15 s) 255 220 120 255)))
     (draw-tab 0 "Armor"   (eq? tab 'armor))
     (draw-tab 1 "Weapons" (eq? tab 'weapons))
     (draw-tab 2 "Potions" (eq? tab 'potions))

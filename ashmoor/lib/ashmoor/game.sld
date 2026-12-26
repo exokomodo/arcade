@@ -44,7 +44,7 @@
           game-mark game-vault-time game-vault-z game-detect-time game-veil-time game-murmur-time
           game-crypt-depth game-crypt-tier game-crypt-tier-name
           game-tier-hp-scale game-creature-effective-max-hp
-          game-locks game-traps game-secrets
+          game-locks game-traps game-secrets game-crypt-keys
           lock-entry? lock-entry-lock lock-entry-x lock-entry-y lock-entry-loot
           trap-entry? trap-entry-trap trap-entry-x trap-entry-y
           game-descend-crypt! game-ascend-crypt!
@@ -527,6 +527,22 @@
     (define (all? pred xs)
       (or (null? xs) (and (pred (car xs)) (all? pred (cdr xs)))))
 
+    ;; A Crypt Key on the floor is a 'crypt-key item whose amount is its tier's depth.
+    ;; In the pack it is an alist entry whose id matches the tier's locked door.
+    (define (crypt-key-id depth)
+      (string->symbol (string-append "crypt-key-d" (number->string depth))))
+
+    (define (crypt-key-name depth)
+      (string-append (tier-name (tier-for-depth depth)) " Crypt Key"))
+
+    (define (crypt-key-held? g depth)
+      (and (matching-key-in-inventory g (crypt-key-id depth)) #t))
+
+    ;; Tier names of the keys carried, shallowest first.
+    (define (game-crypt-keys g)
+      (map (lambda (depth) (tier-name (tier-for-depth depth)))
+           (filter (lambda (depth) (crypt-key-held? g depth)) '(1 2 3))))
+
     (define (tier-lock-loot depth rng)
       (let* ((scale (tier-loot-scale (tier-for-depth depth)))
              (gold (exact (round (* (rng-int! rng 20 45) scale))))
@@ -664,8 +680,7 @@
             (let* ((pick (rng-pick! rng door-cands))
                    (dx (list-ref pick 0))
                    (dy (list-ref pick 1))
-                   (key-sym (string->symbol (string-append "crypt-key-d" (number->string depth))))
-                   (lock (make-lock 'door (rng-int! rng lvl-lo lvl-hi) key-sym))
+                   (lock (make-lock 'door (rng-int! rng lvl-lo lvl-hi) (crypt-key-id depth)))
                    (loot (tier-lock-loot depth rng)))
               (tile-set! world dx dy tile:locked-door)
               (mark-used! dx dy)
@@ -700,31 +715,37 @@
                     (mark-used! tx ty)
                     (set! traps (cons (make-trap-entry tr (+ tx 0.5) (+ ty 0.5)) traps))
                     (loop (+ i 1))))))))
-        ;; 6. Place this tier's faction quest sites, preferring deep, open floor.
-        ;; Last, so that sites never disturb the rolls of older seeds and saves.
-        (let ((sites
-                (let loop ((qs (filter (lambda (q) (= (faction-quest-depth q) depth)) faction-quests))
-                           (sites '()))
-                  (if (null? qs)
-                      (reverse sites)
-                      (let* ((apart? (lambda (c)
-                                       (all? (lambda (s)
-                                               (>= (+ (abs (- (+ (car c) 0.5) (quest-site-x s)))
-                                                      (abs (- (+ (cdr c) 0.5) (quest-site-y s))))
-                                                   5))
-                                             sites)))
-                             (cands (let try ((min-dists '(6 3 1)))
-                                      (if (null? min-dists)
-                                          (any-floor-candidates)
-                                          (let ((cs (filter apart? (find-floor-candidates (car min-dists)))))
-                                            (if (pair? cs) cs (try (cdr min-dists)))))))
-                             (p (rng-pick! rng cands)))
-                        (mark-used! (car p) (cdr p))
-                        (loop (cdr qs)
-                              (cons (make-quest-site (faction-quest-id (car qs))
-                                                     (+ (car p) 0.5) (+ (cdr p) 0.5))
-                                    sites)))))))
-          (make-crypt-level depth world items creatures
+        ;; 6. Place this tier's faction quest sites, preferring deep, open floor, then
+        ;; its Crypt Key. New rolls go last, so they never disturb the ones above.
+        (let* ((pick-far-cell!
+                 (lambda (sites)
+                   (let* ((apart? (lambda (c)
+                                    (all? (lambda (s)
+                                            (>= (+ (abs (- (+ (car c) 0.5) (quest-site-x s)))
+                                                   (abs (- (+ (cdr c) 0.5) (quest-site-y s))))
+                                                5))
+                                          sites)))
+                          (cands (let try ((min-dists '(6 3 1)))
+                                   (if (null? min-dists)
+                                       (any-floor-candidates)
+                                       (let ((cs (filter apart? (find-floor-candidates (car min-dists)))))
+                                         (if (pair? cs) cs (try (cdr min-dists)))))))
+                          (p (rng-pick! rng cands)))
+                     (mark-used! (car p) (cdr p))
+                     p)))
+               (sites
+                 (let loop ((qs (filter (lambda (q) (= (faction-quest-depth q) depth)) faction-quests))
+                            (sites '()))
+                   (if (null? qs)
+                       (reverse sites)
+                       (let ((p (pick-far-cell! sites)))
+                         (loop (cdr qs)
+                               (cons (make-quest-site (faction-quest-id (car qs))
+                                                      (+ (car p) 0.5) (+ (cdr p) 0.5))
+                                     sites))))))
+               (key-cell (pick-far-cell! sites))
+               (key (make-item 'crypt-key (+ (car key-cell) 0.5) (+ (cdr key-cell) 0.5) depth)))
+          (make-crypt-level depth world (append items (list key)) creatures
                             (reverse locks) (reverse traps) (reverse secrets) down-spot sites))))
 
     (define (build-crypt-level seed depth)
@@ -762,7 +783,7 @@
         (%crypt-levels-set! g (list (cons 1 t1-level)))
         (%town-items-set! g (append (placements->items (world-placements town))
                                     (extra-town-npcs)))
-        (%dungeon-items-set! g t1-items)
+        (%dungeon-items-set! g (level-items t1-level))
         (%creatures-set! g t1-creatures)
         (%projectiles-set! g '())
         (%dots-set! g '())
@@ -870,13 +891,21 @@
              #t))
           (else #f))))
 
+    ;; Loading rebuilds crypts from the seed, which re-locks opened doors and re-spawns
+    ;; claimed keys. So a spot that is now wall falls back to the stairs, and a key
+    ;; already carried is cleared from the floor.
     (define (enter-world! g w x y angle)
-      (%world-set! g w)
-      (%px-set! g x)
-      (%py-set! g y)
-      (%angle-set! g angle)
-      (%projectiles-set! g '())
-      (explore! w x y 3))
+      (let ((stuck? (solid? w x y)))
+        (%world-set! g w)
+        (%px-set! g (if stuck? (world-spawn-x w) x))
+        (%py-set! g (if stuck? (world-spawn-y w) y))
+        (%angle-set! g (if stuck? (world-spawn-angle w) angle))
+        (%projectiles-set! g '())
+        (set-items! g (filter (lambda (it)
+                                (not (and (eq? (item-kind it) 'crypt-key)
+                                          (crypt-key-held? g (item-amount it)))))
+                              (game-items g)))
+        (explore! w (game-px g) (game-py g) 3)))
 
     (define (add-journal! g text)
       (%journal-set! g (cons (cons (game-hours g) text) (game-journal g)))
@@ -2687,7 +2716,7 @@
                ((harvest) (string-append "E: Harvest " (creature-name (cdr target))))
                ((lock)
                 (let ((l (lock-entry-lock (cdr target))))
-                  (string-append "E: Pick "
+                  (string-append (if (matching-key-in-inventory g (lock-key-id l)) "E: Unlock " "E: Pick ")
                                  (if (eq? (lock-kind l) 'door) "Locked Door" "Locked Chest")
                                  " (Lv " (number->string (lock-level l)) ")")))
                ((trap)
@@ -2707,6 +2736,7 @@
       (case (item-kind it)
         ((reliquary) "the Ember Reliquary")
         ((gold) (string-append (number->string (item-amount it)) " marks"))
+        ((crypt-key) (string-append "the " (crypt-key-name (item-amount it))))
         (else "a potion of mending")))
 
     (define (join-strings strs)
@@ -2790,6 +2820,12 @@
          (let ((c (game-character g)))
            (character-gold-set! c (+ (character-gold c) (item-amount it)))))
         ((potion) (%potions-set! g (+ (game-potions g) 1)))
+        ((crypt-key)
+         (inv-add-item! (game-inventory g)
+                        (list (cons 'id (crypt-key-id (item-amount it)))
+                              (cons 'name (crypt-key-name (item-amount it)))
+                              (cons 'kind 'key)
+                              (cons 'weight 0.1))))
         ((reliquary)
          (%reliquary-set! g #t)
          (when (< (game-quest-stage g) 20) (set-stage! g 20)))))
@@ -3498,16 +3534,14 @@
                      (town-its (append (placements->items (world-placements town))
                                        (extra-town-npcs)))
                      (t1-world (generate-dungeon rng))
-                     (t1-items-raw (placements->items (world-placements t1-world)))
-                     (t1-items (if (or reliquary? (>= qstage 20))
-                                   (filter (lambda (it) (not (eq? (item-kind it) 'reliquary)))
-                                           t1-items-raw)
-                                   t1-items-raw))
+                     (t1-items (placements->items (world-placements t1-world)))
                      (t1-creatures (placements->creatures rng (world-placements t1-world)))
                      (deco-rng (make-rng (+ (* seed 31) 1013)))
-                     (t1-level (decorate-crypt-level! 1 t1-world t1-items-raw t1-creatures deco-rng))
-                     (_ (when (not (equal? (length t1-items) (length t1-items-raw)))
-                          (%level-items-set! t1-level t1-items)))
+                     (t1-level (decorate-crypt-level! 1 t1-world t1-items t1-creatures deco-rng))
+                     (_ (when (or reliquary? (>= qstage 20))
+                          (%level-items-set! t1-level
+                                             (filter (lambda (it) (not (eq? (item-kind it) 'reliquary)))
+                                                     (level-items t1-level)))))
                      (levels (list (cons 1 t1-level)))
                      (get-lvl (lambda (d)
                                 (let ((hit (assv d levels)))
@@ -3539,7 +3573,7 @@
                 (%town-set! g town)
                 (%dungeon-set! g t1-world)
                 (%town-items-set! g town-its)
-                (%dungeon-items-set! g t1-items)
+                (%dungeon-items-set! g (level-items t1-level))
                 (%creatures-set! g t1-creatures)
                 (%crypt-levels-set! g levels)
                 (%crypt-depth-set! g target-depth)

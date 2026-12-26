@@ -443,7 +443,115 @@
         (check-equal "hotkey L loaded from title" 'explore (game-state g3))
         (check-equal "hotkey L restored Tier 2" 2 (game-crypt-depth g3))))))
 
-;; ---- 6. Audio cue queue, mixer mute, and drone scheduler ----
+;; ---- 6. Crypt Keys: spawn per tier, pickup, matching door, and save/load ----
+(define (enter-depth! g depth)
+  (game-teleport! g 11.5 14.5 south)
+  (press! g 'e)
+  (let down () (when (< (game-crypt-depth g) depth) (game-descend-crypt! g) (down))))
+
+(define (floor-keys g)
+  (let loop ((its (game-items g)) (acc '()))
+    (cond ((null? its) acc)
+          ((eq? (item-kind (car its)) 'crypt-key) (loop (cdr its) (cons (car its) acc)))
+          (else (loop (cdr its) acc)))))
+
+(define (key-id-for depth)
+  (string->symbol (string-append "crypt-key-d" (number->string depth))))
+
+(define (held-key-count g id)
+  (let loop ((its (inv-items (game-inventory g))) (n 0))
+    (cond ((null? its) n)
+          ((and (pair? (car its)) (equal? (assq 'id (car its)) (cons 'id id)))
+           (loop (cdr its) (+ n 1)))
+          (else (loop (cdr its) n)))))
+
+(define (take-key! g)
+  (let ((k (car (floor-keys g))))
+    (game-teleport! g (- (item-x k) 0.3) (item-y k) 0)
+    (check-true "key prompt" (contains-substr? (game-prompt g) "Crypt Key"))
+    (press! g 'e)))
+
+;; Faces the door from whichever side offers the wanted prompt.
+(define (face-door! g door prompt)
+  (let ((dx (lock-entry-x door)) (dy (lock-entry-y door)) (w (game-world g)))
+    (let loop ((dirs '((1 . 0) (-1 . 0) (0 . 1) (0 . -1))))
+      (and (pair? dirs)
+           (let ((x (+ dx (* 0.8 (caar dirs)))) (y (+ dy (* 0.8 (cdar dirs)))))
+             (or (and (not (solid? w x y))
+                      (begin
+                        (game-teleport! g x y (atan (- dy y) (- dx x)))
+                        (let ((p (game-prompt g))) (and p (contains-substr? p prompt)))))
+                 (loop (cdr dirs))))))))
+
+(for-each
+  (lambda (seed)
+    (for-each
+      (lambda (depth)
+        (let ((g (make-game)) (id (key-id-for depth)))
+          (start-run! g seed (find-class "Ashguard"))
+          (enter-depth! g depth)
+          (let* ((w (game-world g)) (keys (floor-keys g)) (door (find-lock-by-kind g 'door)))
+            (check-equal "one key per tier" 1 (length keys))
+            (check-equal "door wants this tier's key" id (lock-key-id (lock-entry-lock door)))
+            (check-true "key reachable"
+                        (reachable? w (exact (floor (world-spawn-x w))) (exact (floor (world-spawn-y w)))
+                                    (exact (floor (item-x (car keys)))) (exact (floor (item-y (car keys))))))
+            (check-equal "no key held yet" '() (game-crypt-keys g))
+            (take-key! g)
+            (check-equal "key left the floor" '() (floor-keys g))
+            (check-equal "key in inventory" 1 (held-key-count g id))
+            (check-equal "key listed for the inventory UI"
+                         (list (tier-name (tier-for-depth depth))) (game-crypt-keys g))
+            ;; The key never rolls: a single press opens the door.
+            (check-true "door offers to unlock" (face-door! g door "Unlock Locked Door"))
+            (press! g 'e)
+            (check-true "one press unlocks the door" (lock-opened? (lock-entry-lock door)))
+            (check-false "door is walkable" (solid? w (lock-entry-x door) (lock-entry-y door))))))
+      '(1 2 3)))
+  '(1 2 3 7 42))
+
+;; Another tier's key does not fit.
+(let ((g (make-game)))
+  (start-run! g 42 (find-class "Ashguard"))
+  (enter-depth! g 1)
+  (take-key! g)
+  (enter-depth! g 2)
+  (check-true "tier 1 key still leaves tier 2's door to be picked"
+              (face-door! g (find-lock-by-kind g 'door) "Pick Locked Door")))
+
+;; Loading rebuilds the crypt, so a held key must not lie on the floor again.
+(let ((g (make-game)) (g2 (make-game)) (path (string-append tmp-dir "/ashmoor-key-save.scm")))
+  (start-run! g 42 (find-class "Ashguard"))
+  (enter-depth! g 1)
+  (check-true "save without the key" (game-save! g path))
+  (check-true "load without the key" (game-load! g2 path))
+  (check-equal "unclaimed key still lies there" 1 (length (floor-keys g2)))
+  (enter-depth! g 2)
+  (take-key! g)
+  (game-ascend-crypt! g)
+  (take-key! g)
+  (check-true "save with keys" (game-save! g path))
+  (check-true "load with keys" (game-load! g2 path))
+  (check-equal "held keys survive" (game-crypt-keys g) (game-crypt-keys g2))
+  (check-equal "tier 1 key is not duplicated" '() (floor-keys g2))
+  (game-descend-crypt! g2)
+  (check-equal "tier 2 key is not duplicated" '() (floor-keys g2))
+  (check-true "loaded key fits" (face-door! g2 (find-lock-by-kind g2 'door) "Unlock Locked Door"))
+  (press! g2 'e)
+  (check-true "loaded key opens the door"
+              (not (find-lock-by-kind g2 'door))))
+
+;; Older saves can hold a spot that is now wall; the player lands at the stairs instead.
+(let ((g (make-game)) (g2 (make-game)) (path (string-append tmp-dir "/ashmoor-wall-save.scm")))
+  (start-run! g 42 (find-class "Ashguard"))
+  (enter-depth! g 1)
+  (game-teleport! g 0.5 0.5 0)
+  (check-true "save inside a wall" (game-save! g path))
+  (check-true "load inside a wall" (game-load! g2 path))
+  (check-near "moved to spawn x" (world-spawn-x (game-world g2)) (game-px g2))
+  (check-near "moved to spawn y" (world-spawn-y (game-world g2)) (game-py g2)))
+
+;; ---- 7. Audio cue queue, mixer mute, and drone scheduler ----
 (let ((g (make-game)))
   (start-run! g 42 (find-class "Emberwright") 'hollow-kin 'the-hungry-star)
   (check-equal "queue starts empty" '() (game-drain-audio-cues! g))
