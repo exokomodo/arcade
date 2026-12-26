@@ -173,7 +173,7 @@
     (#\w 225 220 200) (#\g 160 155 140) (#\e 255 140 40) (#\b 110 85 60) (#\B 70 55 40)
     (#\p 220 140 140) (#\y 240 200 60) (#\Y 170 130 30) (#\o 255 120 30) (#\O 255 220 120)
     (#\c 90 200 140) (#\C 190 230 220) (#\m 140 140 150) (#\M 80 80 90) (#\v 50 40 60)
-    (#\V 80 65 95) (#\G 150 255 170)))
+    (#\V 80 65 95) (#\G 150 255 170) (#\a 70 220 240)))
 
 (define art-npc
   '("......hhhh......" ".....hhhhhh....." "....hhhhhhhh...." "....hhsssshh...."
@@ -309,6 +309,14 @@
 ;; Seen from behind: pale fletching around a dark nock.
 (define art-arrow
   '("...ww..." "...ww..." "...gg..." "wwgkkgww" "wwgkkgww" "...gg..." "...ww..." "...ww..."))
+
+;; A floating cyan and gold diamond over a cold brazier.
+(define art-quest-site
+  '(".......aa......." "......aCCa......" ".....aCwwCa....." "....aCwOOwCa...."
+    "...aCwOyyOwCa..." "...aCwOyyOwCa..." "....aCwOOwCa...." ".....aCwwCa....."
+    "......aCCa......" ".......aa......." "................" "...c..a..c......"
+    "..yyyyyyyyyyyy.." "..YoOoOOoOoOoY.." "...YYYYYYYYYY..." ".....YyyyyY....."
+    "......YyyY......" "......YyyY......" "....YYyyyyYY...." "...kkkkkkkkkk..."))
 
 (define art-chest-locked
   '("................" "................" "..BBBBBBBBBBBB.." ".BbyyyyyyyyyybB."
@@ -491,6 +499,7 @@
           (cons 'dart (art->texture art-dart))
           (cons 'bile (art->texture art-bile))
           (cons 'arrow (art->texture art-arrow))
+          (cons 'quest-site (art->texture art-quest-site))
           (cons 'chest-locked (art->texture art-chest-locked))
           (cons 'chest-open (art->texture art-chest-open))
           (cons 'trap-maw-snare (art->texture art-trap-maw-snare))
@@ -648,6 +657,9 @@
     (map (lambda (p) (list (projectile-kind p) (projectile-x p) (projectile-y p)
                            0.2 0.35 0 0.0 #f #t #t #f))
          (game-projectiles game))
+    (map (lambda (st) (list 'quest-site (quest-site-x st) (quest-site-y st)
+                            0.7 0 0 0.0 #f #t #t))
+         (game-quest-sites game))
     (let loop ((ls (game-locks game)) (acc '()))
       (if (null? ls)
           (reverse acc)
@@ -720,7 +732,7 @@
                    (alive? (list-ref b 8))
                    (harvested? (list-ref b 9))
                    (creature? (not (or (npc-kind? (car b))
-                                       (memq (car b) '(reliquary gold potion dart bile
+                                       (memq (car b) '(reliquary gold potion dart bile quest-site
                                                        chest-locked chest-open
                                                        trap-maw-snare trap-ichor-vent trap-whisper-eye)))))
                    (sense-glow? (and creature? alive?
@@ -739,7 +751,7 @@
                                 ((and creature? (not alive?) harvested?) (* 0.45 base-shade))
                                 (else base-shade)))
                    (hurt? (> (list-ref b 5) 0))
-                   (glow? (memq (car b) '(dart bile reliquary)))
+                   (glow? (memq (car b) '(dart bile reliquary quest-site)))
                    (pulse (+ 0.75 (* 0.25 (sin (* 7 (km/time))))))
                    (r (int (clamp (* 255 (cond (glow? 1)
                                                (winding? (max shade 0.9))
@@ -1073,6 +1085,18 @@
                        (max 2.0 (* 0.35 cell))
                        255 110 60 245))))
       (game-traps game))
+    ;; Undecided faction quest sites: a cyan diamond with a gold heart
+    (for-each
+      (lambda (st)
+        (let ((cx (+ x0 (* cell (quest-site-x st)))) (cy (+ y0 (* cell (quest-site-y st)))))
+          (for-each
+            (lambda (d)
+              (let ((r (car d)))
+                (apply km/triangle (- cx r) cy (+ cx r) cy cx (- cy r) (cdr d))
+                (apply km/triangle (- cx r) cy (+ cx r) cy cx (+ cy r) (cdr d))))
+            (let ((r (max 5.0 (* 0.8 cell))))
+              (list (list r 70 225 235) (list (* 0.5 r) 255 205 70))))))
+      (game-quest-sites game))
     ;; Detect Horrors / true-sight enemy markers
     (when (or detect? true-sight?)
       (for-each
@@ -1205,6 +1229,27 @@
       (text "v more topics" (+ tx (* 10 s)) (+ py (* 348 s)) (* 0.95 s) 185 170 140 220))
     (text "W/S choose a topic   ENTER ask   ESC goodbye"
           (+ px (* 16 s)) (+ py ph (* -26 s)) (* 1.15 s) 170 150 120 255)))
+
+(define (draw-quest-site)
+  (let* ((s (ui-scale))
+         (q (find-faction-quest (game-site-quest game)))
+         (pw (* 700 s)) (ph (* 330 s))
+         (px (/ (- screen-w pw) 2)) (py (/ (- screen-h ph) 2))
+         (tx (+ px (* 16 s))))
+    (panel px py pw ph (faction-quest-title q))
+    (draw-lines (word-wrap (faction-quest-desc q) 74)
+                tx (+ py (* 40 s)) (* 1.45 s) 190 170 140)
+    (draw-lines (word-wrap (faction-quest-scene q) 74)
+                tx (+ py (* 98 s)) (* 1.45 s) 230 215 185)
+    (let loop ((cs game-site-choices) (i 0))
+      (when (pair? cs)
+        (let ((y (+ py (* 190 s) (* 30 s i))))
+          (when (= i (game-site-index game))
+            (km/rect tx (- y (* 6 s)) (- pw (* 32 s)) (* 26 s) 110 80 50 255))
+          (text (title-case (car cs)) (+ tx (* 10 s)) y (* 1.6 s) 245 215 130 255))
+        (loop (cdr cs) (+ i 1))))
+    (text "W/S choose   ENTER decide for good   ESC leave it be"
+          tx (+ py ph (* -26 s)) (* 1.15 s) 170 150 120 255)))
 
 (define (organ-label id)
   (let ((p (find-organ-part id)))
@@ -1694,11 +1739,12 @@
                      (out (quest-outcome fst qid))
                      (status (if (eq? qst 'completed)
                                  (string-append "Done: " (title-case (quest-outcome-choice out)))
-                                 (string-append "Active (Stage " (number->string (quest-stage fst qid)) ")"))))
+                                 (game-quest-objective game qid))))
                 (text (faction-quest-title q) (+ mid (* 18 s)) y (* 1.15 s) 120 42 28 255)
-                (text (string-append (faction-name (find-faction fid)) "  |  " status)
+                (text (faction-name (find-faction fid))
                       (+ mid (* 18 s)) (+ y (* 14 s)) (* 0.98 s) 60 45 28 255)
-                (loop (cdr qs) (+ y (* 38 s))))))))
+                (text status (+ mid (* 18 s)) (+ y (* 26 s)) (* 0.98 s) 60 45 28 255)
+                (loop (cdr qs) (+ y (* 48 s))))))))
     (text "ESC or J to close" (+ px (* 26 s)) (+ py ph (* -22 s)) (* 1.2 s) 110 85 55 255)))
 
 (define (title-case sym)
@@ -2022,6 +2068,7 @@
         (draw-hud)
         (draw-key-hints))
        ((dialogue) (draw-dialogue))
+       ((quest-site) (draw-quest-site))
        ((graft) (draw-graft))
        ((spellmake) (draw-spellmake))
        ((inventory) (draw-inventory))

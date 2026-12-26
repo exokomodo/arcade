@@ -22,7 +22,7 @@ In Cinderfell, seek out **Ilsa Marrow** (north, *The Ember Reliquary*), **Orlo t
 - **Whimsical Spellbook (12 Spells):** *Cinder Dart*, *Gulp-Bile Bolt*, *Mend Flesh*, *Icarian Vault*, *Mark*, *Recall*, *Detect Horrors*, *Whisper-Veil*, *Maddening Murmur*, *Unlatch*, *Beckon Hand*, and *Feather-Stride*.
 - **Custom Spellmaking:** Ask Brother Barnaby to *Craft Custom Spell*: name it, weave 1–4 effects with your own magnitude, duration, and range, and pay in marks (better standing with the Deep-Watchers lowers the price). Every effect of a spell fires when cast, and crafted spells are saved with your chronicle.
 - **Armor, Inventory & Organ Alchemy:** Equip light/medium/heavy/chitin armor sets across helm/cuirass/greaves/shield slots with encumbrance and block bonuses. Press `I` (or visit Mirella) to manage gear and distill harvested barrow organs into potent potions with whimsical Lovecraftian side effects.
-- **Joinable Factions & Branching Quests:** Swear into **The Hearth-Keepers**, **The Graft-Guild**, and **The Deep-Watchers** via keyword dialogue with Ilsa, Orlo, and Barnaby. Cross-faction dispositions shape merchant prices, rank promotions require skills/attributes/reputation, and quests resolve via *Burn*, *Spare*, or *Harvest*.
+- **Joinable Factions & Branching Quests:** Swear into **The Hearth-Keepers**, **The Graft-Guild**, and **The Deep-Watchers** via keyword dialogue with Ilsa, Orlo, and Barnaby. Cross-faction dispositions shape merchant prices, rank promotions require skills/attributes/reputation, and each quest sends you to a glowing shrine in Vel Aruun Barrow (two per depth, marked by a diamond on the automap) to *Burn*, *Spare*, or *Harvest* what waits there before you report back for your reward.
 - **Multi-Level Descending Crypts & Interactivity:** Descend through three cached, scaled crypt tiers — **Sunken Ossuary** (Depth 1), **Whispering Catacombs** (Depth 2), and **Abyssal Nave** (Depth 3). Pick locked doors and treasure chests (or cast *Unlatch*), detect and disarm eldritch traps (`maw-snare`, `ichor-vent`, `whisper-eye`), and reveal cracked secret illusion walls hiding bonus loot.
 - **Persistent Atomic Save / Load:** Quick-save (`O`) and load (`L`) full character, inventory, armor, brewed potions, grafted weapons, organs, factions, journal, Mark/Recall, and crypt depth state to `$HOME/.ashmoor-save.scm`. Save files are never auto-loaded on startup so runs stay deterministic.
 - **Procedural Audio & Crypt Atmosphere:** Real-time synthesized swing, hit, `maw-chomp`, block, stagger, harvest, graft, spell, footstep, and deep subterranean drone cues via `km/play-tone`, with depth-graded crypt fog and lighting. Toggle mute anytime with `V`.
@@ -39,7 +39,7 @@ In Cinderfell, seek out **Ilsa Marrow** (north, *The Ember Reliquary*), **Orlo t
 | `B` / Right Click | Block incoming strikes |
 | `1`–`9` / `0` / `[` `]` | Select active spell (`0` = *Unlatch*) |
 | `F` / `H` | Cast active spell / quick-cast *Mend Flesh* |
-| `E` | Talk, take loot, harvest corpse, pick lock, disarm trap, reveal secret wall, use doors/stairs |
+| `E` | Talk, take loot, harvest corpse, pick lock, disarm trap, examine quest shrine, reveal secret wall, use doors/stairs |
 | `X` | Cycle equipped weapons |
 | `Q` | Drink a potion of mending |
 | `R` | Rest (8 hours; triggers level-up when ready) |
@@ -56,4 +56,4 @@ In Cinderfell, seek out **Ilsa Marrow** (north, *The Ember Reliquary*), **Orlo t
 bazel test //ashmoor/...
 ```
 
-Every library under [`lib/ashmoor/`](lib/ashmoor/) has a headless test in [`tests/`](tests/). `game_test` exercises the core quest, directional combat, organ harvesting, grafting, weapon shopping, whimsical spells, and townsfolk; `custom_class_test` covers the class creator; `rpg_systems_test` covers armor, alchemy, and factions; `crypt_save_audio_test` covers multi-level crypts, locks, traps, secret walls, full save/load round-trips, and audio cues; and `smoke_test` replays [`tests/smoke.dron`](tests/smoke.dron) twice and requires identical frames (`custom_class_smoke_test` does the same for the creator screen).
+Every library under [`lib/ashmoor/`](lib/ashmoor/) has a headless test in [`tests/`](tests/). `game_test` exercises the core quest, directional combat, organ harvesting, grafting, weapon shopping, whimsical spells, and townsfolk; `custom_class_test` covers the class creator; `rpg_systems_test` covers armor, alchemy, and factions; `quest_site_test` covers the in-crypt quest shrines; `crypt_save_audio_test` covers multi-level crypts, locks, traps, secret walls, full save/load round-trips, and audio cues; and `smoke_test` replays [`tests/smoke.dron`](tests/smoke.dron) twice and requires identical frames (`custom_class_smoke_test` does the same for the creator screen).
