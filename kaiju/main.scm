@@ -160,7 +160,8 @@
 (define now 0.0)
 (define message "")
 (define message-until 0.0)
-(define puffs '())             ; #(world-point born radius)
+(define puffs '())             ; #(world-point born radius color)
+(define ghosts '())            ; #(x y look born), afterimages of a dodge in flight-plane coords, newest first
 (define ground '())            ; visible ground nodes
 (define things '())            ; visible nodes with a thing standing on them
 (define shrink 1.0)            ; size of the smallest kind of thing, which is about to be outgrown
@@ -228,8 +229,9 @@
   (let ((eye (add (camera-eye cam) (sideways x y))))
     (do ((i 0 (+ i 1))) ((= i 3) cam) (vector-set! cam i (vector-ref eye i)))))
 (define (sideways x y) (add (scale (frame-right frame) x) (scale (frame-ahead frame) y)))
-(define (puff! point radius)
-  (set! puffs (cons (vector point now radius) puffs)))
+(define dust '#(206 192 170))
+(define (puff! point radius . color)
+  (set! puffs (cons (vector point now radius (if (pair? color) (car color) dust)) puffs)))
 ;; Sounds. A missing file loads as 0, which plays nothing.
 (define (load-sound name) (km/load-sound (string-append "kaiju/sounds/" name ".wav")))
 (define step-sound (load-sound "step"))
@@ -1049,6 +1051,9 @@
               (planet->solar-idx trip-from)
               (planet->solar-idx (destination))))
 
+(define (current-route-length)
+  (route-trip-length (planet->solar-idx trip-from) (planet->solar-idx (destination))))
+
 (define (species-display-name sp)
   (case sp
     ((void-stalker) "VOID STALKER")
@@ -1059,7 +1064,8 @@
 (define (leave-planet! climbing)
   (vector-set! (vector-ref planets here) 5 frame)
   (set! trip-from here)
-  (set! flight (make-flight))
+  (set! flight (let ((length (current-route-length))) (make-flight length (make-rings (current-route-seed) length))))
+  (set! ghosts '())
   (set! body-unit height)
   (set! slide height)
   ;; Carry on climbing just as fast at first.
@@ -1068,7 +1074,7 @@
   (set! next-row 0)
   (set! space-enc
     (encounter-spawn-for-trip
-      (route-seed world-seed-base (planet->solar-idx trip-from) (planet->solar-idx (destination)))
+      (current-route-seed)
       (planet->solar-idx trip-from)
       (planet->solar-idx (destination))
       height))
@@ -1095,7 +1101,7 @@
 ;; Out of sight, a planet only needs work while its ground is being made, just after halfway.
 (define (planet-idle?)
   (and flight (not (planet-in-view? (planet-camera)))
-       (or (= here trip-from) (> (flight-y flight) (* 0.6 trip-length)))))
+       (or (= here trip-from) (> (flight-y flight) (* 0.6 (flight-length flight))))))
 
 (define (update-flight! dt)
   (define was-x (flight-x flight))
@@ -1123,18 +1129,20 @@
     (for-each (lambda (p) (vector-set! p 0 (add (vector-ref p 0) (sideways (- dx) (- dy))))) puffs))
   (unless (or move (gauge-burning? fire))
     (set! facing (turn-toward facing (atan (* 0.5 (flight-vx flight)) 2.0) 6.0 dt)))
-  (when (and (= here trip-from) (> (flight-y flight) (* 0.5 trip-length)))
+  (when (and (= here trip-from) (> (flight-y flight) (* 0.5 (flight-length flight))))
     (set! rival #f)
     (set! next-rival (+ now rival-gap))
     (set-foot-on! (destination))
     (set! feet (flight-radius))
     (set! footing (ground-here))
     ;; Big planets come into view from further away.
-    (set! slide (max body-unit (/ (* 2.2 (flight-radius)) (* 0.5 trip-length))))
+    (set! slide (max body-unit (/ (* 2.2 (flight-radius)) (* 0.5 (flight-length flight)))))
     (set! off-x (* slide (flight-x flight)))
-    (set! off-y (* slide (- (flight-y flight) trip-length))))
+    (set! off-y (* slide (- (flight-y flight) (flight-length flight)))))
   (let ((fvy (/ (- (flight-y flight) was-y) (max 1e-4 dt))))
     (update-rocks! dt)
+    (update-ghosts!)
+    (update-rings! was-y)
     (update-space-encounter! fvy dt))
   (when (arrived? flight) (arrive!)))
 
@@ -1173,10 +1181,30 @@
 (define (rock-size r) (flight-scale (rock-radius r)))
 (define (rock-point r) (flight-point (rock-x r) (rock-y r)))
 
+(define (update-rings! was-y)
+  (let ((ring (and (not down-until) (take-ring! flight was-y))))
+    (when ring
+      (set! health (min 100.0 (+ health 5.0)))
+      (play-sfx! 'whoosh whoosh-sound 0.65 1.25 "[WHOOSH]")
+      (do ((i 0 (+ i 1))) ((= i 12))
+        (puff! (ring-point ring (* i (/ pi 6.0))) (* 0.16 body-unit) ring-gold)))))
+;; A point on a ring, which stands across the way. The angle is in radians.
+(define (ring-point ring angle)
+  (add (flight-point (+ (ring-x ring) (* ring-radius (cos angle))) (ring-y ring))
+       (scale (frame-up frame) (* body-unit ring-radius (sin angle)))))
+
+(define ghost-seconds 0.35)
+(define (update-ghosts!)
+  (set! ghosts (let keep ((gs ghosts))
+                 (if (or (null? gs) (> (- now (vector-ref (car gs) 3)) ghost-seconds)) '()
+                     (cons (car gs) (keep (cdr gs))))))
+  (when (and (flight-dodging? flight) (or (null? ghosts) (> (- now (vector-ref (car ghosts) 3)) 0.045)))
+    (set! ghosts (cons (vector (flight-x flight) (flight-y flight) look now) ghosts))))
+
 (define (update-rocks! dt)
   (let loop ()
-    (when (and (< next-row rows) (< (* 2.5 next-row) (+ (flight-y flight) 8.0)))
-      (set! rocks (append (make-row (current-route-seed) next-row) rocks))
+    (when (and (< next-row (belt-rows (flight-length flight))) (< (* 2.5 next-row) (+ (flight-y flight) 8.0)))
+      (set! rocks (append (make-row (current-route-seed) next-row (flight-length flight)) rocks))
       (set! next-row (+ next-row 1))
       (loop)))
   (remove-rocks!
@@ -1813,6 +1841,65 @@
         (km/circle x y (* 1.05 radius) (tint glow 0 1.0) (tint glow 1 1.0) (tint glow 2 1.0) 70)
         (km/circle x y (* 1.02 radius) (tint glow 0 1.4) (tint glow 1 1.4) (tint glow 2 1.4) 90)))))
 
+;; Some planets have rings of their own, seen from space. The far half is drawn before the planet and
+;; the near half after it.
+(define (draw-planet-rings! near?)
+  (let ((color (body-ring-color (solar-body-ref (planet->solar-idx here)))) (al (exact (round (* 110 spaciness)))))
+    (when (and color (> al 3) (planet-in-view? cam))
+      (let* ((across (normalize (add (frame-right frame) (scale (frame-up frame) 0.45))))
+             (at (lambda (i k)
+                   (let ((a (* i (/ pi 24.0))) (r (* k (planet-radius))))
+                     (add (scale across (* r (cos a))) (scale (frame-ahead frame) (* r (sin a)))))))
+             (eye (camera-eye cam)))
+        (do ((i 0 (+ i 1))) ((= i 48))
+          ;; Near means on the eye's side of the planet's outline.
+          (when (eq? near? (> (dot eye (at (+ i 0.5) 1.7)) 0.0))
+            (for-each
+             (lambda (in out light)
+               (let ((a (project cam (at i in))) (b (project cam (at (+ i 1) in)))
+                     (c (project cam (at (+ i 1) out))) (d (project cam (at i out))))
+                 (when (and (seen? a) (seen? b) (seen? c) (seen? d) (not (off-screen? a b c d)))
+                   (quad a b c d (vector-ref color 0) (vector-ref color 1) (vector-ref color 2)
+                         (exact (round (* light al)))))))
+             '(1.4 1.66 1.9) '(1.62 1.87 2.0) '(0.7 1.0 0.5))))))))
+
+(define ring-gold '#(255 206 84))
+(define (draw-ring! ring)
+  (do ((i 0 (+ i 1))) ((= i 20))
+    (let ((a (project cam (ring-point ring (* i (/ pi 10.0))))) (b (project cam (ring-point ring (* (+ i 1) (/ pi 10.0))))))
+      (when (and (seen? a) (seen? b))
+        (let ((wide (max 2.0 (* 0.1 body-unit (px a)))))
+          (for-each (lambda (k al)
+                      (km/line (sx a) (sy a) (sx b) (sy b) (* k wide)
+                               (vector-ref ring-gold 0) (vector-ref ring-gold 1) (vector-ref ring-gold 2) al))
+                    '(2.6 1.0) '(70 240)))))))
+
+(define ghost-color '#(150 210 255))
+(define (draw-ghost! g)
+  (let* ((al (exact (round (* 130 (max 0.0 (- 1.0 (/ (- now (vector-ref g 3)) ghost-seconds)))))))
+         (center (flight-point (vector-ref g 0) (vector-ref g 1))) (look (vector-ref g 2))
+         ;; Along and to the side of where it was facing, in body heights.
+         (at (lambda (along side)
+               (project cam (add center (sideways (* body-h (+ (* along (sin look)) (* side (cos look))))
+                                                  (* body-h (- (* along (cos look)) (* side (sin look)))))))))
+         (nose (at 0.6 0.0)) (left (at 0.05 -0.19)) (right (at 0.05 0.19)) (tail (at -0.75 0.0)))
+    (when (and (seen? nose) (seen? left) (seen? right) (seen? tail))
+      (quad nose left tail right (vector-ref ghost-color 0) (vector-ref ghost-color 1) (vector-ref ghost-color 2) al))))
+
+;; Streaks from a point near the top of the screen, down and past its edges.
+(define speed-line-color '#(196 224 255))
+(define (draw-speed-lines!)
+  (when (and (not down-until) (or (sprinting?) (flight-boosted? flight)) (not (reduced-motion-on?)))
+    (let* ((w (inexact (km/width))) (h (inexact (km/height))) (x (* 0.5 w)) (y (* 0.2 h))
+           (part (lambda (x) (- x (floor x)))))
+      (do ((i 0 (+ i 1))) ((= i 28))
+        (let* ((turn (* pi (- (* 1.16 (part (* 0.618034 i))) 0.08))) (dx (cos turn)) (dy (sin turn))
+               (t (part (+ (* 1.8 now) (* 0.754878 i))))
+               (near (* w (+ 0.2 (* 0.4 t)))) (far (+ near (* w (+ 0.04 (* 0.1 t))))))
+          (km/line (+ x (* near dx)) (+ y (* near dy)) (+ x (* far dx)) (+ y (* far dy)) (+ 1.0 (* 1.5 t))
+                   (vector-ref speed-line-color 0) (vector-ref speed-line-color 1) (vector-ref speed-line-color 2)
+                   (exact (round (* 130 (sin (* pi t)))))))))))
+
 (define (draw-ground! node)
   (let* ((c (node-corners node))
          (a (project cam (vector-ref c 0))) (b (project cam (vector-ref c 1)))
@@ -2358,11 +2445,11 @@
                      (+ (sx body) (* spread dx)) (+ (sy body) (* spread dy)) 14 22 34 90)))))
 
 (define (draw-puff! p)
-  (let* ((age (/ (- now (vector-ref p 1)) 0.6)) (s (project cam (vector-ref p 0))))
+  (let* ((age (/ (- now (vector-ref p 1)) 0.6)) (s (project cam (vector-ref p 0))) (color (vector-ref p 3)))
     (when (seen? s)
       (let ((r (* (vector-ref p 2) (px s) (+ 0.5 (* 1.1 (sqrt age))))) (al (exact (round (* 150 (- 1.0 age))))))
-        (km/circle (sx s) (sy s) r 206 192 170 (max 0 al))
-        (km/circle-lines (sx s) (sy s) (* 1.2 r) 3.0 240 230 210 (max 0 al))))))
+        (disc s r color 1.0 (max 0 al))
+        (km/circle-lines (sx s) (sy s) (* 1.2 r) 3.0 (tint color 0 1.17) (tint color 1 1.2) (tint color 2 1.24) (max 0 al))))))
 
 ;; -- Drawing the army --------------------------------------------------------------------------
 
@@ -2635,7 +2722,7 @@
         (km/text (string-append "LEAVE AT " (whole eff-leave) " m") 240 44 1.5
                  (if ready? 255 160) (if ready? 214 176) (if ready? 90 196))))
     (km/text (if (>= height (planet-radius)) "taller than the planet's radius" (compare-size height)) 24 60 1.5 220 226 236)
-    (km/text (cond (flight (string-append "in space, " (whole (* 0.001 body-unit (max 0.0 (- trip-length (flight-y flight))))) " km from "
+    (km/text (cond (flight (string-append "in space, " (whole (* 0.001 body-unit (max 0.0 (- (flight-length flight) (flight-y flight))))) " km from "
                                           (planet (destination) 0)))
                    ((= here 0) (string-append (whole home) " m from the egg"))
                    (else (string-append "on " (planet here 0) ", " (whole home) " m from its biggest town")))
@@ -2644,7 +2731,7 @@
       (km/rect 12 164 372 26 8 12 22 170)
       (km/text "TRIP" 24 171 1.5 255 214 90)
       (km/rect 84 171 288 12 40 44 58 255)
-      (km/rect 84 171 (* 288.0 (min 1.0 (/ (flight-y flight) trip-length))) 12 232 190 80 255))
+      (km/rect 84 171 (* 288.0 (min 1.0 (/ (flight-y flight) (flight-length flight)))) 12 232 190 80 255))
     (km/rect 12 134 372 26 8 12 22 170)
     (km/text "HEALTH" 24 141 1.5 255 150 150)
     (km/rect 108 141 264 12 40 44 58 255)
@@ -3548,7 +3635,7 @@
 
 ;; The way to the destination, while it's out of sight.
 (define (draw-destination!)
-  (let ((ahead (sideways (* -1.0 body-unit (flight-x flight)) (* body-unit (- trip-length (flight-y flight))))))
+  (let ((ahead (sideways (* -1.0 body-unit (flight-x flight)) (* body-unit (- (flight-length flight) (flight-y flight))))))
     (unless (and (not (= here trip-from)) (planet-in-view? (planet-camera)))
       (draw-warning! (add (body-point) ahead) 15 #t 255 214 90))))
 
@@ -4168,7 +4255,9 @@
   (draw-space!)
   ;; Beyond the horizon, the ground covers its lower half.
   (when (and rival (>= (rival-sunk) 0.0) (not (rival-hidden?))) (draw-kaiju! (rival-pose)))
+  (draw-planet-rings! #f)
   (when (planet-in-view? cam) (for-each draw-ground! ground))
+  (draw-planet-rings! #t)
   (let* ((me (project my-cam (scale (frame-up frame) feet)))
          (w (km/width)) (h (km/height))
          (placed (let loop ((ns things) (out '()))
@@ -4198,6 +4287,8 @@
              ;; High up, the kaiju may not be straight above the planet. Everything from here on is nearer.
              (set! cam my-cam)
              (when flight
+               (for-each draw-ring! (flight-rings flight))
+               (for-each draw-ghost! ghosts)
                (for-each draw-space-hurl! space-hurls)
                (when space-enc (draw-space-encounter-body!)))
              (draw-kaiju! pose) (loop es #t))
@@ -4225,6 +4316,7 @@
       (when (> al 0)
         (km/rect 0 0 (km/width) (km/height) 150 20 20 al))))
   (when flight
+    (draw-speed-lines!)
     (draw-destination!)
     (when space-enc (draw-space-encounter-hud!)))
   (draw-hud!)
