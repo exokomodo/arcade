@@ -110,6 +110,8 @@ Press `K` to open Comfort & Accessibility settings (also accessible in space):
 - **Reduced Motion** (zeroes shake & flash and hides speed lines in space, while remembering your previous values)
 - **Toggle Sprint** and **Toggle Breath** (off by default: hold the key. On: press once to start and again to stop; breath also stops when the gauge runs out)
 
+Slams, a rival's claws and tail, and beating a rival or space kaiju freeze the action for a few hundredths of a second. Shake Scale shortens that freeze, down to none at `0%`, and Flash Scale thins out flying debris and fades the marks that breath and slams leave on the ground.
+
 Markers at the screen edge differ by shape and label as well as color: a chevron for the army, a horned diamond for the rival, a four-point star for space kaiju, and a ringed circle for your destination.
 
 Audio includes element-matched breath sounds (`fire`, `frost`, `plasma`, `acid`), `roar` (rivals & space kaiju), `asteroid` (impacts & smashes), `chime` (waking a monument), and `whoosh` (dodges, slipstream rings, slam start, and planet escape), alongside `step`, `eat`, `smash`, `land`, `jump`, `swing`, `shot`, and `boom`. Quiet looping beds play underneath: `wind` on the ground, blending into `space_amb` as you leave the planet.
@@ -137,6 +139,7 @@ A save holds your seed, planet, height, health, build, eaten-object log, skill m
 - [`lib/kaiju/map.sld`](lib/kaiju/map.sld): orthographic globe projection, biomes, seeded landmarks, and minimap markers.
 - [`lib/kaiju/monument.sld`](lib/kaiju/monument.sld): landmark monument shapes, colors, sizing, horizon culling, and wake distance.
 - [`lib/kaiju/comfort.sld`](lib/kaiju/comfort.sld): comfort/accessibility scales, toggles, hold-or-toggle input, reduced motion, and `planet-nutrition-scale`.
+- [`lib/kaiju/juice.sld`](lib/kaiju/juice.sld): hitstop length, and the capped pools of flying debris and ground decals.
 - [`lib/kaiju/sizes.sld`](lib/kaiju/sizes.sld): familiar heights and the scale comparison chart's zoom.
 - [`lib/kaiju/ui_layout.sld`](lib/kaiju/ui_layout.sld): rects and number formats for the editor, star map, molt, and comfort overlays.
 - [`lib/kaiju/pose.sld`](lib/kaiju/pose.sld): the kaiju's body parts for a pose and build, projected and sorted for drawing.
