@@ -243,6 +243,8 @@
 (define acid-sound (load-sound "acid"))
 (define asteroid-sound (load-sound "asteroid"))
 (define whoosh-sound (load-sound "whoosh"))
+(define wind-sound (load-sound "wind"))
+(define space-sound (load-sound "space_amb"))
 (define muted? #f)
 (define next-eat-sound 0.0)
 ;; Bigger kaiju sound deeper. A little variation keeps repeats from sounding mechanical.
@@ -270,6 +272,24 @@
     (set! muted? m)
     (km/audio-volume! (if m 0.0 1.0))
     m))
+
+;; Komodo can't change a playing sound's volume, so each ambient bed is a stack of quiet loops, and
+;; blending adds or drops one at a time. Each runs at its own pitch, so they don't line up.
+(define ambient-layers 4)
+(define wind-voices '())
+(define space-voices '())
+(define (blend-loops voices sound share)
+  (let ((target (if muted? 0 (exact (round (* ambient-layers share))))) (n (length voices)))
+    (cond ((> n target)
+           (km/stop-sound (car voices))
+           (blend-loops (cdr voices) sound share))
+          ((< n target)
+           (let ((voice (km/play-sound sound 0.06 0.0 (- 1.0 (* 0.07 n)) #t)))
+             (if (> voice 0) (blend-loops (cons voice voices) sound share) voices))) ; 0 is a failure
+          (else voices))))
+(define (update-ambience!)
+  (set! wind-voices (blend-loops wind-voices wind-sound (- 1.0 spaciness)))
+  (set! space-voices (blend-loops space-voices space-sound spaciness)))
 
 ;; -- Progression helpers ---------------------------------------------------------------------
 (define (prog-bonuses) (effective-bonuses prog here))
@@ -312,7 +332,30 @@
 ;; -- Update ----------------------------------------------------------------------------------
 
 (define (key-axis neg pos) (- (if (km/key-down? pos) 1.0 0.0) (if (km/key-down? neg) 1.0 0.0)))
-(define (sprinting?) (odd? (km/mods))) ; bit 0 is Shift
+(define (shift-down?) (odd? (km/mods))) ; bit 0 is Shift
+(define (breath-key?) (km/key-down? 101)) ; E
+(define (breath-down?) (or (breath-key?) (km/mouse-down? 2)))
+;; With their Comfort toggles on, a press starts sprint or breath and the next one stops it.
+(define sprint-latched? #f)
+(define breath-latched? #f)
+(define breath-by-key? #f)
+(define shift-was-down? #f)
+(define breath-was-down? #f)
+(define (sprinting?) (if (comfort-sprint-toggle? comfort) sprint-latched? (shift-down?)))
+(define (breathing?) (if (comfort-breath-toggle? comfort) breath-latched? (breath-down?)))
+;; Runs even while a menu is open, so a key held as it closes isn't a new press.
+(define (update-latches! playing?)
+  (let ((shift? (shift-down?)) (breath? (breath-down?)))
+    (when playing?
+      (set! sprint-latched? (latch-step sprint-latched? (comfort-sprint-toggle? comfort) shift? shift-was-down?))
+      (set! breath-latched? (latch-step breath-latched? (comfort-breath-toggle? comfort) breath? breath-was-down?)))
+    (when (or (not (comfort-breath-toggle? comfort)) (and breath? (not breath-was-down?)))
+      (set! breath-by-key? (breath-key?)))
+    (set! shift-was-down? shift?)
+    (set! breath-was-down? breath?)))
+(define (release-latches!)
+  (set! sprint-latched? #f)
+  (set! breath-latched? #f))
 
 (define (collision-radius node)
   (let ((t (node-thing node)))
@@ -545,9 +588,8 @@
 
 (define (update-attacks! dt)
   (define click? (km/mouse-pressed? 0))
-  (define fire-key? (km/key-down? 101)) ; E
-  (define burn? (or fire-key? (km/mouse-down? 2)))
-  (when (or click? (and burn? (not fire-key?)))
+  (define burn? (breathing?))
+  (when (or click? (and burn? (not breath-by-key?)))
     (set! facing (aim-angle (the-camera) frame feet (km/mouse-x) (km/mouse-y))))
   (when (or click? (km/key-pressed? 102)) (set! queued? #t)) ; F
   (when move
@@ -564,7 +606,9 @@
           ((and (not escaping?) (< (altitude) (* 12.0 height))) (start-move! 'slam))
           (else (set! queued? #f))))
   (set! fire (gauge-step-scaled fire burn? dt (stats-breath-drain player-stats) (stats-breath-refill player-stats)))
-  (when (gauge-burning? fire) (breathe! dt))
+  (if (gauge-burning? fire)
+      (breathe! dt)
+      (set! breath-latched? #f)) ; out of breath, so let it refill
   (set! flames (let loop ((fs flames) (out '()))
                  (cond ((null? fs) out)
                        ((> (- now (vector-ref (car fs) 2)) flame-seconds) (loop (cdr fs) out))
@@ -849,6 +893,7 @@
   (set! things (remove-eaten things)))
 
 (define (wake-up!)
+  (release-latches!)
   (set! down-until #f)
   (when flight
     (set! flight #f)
@@ -1497,6 +1542,7 @@
            (set! molt-open? #f)
            (set! comfort-open? #f)
            (set! breath-use-acc 0.0)
+           (release-latches!)
            (set! selected-dest #f)
            (set! space-enc #f)
            (set! space-enc-hurt-at -100.0)
@@ -1615,6 +1661,8 @@
 (define (km-update dt)
   (when (and (not import-focus?) (km/key-pressed? 109)) ; M
     (toggle-mute!))
+  (update-ambience!)
+  (update-latches! (not (or editor-open? starmap-open? molt-open? comfort-open? down-until)))
   (cond
     (editor-open?
      (if (and (not import-focus?) (or (km/key-pressed? 99) (km/key-pressed? 9) (km/key-pressed? 27)))
@@ -2362,16 +2410,37 @@
         (km/line (sx p) (sy p) (sx q) (sy q) r 255 170 70 170)
         (km/circle (sx p) (sy p) r 255 240 190 255)))))
 
-;; An arrow at the edge of the screen for something at `point` that's out of view.
-(define (draw-warning! point size hidden? r g b)
+;; A marker at the edge of the screen for something at `point` that's out of view. Each kind has its
+;; own shape and label, so color is never the only difference.
+(define (draw-warning! kind point size hidden? r g b)
   (let* ((p (project cam point)) (w (km/width)) (h (- (km/height) 30)))
     (unless (and (not hidden?) (seen? p) (< 0 (sx p) w) (< 0 (sy p) h))
       (let* ((x (dot point (frame-right frame))) (y (- (dot point (frame-ahead frame))))
              (len (max 1e-9 (sqrt (+ (* x x) (* y y))))) (x (/ x len)) (y (/ y len))
              (k (min (/ (- (/ w 2.0) 26.0) (max 1e-6 (abs x))) (/ (- (/ h 2.0) 26.0) (max 1e-6 (abs y)))))
              (cx (+ (/ w 2.0) (* k x))) (cy (+ (/ h 2.0) (* k y))))
-        (km/triangle (+ cx (* 1.6 size x)) (+ cy (* 1.6 size y)) (- cx (* size y)) (+ cy (* size x))
-                     (+ cx (* size y)) (- cy (* size x)) r g b 230)))))
+        ;; Corners are (outward, sideways) from the marker's center, in sizes.
+        (define (tri! o1 s1 o2 s2 o3 s3)
+          (define (at-x out side) (+ cx (* size (- (* out x) (* side y)))))
+          (define (at-y out side) (+ cy (* size (+ (* out y) (* side x)))))
+          (km/triangle (at-x o1 s1) (at-y o1 s1) (at-x o2 s2) (at-y o2 s2) (at-x o3 s3) (at-y o3 s3) r g b 230))
+        (define (both! o1 s1 o2 s2 o3 s3) ; mirrored
+          (tri! o1 s1 o2 s2 o3 s3)
+          (tri! o1 (- s1) o2 (- s2) o3 (- s3)))
+        (case kind
+          ((army) (both! 1.6 0.0 -0.8 1.1 0.1 0.0)) ; chevron
+          ((rival) ; horned diamond
+           (both! 0.9 0.0 -1.1 0.0 -0.1 0.9)
+           (both! 1.6 0.95 -0.1 0.9 0.5 0.35))
+          ((destination) ; ringed planet
+           (km/circle cx cy (* 0.6 size) r g b 230)
+           (km/circle-lines cx cy (* 1.1 size) 2.5 r g b 230))
+          (else ; four-point star
+           (both! 1.6 0.0 0.0 0.35 -1.6 0.0)
+           (both! 0.0 1.4 0.35 0.0 -0.35 0.0)))
+        (let ((inward (+ size 28.0)))
+          (ed-text-cx (case kind ((army) "ARMY") ((rival) "RIVAL") ((destination) "GOAL") ((devour) "DEVOUR") (else "SPACE"))
+                      (- cx (* inward x)) (- cy (* inward y) 4.0) 1.0 r g b))))))
 
 ;; -- Drawing the rival -------------------------------------------------------------------------
 
@@ -3376,7 +3445,7 @@
             (ed-text-cx label (sx p) (- by 14.0) 1.2 246 210 255)
             (km/rect (- bx 2.0) (- by 2.0) 148.0 12.0 8 12 22 200)
             (km/rect bx by (* 144.0 hp-frac) 8.0 218 86 226 255))))
-    (draw-warning! (flight-point ex ey) 14 #f
+    (draw-warning! (if dead? 'devour 'space) (flight-point ex ey) 14 #f
                    (if dead? 255 224) (if dead? 214 100) (if dead? 90 255))))
 
 ;; Adds (projected point . rock) for each asteroid.
@@ -3390,7 +3459,7 @@
 (define (draw-destination!)
   (let ((ahead (sideways (* -1.0 body-unit (flight-x flight)) (* body-unit (- trip-length (flight-y flight))))))
     (unless (and (not (= here trip-from)) (planet-in-view? (planet-camera)))
-      (draw-warning! (add (body-point) ahead) 15 #t 255 214 90))))
+      (draw-warning! 'destination (add (body-point) ahead) 15 #t 255 214 90))))
 
 ;; -- Orthographic Globe Minimap & Landmarks -----------------------------------------------
 
@@ -3736,14 +3805,16 @@
 (define (close-comfort!)
   (set! comfort-open? #f))
 
-(define (comfort-row-rect row)
+(define comfort-rows 9)
+(define (comfort-panel) ; #(x y width height)
   (let* ((w (inexact (km/width)))
          (h (inexact (km/height)))
          (pw (clamp (* 0.62 w) 480.0 660.0))
-         (ph 404.0)
-         (px (* 0.5 (- w pw)))
-         (py (* 0.5 (- h ph))))
-    (vector (+ px 24.0) (+ py 64.0 (* row 44.0)) (- pw 48.0) 36.0)))
+         (ph (+ 84.0 (* 44.0 comfort-rows))))
+    (vector (* 0.5 (- w pw)) (* 0.5 (- h ph)) pw ph)))
+(define (comfort-row-rect row)
+  (let ((p (comfort-panel)))
+    (vector (+ (vector-ref p 0) 24.0) (+ (vector-ref p 1) 64.0 (* row 44.0)) (- (vector-ref p 2) 48.0) 36.0)))
 
 (define (fmt-pct v)
   (string-append (number->string (exact (round (* 100.0 v)))) "%"))
@@ -3779,7 +3850,7 @@
   (define mx (km/mouse-x))
   (define my (km/mouse-y))
   (when (km/mouse-pressed? 0)
-    (do ((row 0 (+ row 1))) ((= row 7))
+    (do ((row 0 (+ row 1))) ((= row comfort-rows))
       (let* ((rc (comfort-row-rect row))
              (rx (vector-ref rc 0)) (ry (vector-ref rc 1))
              (rw (vector-ref rc 2)) (rh (vector-ref rc 3)))
@@ -3788,15 +3859,16 @@
             ((0 1 2 3) (comfort-slider-apply! row mx rx rw))
             ((4) (toggle-mute!))
             ((5) (comfort-toggle-subtitles! comfort))
-            ((6) (toggle-reduced-motion! comfort))))))))
+            ((6) (toggle-reduced-motion! comfort))
+            ((7) (comfort-toggle-sprint! comfort))
+            ((8) (comfort-toggle-breath! comfort))))))))
 
 (define (draw-comfort!)
   (let* ((w (inexact (km/width)))
          (h (inexact (km/height)))
-         (pw (clamp (* 0.62 w) 480.0 660.0))
-         (ph 404.0)
-         (px (* 0.5 (- w pw)))
-         (py (* 0.5 (- h ph)))
+         (panel (comfort-panel))
+         (px (vector-ref panel 0)) (py (vector-ref panel 1))
+         (pw (vector-ref panel 2)) (ph (vector-ref panel 3))
          (specs (list (list "SHAKE SCALE" (comfort-shake-scale comfort) 0.0 1.0 (fmt-pct (comfort-shake-scale comfort)))
                       (list "FLASH SCALE" (comfort-flash-scale comfort) 0.0 1.0 (fmt-pct (comfort-flash-scale comfort)))
                       (list "TURN SPEED" (comfort-turn-speed comfort) 0.4 2.0 (ed-fmt-2 (comfort-turn-speed comfort)))
@@ -3804,7 +3876,9 @@
                             (string-append (whole (comfort-camera-tilt comfort)) " deg"))))
          (toggles (list (list "MUTE AUDIO" (comfort-muted? comfort))
                         (list "SFX SUBTITLES" (comfort-subtitles? comfort))
-                        (list "REDUCED MOTION" (reduced-motion-on?)))))
+                        (list "REDUCED MOTION" (reduced-motion-on?))
+                        (list "TOGGLE SPRINT (SHIFT)" (comfort-sprint-toggle? comfort))
+                        (list "TOGGLE BREATH (E / R-CLICK)" (comfort-breath-toggle? comfort)))))
     (km/clear 8 12 22)
     (km/rect px py pw ph 16 22 36 244)
     (km/rect-lines px py pw ph 1.8 82 110 150 255)
@@ -3913,12 +3987,12 @@
     (for-each draw-flame! flames)
     (for-each draw-shell! shells)
     (draw-slashes! pose)
-    (for-each (lambda (u) (draw-warning! (unit-point u) 10 (unit-hidden? u) 255 84 60)) units)
+    (for-each (lambda (u) (draw-warning! 'army (unit-point u) 10 (unit-hidden? u) 255 84 60)) units)
     (for-each draw-mech-health! units)
     (when (and rival (not flight))
       (when (and (< (rival-sunk) 0.0) (not (rival-winding? rival))) (draw-slashes! (rival-pose)))
       (unless (rival-hidden?) (draw-rival-health!))
-      (draw-warning! (rival-point 0.5) 15 (rival-hidden?) 206 110 255)))
+      (draw-warning! 'rival (rival-point 0.5) 15 (rival-hidden?) 206 110 255)))
   (when (or down-until (< (- now hurt-at) 0.12))
     (let* ((raw-al (if down-until (clamp (* 80.0 (- 3.0 (- down-until now))) 40.0 230.0) 45.0))
            (al (exact (round (apply-flash comfort raw-al)))))

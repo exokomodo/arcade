@@ -200,6 +200,40 @@ def whoosh_sweep(rng, length):
     return normalize(out)
 
 
+def ambient_loop(rng, length, low_hz, high_hz):
+    """Band-passed noise that loops without a seam: the audio past the end fades into the start."""
+    n, fade, warm_up = int(length * RATE), RATE, RATE // 2
+    kl = 1 - math.exp(-2 * math.pi * low_hz / RATE)
+    kh = 1 - math.exp(-2 * math.pi * high_hz / RATE)
+    out = []
+    la = lb = ha = hb = 0.0
+    for _ in range(warm_up + n + fade):
+        x = rng.uniform(-1.0, 1.0)
+        la += kl * (x - la)
+        lb += kl * (la - lb)
+        ha += kh * (x - ha)
+        hb += kh * (ha - hb)
+        out.append(hb - lb)
+    out = out[warm_up:]
+    for i in range(fade):
+        u = 0.5 * math.pi * i / fade
+        out[i] = out[i] * math.sin(u) + out[n + i] * math.cos(u)
+    return normalize(out[:n])
+
+
+def swell(samples, cycles, depth):
+    """Slow rise and fall. Whole cycles, so a loop still meets its start."""
+    n = len(samples)
+    return [s * (1 - depth * (0.5 + 0.5 * math.cos(2 * math.pi * cycles * i / n))) for i, s in enumerate(samples)]
+
+
+def drone(length, hz):
+    """A sine rounded to whole cycles, so it loops."""
+    n = int(length * RATE)
+    cycles = round(hz * length)
+    return [math.sin(2 * math.pi * cycles * i / n) for i in range(n)]
+
+
 def main():
     rng = random.Random(4)
     save("step", mix((thump(0.28, 95, 48, 0.06), 1.0), (rumble(rng, 0.28, 500, 150, 0.05), 0.35)))
@@ -227,6 +261,12 @@ def main():
                          (rumble(rng_extra, 0.85, 620, 90, 0.26, attack=0.008), 0.85),
                          (lowpass(debris(rng_extra, 0.85, 22, 120, 420), 600), 0.55)))
     save("whoosh", mix((whoosh_sweep(rng_extra, 0.48), 1.0), (rumble(rng_extra, 0.48, 220, 480, 0.18, attack=0.14), 0.30)))
+
+    rng_ambient = random.Random(108)
+    save("wind", mix((swell(ambient_loop(rng_ambient, 6.0, 140, 520), 1, 0.45), 1.0),
+                     (swell(ambient_loop(rng_ambient, 6.0, 500, 1300), 2, 0.8), 0.35)))
+    save("space_amb", mix((swell(ambient_loop(rng_ambient, 6.0, 35, 130), 1, 0.3), 1.0),
+                          (swell(drone(6.0, 55), 1, 0.5), 0.3), (swell(drone(6.0, 82.5), 2, 0.6), 0.18)))
 
 
 if __name__ == "__main__":
