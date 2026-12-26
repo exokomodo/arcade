@@ -193,6 +193,7 @@
 (update-rival! dt)
 (check-true "the body stays until devoured" (boss?))
 (set! rival (let ((r (make-rival frame 3000.0 prime-progenitor))) (rival-hurt! r 100000.0 now) r))
+(set! hitstop 0.0) ; let the killing blow's freeze pass
 (km-update dt)
 (check-true "devouring it is victory" victory-open?)
 (check-true "won" (campaign-ref campaign 'won))

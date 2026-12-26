@@ -77,6 +77,41 @@
         (disc s r color 1.0 (max 0 al))
         (km/circle-lines (sx s) (sy s) (* 1.2 r) 3.0 (tint color 0 1.17) (tint color 1 1.2) (tint color 2 1.24) (max 0 al))))))
 
+;; A triangle that spins and flips over as it flies.
+(define (draw-shard! s)
+  (let ((p (project cam (shard-point s))))
+    (when (seen? p)
+      (let* ((turn (* (shard-spin s) (- now (shard-born s)))) (flip (+ 0.6 (* 1.7 turn)))
+             (r (max 1.5 (* (shard-size s) (px p)))) (squash (+ 0.25 (* 0.75 (abs (cos flip)))))
+             (light (+ 0.85 (* 0.25 (cos flip)))) (c (shard-color s))
+             (x (lambda (a k) (+ (sx p) (* k r (cos (+ turn a))))))
+             (y (lambda (a k) (+ (sy p) (* k r squash (sin (+ turn a)))))))
+        (km/triangle (x 0.0 1.0) (y 0.0 1.0) (x 2.2 0.8) (y 2.2 0.8) (x 4.1 0.9) (y 4.1 0.9)
+                     (tint c 0 light) (tint c 1 light) (tint c 2 light)
+                     (exact (round (* 255 (shard-fade s now)))))))))
+
+;; Drawn over the ground and under everything that stands on it.
+(define (draw-decal! d)
+  (let* ((c (project cam (decal-center d))) (color (decal-color (decal-kind d))) (ring (decal-ring d)) (n (vector-length ring))
+         (w (km/width)) (h (km/height)) (r (* (decal-radius d) (px c)))
+         (alpha (* 170 (gentle (comfort-flash-scale comfort)) (decal-fade d now))))
+    (when (and (seen? c) (< (- r) (sx c) (+ w r)) (< (- r) (sy c) (+ h r))
+               ;; This side of the horizon.
+               (> (dot (decal-up d) (add (camera-eye cam) (scale (decal-center d) -1.0))) 0.0))
+      (let loop ((i 0) (a (project cam (vector-ref ring (- n 1)))))
+        (when (< i n)
+          (let ((b (project cam (vector-ref ring i))))
+            (when (and (seen? a) (seen? b))
+              (km/triangle (sx c) (sy c) (sx a) (sy a) (sx b) (sy b) (tint color 0 1.0) (tint color 1 1.0) (tint color 2 1.0)
+                           (exact (round alpha))))
+            (loop (+ i 1) b))))
+      (when (eq? (decal-kind d) 'acid)
+        (do ((i 0 (+ i 1))) ((= i 3))
+          (let ((a (+ (decal-born d) (* 2.1 i)))
+                (swell (+ 0.6 (* 0.4 (comfort-shake-scale comfort) (sin (+ (* 5.0 now) (* 2.0 i)))))))
+            (km/circle (+ (sx c) (* 0.45 r (cos a))) (+ (sy c) (* 0.4 r (sin a))) (* 0.13 r swell)
+                       196 250 128 (exact (round alpha)))))))))
+
 ;; -- Drawing the army --------------------------------------------------------------------------
 
 ;; Adds (projected point . unit) for units on the ground this side of the horizon, or for flyers.
@@ -236,16 +271,37 @@
         (km/line (sx p) (sy p) (sx q) (sy q) r 255 170 70 170)
         (km/circle (sx p) (sy p) r 255 240 190 255)))))
 
-;; An arrow at the edge of the screen for something at `point` that's out of view.
-(define (draw-warning! point size hidden? r g b)
+;; A marker at the edge of the screen for something at `point` that's out of view. Each kind has its
+;; own shape and label, so color is never the only difference.
+(define (draw-warning! kind point size hidden? r g b)
   (let* ((p (project cam point)) (w (km/width)) (h (- (km/height) 30)))
     (unless (and (not hidden?) (seen? p) (< 0 (sx p) w) (< 0 (sy p) h))
       (let* ((x (dot point (frame-right frame))) (y (- (dot point (frame-ahead frame))))
              (len (max 1e-9 (sqrt (+ (* x x) (* y y))))) (x (/ x len)) (y (/ y len))
              (k (min (/ (- (/ w 2.0) 26.0) (max 1e-6 (abs x))) (/ (- (/ h 2.0) 26.0) (max 1e-6 (abs y)))))
              (cx (+ (/ w 2.0) (* k x))) (cy (+ (/ h 2.0) (* k y))))
-        (km/triangle (+ cx (* 1.6 size x)) (+ cy (* 1.6 size y)) (- cx (* size y)) (+ cy (* size x))
-                     (+ cx (* size y)) (- cy (* size x)) r g b 230)))))
+        ;; Corners are (outward, sideways) from the marker's center, in sizes.
+        (define (tri! o1 s1 o2 s2 o3 s3)
+          (define (at-x out side) (+ cx (* size (- (* out x) (* side y)))))
+          (define (at-y out side) (+ cy (* size (+ (* out y) (* side x)))))
+          (km/triangle (at-x o1 s1) (at-y o1 s1) (at-x o2 s2) (at-y o2 s2) (at-x o3 s3) (at-y o3 s3) r g b 230))
+        (define (both! o1 s1 o2 s2 o3 s3) ; mirrored
+          (tri! o1 s1 o2 s2 o3 s3)
+          (tri! o1 (- s1) o2 (- s2) o3 (- s3)))
+        (case kind
+          ((army) (both! 1.6 0.0 -0.8 1.1 0.1 0.0)) ; chevron
+          ((rival) ; horned diamond
+           (both! 0.9 0.0 -1.1 0.0 -0.1 0.9)
+           (both! 1.6 0.95 -0.1 0.9 0.5 0.35))
+          ((destination) ; ringed planet
+           (km/circle cx cy (* 0.6 size) r g b 230)
+           (km/circle-lines cx cy (* 1.1 size) 2.5 r g b 230))
+          (else ; four-point star
+           (both! 1.6 0.0 0.0 0.35 -1.6 0.0)
+           (both! 0.0 1.4 0.35 0.0 -0.35 0.0)))
+        (let ((inward (+ size 28.0)))
+          (ed-text-cx (case kind ((army) "ARMY") ((rival) "RIVAL") ((destination) "GOAL") ((devour) "DEVOUR") (else "SPACE"))
+                      (- cx (* inward x)) (- cy (* inward y) 4.0) 1.0 r g b))))))
 
 ;; -- Drawing the rival -------------------------------------------------------------------------
 

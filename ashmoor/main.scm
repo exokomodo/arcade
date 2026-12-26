@@ -1,7 +1,7 @@
 ;; Ashmoor cartridge: input, the first-person view, and menus.
 ;; Game rules live in lib/ashmoor/.
 (import (scheme base) (scheme cxr) (scheme inexact) (scheme process-context)
-        (ashmoor world) (ashmoor raycast) (ashmoor character) (ashmoor combat)
+        (ashmoor world) (ashmoor raycast) (ashmoor lighting) (ashmoor character) (ashmoor combat)
         (ashmoor creature) (ashmoor dialogue) (ashmoor weapons) (ashmoor magic)
         (ashmoor alchemy) (ashmoor factions) (ashmoor dungeon_interact)
         (ashmoor save) (ashmoor audio) (ashmoor game) (ashmoor menu))
@@ -76,10 +76,11 @@
          (string->list "wasdefhqrjcmxiol"))
     (map (lambda (c) (cons (char->integer c) c)) (string->list "0123456789"))))
 
-;; While the class name has focus, letters type instead of acting as hotkeys.
+;; While a class or spell name has focus, letters type instead of acting as hotkeys.
 (define name-key-codes
   (append
-    '((13 . return) (27 . escape) (8 . backspace) (9 . tab) (128 . left) (129 . right))
+    '((13 . return) (27 . escape) (8 . backspace) (9 . tab)
+      (128 . left) (129 . right) (130 . up) (131 . down))
     (map (lambda (c) (cons (char->integer c) c))
          (string->list "abcdefghijklmnopqrstuvwxyz0123456789 -'"))))
 
@@ -112,7 +113,9 @@
                     (if (eq? sym 'toggle-mute)
                         (mixer-toggle-mute! audio-mixer)
                         (game-key! game sym)))))
-              (if (game-custom-naming? game) name-key-codes key-codes))
+              (if (or (game-custom-naming? game) (game-spellmake-naming? game))
+                  name-key-codes
+                  key-codes))
     ;; Click captures the mouse for relative look; hold Space/LMB to charge, B/RMB to block.
     (if (eq? (game-state game) 'explore)
         (begin
@@ -148,6 +151,10 @@
                   (axis (any-down? 115 131) (any-down? 119 130))
                   (axis (km/key-down? 97) (km/key-down? 100))
                   (axis (km/key-down? 128) (km/key-down? 129)))
+    ;; A hymn rattles the view.
+    (when (eq? (game-state game) 'explore)
+      (let ((shake (game-shake-time game)))
+        (set! horizon (+ horizon (int (* 24 shake (sin (* 60 shake))))))))
     (for-each play-audio-cue! (game-drain-audio-cues! game))
     (when (and (eq? (game-state game) 'explore) (> (game-crypt-depth game) 0))
       (let ((dc (drone-step! crypt-drone dt)))
@@ -299,6 +306,11 @@
   '("............" "............" ".....yy....." "....yYyy...." "...yyyYyy..."
     "..yYyyyyYy.." ".yyyYyyyyYy." "YYYYYYYYYYYY"))
 
+(define art-key
+  '("...yyyyyy..." "..yyYYYYyy.." "..yY.OO.Yy.." "..yYOkkOYy.." "..yY.OO.Yy.."
+    "..yyYYYYyy.." "...yyyyyy..." ".....yY....." ".....yY....." ".....yY....."
+    ".....yYyyy.." ".....yYYYy.." ".....yY....." ".....yYyy..." ".....yYYy..." ".....YY....."))
+
 (define art-potion
   '("...hh..." "...CC..." "...CC..." "..CccC.." ".CccccC." "CccccccC"
     "CccccccC" "CccccccC" "CccccccC" ".CccccC." "..CCCC.." "........"))
@@ -308,6 +320,13 @@
 
 (define art-bile
   '("..cccc.." ".cGGGGc." "cGGCCGGc" "cGcGGcGc" "cGGCCGGc" "cGGGGGGc" ".kcccck." "..kkkk.."))
+
+;; Horrors' shots: a ragged sour glob, and a violet eye in a pale halo.
+(define art-enemy-bile
+  '("..y..Y.." ".yYyyY.." "yYycyyYy" ".yccGcyY" "YycGGcy." ".yyccyyY" "Y.YyyY.." "..y..Y.y"))
+
+(define art-gaze-orb
+  '("..vVVv.." ".VCwwCV." "vCwRRwCv" "VwRkkRwV" "VwRkkRwV" "vCwRRwCv" ".VCwwCV." "..vVVv.."))
 
 ;; Seen from behind: pale fletching around a dark nock.
 (define art-arrow
@@ -320,6 +339,11 @@
     "......aCCa......" ".......aa......." "................" "...c..a..c......"
     "..yyyyyyyyyyyy.." "..YoOoOOoOoOoY.." "...YYYYYYYYYY..." ".....YyyyyY....."
     "......YyyY......" "......YyyY......" "....YYyyyyYY...." "...kkkkkkkkkk..."))
+
+;; Drawn in greys and tinted by the light it casts.
+(define art-sconce
+  '("...ww..." "...ww..." "..wwww.." "..wwww.." ".wwwwww." ".wwwwww." "..wwww.." ".mmmmmm."
+    "..MMMM.." "...MM..." "...MM..." "...MM..."))
 
 (define art-chest-locked
   '("................" "................" "..BBBBBBBBBBBB.." ".BbyyyyyyyyyybB."
@@ -454,15 +478,19 @@
 
 (define wall-textures #f)
 (define sprites #f)
-(define weapon-tex #f)
+(define weapon-texs (make-vector 4 #f)) ; one per hilt frame x catalyst frame
 (define graft-preview-tex #f)
-(define cached-weapon-id #f)
+(define cached-weapon-ids (make-vector 4 #f))
 (define cached-preview-id #f)
 
-(define (ensure-weapon-tex! w)
-  (when (and weapon-tex (not (eq? (weapon-id w) cached-weapon-id)))
-    (paint-rows! weapon-tex (weapon-sprite-rows w) weapon-palette)
-    (set! cached-weapon-id (weapon-id w))))
+;; The texture for a (hilt . catalyst) frame pair, painted on first use.
+(define (weapon-tex! w frames)
+  (let* ((i (+ (* 2 (car frames)) (cdr frames)))
+         (tex (vector-ref weapon-texs i)))
+    (unless (eq? (weapon-id w) (vector-ref cached-weapon-ids i))
+      (paint-rows! tex (weapon-sprite-rows w (car frames) (cdr frames)) weapon-palette)
+      (vector-set! cached-weapon-ids i (weapon-id w)))
+    tex))
 
 (define (ensure-preview-tex! w)
   (when (and graft-preview-tex (not (eq? (weapon-id w) cached-preview-id)))
@@ -498,19 +526,24 @@
           (cons 'hollow-choir (art->texture art-hollow-choir))
           (cons 'reliquary (art->texture art-reliquary))
           (cons 'gold (art->texture art-gold))
+          (cons 'crypt-key (art->texture art-key))
           (cons 'potion (art->texture art-potion))
           (cons 'dart (art->texture art-dart))
           (cons 'bile (art->texture art-bile))
           (cons 'arrow (art->texture art-arrow))
+          (cons 'enemy-bile (art->texture art-enemy-bile))
+          (cons 'gaze-orb (art->texture art-gaze-orb))
           (cons 'quest-site (art->texture art-quest-site))
+          (cons 'sconce (art->texture art-sconce))
           (cons 'chest-locked (art->texture art-chest-locked))
           (cons 'chest-open (art->texture art-chest-open))
           (cons 'trap-maw-snare (art->texture art-trap-maw-snare))
           (cons 'trap-ichor-vent (art->texture art-trap-ichor-vent))
           (cons 'trap-whisper-eye (art->texture art-trap-whisper-eye))))
-  (set! weapon-tex (km/create-texture 16 24 "nearest"))
+  (do ((i 0 (+ i 1))) ((= i 4))
+    (vector-set! weapon-texs i (km/create-texture 16 24 "nearest")))
   (set! graft-preview-tex (km/create-texture 16 24 "nearest"))
-  (set! cached-weapon-id #f)
+  (vector-fill! cached-weapon-ids #f)
   (set! cached-preview-id #f))
 
 ;; Falling ash, in screen space. Uses the engine's RNG so it never disturbs the game's.
@@ -582,6 +615,90 @@
         (km/rect (- x (* 40 s)) peak (* 80 s) (* 14 s) (int (car c)) (int (cadr c)) (int (caddr c)))
         (km/rect (- x (* 30 s)) (- peak (* 3 s)) (* 60 s) (* 5 s) 255 (int (* 110 glow)) 30)))))
 
+;; Floors
+
+;; How far the viewer has walked along the view direction, modulo two courses
+;; of flagstones. Accumulated per frame so that turning never slides the floor.
+(define floor-phase 0.0)
+(define floor-px 0.0)
+(define floor-py 0.0)
+
+(define (track-floor!)
+  (let* ((px (game-px game)) (py (game-py game)) (a (game-angle game))
+         (walked (+ floor-phase (* (- px floor-px) (cos a)) (* (- py floor-py) (sin a)))))
+    (set! floor-phase (- walked (* 2 (floor (/ walked 2)))))
+    (set! floor-px px)
+    (set! floor-py py)))
+
+;; shade maps a depth to the floor's (r g b); contrast is how far the joints
+;; and alternating courses stray from it up close.
+(define (draw-floor shade contrast)
+  (track-floor!)
+  (km/draw-rects-instanced
+    (map (lambda (b)
+           (let* ((z (caddr b))
+                  (mark (case (cadddr b) ((joint) -2.5) ((dark) -0.6) ((light) 0.6) (else 0)))
+                  (n (+ 1 (* contrast mark (clamp (- 1 (/ z 14)) 0 1))))
+                  (c (shade z)))
+             ;; One pixel of overlap hides seams; the nearer band covers it.
+             (list 0 (car b) screen-w (+ 1 (cadr b))
+                   (int (clamp (* n (car c)) 0 255)) (int (clamp (* n (cadr c)) 0 255))
+                   (int (clamp (* n (caddr c)) 0 255)) 255)))
+         (floor-bands horizon screen-h focal (+ 0.5 (game-vault-z game)) floor-phase))))
+
+;; Ash and packed dirt, hazing toward the pale horizon.
+(define (draw-town-floor light)
+  (draw-floor (lambda (z)
+                (let ((t (clamp (/ z 16) 0 1)))
+                  (map (lambda (near far) (* light (lerp near far t))) '(58 46 38) '(98 82 67))))
+              0.12))
+
+(define (draw-crypt-floor depth-lvl)
+  (let ((falloff (crypt-falloff depth-lvl))
+        (stone (cond ((>= depth-lvl 3) '(32 37 54)) ((= depth-lvl 2) '(39 51 44)) (else '(58 46 36)))))
+    (draw-floor (lambda (z)
+                  (let ((n (/ 1 (+ 1 (* falloff z z)))))
+                    (map (lambda (c) (+ 3 (* n c))) stone)))
+                0.3)))
+
+;; Lights
+
+(define (crypt-falloff depth-lvl)
+  (cond ((>= depth-lvl 3) 0.08) ((= depth-lvl 2) 0.07) (else 0.06)))
+
+(define ember-tint '(1.0 0.62 0.28))
+
+;; Warm amber, then mossy sickly green, then cold eldritch cyan.
+(define (sconce-tint)
+  (let ((d (game-crypt-depth game)))
+    (cond ((>= d 3) '(0.3 0.85 1.0)) ((= d 2) '(0.55 1.0 0.35)) (else ember-tint))))
+
+;; Rebuilt when the world changes or the Ember Reliquary is taken.
+(define light-grid #f)
+(define light-world #f)
+(define light-reliquary #f)
+(define sconces '())
+
+(define (sync-lights!)
+  (let* ((w (game-world game))
+         (found (filter (lambda (it) (eq? (item-kind it) 'reliquary)) (game-items game)))
+         (reliquary (and (pair? found) (car found))))
+    (unless (and (eq? w light-world) (eq? reliquary light-reliquary))
+      (set! light-world w)
+      (set! light-reliquary reliquary)
+      (set! sconces (if (in-town?) '() (wall-sconces w)))
+      (set! light-grid
+        (make-light-grid w
+          (append
+            (if reliquary (list (make-light (item-x reliquary) (item-y reliquary) ember-tint)) '())
+            (map (lambda (s) (make-light (car s) (cadr s) ember-tint)) (shrine-lights w))
+            (let ((tint (sconce-tint)))
+              (map (lambda (s) (make-light (car s) (cadr s) tint)) sconces))))))))
+
+;; Brightness added to a 0-255 color channel by nearby lights.
+(define (light-boost x y)
+  (map (lambda (c) (* 150 c)) (light-at light-grid x y (km/time))))
+
 ;; Walls
 
 (define (draw-walls)
@@ -601,8 +718,10 @@
                  (rdx (+ dx (* plx cam))) (rdy (+ dy (* ply cam))))
             (call-with-values
               (lambda () (cast-ray w px py rdx rdy))
-              (lambda (dist tile side hit)
-                (let* ((dist (max dist 0.05))
+              (lambda (hit-dist tile side hit)
+                (let* ((dist (max hit-dist 0.05))
+                       ;; Sampled just short of the wall, in the open cell it faces.
+                       (boost (light-boost (+ px (* (- hit-dist 0.01) rdx)) (+ py (* (- hit-dist 0.01) rdy))))
                        (line (/ focal dist))
                        (floor-y (+ horizon (* (+ 0.5 dz) line)))
                        (top (- floor-y (* stories line)))
@@ -610,15 +729,13 @@
                        (tx (if (or (and (= side 0) (> rdx 0)) (and (= side 1) (< rdy 0))) (- 31 tx) tx))
                        (side-shade (if (= side 1) 0.8 1.0))
                        (depth-lvl (game-crypt-depth game))
-                       (falloff (cond ((>= depth-lvl 3) 0.08)
-                                      ((= depth-lvl 2) 0.07)
-                                      (else 0.06)))
+                       (falloff (crypt-falloff depth-lvl))
                        (shade (if town?
                                   (* light side-shade)
                                   (/ (* side-shade flicker) (+ 1 (* falloff dist dist)))))
-                       (vr (int (* (cond (town? 255) ((>= depth-lvl 3) 180) ((= depth-lvl 2) 195) (else 255)) shade)))
-                       (vg (int (* (cond (town? 255) ((>= depth-lvl 3) 205) ((= depth-lvl 2) 225) (else 215)) shade)))
-                       (vb (int (* (cond (town? 255) ((>= depth-lvl 3) 245) ((= depth-lvl 2) 205) (else 170)) shade)))
+                       (vr (int (min 255 (+ (car boost) (* (cond (town? 255) ((>= depth-lvl 3) 180) ((= depth-lvl 2) 195) (else 255)) shade)))))
+                       (vg (int (min 255 (+ (cadr boost) (* (cond (town? 255) ((>= depth-lvl 3) 205) ((= depth-lvl 2) 225) (else 215)) shade)))))
+                       (vb (int (min 255 (+ (caddr boost) (* (cond (town? 255) ((>= depth-lvl 3) 245) ((= depth-lvl 2) 205) (else 170)) shade)))))
                        (haze (if town? (clamp (/ (- dist 5) 18) 0 0.85) 0)))
                   (vector-set! zbuf c dist)
                   (km/sprite (vector-ref wall-textures tile) tx (- 64 (* 32 stories)) 1 (* 32 stories)
@@ -653,16 +770,21 @@
                                     0.0 1.0)
                              0.0)))
              (list (creature-kind cr) (creature-x cr) (creature-y cr)
-                   (if alive? (creature-scale cr) (* 0.28 (creature-scale cr)))
+                   (* (creature-scale cr)
+                      (cond ((not alive?) 0.28)
+                            ((eq? (creature-special cr) 'pounce) 0.65) ; crouched
+                            (else 1.0)))
                    0 (creature-flash cr) wfrac (creature-staggered? cr)
                    alive? (creature-harvested? cr) (creature-frenzied? cr))))
          (game-creatures game))
     (map (lambda (p) (list (projectile-kind p) (projectile-x p) (projectile-y p)
-                           0.2 0.35 0 0.0 #f #t #t #f))
+                           (if (eq? (projectile-kind p) 'gaze-orb) 0.32 0.2)
+                           0.35 0 0.0 #f #t #t #f))
          (game-projectiles game))
     (map (lambda (st) (list 'quest-site (quest-site-x st) (quest-site-y st)
-                            0.7 0 0 0.0 #f #t #t))
+                            0.7 0 0 0.0 #f #t #t #f))
          (game-quest-sites game))
+    (map (lambda (s) (list 'sconce (car s) (cadr s) 0.3 0.42 0 0.0 #f #t #t #f)) sconces)
     (let loop ((ls (game-locks game)) (acc '()))
       (if (null? ls)
           (reverse acc)
@@ -714,7 +836,7 @@
          (dz (game-vault-z game))
          (town? (in-town?))
          (light (if town? (daylight) 1.0))
-         (detect? (> (game-detect-time game) 0.0))
+         (sense-range (if (> (game-detect-time game) 0.0) (game-detect-range game) 0))
          (true-sight? (weapon-has-trait? (game-weapon game) 'true-sight))
          (placed
            (map (lambda (b)
@@ -735,11 +857,12 @@
                    (alive? (list-ref b 8))
                    (harvested? (list-ref b 9))
                    (creature? (not (or (npc-kind? (car b))
-                                       (memq (car b) '(reliquary gold potion dart bile quest-site
+                                       (memq (car b) '(reliquary gold crypt-key potion dart bile quest-site
+                                                       arrow enemy-bile gaze-orb sconce
                                                        chest-locked chest-open
                                                        trap-maw-snare trap-ichor-vent trap-whisper-eye)))))
                    (sense-glow? (and creature? alive?
-                                     (or detect? (and true-sight? (< depth 6.0)))))
+                                     (or (< depth sense-range) (and true-sight? (< depth 6.0)))))
                    (wobble (if staggered? (* 6 (sin (* 45 (km/time)))) 0))
                    (hscale (if winding? (+ 1.0 (* 0.12 wfrac)) 1.0))
                    (hpx (/ (* focal (list-ref b 3) hscale) depth))
@@ -754,7 +877,7 @@
                                 ((and creature? (not alive?) harvested?) (* 0.45 base-shade))
                                 (else base-shade)))
                    (hurt? (> (list-ref b 5) 0))
-                   (glow? (memq (car b) '(dart bile reliquary quest-site)))
+                   (glow? (memq (car b) '(dart bile enemy-bile gaze-orb reliquary quest-site sconce)))
                    (pulse (+ 0.75 (* 0.25 (sin (* 7 (km/time))))))
                    (r (int (clamp (* 255 (cond (glow? 1)
                                                (winding? (max shade 0.9))
@@ -776,12 +899,28 @@
                                             (town? 255)
                                             (else 210))
                                       (if glow? 1 shade))
-                                   0 255))))
+                                   0 255)))
+                   (sconce? (eq? (car b) 'sconce))
+                   (rgb (cond (sconce? (map (lambda (c) (int (* 255 c)))
+                                            (light-at light-grid (cadr b) (caddr b) (km/time))))
+                              ;; Combat tells keep their exact colors.
+                              ((or glow? hurt? winding? staggered?) (list r g bl))
+                              (else (map (lambda (c n) (int (min 255 (+ c n))))
+                                         (list r g bl) (light-boost (cadr b) (caddr b)))))))
               (do ((c (max 0 (int (/ left col-w))) (+ c 1)))
                   ((or (>= c columns) (> (* c col-w) (+ left wpx))))
                 (when (< depth (vector-ref zbuf c))
                   (let ((sx (clamp (int (* aw (/ (- (+ (* c col-w) (/ col-w 2.0)) left) wpx))) 0 (- aw 1))))
-                    (km/sprite tex sx 0 1 ah (* c col-w) top col-w hpx 0 #f #f r g bl 255))))
+                    (km/sprite tex sx 0 1 ah (* c col-w) top col-w hpx 0 #f #f
+                               (car rgb) (cadr rgb) (caddr rgb) 255))))
+              (when sconce?
+                (let ((col (int (/ cx col-w))))
+                  (when (and (<= 0 col) (< col columns) (< depth (vector-ref zbuf col)))
+                    (for-each
+                      (lambda (size alpha)
+                        (km/circle cx (+ top (* 0.3 hpx)) (* size hpx)
+                                   (car rgb) (cadr rgb) (caddr rgb) alpha))
+                      '(0.9 0.55) '(22 34)))))
               ;; Purple eyes circling above the frenzied
               (when (list-ref b 10)
                 (let ((size (clamp (* 0.05 hpx) 2 9)))
@@ -869,9 +1008,8 @@
          (tint-r (if block-flash? 255 255))
          (tint-g (if block-flash? 245 255))
          (tint-b (if block-flash? 150 255)))
-    (ensure-weapon-tex! w)
-    (when weapon-tex
-      (km/sprite weapon-tex 0 0 16 24 dx dy dw dh rot #f #f tint-r tint-g tint-b alpha))
+    (km/sprite (weapon-tex! w (game-weapon-frames game (km/time)))
+               0 0 16 24 dx dy dw dh rot #f #f tint-r tint-g tint-b alpha)
     ;; Charge gauge below the crosshair while holding attack.
     (when charging?
       (let* ((gw (* 120 s)) (gh (* 7 s))
@@ -916,6 +1054,47 @@
       (append (list (cons "N" (* -0.5 pi)) (cons "E" 0) (cons "S" (* 0.5 pi)) (cons "W" pi))
               (map (lambda (i) (cons #f (* i 0.25 pi))) '(-3 -1 1 3))))
     (km/pop-clip)))
+
+;; Name, health, and condition of the creature under the crosshair.
+(define (draw-nameplate)
+  (let ((cr (game-target game)))
+    (when cr
+      (let* ((s (ui-scale))
+             (pw (* 200 s))
+             (x (/ (- screen-w pw) 2))
+             (y (* 30 s))
+             (badges (append (if (creature-staggered? cr) '("STAGGERED") '())
+                             (if (creature-frenzied? cr) '("FRENZIED") '())
+                             (if (creature-winding? cr) '("WINDING") '()))))
+        (km/rect x y pw (* (if (null? badges) 30 43) s) 20 16 14 200)
+        (text-center (creature-name cr) (+ y (* 4 s)) (* 1.3 s) 245 220 180 255)
+        (bar (+ x (* 8 s)) (+ y (* 18 s)) (- pw (* 16 s)) (* 7 s)
+             (creature-hp cr) (creature-max-hp cr) 200 50 40)
+        (unless (null? badges)
+          (text-center (join badges) (+ y (* 30 s)) (* 1.0 s) 255 190 90 255))))))
+
+(define (callout-color kind)
+  (case kind
+    ((crit) '(255 120 50))
+    ((miss) '(190 190 190))
+    ((block) '(150 205 255))
+    ((stagger) '(255 225 90))
+    ((leech) '(130 240 140))
+    (else '(255 245 220))))
+
+;; Callouts drift up from the reticle as they fade, the newest lowest.
+(define (draw-callouts)
+  (let ((s (ui-scale)))
+    (let loop ((cs (game-callouts game)) (i 0))
+      (when (pair? cs)
+        (let* ((left (clamp (/ (callout-time (car cs)) callout-duration) 0 1))
+               (y (- horizon (* s (+ 32 (* 17 i) (* 18 (- 1 left))))))
+               (alpha (int (* 255 left)))
+               (rgb (callout-color (callout-kind (car cs))))
+               (str (callout-text (car cs))))
+          (text-center str (+ y (* 2 s)) (* 2 s) 0 0 0 alpha)
+          (text-center str y (* 2 s) (car rgb) (cadr rgb) (caddr rgb) alpha))
+        (loop (cdr cs) (+ i 1))))))
 
 (define (draw-messages)
   (let ((s (ui-scale)))
@@ -965,8 +1144,12 @@
             x y (* 1.2 s) 170 235 245 235)
       (set! y (+ y step)))
     (when (> (game-feather-time game) 0.0)
-      (text (string-append "Feather-Stride " (number->string (int (ceiling (game-feather-time game)))) "s")
+      (text (string-append "Feather " (number->string (int (ceiling (game-feather-time game)))) "s")
             x y (* 1.2 s) 205 245 190 235)
+      (set! y (+ y step)))
+    (when (> (game-swift-time game) 0.0)
+      (text (string-append "Fortify Speed " (number->string (int (ceiling (game-swift-time game)))) "s")
+            x y (* 1.2 s) 255 225 150 235)
       (set! y (+ y step)))
     (when (and (> (game-trap-status-time game) 0.0) (game-trap-status game))
       (text (string-append (title-case (game-trap-status game))
@@ -1023,7 +1206,9 @@
     (km/rect (- (/ screen-w 2) (* 6 s)) (- horizon 1) (* 12 s) 2 255 240 210 160)
     (let ((prompt (game-prompt game)))
       (when prompt (text-center prompt (+ horizon (* 20 s)) (* 1.5 s) 255 235 180 255))))
+  (draw-callouts)
   (draw-messages)
+  (draw-nameplate)
   (draw-buff-badges)
   (when (game-show-map? game) (draw-automap)))
 
@@ -1104,7 +1289,8 @@
             (let* ((dx (- (creature-x cr) (game-px game)))
                    (dy (- (creature-y cr) (game-py game)))
                    (dist (sqrt (+ (* dx dx) (* dy dy)))))
-              (when (or detect? (<= dist 10.0))
+              (when (or (and detect? (<= dist (game-detect-range game)))
+                        (and true-sight? (<= dist 10.0)))
                 (km/circle (+ x0 (* cell (creature-x cr)))
                            (+ y0 (* cell (creature-y cr)))
                            (max 2.5 (* 0.4 cell))
@@ -1125,21 +1311,20 @@
 ;; The world view
 
 (define (draw-world)
+  (sync-lights!)
   (if (in-town?)
       (let ((light (daylight)))
         (gradient 0 horizon (sky-top light) (sky-horizon light) 16)
         (draw-volcano light)
-        (gradient horizon screen-h (scale-rgb light 95 80 65) (scale-rgb light 60 48 40) 12))
+        (draw-town-floor light))
       (let ((d (game-crypt-depth game)))
         (cond ((>= d 3)
-               (gradient 0 horizon '(12 14 24) '(3 4 8) 10)
-               (gradient horizon screen-h '(3 4 8) '(26 30 44) 10))
+               (gradient 0 horizon '(12 14 24) '(3 4 8) 10))
               ((= d 2)
-               (gradient 0 horizon '(14 20 18) '(4 6 6) 10)
-               (gradient horizon screen-h '(4 6 6) '(32 42 36) 10))
+               (gradient 0 horizon '(14 20 18) '(4 6 6) 10))
               (else
-               (gradient 0 horizon '(22 18 16) '(6 5 5) 10)
-               (gradient horizon screen-h '(6 5 5) '(48 38 30) 10)))))
+               (gradient 0 horizon '(22 18 16) '(6 5 5) 10)))
+        (draw-crypt-floor d)))
   (draw-walls)
   (draw-billboards)
   (when (in-town?) (draw-ash (daylight))))
@@ -1236,7 +1421,7 @@
                (r (menu-row-rect game screen-w screen-h (- i start)))
                (y (+ (cadr r) (* 4 s)))
                (action? (or (and (pair? id) (not (eq? (car id) 'faction-topic)))
-                            (memq id '(open-graft open-alchemy buy-potion)))))
+                            (memq id '(graft-bench brew-alchemy buy-potion open-spellmake)))))
           (when (= i sel)
             (km/rect (car r) (cadr r) (caddr r) (cadddr r) 110 80 50 255))
           (text label (+ tx (* 10 s)) y (* 1.05 s)
@@ -1434,6 +1619,81 @@
             (else    "W/S item   ENTER sell   TAB next tab   ESC close"))
           (+ px (* 16 s)) (+ py ph (* -24 s)) (* 1.15 s) 170 150 120 255)))
 
+(define (draw-spellmake)
+  (let* ((s (ui-scale))
+         (c (game-character game))
+         (pw (* 820 s)) (ph (* 460 s))
+         (px (/ (- screen-w pw) 2)) (py (/ (- screen-h ph) 2))
+         (effects (game-spellmake-effects game))
+         (row (game-spellmake-row game))
+         (kind (game-spellmake-row-kind game))
+         (spell (game-spellmake-preview game))
+         (price (game-spellmake-price game))
+         (affordable? (>= (character-gold c) price))
+         (row-box (lambda (y h sel?)
+                    (km/rect (+ px (* 16 s)) y (* 500 s) h
+                             (if sel? 88 38) (if sel? 64 30) (if sel? 42 24) 245)
+                    (km/rect-lines (+ px (* 16 s)) y (* 500 s) h (if sel? 2 1) 200 170 120 255))))
+    (panel px py pw ph "Brother Barnaby - Custom Spellmaking")
+    (row-box (+ py (* 36 s)) (* 32 s) (= row 0))
+    (text "Name" (+ px (* 26 s)) (+ py (* 47 s)) (* 1.1 s) 200 185 150 255)
+    (text (string-append (game-spellmake-name game)
+                         (if (and (= row 0) (even? (int (* 2 (km/time))))) "_" ""))
+          (+ px (* 90 s)) (+ py (* 46 s)) (* 1.3 s) 255 230 170 255)
+    (let loop ((es effects) (i 1))
+      (when (pair? es)
+        (let* ((eff (car es))
+               (sel? (= i row))
+               (y (+ py (* 76 s) (* 58 s (- i 1))))
+               (cell (lambda (field dx label value)
+                       (let ((on? (and sel? (eq? field (game-spellmake-field game)))))
+                         (text label (+ px (* dx s)) (+ y (* 8 s)) (* 0.95 s) 200 185 150 255)
+                         (text (if on? (string-append "< " value " >") value)
+                               (+ px (* dx s)) (+ y (* 26 s)) (* 1.25 s)
+                               (if on? 255 215) (if on? 230 205) (if on? 120 180) 255)))))
+          (row-box y (* 50 s) sel?)
+          (cell 'effect 26 "Effect" (effect-spec-name (find-effect-spec (spell-effect-id eff))))
+          (cell 'magnitude 210 "Magnitude" (number->string (spell-effect-magnitude eff)))
+          (cell 'duration 310 "Duration" (string-append (number->string (spell-effect-duration eff)) "s"))
+          (cell 'range 410 "Range" (title-case (spell-effect-range eff))))
+        (loop (cdr es) (+ i 1))))
+    (when (< (length effects) 4)
+      (let ((y (+ py (* 76 s) (* 58 s (length effects)))))
+        (row-box y (* 28 s) (eq? kind 'add))
+        (text "+ Add effect" (+ px (* 26 s)) (+ y (* 9 s)) (* 1.2 s) 170 220 235 255)))
+    (let ((y (+ py (* 316 s))))
+      (row-box y (* 34 s) (eq? kind 'craft))
+      (text (string-append "Craft for " (number->string price) " marks")
+            (+ px (* 26 s)) (+ y (* 11 s)) (* 1.3 s)
+            (if affordable? 245 200) (if affordable? 215 110) 105 255))
+    ;; What the draft would be.
+    (let ((rx (+ px (* 532 s))) (ry (+ py (* 36 s))))
+      (km/rect rx ry (* 272 s) (* 314 s) 36 28 24 245)
+      (km/rect-lines rx ry (* 272 s) (* 314 s) 1 200 170 120 255)
+      (let loop ((ls (list (cons "School" (title-case (magic-spell-school spell)))
+                           (cons "Range" (title-case (magic-spell-range spell)))
+                           (cons "Magicka" (string-append (number->string (game-spell-cost game spell)) " of "
+                                                          (number->string (max-magicka c))))
+                           (cons "Cast chance" (string-append (number->string (game-cast-chance game spell)) "%"))
+                           (cons "Price" (string-append (number->string price) " marks"))
+                           (cons "Your marks" (number->string (character-gold c)))))
+                 (y (+ ry (* 14 s))))
+        (when (pair? ls)
+          (text (caar ls) (+ rx (* 14 s)) y (* 1.15 s) 200 185 150 255)
+          (text (cdar ls) (+ rx (* 130 s)) y (* 1.15 s) 255 235 190 255)
+          (loop (cdr ls) (+ y (* 22 s)))))
+      (draw-lines (word-wrap (magic-spell-desc spell) 34)
+                  (+ rx (* 14 s)) (+ ry (* 160 s)) (* 1.1 s) 170 220 235))
+    (text (if (eq? kind 'effect)
+              (effect-spec-desc (find-effect-spec (spell-effect-id (list-ref effects (- row 1)))))
+              "")
+          (+ px (* 18 s)) (+ py (* 366 s)) (* 1.15 s) 190 220 200 255)
+    (text (game-spellmake-note game) (+ px (* 18 s)) (+ py (* 392 s)) (* 1.25 s) 255 140 110 255)
+    (text (if (eq? kind 'name)
+              "Type a name   BACKSPACE erase   UP/DOWN row   ESC leave"
+              "W/S row   TAB field   A/D change   [ ] by ten   X remove   ENTER select   ESC leave")
+          (+ px (* 16 s)) (+ py ph (* -24 s)) (* 1.15 s) 170 150 120 255)))
+
 (define (draw-inventory)
   (let* ((s (ui-scale))
          (c (game-character game))
@@ -1442,6 +1702,12 @@
          (px (car p)) (py (cadr p)) (pw (caddr p)) (ph (cadddr p))
          (tab (game-inv-tab game)))
     (panel px py pw ph "Inventory & Organ Alchemy")
+    (let ((keys (game-crypt-keys game)) (art (cdr (assq 'crypt-key sprites))))
+      (when (pair? keys)
+        (km/sprite (vector-ref art 0) 0 0 (vector-ref art 1) (vector-ref art 2)
+                   (+ px (* 330 s)) (+ py (* 2 s)) (* 15 s) (* 20 s) 0 #f #f 255 255 255 255)
+        (text (string-append "Crypt Keys: " (join keys))
+              (+ px (* 352 s)) (+ py (* 8 s)) (* 1.15 s) 255 220 120 255)))
     (text (string-append "AR " (number->string (int (round (game-total-armor-rating game))))
                          "  Blk " (number->string (game-block-chance game)) "%"
                          "  Wt " (fmt-wt (inv-weight inv)) "/" (number->string (inv-capacity c))
@@ -1734,19 +2000,23 @@
         (loop (cdr fids) (+ fy (* 16 s)))))
     (text "SPELLBOOK (1-9 / 0 / [] select, F cast, H Mend Flesh)"
           (+ px (* 18 s)) (+ py (* 358 s)) (* 1.2 s) 240 200 120 255)
-    (let loop ((sp (game-spells game)) (i 0))
-      (when (pair? sp)
-        (let* ((col (if (< i 6) 0 1))
-               (row (if (< i 6) i (- i 6)))
-               (sx (+ px (* (+ 18 (* col 390)) s)))
-               (sy (+ py (* (+ 376 (* row 15)) s)))
-               (sel? (= i (game-spell-index game))))
-          (text (string-append (if sel? "> " "  ")
-                               (number->string (+ i 1)) " " (magic-spell-name (car sp))
-                               " (" (number->string (game-spell-cost game (car sp))) "M, "
-                               (number->string (game-cast-chance game (car sp))) "%)")
-                sx sy (* 1.02 s) (if sel? 160 215) (if sel? 235 205) (if sel? 255 180) 255))
-        (loop (cdr sp) (+ i 1))))
+    ;; Twelve at a time, scrolled by the active spell.
+    (let* ((spells (game-spells game))
+           (start (clamp (- (game-spell-index game) 11) 0 (- (length spells) 12))))
+      (let loop ((sp (list-tail spells start)) (i start))
+        (when (and (pair? sp) (< i (+ start 12)))
+          (let* ((slot (- i start))
+                 (col (quotient slot 6))
+                 (row (modulo slot 6))
+                 (sx (+ px (* (+ 18 (* col 390)) s)))
+                 (sy (+ py (* (+ 376 (* row 15)) s)))
+                 (sel? (= i (game-spell-index game))))
+            (text (string-append (if sel? "> " "  ")
+                                 (number->string (+ i 1)) " " (magic-spell-name (car sp))
+                                 " (" (number->string (game-spell-cost game (car sp))) "M, "
+                                 (number->string (game-cast-chance game (car sp))) "%)")
+                  sx sy (* 1.02 s) (if sel? 160 215) (if sel? 235 205) (if sel? 255 180) 255))
+          (loop (cdr sp) (+ i 1)))))
     (text "ESC or C to close   (* major, + minor)"
           (+ px (* 18 s)) (+ py ph (* -20 s)) (* 1.1 s) 170 150 120 255)))
 
@@ -1964,6 +2234,7 @@
        ((dialogue) (draw-dialogue))
        ((quest-site) (draw-quest-site))
        ((graft) (draw-graft))
+       ((spellmake) (draw-spellmake))
        ((inventory) (draw-inventory))
        ((journal) (draw-journal))
        ((sheet) (draw-sheet))

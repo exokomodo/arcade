@@ -32,7 +32,7 @@ Ashmoor is strange, tactile, and slightly dry-humored rather than grimdark. It k
 
 The old random box-and-corridor generator is replaced by an `into-the-crypt`-style modular room assembler:
 
-- **7×7 authored templates:** 10 handcrafted room templates covering entrances, corridors, pillars, chambers, junctions, shrines, and the sanctum.
+- **7×7 authored templates:** 16 handcrafted room templates covering entrances, corridors, pillars, chambers, junctions, vaults, shrines, and the sanctum.
 - **Typed connector sockets:** Every cardinal wall face declares a socket (`arch`, `narrow`, `sanctum`, or `none`) plus accepted neighbor room shapes.
 - **90° rotations:** Templates rotate cleanly in 90° increments, keeping socket directions and room layouts aligned.
 - **BFS expansion & loops:** Starting from the entrance room, rooms snap onto open sockets in breadth-first order. Occasional loop links connect adjacent compatible rooms so crypts twist back on themselves instead of forming sterile trees.
@@ -95,6 +95,15 @@ Legacy barrow foes live alongside eldritch crypt denizens, each with telegraphed
 | Ocular Sentinel | `vitreous-eye`, `chitin-shard` | Unblinking watcher with sweeping reach |
 | The Hollow Choir | `gaping-maw`, `vitreous-eye`, `hollow-bell` | Multi-organ sanctum apex horror |
 
+Some horrors have a special attack with its own windup and cooldown. All need line of sight, and Stagger interrupts any of them. `creature-update!` still returns `#t` only when a melee strike or pounce lands; `creature-event` reports the other specials for `(ashmoor game)` to resolve. A raised guard can block every one. A frenzied horror can still pounce, but does not spit, gaze, or sing.
+
+| Special | Horrors | Starts at | Effect |
+|---|---|---|---|
+| Pounce | Gulp-Hound | 2.0–4.0 tiles | Crouches, then dashes at where you stood |
+| Caustic bile | Lantern-Maw, Mire-Shoggoth | 2.5–6.5 tiles | Glob at 5 tiles/s; light damage, then three 1-damage burns unless blocked |
+| Gaze orb | Ocular Sentinel | 2.5–7.0 tiles | Slow orb at 3.5 tiles/s; ignores armor and drains 25 fatigue |
+| Discordant hymn | Pale Choirist, The Hollow Choir | within 3.0 tiles | Hurts, shakes, and shoves a player in line of sight within 3.5 tiles, ignoring armor |
+
 ### Organ-Forged Weapons (`(ashmoor weapons)`)
 
 Weapons are assembled from a base chassis (`longsword`, `dirk`, `mace`, `staff`, `spear`, `bow`) and three modular part slots:
@@ -102,7 +111,7 @@ Weapons are assembled from a base chassis (`longsword`, `dirk`, `mace`, `staff`,
 - **Hilts:** `gaping-maw` (open toothed creature mouth whose jaws clamp the tang, with the blade emerging wetly from its gullet; `leech`), `coiled-tendril` (`siphon`), `rib-knuckle` (`bleed`), and mundane `brass-shrine`.
 - **Edges:** `serrated-mandible` (`bleed`), `rib-spine` (`bleed`), `chitin-shard` (`caustic`), and mundane `ash-iron`.
 - **Catalysts:** `vitreous-eye` (`true-sight`), `ichor-sac` (`caustic`), `whispering-tendril` (`whisper`), `hollow-bell` (`siphon`, `whisper`), and `none`.
-- **Grafting & sprites:** `graft-weapon` merges directional damage ranges, reach, speed, weight, value, and unique living traits (`leech`, `bleed`, `true-sight`, `siphon`, `caustic`, `whisper`). `weapon-sprite-rows` composes modular 16×24 ASCII pixel-art sprites matching the shared palette so a Gulp-Hilt Mandible Blade actually renders with teeth and jaws in first person.
+- **Grafting & sprites:** `graft-weapon` merges directional damage ranges, reach, speed, weight, value, and unique living traits (`leech`, `bleed`, `true-sight`, `siphon`, `caustic`, `whisper`). `weapon-sprite-rows` composes modular 16×24 ASCII pixel-art sprites matching the shared palette so a Gulp-Hilt Mandible Blade actually renders with teeth and jaws in first person. Optional frame arguments pick a second frame for the hilt and catalyst; `game-weapon-frames` chooses them from the swing, leech, and target state.
 - **Staves:** An equipped staff takes 15% off spell magicka cost (rounded down, minimum 1), which also raises cast chance. The HUD and spellbook show the adjusted numbers.
 - **Shop & starting kit:** Begins with the plain `Ash-Iron Longsword`; eccentric stock includes the `Whaler's Bone Spear`, `Maw-Hilt Dirk`, `Iron-Claw Mace`, `Ocular Ash-Staff`, `Chitin Longblade`, `Gulp-Hilt Mandible Blade`, and `Sinew Shortbow`.
 
@@ -112,7 +121,12 @@ Five schools (`destruction`, `restoration`, `alteration`, `illusion`, `mysticism
 
 - **Combat & survival:** *Cinder Dart* (fire damage), *Gulp-Bile Bolt* (lingering bile rot), *Mend Flesh* (restore health), *Feather-Stride* (feather + fortify speed).
 - **Classic whimsical Morrowind utility:** *Icarian Vault* (absurd Tarhiel-grade jump boost; landing arrangements sold separately), *Mark* & *Recall* (pin and snap back to a tether sigil across moor and crypt), *Detect Horrors* (sense beasts through stone), *Whisper-Veil* (chameleon ash-static), *Maddening Murmur* (frenzy: a foe turns on its nearest neighbor), *Unlatch* (open locks), *Beckon Hand* (telekinesis).
-- **Spellmaking:** `craft-custom-spell` weaves 1–8 validated effects into a bespoke spell, automatically determining dominant school, widest range, balanced magicka cost, and gold value. Cast chance scales with school skill, Willpower, Luck, spell cost, and fatigue.
+- **Spellmaking:** `craft-custom-spell` weaves 1–8 validated effects into a bespoke spell, automatically determining dominant school, widest range, balanced magicka cost, and gold value. Cast chance scales with school skill, Willpower, Luck, spell cost, and fatigue. Brother Barnaby sells spells of up to 4 effects at a Deep-Watchers barter price; they are saved under `spells` in the character record.
+- **Casting:** every effect of a spell executes, in order.
+  - *Duration* is seconds (Illusion skill stretches frenzy by up to 4). Damage and healing apply their magnitude at once and again each further second.
+  - *Self* applies to the caster. *Touch* reaches the creature in front of you. *Target* reaches across the room; fire and poison at this range share one projectile.
+  - Healing and buffs at touch or target range land on a creature if one is there, and otherwise settle on the caster.
+  - *Magnitude* sets damage, healing, jump height, sensing range (tiles), stealth, reach, unlock power, weight lifted, and Speed points gained.
 
 ### Cinderfell Townsfolk & Factions
 
@@ -133,23 +147,28 @@ Each of the six faction quests has a shrine in Vel Aruun Barrow: *The Cold Brazi
 
 ### Persistent Atomic Saves (`(ashmoor save)`)
 
-Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versioned, strictly validated s-expression envelope (`save-version` = 1):
+Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versioned, strictly validated s-expression envelope (`save-version` = 2):
 
 ```scheme
 (ashmoor-save
-  (version 1)
+  (version 2)
   (seed <nonneg-int>)
   (location <symbol-or-nonempty-string>)
   (x <nonneg-real>) (y <nonneg-real>) (angle <finite-real>) (hours <nonneg-real>)
-  (character <race/birthsign/class/level/attributes/skills/vitals/gold/spells/factions>)
+  (character <race/birthsign/class/level/attributes/skills/increases/vitals/gold/custom spells/factions>)
   (inventory <items>)
   (organs <organ-id . count alist>)
   (weapons <grafted and standard weapon records>)
   (mark <#f or (location x y angle [depth])>)
   (quest-stage <nonneg-int>)
   (journal <(hours . text) entries>)
-  (kills <nonneg-int>) (potions <nonneg-int>) (reliquary? <boolean>))
+  (kills <nonneg-int>) (potions <nonneg-int>) (reliquary? <boolean>)
+  (crypts <(depth . delta) alist, depths 1-3>))
 ```
+
+- **Crypt deltas:** crypts regenerate from the seed, so each built level saves only what changed: `slain` creatures (index, corpse position, harvested), `opened` locks, `traps` (detected, disarmed, triggered), revealed `secrets`, the `items` still on the floor, and the `explored` automap as run lengths. Living creatures return to their posts at full health.
+- **Exact potions and growth:** brewed potions save their full recipe results, and characters save the skill increases that drive level-up multipliers.
+- **Version 1 files:** these still load and are written back as version 2. Their crypts are generated afresh, their potions are recomputed at the character's current alchemy skill, and their increases are estimated from skills gained since creation.
 
 - **Safe write staging:** `summa`'s R7RS `(scheme file)` provides `file-exists?`, `delete-file`, and `call-with-{input,output}-file` (without `rename-file`). `write-save-file!` validates and serializes the payload in memory, writes it to `<path>.tmp`, reads `<path>.tmp` back to verify integrity, replaces `<path>` only after verification succeeds, and cleans up `<path>.tmp`.
 - **Fail-safe reads:** `read-save-file` and `sexp->save` catch errors and reject missing, empty, truncated, trailing-garbage, wrong-version, duplicate/missing/unknown-key, or out-of-range files by returning `#f` without crashing.
@@ -187,6 +206,7 @@ Opening a menu or conversation releases the mouse automatically. Click inside th
 | `(ashmoor crypt)` | Modular 7×7 room templates, typed N/E/S/W sockets, 90° rotations, BFS assembly, loops, sealing, and sanctum placement |
 | `(ashmoor world)` | Tile maps, Cinderfell ASCII layout, `generate-dungeon` wrapper over `(ashmoor crypt)`, flood fill, and automap memory |
 | `(ashmoor raycast)` | DDA ray casting (perpendicular distances, faces, texture coordinates) and line of sight |
+| `(ashmoor lighting)` | Perspective floor bands, deterministic wall sconce placement, and light pools that walls block |
 | `(ashmoor character)` | 5 races, 6 birthsigns, 17 skills, 6 preset classes, custom class builder, use-based progress, and leveling |
 | `(ashmoor magic)` | 13 spell effects, 12 whimsical Morrowind-style spells, cast odds, and custom spellmaking |
 | `(ashmoor weapons)` | Organ parts, living traits, directional weapon profiles, `graft-weapon`, catalog, and modular 16×24 ASCII weapon sprites |
@@ -194,10 +214,14 @@ Opening a menu or conversation releases the mouse automatically. Click inside th
 | `(ashmoor creature)` | Legacy + Lovecraftian bestiary, windup telegraphs, stagger timers, organ harvest tables, and wall-sliding AI |
 | `(ashmoor dialogue)` | Keyword topics, quest stages, journal entries, and word wrapping |
 | `(ashmoor save)` | Versioned s-expression save schema, strict validation, and staged `$HOME/.ashmoor-save.scm` I/O |
-| `(ashmoor game)` | Session state machine tying all headless rules together |
+| `(ashmoor game_crypt)` | Crypt level record, tier creature and loot scaling, and seeded lock, trap, secret, and quest site placement |
+| `(ashmoor game_state)` | Mutable session record, its accessors, and helpers shared by the `game` libraries |
+| `(ashmoor game_trade)` | Prices, shops, inventory, organ alchemy, spellmaking, grafting, and their menu keys |
+| `(ashmoor game_save)` | Encodes and restores sessions as `(ashmoor save)` data |
+| `(ashmoor game)` | Session state machine tying all headless rules together, and the one public interface to the `game_*` libraries |
 | `(ashmoor menu)` | Menu layout shared by rendering and mouse hit-testing |
 
-`main.scm` handles input and rendering only: textured wall slices, distance fog, depth-tested billboard sprites, first-person weapon rendering, HUD, and menus. Everything under `lib/ashmoor/` runs headless and is covered by tests under `ashmoor/tests/`.
+`main.scm` handles input and rendering only: textured wall slices, perspective floor bands, sconce light pools, distance fog, depth-tested billboard sprites, first-person weapon rendering, HUD, and menus. Everything under `lib/ashmoor/` runs headless and is covered by tests under `ashmoor/tests/`.
 
 ---
 

@@ -3,7 +3,7 @@
 ;; Note: named (ashmoor dungeon_interact) with an underscore because Summa Scheme
 ;; maps library name components verbatim to .sld paths without hyphen conversion.
 (define-library (ashmoor dungeon_interact)
-  (export lock-kinds make-lock lock? lock-kind lock-level lock-key-id lock-opened?
+  (export lock-kinds make-lock lock? lock-kind lock-level lock-key-id lock-opened? restore-opened!
           lockpick-chance try-unlock-key! try-pick-lock!
           unlatch-chance try-unlatch-spell!
           trap-kinds make-trap trap? trap-kind trap-level
@@ -11,7 +11,7 @@
           trap-detect-chance detect-trap! trap-disarm-chance disarm-trap!
           trap-result? trap-result-triggered? trap-result-damage
           trap-result-status trap-result-duration trap-result-desc
-          trigger-trap!
+          trigger-trap! restore-trap!
           make-secret-wall secret-wall? secret-wall-x secret-wall-y
           secret-wall-revealed? secret-wall-hint reveal-secret!
           crypt-tiers crypt-tier? tier-for-depth tier-depth tier-name tier-desc
@@ -65,6 +65,11 @@
         (unless (valid-key-id? key-id)
           (error "invalid lock key id" key-id))
         (%make-lock kind level key-id #f)))
+
+    ;; Reopens a lock from a save: no key, no roll.
+    (define (restore-opened! lock)
+      (require-lock lock)
+      (%lock-opened-set! lock #t))
 
     (define (try-unlock-key! lock key-id)
       (require-lock lock)
@@ -149,6 +154,13 @@
       (unless (valid-level? level)
         (error "trap level must be an integer in 1..100" level))
       (%make-trap kind level #f #f #f))
+
+    ;; Puts a trap back in the state a save recorded.
+    (define (restore-trap! trap detected? disarmed? triggered?)
+      (require-trap trap)
+      (%trap-detected-set! trap detected?)
+      (%trap-disarmed-set! trap disarmed?)
+      (%trap-triggered-set! trap triggered?))
 
     (define (trap-detect-chance c trap . opt-bonus)
       (require-character c)

@@ -2,7 +2,7 @@
 ;; what the matching keys do. Everything clicks through the shared layout.
 (import (scheme base) (scheme cxr) (scheme inexact) (check)
         (ashmoor character) (ashmoor weapons) (ashmoor alchemy) (ashmoor factions)
-        (ashmoor magic) (ashmoor game) (ashmoor menu))
+        (ashmoor game) (ashmoor menu))
 
 (define sizes '((960 540) (1920 1080) (1280 1024) (800 600)))
 
@@ -230,7 +230,7 @@
 (check-equal "Load Chronicle" 'explore (game-state g))
 
 ;; Scroll wheel
-(define n (length magic-spells))
+(define n (length (game-spells g)))
 (define (scroll! g delta) (let ((key (scroll->key delta))) (when key (game-key! g key))))
 (game-select-spell! g 0)
 (scroll! g 0.0)
