@@ -3,7 +3,7 @@
 (define-library (kaiju solar)
   (export solar-bodies solar-body-count solar-body-ref
           body? body-name body-radius body-gravity-pull body-leave-height
-          body-look body-atmosphere body-theme body-orbit-radius body-orbit-speed
+          body-look body-atmosphere body-theme body-orbit-radius body-orbit-speed body-ring-color
           can-leave-body? reachable-destinations route-trip-length route-seed
           star-map-positions next-destination)
   (import (scheme base) (scheme inexact) (only (kaiju world) home-look))
@@ -25,6 +25,13 @@
     ;; Equal-density planet physics, matching (kaiju sphere)'s pull and height-to-leave.
     (define (body-gravity-pull b)
       (/ (body-radius b) home-radius))
+
+    ;; What the rings around a body are made of, or #f if it has none.
+    (define (body-ring-color b)
+      (case (body-theme b)
+        ((glacial) '#(204 232 246))  ; ice
+        ((volcanic) '#(168 132 116)) ; dust and ash
+        (else #f)))
 
     (define (body-leave-height b)
       (/ (* (body-radius b) (body-radius b)) (* 8.0 home-radius)))

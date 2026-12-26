@@ -23,15 +23,34 @@ Pass `-- --seed 3` for a different solar system seed. The default build works to
 | `N` | Open the Star Map to pick your next planetary destination |
 | `G` | Toggle the orthographic globe minimap |
 | `K` | Open Comfort & Accessibility settings |
-| `O` / `L` | Save / load progress (also autosaves on planetary landing) |
+| `O` / `L` | Save / load the active slot (also autosaves on planetary landing) |
+| `J` | Switch between save slots 1, 2, and 3 |
+| `Esc` | Pause: menu and scale comparison chart |
 | `-` / `+` | Shrink or grow, for testing. `[` and `]` work too |
 | `M` | Mute / unmute audio |
 
-Walk into anything shorter than about three quarters of your height to eat it and grow. Taller things block you until you knock them down to size. Eating is digested over time, so growth has a top speed. Wrecking towns raises an alert that brings tanks, then helicopters and jets as you grow; arrows at the screen edge show where they are. Shells take about a second to land, so keep moving. Eating or staying out of trouble restores health. If you're beaten, you wake at the egg having lost some growth, but never a stage.
+Walk into anything shorter than about three quarters of your height to eat it and grow. Taller things block you until you knock them down to size. Eating is digested over time, so growth has a top speed. Wrecking towns raises an alert that brings tanks, then helicopters and jets as you grow, destroyers wherever there's sea, and past 250 m a giant defense mech that takes many hits to bring down; arrows at the screen edge show where they are. Shells take about a second to land, so keep moving. Eating or staying out of trouble restores health. If you're beaten, you wake at the egg having lost some growth, but never a stage.
 
 Once you reach 25 m, one rival kaiju roams the planet; the purple arrow points to it. It leaves you alone until you come close or hurt it. The ground lights up red where it is about to strike: jump over claws and tail, and step out of its fire. Beat it and walk over it to devour it, which heals you and makes you about a quarter taller. The next one turns up a couple of minutes later.
 
 Jump on top of a building or rock to stand on it; walk off the edge to drop. Eaten things grow back after a minute.
+
+## Pause Menu (`Esc`)
+
+`Esc` pauses on the ground or in space, and `Esc` or `Enter` resumes. Click a button or press its key:
+
+| Button | Key | In space |
+| --- | --- | --- |
+| Kaiju Editor | `C` | Yes |
+| Star Map | `N` | No |
+| Molt Perks | `P` | No |
+| Comfort | `K` | Yes |
+| Save / Load | `O` / `L` | No |
+| Reset Run | `R` twice | Yes |
+
+Resetting hatches a new 8 m kaiju at home in the same solar system and clears growth, build, perks, mastery, and quests. It doesn't touch your save file or comfort settings.
+
+The scale comparison chart stands your kaiju next to a hatchling, house, steeple, jumbo jet, cathedral, skyscraper, the tallest tower, a mountain, and the radius of the planet you're on. Bars are true to scale. The chart zooms out as you grow, and bars with stripes near the top are taller than the chart.
 
 ## Kaiju Editor (`C` / `Tab`)
 
@@ -43,11 +62,13 @@ To use someone else's code, click `IMPORT CODE` in the Presets tab, type it, and
 
 - **Skill Mastery**: Using `Claws`, `Tail`, `Breath` (throttled to 1 use per 0.8s of active breathing), `Leap`, and `Feast` levels each skill up to Lv 8 (up to +50% bonus with diminishing returns).
 - **Molt Perks (Stages 2–6)**: Reaching Stages 2–6 announces your perk slot without interrupting play. Press `P` to choose 1 of 3 deterministic perks (`1`/`2`/`3` or click a card), or press `R` to respec.
-- **World Quests & Planet Affinity**: Four diegetic quests per planet (`Rival's Challenge`, `Ancient Monolith`, `Dying Forest`, `Orbital Signal`) advance through devouring rivals, discovering landmarks, defeating space kaiju, and landing on new worlds. Completed quests shift each planet's affinity stance (`NEUTRAL`, `WORSHIPED`, `FEARED`, `FOUGHT`) and grant stacking bonuses.
+- **World Quests & Planet Affinity**: Four diegetic quests per planet (`Rival's Challenge`, `Ancient Monolith`, `Dying Forest`, `Orbital Signal`) advance through devouring rivals, waking landmark monuments, defeating space kaiju, and landing on new worlds. Completed quests shift each planet's affinity stance (`NEUTRAL`, `WORSHIPED`, `FEARED`, `FOUGHT`) and grant stacking bonuses.
 
 ## Globe Minimap, Biomes & Landmarks (`G`)
 
-A lightweight orthographic globe minimap sits in the top-right corner during ground play (toggle with `G`). It caches sparse biome samples (`ocean`, `coast`, `plains`, `forest`, `highland`, `peak`, `ashfield`, `glacier`, and `crater` on the Moon), plots units, your rival, and 6 seeded landmarks from each planet's own catalog (clamping back-hemisphere landmarks and rivals to the rim), and displays your current biome and nearest landmark. Approaching landmarks discovers them and advances matching world quests.
+A lightweight orthographic globe minimap sits in the top-right corner during ground play (toggle with `G`). It caches sparse biome samples (`ocean`, `coast`, `plains`, `forest`, `highland`, `peak`, `ashfield`, `glacier`, and `crater` on the Moon), plots units, your rival, and 6 seeded landmarks from each planet's own catalog (clamping back-hemisphere landmarks and rivals to the rim), and displays your current biome and nearest landmark. It points the way to monuments.
+
+A monument stands at each landmark: rune-carved monoliths and gates, towers and citadels, glowing craters and sunken basins, beacons, a cracked nest, town banners, and jagged crests. They are dull and dark until you walk up to one, or attack or breathe (`E`) from a little further off. Then it lights up for good with a chime and a spreading ring, and matching world quests advance. They never block your way.
 
 ## Solar System & Space Encounters (`N`)
 
@@ -61,6 +82,8 @@ A full jump beats escape velocity once you're tall enough, carrying you to the d
 | Ember | 4 km | 1,000 m | `~0.82x` |
 | Frost | 6 km | 2,250 m | `~0.62x` |
 
+Trips take longer the further apart two orbits are: Home to the Moon is about half as far as the Moon to Frost. Fly through the golden slipstream rings along the way for a short burst of speed, a little health, and an instant dodge. Ember and Frost have rings of their own, which you can see from space.
+
 During interplanetary flights, eat golden pebbles, smash small asteroids, dodge big gray ones, and confront roaming space kaiju (`Void Stalker`, `Nebula Leviathan`, `Moon Wurm`). Defeat and devour space kaiju for bonus growth, or boost past them to trigger a retreat.
 
 ## Comfort, Accessibility & Audio (`K`, `M`)
@@ -71,15 +94,17 @@ Press `K` to open Comfort & Accessibility settings (also accessible in space):
 - **Camera Tilt** (`20°–50°`, default `30°`)
 - **Mute Audio** (synced with `M`)
 - **SFX Subtitles** (diegetic captions like `[ROAR]`, `[SMASH]`, `[FROST BREATH]`, `[WHOOSH]`, `[ASTEROID]`)
-- **Reduced Motion** (zeroes shake & flash while remembering your previous values)
+- **Reduced Motion** (zeroes shake & flash and hides speed lines in space, while remembering your previous values)
 
 Slams, a rival's claws and tail, and beating a rival or space kaiju freeze the action for a few hundredths of a second. Shake Scale shortens that freeze, down to none at `0%`, and Flash Scale thins out flying debris and fades the marks that breath and slams leave on the ground.
 
-Audio includes element-matched breath sounds (`fire`, `frost`, `plasma`, `acid`), `roar` (rivals & space kaiju), `asteroid` (impacts & smashes), and `whoosh` (dodges, slam start, and planet escape), alongside `step`, `eat`, `smash`, `land`, `jump`, `swing`, `shot`, and `boom`.
+Audio includes element-matched breath sounds (`fire`, `frost`, `plasma`, `acid`), `roar` (rivals & space kaiju), `asteroid` (impacts & smashes), `chime` (waking a monument), and `whoosh` (dodges, slipstream rings, slam start, and planet escape), alongside `step`, `eat`, `smash`, `land`, `jump`, `swing`, `shot`, and `boom`.
 
 ## Save & Load (`O` / `L`)
 
-Press `O` to save and `L` to load atomically from `~/.kaiju-save.scm` (with `.tmp` staging and crash recovery). Landing on a planet autosaves your seed, planet, height, health, build, and eaten-object log.
+Press `J` to switch between three save slots (shown in the bottom bar), `O` to save, and `L` to load. Slot 1 is `~/.kaiju-save.scm`; slots 2 and 3 are `~/.kaiju-save-2.scm` and `~/.kaiju-save-3.scm`. Writes are staged in a `.tmp` file for crash recovery. Landing on a planet autosaves to the active slot.
+
+A save holds your seed, planet, height, health, build, eaten-object log, skill mastery, Molt Perks, world quests, discovered landmarks, and comfort settings. Saves from before version 2 still load, with fresh progression and default comfort settings. A damaged or out-of-range save is refused and leaves the current game untouched.
 
 ## Code
 
@@ -88,16 +113,18 @@ Press `O` to save and `L` to load atomically from `~/.kaiju-save.scm` (with `.tm
 - [`lib/kaiju/attack.sld`](lib/kaiju/attack.sld): fire/element gauge, flame cone, reach, jump strength, and aiming.
 - [`lib/kaiju/army.sld`](lib/kaiju/army.sld): growth digestion limits, alert, military units, and damage.
 - [`lib/kaiju/rival.sld`](lib/kaiju/rival.sld): rival kaiju AI, telegraphed attacks, and damage.
-- [`lib/kaiju/space.sld`](lib/kaiju/space.sld): flight plane steering, dodging, and asteroid belt.
+- [`lib/kaiju/space.sld`](lib/kaiju/space.sld): flight plane steering, dodging, slipstream rings, and asteroid belt.
 - [`lib/kaiju/build.sld`](lib/kaiju/build.sld): body proportions, stage-gated parts, budgets, palettes, presets, and stats.
 - [`lib/kaiju/save.sld`](lib/kaiju/save.sld): atomic save/load serialization, `KJ1-...` build sharing codes, and the local rival pool.
-- [`lib/kaiju/solar.sld`](lib/kaiju/solar.sld): 5-body solar system catalog, orbital positions, and route helpers.
+- [`lib/kaiju/solar.sld`](lib/kaiju/solar.sld): 5-body solar system catalog, orbital positions, planetary ring colors, and route helpers.
 - [`lib/kaiju/encounter.sld`](lib/kaiju/encounter.sld): cosmic space kaiju encounters (`Void Stalker`, `Nebula Leviathan`, `Moon Wurm`).
 - [`lib/kaiju/progression.sld`](lib/kaiju/progression.sld): skill mastery, Stage 2–6 Molt Perks, world quests, and planet affinity.
 - [`lib/kaiju/map.sld`](lib/kaiju/map.sld): orthographic globe projection, biomes, seeded landmarks, and minimap markers.
+- [`lib/kaiju/monument.sld`](lib/kaiju/monument.sld): landmark monument shapes, colors, sizing, horizon culling, and wake distance.
 - [`lib/kaiju/comfort.sld`](lib/kaiju/comfort.sld): comfort/accessibility scales, toggles, reduced motion, and `planet-nutrition-scale`.
 - [`lib/kaiju/juice.sld`](lib/kaiju/juice.sld): hitstop length, and the capped pools of flying debris and ground decals.
-- [`main.scm`](main.scm): input, rules, editor/star-map/molt/comfort/minimap UI, audio hooks, and rendering.
+- [`lib/kaiju/sizes.sld`](lib/kaiju/sizes.sld): familiar heights and the scale comparison chart's zoom.
+- [`main.scm`](main.scm): input, rules, editor/star-map/molt/comfort/minimap/pause UI, audio hooks, and rendering.
 
 The sounds come from [`sounds/make_sounds.py`](sounds/make_sounds.py).
 
