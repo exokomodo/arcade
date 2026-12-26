@@ -3,7 +3,7 @@
 ;; Planets come in any size, set by use-planet-radius! before making or visiting a world. Everything
 ;; on them keeps its real size, so bigger planets have more of it, not bigger versions.
 (define-library (kaiju world)
-  (export sea-radius node? hash home-look make-world world-start terrain-radius town-near? rock-taper
+  (export sea-radius node? hash home-look make-world world-start terrain-radius town-near? thing-taper
           ground-level cell-size max-level visit-world
           node-level node-center node-corners node-radius node-color node-thing
           thing-kind thing-height thing-height-set! thing-width thing-full-height
@@ -61,18 +61,56 @@
                     (+ sum (* (vector-ref w 4) (sin (+ (dot w d) (vector-ref w 3))))))))))
 
     (define-record-type <world>
-      (%make-world seed look hills climate towns roots)
+      (%make-world seed look theme hills relief climate towns roots)
       world?
       (seed world-seed)
       (look world-look)
+      (theme world-theme) ; moon, temperate, ocean, volcanic, or glacial
       (hills world-hills)
+      (relief world-relief) ; craters on the moon, calderas on volcanic planets, ridge waves on glacial ones
       (climate world-climate)
       (towns world-towns %world-towns-set!) ; list of (direction . cosine of angular radius)
       (roots world-roots %world-roots-set!))
 
     (define sea -20.0)
     (define (sea-radius) (+ (planet-radius) sea))
-    (define (land-height world d) (waves-at (world-hills world) d))
+    ;; Every theme starts from the same rolling hills. Temperate planets leave them as they are.
+    (define (land-height world d)
+      (let ((h (waves-at (world-hills world) d)) (relief (world-relief world)))
+        (case (world-theme world)
+          ((moon) (max (+ sea 1.0) (+ (* 0.45 h) (craters-at relief d)))) ; never down to the sea
+          ((volcanic) (+ h (craters-at relief d)))
+          ((ocean) (- h 36.0)) ; only the hilltops stay dry
+          ((glacial) (+ h 12.0 (* 16.0 (max 0.0 (- 1.0 (abs (waves-at relief d)))))))
+          (else h))))
+
+    ;; Craters are #(direction 1/radius^2 depth), from `lo` to `hi` meters in radius.
+    (define (make-craters seed base count lo hi steepness)
+      (let loop ((n 0) (out '()))
+        (if (= n count)
+            out
+            (let ((r (+ lo (* (- hi lo) (square (hash seed base n 3))))))
+              (loop (+ n 1)
+                    (cons (vector (random-direction seed (+ base n)) (square (/ (planet-radius) r)) (* steepness r))
+                          out))))))
+    ;; A bowl, up to a rim a quarter as high as the bowl is deep, and down again outside it.
+    (define (craters-at craters d)
+      (let loop ((cs craters) (sum 0.0))
+        (if (null? cs)
+            sum
+            (let* ((c (car cs))
+                   (s (* 2.0 (- 1.0 (dot d (vector-ref c 0))) (vector-ref c 1)))) ; (distance / radius)^2
+              (loop (cdr cs)
+                    (cond ((>= s 1.8) sum)
+                          ((< s 1.0) (+ sum (* (vector-ref c 2) (- (* 1.25 s) 1.0))))
+                          (else (+ sum (* (vector-ref c 2) 0.3125 (- 1.8 s))))))))))
+    (define (make-relief seed theme)
+      (case theme
+        ((moon) (make-craters seed 500 18 80.0 280.0 0.15))
+        ((volcanic) (make-craters seed 500 10 400.0 1000.0 0.08))
+        ((glacial) (make-waves seed 500 3 (* 4.0 (pull)) (* 9.0 (pull)) 1.0))
+        (else '())))
+
     (define (terrain-radius world d) (+ (planet-radius) (max sea (land-height world d))))
 
     ;; A planet's colors: the ground, then trees from cactus size up, then desert rocks and others.
@@ -80,14 +118,20 @@
       '#(#(46 104 158) #(168 158 140) #(226 234 240) #(214 196 140) #(134 126 122) #(204 168 104) #(52 104 58) #(102 150 72)
          #(110 150 80) #(92 156 66) #(70 138 60) #(56 122 62) #(44 104 66) #(188 128 88) #(140 136 130)))
 
-    (define (make-world seed look)
-      (let ((world (%make-world seed look
+    ;; `theme` shapes the land and picks what stands on it. It is temperate if left out.
+    (define (make-world seed look . opt-theme)
+      (let* ((theme (if (pair? opt-theme) (car opt-theme) 'temperate))
+             (world (%make-world seed look theme
                                 (let ((k (pull)))
                                   ;; Hills are as wide and steep everywhere. Bigger planets have
                                   ;; continents under them, or they look like noise from space.
                                   (append (make-waves seed 100 5 (* 4.0 k) (* 13.0 k) (if (> k 1.0) 9.0 15.0))
-                                          (if (> k 1.0) (make-waves seed 400 4 3.0 7.0 14.0) '())
+                                          (cond ((<= k 1.0) '())
+                                                ;; Shorter waves leave islands instead of continents.
+                                                ((eq? theme 'ocean) (make-waves seed 400 4 6.0 12.0 14.0))
+                                                (else (make-waves seed 400 4 3.0 7.0 14.0)))
                                           (make-waves seed 200 2 (* 45.0 k) (* 60.0 k) 2.5)))
+                                (make-relief seed theme)
                                 (make-waves seed 300 4 3.0 8.0 0.5)
                                 '() #f)))
         ;; Towns go on dry land. The first is the biggest, and is where the kaiju hatches.
@@ -96,7 +140,7 @@
               (%world-towns-set! world (reverse towns))
               (let ((d (random-direction seed (+ 1000 n))))
                 (loop (+ n 1)
-                      (if (if (null? towns) (good-start? world d) (> (land-height world d) 0.0))
+                      (if (if (null? towns) (good-start? world d) (town-site? world d))
                           (cons (cons d (cos (/ (if (null? towns) 380.0 (+ 120.0 (* 160.0 (hash seed n 5))))
                                                 (planet-radius))))
                                 towns)
@@ -104,14 +148,22 @@
         (%world-roots-set! world (map (lambda (f) (make-node world 0 f 0 0 #f)) '(0 1 2 3 4 5)))
         world))
 
-    ;; Temperate, with dry land on every side.
+    ;; Dry land. On ocean planets that is the low ground by the water, for harbors.
+    (define (town-site? world d)
+      (let ((h (land-height world d)))
+        (if (eq? (world-theme world) 'ocean) (< (+ sea 3.0) h 5.0) (> h 0.0))))
+
+    ;; Away from the poles, with dry land on every side.
     (define (good-start? world d)
       (and (< (abs (vector-ref d 1)) 0.6)
-           (let ((fr (make-frame d #(0.0 1.0 0.0))))
-             (let loop ((a 0.0))
-               (or (> a 6.0)
-                   (and (> (land-height world (frame-up (frame-walk fr (cos a) (sin a) (/ 400.0 (planet-radius))))) sea)
-                        (loop (+ a 0.7))))))))
+           (let* ((fr (make-frame d #(0.0 1.0 0.0)))
+                  (dry? (lambda (x y meters)
+                          (> (land-height world (frame-up (frame-walk fr x y (/ meters (planet-radius))))) sea))))
+             ;; Off temperate planets, a shore can slip between the ring and the hatching spot.
+             (and (or (eq? (world-theme world) 'temperate) (dry? 0.0 -1.0 420.0))
+                  (let loop ((a 0.0))
+                    (or (> a 6.0)
+                        (and (dry? (cos a) (sin a) 400.0) (loop (+ a 0.7)))))))))
 
     (define (town-near? world d)
       (let loop ((ts (world-towns world)))
@@ -240,7 +292,7 @@
     ;; Is `up` over the node's flat roof, or within `margin` meters of its edge?
     (define (over-roof? node up margin)
       (let* ((t (node-thing node))
-             (w (+ (* (thing-width t) (if (eq? (thing-kind t) 'rock) rock-taper 1.0))
+             (w (+ (* (thing-width t) (thing-taper t))
                    (/ (* 2.0 margin) (cell-size (node-level node)))))
              (center (scale (node-center node) (node-radius node)))
              (corner (lambda (i)
@@ -260,15 +312,18 @@
             best
             (let* ((node (car ns)) (t (node-thing node)))
               (loop (cdr ns)
-                    (if (and (memq (thing-kind t) '(building rock)) (solid? t)
+                    (if (and (not (memq (thing-kind t) '(tree cow car))) (solid? t)
                              (< best (roof-radius node)) (<= (roof-radius node) limit)
                              (over-roof? node up margin))
                         (roof-radius node)
                         best))))))
 
-    (define rock-taper 0.45) ; how much narrower a rock's top is than its foot
+    ;; How wide a thing's top is, compared with its foot.
+    (define (thing-taper t)
+      (case (thing-kind t) ((rock) 0.45) ((dome) 0.5) ((spire) 0.3) ((antenna crystal) 0.15) (else 1.0)))
 
     (define walls '#(#(196 120 92) #(206 188 150) #(150 168 184) #(186 186 180) #(172 142 168) #(120 148 158)))
+    (define domes '#(#(226 230 236) #(198 206 216) #(214 206 190)))
     (define coats '#(#(240 236 226) #(120 78 52) #(48 44 44)))
 
     (define (make-thing world level roll town? climate vary)
@@ -278,10 +333,21 @@
       (define wider (/ (expt 2.0 (deeper)) (pull)))
       (define (thing kind chance width height color)
         (and (< roll (/ chance (square wider)))
-             (%make-thing kind (if (memq kind '(building car rock)) (* wider width) width) height height color #f)))
+             (%make-thing kind (if (memq kind '(tree cow)) width (* wider width)) height height color #f)))
       (define (pick colors) (vector-ref colors (exact (floor (* vary (vector-length colors))))))
       (define (look i) (vector-ref (world-look world) i))
+      (define theme (world-theme world))
+      (define (boulder chance) (thing 'rock chance 0.55 (* 0.4 (between 0.6 1.2) (cell-size level)) (look 14)))
       (cond
+       ((and town? (eq? theme 'moon)) ; a research base
+        (case size
+          ((5) (thing 'antenna 0.20 0.16 (between 60.0 110.0) (pick domes)))
+          ((6) (or (thing 'antenna 0.10 0.14 (between 30.0 55.0) (pick domes))
+                   (thing 'dome 0.40 0.7 (between 16.0 26.0) (pick domes))))
+          ((7) (thing 'dome 0.45 0.7 (between 8.0 13.0) (pick domes)))
+          ((8) (thing 'dome 0.40 0.65 (between 4.0 6.5) (pick domes)))
+          ((9) (thing 'car 0.14 0.32 1.7 (pick domes)))
+          (else #f)))
        (town?
         (case size
           ((5) (thing 'building 0.22 0.55 (between 70.0 130.0) (pick walls)))
@@ -290,6 +356,37 @@
           ((8) (thing 'building 0.45 0.6 (between 5.0 9.0) (pick walls)))
           ((9) (thing 'car 0.18 0.32 1.7 (pick walls)))
           (else #f)))
+       ((eq? theme 'moon)
+        (case size
+          ((5 6 7 8) (boulder 0.08))
+          ((9) (boulder 0.15))
+          (else #f)))
+       ((eq? theme 'ocean) ; a few palms and rocks
+        (case size
+          ((2 3 4 5) (boulder 0.05))
+          ((6) (thing 'tree 0.06 9.0 (between 18.0 28.0) (look 11)))
+          ((7) (or (boulder 0.05) (thing 'tree 0.14 4.6 (between 10.0 15.0) (look 10))))
+          ((8) (or (boulder 0.05) (thing 'tree 0.14 2.6 (between 4.0 7.0) (look 9))))
+          ((9) (boulder 0.10))
+          (else #f)))
+       ((memq theme '(volcanic glacial))
+        ;; Spires crowd together where a temperate planet has forest: ashfields and ice.
+        (let* ((bare? (< climate -0.45)) (more (if bare? 2.0 1.0))
+               (spike (lambda (chance lo hi)
+                        (if (eq? theme 'volcanic)
+                            (thing 'spire (* more chance) 0.34 (between lo hi) (look 14))
+                            (thing 'crystal (* more chance) 0.3 (between lo hi) (look 13)))))
+               (tree (lambda (chance width lo hi i)
+                       (and (not bare?) (thing 'tree chance width (between lo hi) (look i))))))
+          (case size
+            ((2 3) (boulder 0.07))
+            ((4) (or (spike 0.05 80.0 170.0) (boulder 0.10)))
+            ((5) (or (spike 0.05 40.0 90.0) (tree 0.12 17.0 34.0 50.0 12)))
+            ((6) (or (spike 0.06 20.0 45.0) (tree 0.14 9.0 18.0 28.0 11)))
+            ((7) (or (spike 0.07 9.0 20.0) (tree 0.17 4.6 10.0 15.0 10)))
+            ((8) (or (spike 0.07 4.0 9.0) (tree 0.18 2.6 4.0 7.0 9)))
+            ((9) (boulder 0.12))
+            (else #f))))
        ((> climate 0.55) ; desert
         (case size
           ((4) (thing 'rock 0.10 0.6 (between 60.0 150.0) (look 13)))
