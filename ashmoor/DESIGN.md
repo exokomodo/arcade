@@ -67,7 +67,7 @@ The old random box-and-corridor generator is replaced by an `into-the-crypt`-sty
   - **Graft-Surgeon** — barrow-barber and organ-smith (Grafting, Short-Blade, Alchemy / Restoration, Mysticism; Intelligence, Agility).
   - **Choir-Breaker** — bell-hammering heretic (Blunt, Illusion, Destruction / Block, Alteration; Willpower, Personality).
   - **Tide-Pilgrim** — salt-cloaked pike wanderer (Spear, Alteration, Acrobatics / Marksman, Mercantile; Agility, Willpower).
-  - **Custom Class:** `make-custom-class` validates distinct major/minor skills, two distinct favored attributes, and an inferred or chosen specialization.
+  - **Custom Class:** `make-custom-class` validates distinct major/minor skills, two distinct favored attributes, and an inferred or chosen specialization. The chargen creator asks for exactly three majors and two minors.
 - **Derived stats & leveling:** Health starts at (Strength + Endurance) / 2 (plus birthsign health modifier) and grows by Endurance / 10 per level. Magicka is Intelligence × birthsign multiplier. Fatigue is Strength + Willpower + Agility + Endurance. Ten major/minor increases ready a level-up on rest, letting you raise three attributes with ×1–×5 multipliers (Luck stays ×1).
 
 ### Directional & Charged Combat (`(ashmoor combat)`)
