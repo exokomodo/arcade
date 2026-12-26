@@ -1,5 +1,5 @@
 ;; Session state machine:
-;; title -> chargen (<-> custom-class) -> explore <-> dialogue / graft / inventory / journal / sheet / levelup / paused, explore -> dead.
+;; title -> chargen (<-> custom-class) -> explore <-> dialogue / quest-site / graft / inventory / journal / sheet / levelup / paused, explore -> dead.
 ;; Menus stop the clock, as in the old games.
 (define-library (ashmoor game)
   (export make-game start-run! game-state game-seed game-seed-input game-class-index
@@ -27,6 +27,8 @@
           game-factions game-current-dialogue-topics
           game-join-faction! game-advance-rank!
           game-accept-faction-quest! game-resolve-faction-quest!
+          game-quest-sites quest-site-quest quest-site-x quest-site-y
+          game-site-choices game-site-quest game-site-index game-quest-objective
           game-potion-price game-weapon-price game-armor-price
           game-organ-sell-price game-weapon-sell-price
           game-strike-kind game-charge game-charging? game-blocking? game-block-time
@@ -85,8 +87,19 @@
       (x trap-entry-x)
       (y trap-entry-y))
 
+    ;; Where a faction quest is decided. Every level holds its tier's sites from
+    ;; the start; they show only while their quest awaits a choice.
+    (define-record-type <quest-site>
+      (make-quest-site quest x y)
+      quest-site?
+      (quest quest-site-quest)
+      (x quest-site-x)
+      (y quest-site-y))
+
+    (define game-site-choices '(burn spare harvest))
+
     (define-record-type <crypt-level>
-      (make-crypt-level depth world items creatures locks traps secrets down-spot)
+      (make-crypt-level depth world items creatures locks traps secrets down-spot sites)
       crypt-level?
       (depth level-depth)
       (world level-world)
@@ -95,7 +108,8 @@
       (locks level-locks %level-locks-set!)
       (traps level-traps %level-traps-set!)
       (secrets level-secrets %level-secrets-set!)
-      (down-spot level-down-spot))
+      (down-spot level-down-spot)
+      (sites level-sites))
 
     (define-record-type <item>
       (make-item kind x y amount)
@@ -181,6 +195,8 @@
       (dialogue-npc game-dialogue-npc %dialogue-npc-set!)
       (dialogue-index game-dialogue-index %dialogue-index-set!)
       (dialogue-text game-dialogue-text %dialogue-text-set!)
+      (site-quest game-site-quest %site-quest-set!)
+      (site-index game-site-index %site-index-set!)
       (levelup-index game-levelup-index %levelup-index-set!)
       (levelup-chosen game-levelup-chosen %levelup-chosen-set!)
       (charging? game-charging? %charging-set!)
@@ -332,6 +348,17 @@
     (define (game-secrets g)
       (let ((lvl (current-crypt-level g)))
         (if lvl (level-secrets lvl) '())))
+
+    ;; Sites on the current level whose quest is accepted but not yet decided.
+    (define (game-quest-sites g)
+      (let ((lvl (current-crypt-level g)) (fst (game-factions g)))
+        (if lvl
+            (filter (lambda (s)
+                      (let ((qid (quest-site-quest s)))
+                        (and (eq? (quest-state fst qid) 'active)
+                             (not (quest-choice fst qid)))))
+                    (level-sites lvl))
+            '())))
 
     (define (clear-combat-holds! g)
       (%charging-set! g #f)
@@ -501,6 +528,9 @@
 
     (define (cell-key x y) (+ (* y 1000) x))
 
+    (define (all? pred xs)
+      (or (null? xs) (and (pred (car xs)) (all? pred (cdr xs)))))
+
     (define (tier-lock-loot depth rng)
       (let* ((scale (tier-loot-scale (tier-for-depth depth)))
              (gold (exact (round (* (rng-int! rng 20 45) scale))))
@@ -581,6 +611,17 @@
                                              (cell-clear-of-entities? x y spawn-cx spawn-cy items creatures))
                                         (xloop (+ x 1) (cons (cons x y) acc))
                                         (xloop (+ x 1) acc)))))))))
+             ;; Unused reachable floor however crowded, else the spawn cell.
+             (any-floor-candidates
+               (lambda ()
+                 (let loop ((i 0) (acc '()))
+                   (if (= i (* ww wh))
+                       (if (pair? acc) acc (list (cons spawn-cx spawn-cy)))
+                       (let ((x (modulo i ww)) (y (quotient i ww)))
+                         (loop (+ i 1)
+                               (if (and (> (floor-dist x y) 0) (not (used? x y)))
+                                   (cons (cons x y) acc)
+                                   acc)))))))
              (down-spot #f)
              (secrets '())
              (locks '())
@@ -663,8 +704,32 @@
                     (mark-used! tx ty)
                     (set! traps (cons (make-trap-entry tr (+ tx 0.5) (+ ty 0.5)) traps))
                     (loop (+ i 1))))))))
-        (make-crypt-level depth world items creatures
-                          (reverse locks) (reverse traps) (reverse secrets) down-spot)))
+        ;; 6. Place this tier's faction quest sites, preferring deep, open floor.
+        ;; Last, so that sites never disturb the rolls of older seeds and saves.
+        (let ((sites
+                (let loop ((qs (filter (lambda (q) (= (faction-quest-depth q) depth)) faction-quests))
+                           (sites '()))
+                  (if (null? qs)
+                      (reverse sites)
+                      (let* ((apart? (lambda (c)
+                                       (all? (lambda (s)
+                                               (>= (+ (abs (- (+ (car c) 0.5) (quest-site-x s)))
+                                                      (abs (- (+ (cdr c) 0.5) (quest-site-y s))))
+                                                   5))
+                                             sites)))
+                             (cands (let try ((min-dists '(6 3 1)))
+                                      (if (null? min-dists)
+                                          (any-floor-candidates)
+                                          (let ((cs (filter apart? (find-floor-candidates (car min-dists)))))
+                                            (if (pair? cs) cs (try (cdr min-dists)))))))
+                             (p (rng-pick! rng cands)))
+                        (mark-used! (car p) (cdr p))
+                        (loop (cdr qs)
+                              (cons (make-quest-site (faction-quest-id (car qs))
+                                                     (+ (car p) 0.5) (+ (cdr p) 0.5))
+                                    sites)))))))
+          (make-crypt-level depth world items creatures
+                            (reverse locks) (reverse traps) (reverse secrets) down-spot sites))))
 
     (define (build-crypt-level seed depth)
       (let* ((tier-rng (make-rng (+ (* seed 131) (* depth 4099))))
@@ -837,6 +902,7 @@
         ((custom-class) (custom-class-key! g key))
         ((explore) (explore-key! g key))
         ((dialogue) (dialogue-key! g key))
+        ((quest-site) (quest-site-key! g key))
         ((graft) (graft-key! g key))
         ((inventory) (inventory-key! g key))
         ((journal sheet)
@@ -1244,17 +1310,11 @@
                                             (cons (cons (list 'faction-accept-quest qid)
                                                         (string-append "[Quest] " (faction-quest-title q)))
                                                   acc)))
-                                     ((eq? qst 'active)
+                                     ((quest-choice fst qid)
                                       (loop (cdr qs)
-                                            (append
-                                              (list
-                                                (cons (list 'faction-resolve-quest qid 'harvest)
-                                                      (string-append "[Harvest] " (faction-quest-title q)))
-                                                (cons (list 'faction-resolve-quest qid 'spare)
-                                                      (string-append "[Spare] " (faction-quest-title q)))
-                                                (cons (list 'faction-resolve-quest qid 'burn)
-                                                      (string-append "[Burn] " (faction-quest-title q))))
-                                              acc)))
+                                            (cons (cons (list 'faction-report-quest qid)
+                                                        (string-append "[Report] " (faction-quest-title q)))
+                                                  acc)))
                                      (else (loop (cdr qs) acc)))))))))
                    (lore
                      (let loop ((ts (faction-dialogue-topics fst fid)) (acc '()))
@@ -1273,12 +1333,35 @@
             (%dialogue-index-set! g 0)
             (%dialogue-index-set! g (clamp (game-dialogue-index g) 0 (- n 1))))))
 
-    (define (active-stage10-quest? fst fid tid)
-      (let loop ((qs (quests-for-faction fid)))
-        (and (pair? qs)
-             (or (and (eq? (faction-quest-id (car qs)) tid)
-                      (= (quest-stage fst tid) 10))
-                 (loop (cdr qs))))))
+    ;; Where an active quest leads next, for the journal; "" otherwise.
+    (define (game-quest-objective g qid)
+      (let ((fst (game-factions g)) (q (find-faction-quest qid)))
+        (cond ((not (eq? (quest-state fst qid) 'active)) "")
+              ((quest-choice fst qid)
+               (let loop ((npcs npc-ids))
+                 (if (eq? (npc-faction (car npcs)) (faction-quest-faction q))
+                     (string-append "Report to " (npc-title (car npcs)))
+                     (loop (cdr npcs)))))
+              (else
+               (let ((depth (faction-quest-depth q)))
+                 (string-append "Seek: " (tier-name (tier-for-depth depth))
+                                " (Depth " (number->string depth) ")"))))))
+
+    ;; E opened this prompt and choices are final, so only ENTER or SPACE confirms.
+    (define (quest-site-key! g key)
+      (let ((n (length game-site-choices)))
+        (case key
+          ((up w) (%site-index-set! g (cycle (game-site-index g) -1 n)))
+          ((down s) (%site-index-set! g (cycle (game-site-index g) 1 n)))
+          ((return space)
+           (let ((qid (game-site-quest g))
+                 (choice (list-ref game-site-choices (game-site-index g))))
+             (choose-faction-quest! (game-factions g) qid choice)
+             (add-journal! g (quest-journal (game-factions g) qid))
+             (say! g (string-append (game-quest-objective g qid) "."))
+             (emit-cue! g (if (eq? choice 'harvest) 'harvest 'cast))
+             (set-state! g 'explore)))
+          ((escape tab) (set-state! g 'explore)))))
 
     (define (dialogue-key! g key)
       (let* ((npc (game-dialogue-npc g))
@@ -1319,9 +1402,9 @@
                       (if (game-accept-faction-quest! g qid)
                           (%dialogue-text-set! g (quest-journal fst qid))
                           (%dialogue-text-set! g "That task is not available to you."))))
-                   ((faction-resolve-quest)
+                   ((faction-report-quest)
                     (let* ((qid (cadr id))
-                           (choice (list-ref id 2))
+                           (choice (quest-choice (game-factions g) qid))
                            (out (game-resolve-faction-quest! g qid choice)))
                       (%dialogue-text-set! g
                         (if out
@@ -1331,9 +1414,6 @@
                     (let* ((fid (cadr id))
                            (tid (list-ref id 2))
                            (fst (game-factions g)))
-                      (when (active-stage10-quest? fst fid tid)
-                        (advance-faction-quest! fst tid)
-                        (add-journal! g (quest-journal fst tid)))
                       (%dialogue-text-set! g
                         (faction-topic-response fst (game-character g) fid tid)))))
                  (let ((action (npc-topic-action npc id stage)))
@@ -2543,7 +2623,7 @@
                       (say! g (trap-result-desc res)))))))
             (game-traps g)))))
 
-    ;; What E would act on: (talk . item), (take . item), (harvest . creature),
+    ;; What E would act on: (talk . item), (site . quest-site), (take . item), (harvest . creature),
     ;; (lock . lock-entry), (trap . trap-entry), (secret . secret-wall),
     ;; (door), (stairs), (stairs-down), or #f.
     (define (activation-target g)
@@ -2553,6 +2633,10 @@
                                                      (in-front? g (item-x it) (item-y it) 2.0 0.6)))
                                    items)
                            (lambda (it) (distance g (item-x it) (item-y it)))))
+             (site (nearest (filter (lambda (s)
+                                      (in-front? g (quest-site-x s) (quest-site-y s) 1.8 0.75))
+                                    (game-quest-sites g))
+                            (lambda (s) (distance g (quest-site-x s) (quest-site-y s)))))
              (loot (nearest (filter (lambda (it) (and (not (npc-item? it))
                                                       (in-front? g (item-x it) (item-y it) (* 1.4 reach-mult) 0.7)))
                                     items)
@@ -2582,6 +2666,7 @@
              (cy (exact (floor ay)))
              (t (tile-at (game-world g) ax ay)))
         (cond (npc (cons 'talk npc))
+              (site (cons 'site site))
               (loot (cons 'take loot))
               (corpse (cons 'harvest corpse))
               (lock-t (cons 'lock lock-t))
@@ -2602,6 +2687,9 @@
         (and target
              (case (car target)
                ((talk) (string-append "E: Talk to " (npc-title (item->npc-id (cdr target)))))
+               ((site)
+                (string-append "E: Examine "
+                               (faction-quest-title (find-faction-quest (quest-site-quest (cdr target))))))
                ((take) (string-append "E: Take " (item-title (cdr target))))
                ((harvest) (string-append "E: Harvest " (creature-name (cdr target))))
                ((lock)
@@ -2643,6 +2731,10 @@
                (%dialogue-index-set! g 0)
                (%dialogue-text-set! g (npc-greeting npc (game-quest-stage g)))
                (set-state! g 'dialogue)))
+            ((site)
+             (%site-quest-set! g (quest-site-quest (cdr target)))
+             (%site-index-set! g 0)
+             (set-state! g 'quest-site))
             ((take) (take! g (cdr target)))
             ((harvest)
              (let* ((cr (cdr target))
@@ -3093,14 +3185,13 @@
                      (let* ((qid (faction-quest-id (car qs)))
                             (q-key (string->symbol (string-append "quest-" (symbol->string qid))))
                             (stge (quest-stage fst qid))
-                            (code (if (= stge 30)
-                                      (let ((out (quest-outcome fst qid)))
-                                        (case (and out (quest-outcome-choice out))
-                                          ((burn) 31)
-                                          ((spare) 32)
-                                          ((harvest) 33)
-                                          (else 31)))
-                                      stge)))
+                            (out (quest-outcome fst qid))
+                            ;; 21-23 is a choice awaiting its report, 31-33 a finished quest.
+                            (code (case (if out (quest-outcome-choice out) (quest-choice fst qid))
+                                    ((burn) (+ stge 1))
+                                    ((spare) (+ stge 2))
+                                    ((harvest) (+ stge 3))
+                                    (else stge))))
                        (loop (cdr qs) (cons (cons q-key code) acc)))))))
         (append f-entries q-entries)))
 
@@ -3451,6 +3542,8 @@
                     (accept-faction-quest! fst qid)
                     (when (>= code 20)
                       (advance-faction-quest! fst qid))
+                    (when (<= 21 code 23)
+                      (choose-faction-quest! fst qid (list-ref game-site-choices (- code 21))))
                     (when (>= code 31)
                       (let ((choice (case code
                                       ((31) 'burn)

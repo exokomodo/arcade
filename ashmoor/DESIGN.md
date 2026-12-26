@@ -20,7 +20,7 @@ Ashmoor is strange, tactile, and slightly dry-humored rather than grimdark. It k
 | **Organ-forged living weapons** | Lovecraftian whimsy | Slain horrors yield harvestable organs that can be grafted into modular weapons — for example, a sword whose hilt is an open toothed creature mouth (`gaping-maw`) with the blade protruding wetly from its gullet — complete with living traits and modular 16×24 first-person sprites. |
 | **Deep, peculiar character builds** | Morrowind | Choose from 5 weird races, 6 trade-off birthsigns, 17 skills, and 6 preset classes — or assemble a custom class with your own majors, minors, favored attributes, and specialization. |
 | **Whimsical magic & spellmaking** | Morrowind | Cast classics reimagined for the ash moors (*Icarian Vault*, *Mark*/*Recall*, *Detect Horrors*, *Whisper-Veil*, *Maddening Murmur*, *Unlatch*, *Beckon Hand*, *Feather-Stride*), or compose multi-effect custom spells priced by magicka cost and gold value. |
-| **Hand-built town, talk & journal** | Morrowind | Cinderfell is authored on a single ASCII map with eccentric townsfolk, keyword-topic dialogue, joinable factions, and a dated journal with no quest markers. |
+| **Hand-built town, talk & journal** | Morrowind | Cinderfell is authored on a single ASCII map with eccentric townsfolk, keyword-topic dialogue, joinable factions, and a dated journal. The only quest markers are the automap diamonds on faction quest shrines. |
 | **Persistent atomic saves** | Old-school RPGs | Versioned s-expression saves (`$HOME/.ashmoor-save.scm`) preserve seed, position, character build, inventory, organs, grafted weapons, Mark tether, quest stage, and journal using staged `.tmp` write, read-back verification, and graceful `#f` fallback. |
 | **Atmosphere over fidelity** | Daggerfall | A crisp raycaster with procedural pixel textures, distance fog, falling ash, a smoking volcano on the horizon, and flickering torchlight inside the crypts. |
 
@@ -136,7 +136,9 @@ The walled village beneath the volcano expands beyond a single shrine-keeper int
   - **Graft-Guild** — barrow-barbers and organ-forgers pushing weapon anatomy past polite limits.
   - **Deep-Watchers** — watchers of the sunken bell, eyes, and creeping choir beneath the moor.
 
-Dialogue stays keyword-topic based with Personality/reputation-gated lines, and quest stages append dated entries to the journal without floating quest markers.
+Dialogue stays keyword-topic based with Personality/reputation-gated lines, and quest stages append dated entries to the journal.
+
+Each of the six faction quests has a shrine in Vel Aruun Barrow: *The Cold Brazier* and *The Gilded Maw* at depth 1, *The Unquiet Bell* and *The Salt Lantern* at depth 2, *The Living Hilt* and *The Drowned Choir* at depth 3. A shrine's cell is fixed by the seed; it glows in the world and shows as a cyan and gold diamond on the automap from acceptance until the player burns, spares, or harvests what is there. The choice is final and moves the quest to stage 20; reporting to the faction's townsperson pays the reward and moves it to stage 30. Saves store an unreported choice as quest code 21–23 (burn, spare, harvest), and a finished quest as 31–33.
 
 ### Persistent Atomic Saves (`(ashmoor save)`)
 
