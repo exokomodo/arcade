@@ -19,8 +19,8 @@
     inv-weight inv-capacity
     ;; Organ-brewing alchemy
     alchemical-organs organ-alchemical-props
-    brew-chance brew-organ-potion
-    potion? potion-name potion-effects potion-side-effects
+    brew-chance brew-organ-potion organ-potion
+    make-potion potion? potion-name potion-effects potion-side-effects
     potion-potency potion-value potion-weight potion-ingredients)
   (import (scheme base) (ashmoor character) (ashmoor rng))
   (begin
@@ -533,70 +533,76 @@
     (define (spec-effects spec)
       (list (spec-primary-effect spec) (spec-secondary-effect spec)))
 
+    ;; Rolls brew-chance: the potion, or #f when the brew fizzles.
     (define (brew-organ-potion char organ-a organ-b rng)
+      (find-organ-spec organ-a)
+      (find-organ-spec organ-b)
+      (and (< (rng-int! rng 0 99) (brew-chance char))
+           (organ-potion char organ-a organ-b)))
+
+    ;; What two organs make at the character's alchemy skill, with no roll.
+    (define (organ-potion char organ-a organ-b)
       (assert-character char)
       (let ((spec-a (find-organ-spec organ-a))
             (spec-b (find-organ-spec organ-b)))
-        (if (not (< (rng-int! rng 0 99) (brew-chance char)))
-            #f
-            (let-values (((spec1 spec2) (canonical-pair spec-a spec-b)))
-              (let* ((id1 (spec-id spec1))
-                     (id2 (spec-id spec2))
-                     (same? (eq? id1 id2))
-                     (skill (character-skill char 'alchemy))
-                     (shared (if same?
-                                 '()
-                                 (let ((e2 (spec-effects spec2)))
-                                   (filter (lambda (e) (and (memq e e2) #t))
-                                           (spec-effects spec1)))))
-                     (synergy (cond ((pair? shared) 5)
-                                    (same? 2)
-                                    (else 0)))
-                     (base-potency (quotient (+ (spec-base-potency spec1)
-                                                (spec-base-potency spec2))
-                                             2))
-                     (potency (max 1 (exact (round (* (+ base-potency synergy)
-                                                      (+ 0.6 (/ skill 40)))))))
-                     (effects
-                      (cond (same?
-                             (list (list (spec-primary-effect spec1)
-                                         potency
-                                         (+ 8 (quotient potency 2)))))
-                            ((pair? shared)
-                             (map (lambda (eff)
-                                    (list eff
-                                          (max 1 (exact (round (* potency 1.2))))
-                                          (+ 10 (quotient potency 2))))
-                                  (dedupe-eq shared)))
-                            (else
-                             (let* ((p1 (spec-primary-effect spec1))
-                                    (p2 (spec-primary-effect spec2))
-                                    (first-eff (list p1 potency (+ 8 (quotient potency 2)))))
-                               (if (eq? p1 p2)
-                                   (list first-eff)
-                                   (list first-eff
-                                         (list p2
-                                               (max 1 (exact (round (* potency 0.75))))
-                                               (+ 6 (quotient potency 3)))))))))
-                     (make-side
-                      (lambda (spec)
-                        (let ((sev (spec-side-severity spec)))
-                          (list (spec-side-effect spec)
-                                (max 1 (exact (round (* sev (- 1.15 (/ skill 200))))))
-                                (+ 6 (quotient sev 2))))))
-                     (raw-sides
-                      (if (or same? (eq? (spec-side-effect spec1) (spec-side-effect spec2)))
-                          (list (make-side spec1))
-                          (list (make-side spec1) (make-side spec2))))
-                     (side-effects (prefer-signature-side-effect id1 id2 raw-sides))
-                     (name (cond (same?
-                                  (string-append "Distilled " (spec-name spec1) " Tincture"))
-                                 ((curated-potion-name id1 id2)
-                                  => (lambda (n) n))
-                                 (else
-                                  (string-append (spec-prefix spec1) "-" (spec-noun spec2) " "
-                                                 (vessel-for-effect (caar effects))))))
-                     (value (max 5 (+ (* 2 potency)
-                                      (quotient (+ (spec-value spec1) (spec-value spec2)) 4)))))
-                (make-potion name effects side-effects potency value 0.5
-                             (list organ-a organ-b)))))))))
+        (let-values (((spec1 spec2) (canonical-pair spec-a spec-b)))
+          (let* ((id1 (spec-id spec1))
+                 (id2 (spec-id spec2))
+                 (same? (eq? id1 id2))
+                 (skill (character-skill char 'alchemy))
+                 (shared (if same?
+                             '()
+                             (let ((e2 (spec-effects spec2)))
+                               (filter (lambda (e) (and (memq e e2) #t))
+                                       (spec-effects spec1)))))
+                 (synergy (cond ((pair? shared) 5)
+                                (same? 2)
+                                (else 0)))
+                 (base-potency (quotient (+ (spec-base-potency spec1)
+                                            (spec-base-potency spec2))
+                                         2))
+                 (potency (max 1 (exact (round (* (+ base-potency synergy)
+                                                  (+ 0.6 (/ skill 40)))))))
+                 (effects
+                  (cond (same?
+                         (list (list (spec-primary-effect spec1)
+                                     potency
+                                     (+ 8 (quotient potency 2)))))
+                        ((pair? shared)
+                         (map (lambda (eff)
+                                (list eff
+                                      (max 1 (exact (round (* potency 1.2))))
+                                      (+ 10 (quotient potency 2))))
+                              (dedupe-eq shared)))
+                        (else
+                         (let* ((p1 (spec-primary-effect spec1))
+                                (p2 (spec-primary-effect spec2))
+                                (first-eff (list p1 potency (+ 8 (quotient potency 2)))))
+                           (if (eq? p1 p2)
+                               (list first-eff)
+                               (list first-eff
+                                     (list p2
+                                           (max 1 (exact (round (* potency 0.75))))
+                                           (+ 6 (quotient potency 3)))))))))
+                 (make-side
+                  (lambda (spec)
+                    (let ((sev (spec-side-severity spec)))
+                      (list (spec-side-effect spec)
+                            (max 1 (exact (round (* sev (- 1.15 (/ skill 200))))))
+                            (+ 6 (quotient sev 2))))))
+                 (raw-sides
+                  (if (or same? (eq? (spec-side-effect spec1) (spec-side-effect spec2)))
+                      (list (make-side spec1))
+                      (list (make-side spec1) (make-side spec2))))
+                 (side-effects (prefer-signature-side-effect id1 id2 raw-sides))
+                 (name (cond (same?
+                              (string-append "Distilled " (spec-name spec1) " Tincture"))
+                             ((curated-potion-name id1 id2)
+                              => (lambda (n) n))
+                             (else
+                              (string-append (spec-prefix spec1) "-" (spec-noun spec2) " "
+                                             (vessel-for-effect (caar effects))))))
+                 (value (max 5 (+ (* 2 potency)
+                                  (quotient (+ (spec-value spec1) (spec-value spec2)) 4)))))
+            (make-potion name effects side-effects potency value 0.5
+                         (list organ-a organ-b))))))))

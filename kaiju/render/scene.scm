@@ -304,10 +304,12 @@
 
 ;; -- Asteroids ---------------------------------------------------------------------------------
 
+(define (rock-color r)
+  (case (rock-kind r) ((pebble) #(236 196 96)) ((small) #(166 140 116)) (else #(104 98 122))))
 ;; A lumpy nine-sided rock that turns slowly, lit from the upper left like everything else.
 (define (draw-rock! r p)
   (let* ((kind (rock-kind r)) (radius (* (rock-radius r) body-unit (px p))) (seed (* 40.0 (rock-radius r)))
-         (color (case kind ((pebble) #(236 196 96)) ((small) #(166 140 116)) (else #(104 98 122))))
+         (color (rock-color r))
          (at (lambda (i k)
                (let ((a (+ (* i (/ pi 4.5)) seed (* now (/ 0.12 (rock-radius r))))) (lump (* k radius (+ 0.9 (* 0.14 (sin (+ seed (* 2.7 (modulo i 9)))))))))
                  (vector (+ (sx p) (* lump (cos a))) (+ (sy p) (* lump (sin a))) a))))

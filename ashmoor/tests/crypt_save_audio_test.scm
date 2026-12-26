@@ -519,7 +519,7 @@
   (check-true "tier 1 key still leaves tier 2's door to be picked"
               (face-door! g (find-lock-by-kind g 'door) "Pick Locked Door")))
 
-;; Loading rebuilds the crypt, so a held key must not lie on the floor again.
+;; Unclaimed keys stay on the floor across a save; claimed ones stay in the pack.
 (let ((g (make-game)) (g2 (make-game)) (path (string-append tmp-dir "/ashmoor-key-save.scm")))
   (start-run! g 42 (find-class "Ashguard"))
   (enter-depth! g 1)
