@@ -14,11 +14,12 @@
           faction-quests quests-for-faction faction-quest? find-faction-quest
           faction-quest-id faction-quest-faction faction-quest-title
           faction-quest-desc faction-quest-min-rank faction-quest-choices
+          faction-quest-depth faction-quest-scene
           faction-quest-outcome
           quest-outcome? quest-outcome-choice quest-outcome-rep-changes
           quest-outcome-gold quest-outcome-reward quest-outcome-journal
-          quest-state quest-stage quest-outcome quest-journal
-          accept-faction-quest! advance-faction-quest!
+          quest-state quest-stage quest-choice quest-outcome quest-journal
+          accept-faction-quest! choose-faction-quest! advance-faction-quest!
           faction-dialogue-topics faction-topic-response)
   (import (scheme base) (scheme cxr) (ashmoor character))
   (begin
@@ -126,7 +127,7 @@
       (journal quest-outcome-journal))
 
     (define-record-type <faction-quest>
-      (make-faction-quest id faction title desc min-rank
+      (make-faction-quest id faction title desc min-rank depth
                           stage10-journal stage20-journal
                           clue-topic-id clue-topic-title clue-topic-text
                           outcomes)
@@ -136,6 +137,7 @@
       (title faction-quest-title)
       (desc faction-quest-desc)
       (min-rank faction-quest-min-rank)
+      (depth %quest-depth) ; crypt tier holding the quest's site
       (stage10-journal %quest-stage10-journal)
       (stage20-journal %quest-stage20-journal)
       (clue-topic-id %quest-clue-topic-id)
@@ -150,7 +152,7 @@
           'hearth-keepers
           "The Cold Brazier"
           "A wayside shrine brazier has gone dark beneath the east cairn; something wet and breathing has curled around the grate."
-          1
+          1 1
           "Hearth-Warden Orla sent me to the east cairn where the shrine brazier died. I am to find what snuffed the coal and decide its fate."
           "A bloated barrow-leech sleeps coiled around the cold brazier, pulsing faintly with swallowed hearth-heat. I can burn it out, spare it in the damp, or harvest its glowing gullet."
           'barrow-leech
@@ -180,7 +182,7 @@
           'hearth-keepers
           "The Unquiet Bell"
           "The sunken chapel bell south of Cinderfell tolls on its own at midnight, calling skeletons upright in their muddy trenches."
-          2
+          2 2
           "Hearth-Warden Orla bade me enter the sunken chapel and silence the bell that wakes the moor dead at midnight."
           "The bell's iron clapper has been replaced with a twitching bone-clapper humming in a choir-chord. I can melt it with shrine-fire, spare it muffled in hush-wax, or harvest its singing tendon."
           'bone-clapper
@@ -210,7 +212,7 @@
           'graft-guild
           "The Gilded Maw"
           "Chirurgeon Vex wants the jaw-gland of a gold-toothed stalker rumored to gnaw tombstones behind the ash-dike."
-          1
+          1 1
           "Chirurgeon Vex hired me to track the gilded stalker beyond the ash-dike and inspect the rumored gold-plated jaw-gland."
           "The gilded stalker lies cornered in a shallow crypt alcove, clicking golden molars like coins. I can harvest its gland, spare it after taking a shed fang, or burn its den to ash."
           'gilded-stalker
@@ -240,7 +242,7 @@
           'graft-guild
           "The Living Hilt"
           "A dreaming lamprey nests inside a flooded cistern beneath Cinderfell; Vex claims its sucker-ring would make an unforgettable sword hilt."
-          2
+          2 3
           "Chirurgeon Vex sent me down into the flooded cistern to locate the dreaming lamprey and secure what he calls a living hilt."
           "The dreaming lamprey blinks sleepy pearl eyes around a rusted dagger, humming lullabies into the dark water. I can harvest its hilt-ring, spare the creature, or burn the cistern oil."
           'dreaming-lamprey
@@ -270,7 +272,7 @@
           'deep-watchers
           "The Salt Lantern"
           "A pale lantern-moth queen has nested inside the north survey shaft, illuminating hidden runes with her wings."
-          1
+          1 2
           "Lamplighter Soren asked me to survey the north shaft where a lantern-moth queen lights forgotten barrow runes."
           "The moth queen clings to a salt-encrusted pillar, dusting pale runes across the ceiling with every wingbeat. I can spare and chart her, harvest her veil-membrane, or burn the nest."
           'moth-queen
@@ -300,7 +302,7 @@
           'deep-watchers
           "The Drowned Choir"
           "Three levels down in the salt barrow, a black-glass obelisk hums like a choir warming up for a funeral that has not happened yet."
-          2
+          2 3
           "Lamplighter Soren entrusted me with the descent to the salt barrow's black-glass obelisk to record or end the Drowned Choir."
           "The black-glass obelisk vibrates beside a ring of damp brass pipes, whispering names nobody alive should know. I can spare and attune it, harvest its voice-organ, or burn it cracked."
           'tuning-obelisk
@@ -344,6 +346,11 @@
                 ((eq? (faction-quest-faction (car qs)) fid)
                  (loop (cdr qs) (cons (car qs) acc)))
                 (else (loop (cdr qs) acc))))))
+
+    (define (faction-quest-depth q-ref) (%quest-depth (find-faction-quest q-ref)))
+
+    ;; What the player finds at the quest's site, before choosing.
+    (define (faction-quest-scene q-ref) (%quest-stage20-journal (find-faction-quest q-ref)))
 
     (define (faction-quest-choices q-ref)
       (map quest-outcome-choice (%quest-outcomes (find-faction-quest q-ref))))
@@ -516,6 +523,11 @@
               ((= stage 30) 'completed)
               (else 'active))))
 
+    ;; The choice made in the crypt but not yet reported, or #f.
+    (define (quest-choice st q-ref)
+      (let ((out (vector-ref (%quest-outcomes-vec st) (quest-index q-ref))))
+        (and out (= (quest-stage st q-ref) 20) (quest-outcome-choice out))))
+
     (define (quest-outcome st q-ref)
       (assert-state st)
       (let ((i (quest-index q-ref)))
@@ -527,8 +539,15 @@
       (let* ((q (find-faction-quest q-ref))
              (stage (quest-stage st q)))
         (case stage
-          ((10) (%quest-stage10-journal q))
-          ((20) (%quest-stage20-journal q))
+          ((10) (string-append (%quest-stage10-journal q) " The trail leads to depth "
+                               (number->string (%quest-depth q)) " of Vel Aruun Barrow."))
+          ((20)
+           (let ((choice (quest-choice st q)))
+             (if choice
+                 (string-append (%quest-stage20-journal q) " I chose to " (symbol->string choice)
+                                " it, and must report back to "
+                                (faction-name (find-faction (faction-quest-faction q))) ".")
+                 (%quest-stage20-journal q))))
           ((30)
            (let ((out (quest-outcome st q)))
              (if out (quest-outcome-journal out) "")))
@@ -544,6 +563,21 @@
             (begin
               (vector-set! (%quest-stages st) i 10)
               10)
+            #f)))
+
+    ;; Records the branch taken at the quest's site; rewards wait for the report.
+    ;; Returns stage 20, or #f if the quest is not awaiting a choice.
+    (define (choose-faction-quest! st q-ref choice)
+      (assert-state st)
+      (let ((i (quest-index q-ref))
+            (out (faction-quest-outcome q-ref choice)))
+        (unless out
+          (error "invalid quest choice" q-ref choice))
+        (if (and (memv (quest-stage st q-ref) '(10 20)) (not (quest-choice st q-ref)))
+            (begin
+              (vector-set! (%quest-stages st) i 20)
+              (vector-set! (%quest-outcomes-vec st) i out)
+              20)
             #f)))
 
     (define (advance-faction-quest! st q-ref . rest)
@@ -726,8 +760,7 @@
                   (cond ((< rank (faction-quest-min-rank q))
                          "That task is reserved for higher ranks.")
                         ((= stge 0) (faction-quest-desc q))
-                        ((= stge 10) (%quest-stage10-journal q))
-                        ((= stge 20) (%quest-stage20-journal q))
+                        ((< stge 30) (quest-journal st q))
                         ((and (= stge 30) out)
                          (string-append
                            (case (quest-outcome-choice out)
