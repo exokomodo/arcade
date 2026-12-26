@@ -23,7 +23,8 @@ Pass `-- --seed 3` for a different solar system seed. The default build works to
 | `N` | Open the Star Map to pick your next planetary destination |
 | `G` | Toggle the orthographic globe minimap |
 | `K` | Open Comfort & Accessibility settings |
-| `O` / `L` | Save / load progress (also autosaves on planetary landing) |
+| `O` / `L` | Save / load the active slot (also autosaves on planetary landing) |
+| `J` | Switch between save slots 1, 2, and 3 |
 | `Esc` | Pause: menu and scale comparison chart |
 | `-` / `+` | Shrink or grow, for testing. `[` and `]` work too |
 | `M` | Mute / unmute audio |
@@ -99,7 +100,9 @@ Audio includes element-matched breath sounds (`fire`, `frost`, `plasma`, `acid`)
 
 ## Save & Load (`O` / `L`)
 
-Press `O` to save and `L` to load atomically from `~/.kaiju-save.scm` (with `.tmp` staging and crash recovery). Landing on a planet autosaves your seed, planet, height, health, build, and eaten-object log.
+Press `J` to switch between three save slots (shown in the bottom bar), `O` to save, and `L` to load. Slot 1 is `~/.kaiju-save.scm`; slots 2 and 3 are `~/.kaiju-save-2.scm` and `~/.kaiju-save-3.scm`. Writes are staged in a `.tmp` file for crash recovery. Landing on a planet autosaves to the active slot.
+
+A save holds your seed, planet, height, health, build, eaten-object log, skill mastery, Molt Perks, world quests, discovered landmarks, and comfort settings. Saves from before version 2 still load, with fresh progression and default comfort settings. A damaged or out-of-range save is refused and leaves the current game untouched.
 
 ## Code
 
