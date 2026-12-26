@@ -1,4 +1,4 @@
-;; Versioned save/load serialization and compact build sharing codes for Kaiju.
+;; Versioned save/load serialization, compact build sharing codes, and the local rival pool for Kaiju.
 ;;
 ;; Note on file writes: summa Scheme's (scheme file) exposes standard R7RS-small
 ;; file primitives (open-*-file, call-with-*-file, file-exists?, delete-file)
@@ -15,7 +15,8 @@
           save-data-height save-data-build save-data-health save-data-eaten save-data-campaign
           save->sexp sexp->save
           save-path write-save-file! read-save-file
-          encode-build decode-build)
+          encode-build decode-build
+          max-rivals rival-pool-path rival-pool-add load-rival-pool save-rival-pool!)
   (import (scheme base) (scheme char) (scheme file) (scheme inexact)
           (scheme process-context) (scheme read) (scheme write)
           (kaiju build) (kaiju campaign))
@@ -205,11 +206,13 @@
                                           (inexact height) bld (inexact health) clean-eaten campaign)))))))
 
     ;; -- File I/O ----------------------------------------------------------------------------
-    (define (save-path)
+    (define (home-path name)
       (let ((home (get-environment-variable "HOME")))
         (and home
              (> (string-length home) 0)
-             (string-append home "/.kaiju-save.scm"))))
+             (string-append home "/" name))))
+
+    (define (save-path) (home-path ".kaiju-save.scm"))
 
     (define (serialize-save-string data)
       (let ((sexp (save->sexp data)))
@@ -226,20 +229,23 @@
           (display payload port)
           (flush-output-port port))))
 
+    ;; Stages the payload in "<path>.tmp" first. Returns #f if any write fails.
+    (define (write-staged! path payload)
+      (guard (e (#t #f))
+        (let ((tmp-path (string-append path ".tmp")))
+          (write-text-file! tmp-path payload)
+          (write-text-file! path payload)
+          (when (file-exists? tmp-path)
+            (guard (e (#t #f)) (delete-file tmp-path)))
+          #t)))
+
     (define (write-save-file! data . opt-path)
       (let ((path (if (pair? opt-path) (car opt-path) (save-path))))
         (and (string? path)
              (> (string-length path) 0)
              (save-data? data)
              (let ((payload (serialize-save-string data)))
-               (and payload
-                    (guard (e (#t #f))
-                      (let ((tmp-path (string-append path ".tmp")))
-                        (write-text-file! tmp-path payload)
-                        (write-text-file! path payload)
-                        (when (file-exists? tmp-path)
-                          (guard (e (#t #f)) (delete-file tmp-path)))
-                        #t)))))))
+               (and payload (write-staged! path payload))))))
 
     (define (read-one-save path)
       (guard (e (#t #f))
@@ -459,4 +465,58 @@
                                                         (+ 0.6 (* 0.01 (inexact q-tail)))
                                                         (+ 0.7 (* 0.01 (inexact q-jaw)))
                                                         crest claws back tail-tip breath stance
-                                                        hide belly plate)))))))))))))
+                                                        hide belly plate)))))))))))
+
+    ;; -- Local rival pool --------------------------------------------------------------------
+    ;; A text file with one build code per line, quoted so that it is also Scheme data. Lines are
+    ;; only ever decoded as build codes, never read or evaluated, so players can edit the file.
+    (define max-rivals 32)
+
+    (define (rival-pool-path) (home-path ".kaiju-rivals.scm"))
+
+    ;; Appends a code unless it is invalid or already there. A full pool drops its oldest code.
+    (define (rival-pool-add pool code)
+      (let* ((b (decode-build code))
+             (clean (and b (encode-build b))))
+        (if (or (not clean) (member clean pool))
+            pool
+            (let ((next (append pool (list clean))))
+              (if (> (length next) max-rivals) (cdr next) next)))))
+
+    (define (unquote-line line)
+      (let* ((s (trim-string line)) (n (string-length s)))
+        (if (and (>= n 2)
+                 (char=? (string-ref s 0) #\")
+                 (char=? (string-ref s (- n 1)) #\"))
+            (substring s 1 (- n 1))
+            s)))
+
+    (define (add-rivals-from-file pool path)
+      (guard (e (#t pool))
+        (if (file-exists? path)
+            (call-with-input-file path
+              (lambda (port)
+                (let loop ((pool pool))
+                  ;; An unreadable line ends the file but keeps the codes before it.
+                  (let ((line (guard (e (#t (eof-object))) (read-line port))))
+                    (if (eof-object? line)
+                        pool
+                        (loop (rival-pool-add pool (unquote-line line))))))))
+            pool)))
+
+    ;; Valid codes, oldest first. Also picks up a staging file left by an interrupted save.
+    (define (load-rival-pool . opt-path)
+      (let ((path (if (pair? opt-path) (car opt-path) (rival-pool-path))))
+        (if path
+            (add-rivals-from-file (add-rivals-from-file '() path) (string-append path ".tmp"))
+            '())))
+
+    (define (save-rival-pool! codes . opt-path)
+      (let ((path (if (pair? opt-path) (car opt-path) (rival-pool-path))))
+        (and path
+             (let loop ((codes codes) (pool '()))
+               (if (pair? codes)
+                   (loop (cdr codes) (rival-pool-add pool (car codes)))
+                   (write-staged! path
+                                  (apply string-append
+                                         (map (lambda (c) (string-append "\"" c "\"\n")) pool))))))))))

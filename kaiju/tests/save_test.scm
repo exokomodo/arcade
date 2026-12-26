@@ -337,6 +337,55 @@
 (check-true "write after corruption succeeds" (write-save-file! sample-save test-path))
 (check-true "read after corruption recovery succeeds" (save-data? (read-save-file test-path)))
 
+;; -- Rival pool ----------------------------------------------------------------------------
+(define pool-path (string-append test-dir "/kaiju-rivals-test.scm"))
+(define pool-tmp (string-append pool-path ".tmp"))
+(define (delete-if-there! p) (when (file-exists? p) (delete-file p)))
+(define (write-lines! path lines)
+  (delete-if-there! path)
+  (call-with-output-file path
+    (lambda (port) (for-each (lambda (l) (display l port) (newline port)) lines))))
+(define (rival-code n) (encode-build (build-with-prop default-build 'bulk (+ 0.7 (* 0.01 n)))))
+(define (rival-codes from to)
+  (if (>= from to) '() (cons (rival-code from) (rival-codes (+ from 1) to))))
+(delete-if-there! pool-path)
+(delete-if-there! pool-tmp)
+
+(check-equal "missing pool file is empty" '() (load-rival-pool pool-path))
+(check-true "pool saves" (save-rival-pool! (rival-codes 0 3) pool-path))
+(check-equal "pool round-trips in order" (rival-codes 0 3) (load-rival-pool pool-path))
+(check-false "pool save cleans up staging file" (file-exists? pool-tmp))
+(check-true "pool overwrites" (save-rival-pool! (list (rival-code 5)) pool-path))
+(check-equal "overwritten pool" (list (rival-code 5)) (load-rival-pool pool-path))
+(check-false "pool save fails without its directory" (save-rival-pool! '() (string-append test-dir "/nope/rivals.scm")))
+
+;; Duplicates, in either letter case, are kept once.
+(check-equal "adding a duplicate changes nothing" (rival-codes 0 2) (rival-pool-add (rival-codes 0 2) (rival-code 0)))
+(check-equal "adding a lowercase duplicate changes nothing"
+             (rival-codes 0 2) (rival-pool-add (rival-codes 0 2) (string-downcase (rival-code 1))))
+(check-equal "adding junk changes nothing" (rival-codes 0 2) (rival-pool-add (rival-codes 0 2) "KJ1-BAD!-CODE-0000"))
+(check-equal "adding a non-string changes nothing" '() (rival-pool-add '() 42))
+(save-rival-pool! (append (rival-codes 0 2) (rival-codes 0 2)) pool-path)
+(check-equal "saved pool is deduplicated" (rival-codes 0 2) (load-rival-pool pool-path))
+
+;; The cap drops the oldest entries, both when saving and when loading.
+(save-rival-pool! (rival-codes 0 (+ max-rivals 3)) pool-path)
+(check-equal "saved pool is capped" (rival-codes 3 (+ max-rivals 3)) (load-rival-pool pool-path))
+(write-lines! pool-path (rival-codes 0 (+ max-rivals 3)))
+(check-equal "loaded pool is capped" (rival-codes 3 (+ max-rivals 3)) (load-rival-pool pool-path))
+
+;; Corrupt lines are skipped, and nothing in the file is evaluated.
+(write-lines! pool-path
+              (list "; hand-edited" "(error \"evaluated!\")" "\"" "" (rival-code 1) "\"KJ1-0000-0000-0000\""
+                    ")))((" (string-append "  \"" (rival-code 2) "\"  ") "42"))
+(check-equal "corrupt entries are ignored" (rival-codes 1 3) (load-rival-pool pool-path))
+
+;; An overwrite interrupted after staging loses nothing.
+(write-lines! pool-path (list (substring (rival-code 1) 0 9)))
+(write-lines! pool-tmp (rival-codes 1 3))
+(check-equal "pool recovers from staging file" (rival-codes 1 3) (load-rival-pool pool-path))
+(delete-if-there! pool-tmp)
+
 ;; -- Cartridge wiring tests ----------------------------------------------------------------
 (define pressed '())
 (set! km/key-pressed? (lambda (k) (and (memv k pressed) #t)))

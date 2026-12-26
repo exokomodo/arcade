@@ -295,4 +295,9 @@
   (check-true "and can walk off" (> (meters-from p0 (frame-up frame)) 5.0)))
 (check-true "the finished run is still saved" (campaign-ref (save-data-campaign (read-save-file save-file)) 'won))
 (check-true "L goes back to it" (begin (tap-key! 108) (campaign-ref campaign 'won)))
+
+;; -- Reset Run, from the pause menu, forgets the ending too -------------------------------------
+(reset-run!)
+(check-equal "a reset run starts its campaign over" (new-campaign) campaign)
+(check-false "so there is no ending to reopen" (begin (tap-key! 118) victory-open?))
 (check-done)
