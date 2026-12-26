@@ -9,18 +9,23 @@
 ;; "<path>.tmp". read-save-file falls back to "<path>.tmp" if "<path>" is
 ;; missing or damaged from an interrupted overwrite.
 (define-library (kaiju save)
-  (export save-version max-eaten
+  (export save-version max-eaten save-slots
           make-save-data save-data?
           save-data-version save-data-seed save-data-planet
           save-data-height save-data-build save-data-health save-data-eaten
+          save-data-progression save-data-landmarks save-data-comfort
           save->sexp sexp->save
           save-path write-save-file! read-save-file
           encode-build decode-build)
   (import (scheme base) (scheme char) (scheme file) (scheme inexact)
           (scheme process-context) (scheme read) (scheme write)
-          (kaiju build))
+          (kaiju build)
+          (only (kaiju progression) make-progression progression? progression->sexp sexp->progression)
+          (only (kaiju map) landmark-ids)
+          (only (kaiju comfort) make-comfort comfort? comfort->sexp sexp->comfort))
   (begin
-    (define save-version 1)
+    (define save-version 2)      ; version 1 had no progression, landmarks, or comfort
+    (define save-slots 3)
     (define max-eaten 256)
     (define planet-count 5)
     (define min-save-height 8.0)
@@ -29,7 +34,7 @@
 
     ;; -- Save record -------------------------------------------------------------------------
     (define-record-type <save-data>
-      (%make-save-data version seed planet height build health eaten)
+      (%make-save-data version seed planet height build health eaten progression landmarks comfort)
       save-data?
       (version save-data-version)
       (seed save-data-seed)
@@ -37,10 +42,18 @@
       (height save-data-height)
       (build save-data-build)
       (health save-data-health)
-      (eaten save-data-eaten))
+      (eaten save-data-eaten)
+      (progression save-data-progression)
+      (landmarks save-data-landmarks)    ; discovered ones: ((planet id ...) ...)
+      (comfort save-data-comfort))
 
-    (define (make-save-data seed planet height build health eaten)
-      (%make-save-data save-version seed planet height build health eaten))
+    ;; Optional: progression, landmarks, comfort. Left out, they start fresh.
+    (define (make-save-data seed planet height build health eaten . extras)
+      (let-values (((progression landmarks comfort)
+                    (if (null? extras)
+                        (values (make-progression) '() (make-comfort))
+                        (apply values extras))))
+        (%make-save-data save-version seed planet height build health eaten progression landmarks comfort)))
 
     ;; -- Validation helpers ------------------------------------------------------------------
     (define (exact-int-in? x lo hi)
@@ -156,10 +169,30 @@
                  (let ((clean (parse-eaten-entry (car rest))))
                    (and clean (loop (cdr rest) (cons clean out))))))))
 
+    ;; Every planet at most once, with distinct IDs from its own catalog.
+    (define (valid-landmarks? xs)
+      (define (distinct-in? ids known)
+        (or (null? ids)
+            (and (memq (car ids) known)
+                 (not (memq (car ids) (cdr ids)))
+                 (distinct-in? (cdr ids) known))))
+      (and (list? xs)
+           (let loop ((xs xs) (seen '()))
+             (or (null? xs)
+                 (let ((e (car xs)))
+                   (and (list? e)
+                        (pair? e)
+                        (exact-int-in? (car e) 0 (- planet-count 1))
+                        (not (memv (car e) seen))
+                        (distinct-in? (cdr e) (landmark-ids (car e)))
+                        (loop (cdr xs) (cons (car e) seen))))))))
+
     ;; -- Pure s-expression serialization -----------------------------------------------------
     (define (save->sexp data)
       (and (save-data? data)
            (build? (save-data-build data))
+           (progression? (save-data-progression data))
+           (comfort? (save-data-comfort data))
            (list 'kaiju-save
                  (list 'version (save-data-version data))
                  (list 'seed (save-data-seed data))
@@ -167,7 +200,10 @@
                  (list 'height (save-data-height data))
                  (list 'health (save-data-health data))
                  (cons 'build (build->alist (save-data-build data)))
-                 (list 'eaten (save-data-eaten data)))))
+                 (list 'eaten (save-data-eaten data))
+                 (cons 'progression (progression->sexp (save-data-progression data)))
+                 (cons 'landmarks (save-data-landmarks data))
+                 (cons 'comfort (comfort->sexp (save-data-comfort data))))))
 
     (define (sexp->save sexp)
       (and (list? sexp)
@@ -183,7 +219,7 @@
                   (build-entries (alist-build entries))
                   (eaten-entry (alist-entry entries 'eaten)))
              (and (exact-integer? ver)
-                  (= ver save-version)
+                  (<= 1 ver save-version)
                   (exact-integer? seed)
                   (exact-int-in? planet 0 (- planet-count 1))
                   (finite-real-in? height min-save-height max-save-height)
@@ -191,18 +227,30 @@
                   build-entries
                   eaten-entry
                   (let ((bld (parse-build build-entries))
-                        (clean-eaten (parse-eaten (cadr eaten-entry))))
-                    (and bld
-                         clean-eaten
-                         (%make-save-data save-version seed planet
-                                          (inexact height) bld (inexact health) clean-eaten)))))))
+                        (clean-eaten (parse-eaten (cadr eaten-entry)))
+                        (section (lambda (key parse)
+                                   (let ((e (assq key entries))) (and e (parse (cdr e)))))))
+                    (define (finish progression landmarks comfort)
+                      (and bld clean-eaten progression landmarks comfort
+                           (make-save-data seed planet (inexact height) bld (inexact health) clean-eaten
+                                           progression landmarks comfort)))
+                    (if (= ver 1)
+                        (finish (make-progression) '() (make-comfort))
+                        (finish (section 'progression sexp->progression)
+                                (section 'landmarks (lambda (xs) (and (valid-landmarks? xs) xs)))
+                                (section 'comfort sexp->comfort))))))))
 
     ;; -- File I/O ----------------------------------------------------------------------------
-    (define (save-path)
-      (let ((home (get-environment-variable "HOME")))
+    ;; Optional slot, 1 to save-slots. Slot 1 keeps the name from before there were slots.
+    (define (save-path . opt-slot)
+      (let ((home (get-environment-variable "HOME"))
+            (slot (if (pair? opt-slot) (car opt-slot) 1)))
         (and home
              (> (string-length home) 0)
-             (string-append home "/.kaiju-save.scm"))))
+             (exact-int-in? slot 1 save-slots)
+             (string-append home "/.kaiju-save"
+                            (if (= slot 1) "" (string-append "-" (number->string slot)))
+                            ".scm"))))
 
     (define (serialize-save-string data)
       (let ((sexp (save->sexp data)))
