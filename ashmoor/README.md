@@ -34,9 +34,9 @@ In Cinderfell, seek out **Ilsa Marrow** (north, *The Ember Reliquary*), **Orlo t
 | `W` `S` / `↑` `↓` | Walk forward and back (in menus: move selection) |
 | `A` `D` | Strafe (in chargen/graft/alchemy: switch column or cycle part) |
 | `←` `→` / Mouse | Turn & look (click once to capture mouse) |
-| `Space` / Left Click | Tap to swing, or hold to charge directional strike |
+| `Space` / Left Click | Tap to swing, or hold to charge directional strike (click in menus: choose rows, tabs, and buttons) |
 | `B` / Right Click | Block incoming strikes |
-| `1`–`9` / `0` / `[` `]` | Select active spell (`0` = *Unlatch*) |
+| `1`–`9` / `0` / `[` `]` / Scroll wheel | Select active spell (`0` = *Unlatch*) |
 | `F` / `H` | Cast active spell / quick-cast *Mend Flesh* |
 | `E` | Talk, take loot, harvest corpse, pick lock, disarm trap, examine quest shrine, reveal secret wall, use doors/stairs |
 | `X` | Cycle equipped weapons |
@@ -55,4 +55,4 @@ In Cinderfell, seek out **Ilsa Marrow** (north, *The Ember Reliquary*), **Orlo t
 bazel test //ashmoor/...
 ```
 
-Every library under [`lib/ashmoor/`](lib/ashmoor/) has a headless test in [`tests/`](tests/). `game_test` exercises the core quest, directional combat, organ harvesting, grafting, weapon shopping, whimsical spells, and townsfolk; `custom_class_test` covers the class creator; `rpg_systems_test` covers armor, alchemy, and factions; `quest_site_test` covers the in-crypt quest shrines; `crypt_save_audio_test` covers multi-level crypts, locks, traps, secret walls, full save/load round-trips, and audio cues; and `smoke_test` replays [`tests/smoke.dron`](tests/smoke.dron) twice and requires identical frames (`custom_class_smoke_test` does the same for the creator screen).
+Every library under [`lib/ashmoor/`](lib/ashmoor/) has a headless test in [`tests/`](tests/). `game_test` exercises the core quest, directional combat, organ harvesting, grafting, weapon shopping, whimsical spells, and townsfolk; `custom_class_test` covers the class creator; `rpg_systems_test` covers armor, alchemy, and factions; `quest_site_test` covers the in-crypt quest shrines; `menu_mouse_test` covers menu clicks, hit-rect layout, and scroll-wheel spell cycling; `crypt_save_audio_test` covers multi-level crypts, locks, traps, secret walls, full save/load round-trips, and audio cues; and `smoke_test` replays [`tests/smoke.dron`](tests/smoke.dron) twice and requires identical frames (`custom_class_smoke_test` and `menu_mouse_smoke_test` do the same for the creator screen and mouse clicks).

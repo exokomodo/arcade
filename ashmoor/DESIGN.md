@@ -164,6 +164,8 @@ Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versi
 | `A` `D` | Strafe (also picks **slash**) |
 | Mouse / `←` `→` | Look (once mouse is captured) / turn |
 | Left click / `Space` | Capture mouse; tap or hold-to-charge directional strike (`chop` / `slash` / `thrust`) |
+| Left click *(in menus)* | Choose rows, tabs, arrows, and buttons |
+| Scroll wheel / `[` `]` | Previous / next spell |
 | Right click / `B` *(planned)* | Raise shield / Block |
 | `F` / `H` *(+ quick-slots)* | Cast spells (*Cinder Dart* / *Mend Flesh* and expanded spellbook) |
 | `E` | Talk, take, open, or harvest fallen creatures |
@@ -193,6 +195,7 @@ Opening a menu or conversation releases the mouse automatically. Click inside th
 | `(ashmoor dialogue)` | Keyword topics, quest stages, journal entries, and word wrapping |
 | `(ashmoor save)` | Versioned s-expression save schema, strict validation, and staged `$HOME/.ashmoor-save.scm` I/O |
 | `(ashmoor game)` | Session state machine tying all headless rules together |
+| `(ashmoor menu)` | Menu layout shared by rendering and mouse hit-testing |
 
 `main.scm` handles input and rendering only: textured wall slices, distance fog, depth-tested billboard sprites, first-person weapon rendering, HUD, and menus. Everything under `lib/ashmoor/` runs headless and is covered by tests under `ashmoor/tests/`.
 

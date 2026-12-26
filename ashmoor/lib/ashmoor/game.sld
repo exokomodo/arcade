@@ -53,7 +53,7 @@
           game->save-data game-save! game-load! game-save-exists?
           game-drain-audio-cues!
           item-kind item-x item-y item-amount projectile-x projectile-y projectile-kind
-          game-prompt game-key! game-turn! game-teleport! game-update! hours->clock)
+          game-prompt game-key! game-click! game-turn! game-teleport! game-update! hours->clock)
   (import (scheme base) (scheme char) (scheme cxr) (scheme file) (scheme inexact)
           (ashmoor rng) (ashmoor world) (ashmoor raycast) (ashmoor character)
           (ashmoor combat) (ashmoor creature) (ashmoor dialogue)
@@ -909,6 +909,48 @@
            ((q) (set-state! g 'title))))
         ((dead)
          (when (memq key '(return escape)) (set-state! g 'title)))))
+
+    ;; Mouse actions from (ashmoor menu): (key k), (tab name), (chargen column index),
+    ;; or (row index key ...), which selects a row and then presses the keys.
+    (define (game-click! g action)
+      (case (car action)
+        ((key) (game-key! g (cadr action)))
+        ((tab) (select-tab! g (cadr action)))
+        ((chargen)
+         (%chargen-column-set! g (cadr action))
+         ((case (cadr action)
+            ((0) %class-index-set!)
+            ((1) %race-index-set!)
+            (else %birthsign-index-set!))
+          g (caddr action)))
+        ((row)
+         (select-row! g (cadr action))
+         (for-each (lambda (key) (game-key! g key)) (cddr action)))))
+
+    (define (select-tab! g tab)
+      (if (eq? (game-state g) 'graft)
+          (begin
+            (%graft-tab-set! g tab)
+            (%sell-index-set! g 0))
+          (begin
+            (%inv-tab-set! g tab)
+            (%inv-index-set! g 0)
+            (%alchemy-row-set! g 0))))
+
+    (define (select-row! g i)
+      (case (game-state g)
+        ((dialogue) (%dialogue-index-set! g i))
+        ((levelup) (%levelup-index-set! g i))
+        ((graft)
+         (case (game-graft-tab g)
+           ((graft) (%graft-row-set! g i))
+           ((shop) (%shop-index-set! g i))
+           ((armor) (%armor-shop-index-set! g i))
+           (else (%sell-index-set! g i))))
+        ((inventory)
+         (if (eq? (game-inv-tab g) 'alchemy)
+             (%alchemy-row-set! g i)
+             (%inv-index-set! g i)))))
 
     (define (title-key! g key)
       (let ((input (game-seed-input g)))
@@ -1801,10 +1843,7 @@
     (define (inventory-key! g key)
       (case key
         ((escape i) (set-state! g 'explore))
-        ((tab)
-         (%inv-tab-set! g (inv-tab-next (game-inv-tab g)))
-         (%inv-index-set! g 0)
-         (%alchemy-row-set! g 0))
+        ((tab) (select-tab! g (inv-tab-next (game-inv-tab g))))
         (else
          (case (game-inv-tab g)
            ((armor)
@@ -2012,9 +2051,7 @@
     (define (graft-key! g key)
       (case key
         ((escape) (set-state! g 'explore))
-        ((tab)
-         (%graft-tab-set! g (graft-tab-next (game-graft-tab g)))
-         (%sell-index-set! g 0))
+        ((tab) (select-tab! g (graft-tab-next (game-graft-tab g))))
         (else
          (case (game-graft-tab g)
            ((graft)
