@@ -185,6 +185,7 @@ Opening a menu or conversation releases the mouse automatically. Click inside th
 | `(ashmoor crypt)` | Modular 7×7 room templates, typed N/E/S/W sockets, 90° rotations, BFS assembly, loops, sealing, and sanctum placement |
 | `(ashmoor world)` | Tile maps, Cinderfell ASCII layout, `generate-dungeon` wrapper over `(ashmoor crypt)`, flood fill, and automap memory |
 | `(ashmoor raycast)` | DDA ray casting (perpendicular distances, faces, texture coordinates) and line of sight |
+| `(ashmoor lighting)` | Perspective floor bands, deterministic wall sconce placement, and light pools that walls block |
 | `(ashmoor character)` | 5 races, 6 birthsigns, 17 skills, 6 preset classes, custom class builder, use-based progress, and leveling |
 | `(ashmoor magic)` | 13 spell effects, 12 whimsical Morrowind-style spells, cast odds, and custom spellmaking |
 | `(ashmoor weapons)` | Organ parts, living traits, directional weapon profiles, `graft-weapon`, catalog, and modular 16×24 ASCII weapon sprites |
@@ -194,7 +195,7 @@ Opening a menu or conversation releases the mouse automatically. Click inside th
 | `(ashmoor save)` | Versioned s-expression save schema, strict validation, and staged `$HOME/.ashmoor-save.scm` I/O |
 | `(ashmoor game)` | Session state machine tying all headless rules together |
 
-`main.scm` handles input and rendering only: textured wall slices, distance fog, depth-tested billboard sprites, first-person weapon rendering, HUD, and menus. Everything under `lib/ashmoor/` runs headless and is covered by tests under `ashmoor/tests/`.
+`main.scm` handles input and rendering only: textured wall slices, perspective floor bands, sconce light pools, distance fog, depth-tested billboard sprites, first-person weapon rendering, HUD, and menus. Everything under `lib/ashmoor/` runs headless and is covered by tests under `ashmoor/tests/`.
 
 ---
 

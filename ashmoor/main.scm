@@ -1,7 +1,7 @@
 ;; Ashmoor cartridge: input, the first-person view, and menus.
 ;; Game rules live in lib/ashmoor/.
 (import (scheme base) (scheme cxr) (scheme inexact) (scheme process-context)
-        (ashmoor world) (ashmoor raycast) (ashmoor character) (ashmoor combat)
+        (ashmoor world) (ashmoor raycast) (ashmoor lighting) (ashmoor character) (ashmoor combat)
         (ashmoor creature) (ashmoor dialogue) (ashmoor weapons) (ashmoor magic)
         (ashmoor alchemy) (ashmoor factions) (ashmoor dungeon_interact)
         (ashmoor save) (ashmoor audio) (ashmoor game))
@@ -315,6 +315,11 @@
     "..yyyyyyyyyyyy.." "..YoOoOOoOoOoY.." "...YYYYYYYYYY..." ".....YyyyyY....."
     "......YyyY......" "......YyyY......" "....YYyyyyYY...." "...kkkkkkkkkk..."))
 
+;; Drawn in greys and tinted by the light it casts.
+(define art-sconce
+  '("...ww..." "...ww..." "..wwww.." "..wwww.." ".wwwwww." ".wwwwww." "..wwww.." ".mmmmmm."
+    "..MMMM.." "...MM..." "...MM..." "...MM..."))
+
 (define art-chest-locked
   '("................" "................" "..BBBBBBBBBBBB.." ".BbyyyyyyyyyybB."
     ".BbBBBBBBBBBBbB." ".bbyyyyyyyyyybb." ".bBBBByyyyBBBBb." ".bBBBByOOyBBBBb."
@@ -497,6 +502,7 @@
           (cons 'bile (art->texture art-bile))
           (cons 'arrow (art->texture art-arrow))
           (cons 'quest-site (art->texture art-quest-site))
+          (cons 'sconce (art->texture art-sconce))
           (cons 'chest-locked (art->texture art-chest-locked))
           (cons 'chest-open (art->texture art-chest-open))
           (cons 'trap-maw-snare (art->texture art-trap-maw-snare))
@@ -576,6 +582,90 @@
         (km/rect (- x (* 40 s)) peak (* 80 s) (* 14 s) (int (car c)) (int (cadr c)) (int (caddr c)))
         (km/rect (- x (* 30 s)) (- peak (* 3 s)) (* 60 s) (* 5 s) 255 (int (* 110 glow)) 30)))))
 
+;; Floors
+
+;; How far the viewer has walked along the view direction, modulo two courses
+;; of flagstones. Accumulated per frame so that turning never slides the floor.
+(define floor-phase 0.0)
+(define floor-px 0.0)
+(define floor-py 0.0)
+
+(define (track-floor!)
+  (let* ((px (game-px game)) (py (game-py game)) (a (game-angle game))
+         (walked (+ floor-phase (* (- px floor-px) (cos a)) (* (- py floor-py) (sin a)))))
+    (set! floor-phase (- walked (* 2 (floor (/ walked 2)))))
+    (set! floor-px px)
+    (set! floor-py py)))
+
+;; shade maps a depth to the floor's (r g b); contrast is how far the joints
+;; and alternating courses stray from it up close.
+(define (draw-floor shade contrast)
+  (track-floor!)
+  (km/draw-rects-instanced
+    (map (lambda (b)
+           (let* ((z (caddr b))
+                  (mark (case (cadddr b) ((joint) -2.5) ((dark) -0.6) ((light) 0.6) (else 0)))
+                  (n (+ 1 (* contrast mark (clamp (- 1 (/ z 14)) 0 1))))
+                  (c (shade z)))
+             ;; One pixel of overlap hides seams; the nearer band covers it.
+             (list 0 (car b) screen-w (+ 1 (cadr b))
+                   (int (clamp (* n (car c)) 0 255)) (int (clamp (* n (cadr c)) 0 255))
+                   (int (clamp (* n (caddr c)) 0 255)) 255)))
+         (floor-bands horizon screen-h focal (+ 0.5 (game-vault-z game)) floor-phase))))
+
+;; Ash and packed dirt, hazing toward the pale horizon.
+(define (draw-town-floor light)
+  (draw-floor (lambda (z)
+                (let ((t (clamp (/ z 16) 0 1)))
+                  (map (lambda (near far) (* light (lerp near far t))) '(58 46 38) '(98 82 67))))
+              0.12))
+
+(define (draw-crypt-floor depth-lvl)
+  (let ((falloff (crypt-falloff depth-lvl))
+        (stone (cond ((>= depth-lvl 3) '(32 37 54)) ((= depth-lvl 2) '(39 51 44)) (else '(58 46 36)))))
+    (draw-floor (lambda (z)
+                  (let ((n (/ 1 (+ 1 (* falloff z z)))))
+                    (map (lambda (c) (+ 3 (* n c))) stone)))
+                0.3)))
+
+;; Lights
+
+(define (crypt-falloff depth-lvl)
+  (cond ((>= depth-lvl 3) 0.08) ((= depth-lvl 2) 0.07) (else 0.06)))
+
+(define ember-tint '(1.0 0.62 0.28))
+
+;; Warm amber, then mossy sickly green, then cold eldritch cyan.
+(define (sconce-tint)
+  (let ((d (game-crypt-depth game)))
+    (cond ((>= d 3) '(0.3 0.85 1.0)) ((= d 2) '(0.55 1.0 0.35)) (else ember-tint))))
+
+;; Rebuilt when the world changes or the Ember Reliquary is taken.
+(define light-grid #f)
+(define light-world #f)
+(define light-reliquary #f)
+(define sconces '())
+
+(define (sync-lights!)
+  (let* ((w (game-world game))
+         (found (filter (lambda (it) (eq? (item-kind it) 'reliquary)) (game-items game)))
+         (reliquary (and (pair? found) (car found))))
+    (unless (and (eq? w light-world) (eq? reliquary light-reliquary))
+      (set! light-world w)
+      (set! light-reliquary reliquary)
+      (set! sconces (if (in-town?) '() (wall-sconces w)))
+      (set! light-grid
+        (make-light-grid w
+          (append
+            (if reliquary (list (make-light (item-x reliquary) (item-y reliquary) ember-tint)) '())
+            (map (lambda (s) (make-light (car s) (cadr s) ember-tint)) (shrine-lights w))
+            (let ((tint (sconce-tint)))
+              (map (lambda (s) (make-light (car s) (cadr s) tint)) sconces))))))))
+
+;; Brightness added to a 0-255 color channel by nearby lights.
+(define (light-boost x y)
+  (map (lambda (c) (* 150 c)) (light-at light-grid x y (km/time))))
+
 ;; Walls
 
 (define (draw-walls)
@@ -595,8 +685,10 @@
                  (rdx (+ dx (* plx cam))) (rdy (+ dy (* ply cam))))
             (call-with-values
               (lambda () (cast-ray w px py rdx rdy))
-              (lambda (dist tile side hit)
-                (let* ((dist (max dist 0.05))
+              (lambda (hit-dist tile side hit)
+                (let* ((dist (max hit-dist 0.05))
+                       ;; Sampled just short of the wall, in the open cell it faces.
+                       (boost (light-boost (+ px (* (- hit-dist 0.01) rdx)) (+ py (* (- hit-dist 0.01) rdy))))
                        (line (/ focal dist))
                        (floor-y (+ horizon (* (+ 0.5 dz) line)))
                        (top (- floor-y (* stories line)))
@@ -604,15 +696,13 @@
                        (tx (if (or (and (= side 0) (> rdx 0)) (and (= side 1) (< rdy 0))) (- 31 tx) tx))
                        (side-shade (if (= side 1) 0.8 1.0))
                        (depth-lvl (game-crypt-depth game))
-                       (falloff (cond ((>= depth-lvl 3) 0.08)
-                                      ((= depth-lvl 2) 0.07)
-                                      (else 0.06)))
+                       (falloff (crypt-falloff depth-lvl))
                        (shade (if town?
                                   (* light side-shade)
                                   (/ (* side-shade flicker) (+ 1 (* falloff dist dist)))))
-                       (vr (int (* (cond (town? 255) ((>= depth-lvl 3) 180) ((= depth-lvl 2) 195) (else 255)) shade)))
-                       (vg (int (* (cond (town? 255) ((>= depth-lvl 3) 205) ((= depth-lvl 2) 225) (else 215)) shade)))
-                       (vb (int (* (cond (town? 255) ((>= depth-lvl 3) 245) ((= depth-lvl 2) 205) (else 170)) shade)))
+                       (vr (int (min 255 (+ (car boost) (* (cond (town? 255) ((>= depth-lvl 3) 180) ((= depth-lvl 2) 195) (else 255)) shade)))))
+                       (vg (int (min 255 (+ (cadr boost) (* (cond (town? 255) ((>= depth-lvl 3) 205) ((= depth-lvl 2) 225) (else 215)) shade)))))
+                       (vb (int (min 255 (+ (caddr boost) (* (cond (town? 255) ((>= depth-lvl 3) 245) ((= depth-lvl 2) 205) (else 170)) shade)))))
                        (haze (if town? (clamp (/ (- dist 5) 18) 0 0.85) 0)))
                   (vector-set! zbuf c dist)
                   (km/sprite (vector-ref wall-textures tile) tx (- 64 (* 32 stories)) 1 (* 32 stories)
@@ -655,8 +745,9 @@
                            0.2 0.35 0 0.0 #f #t #t #f))
          (game-projectiles game))
     (map (lambda (st) (list 'quest-site (quest-site-x st) (quest-site-y st)
-                            0.7 0 0 0.0 #f #t #t))
+                            0.7 0 0 0.0 #f #t #t #f))
          (game-quest-sites game))
+    (map (lambda (s) (list 'sconce (car s) (cadr s) 0.3 0.42 0 0.0 #f #t #t #f)) sconces)
     (let loop ((ls (game-locks game)) (acc '()))
       (if (null? ls)
           (reverse acc)
@@ -729,7 +820,7 @@
                    (alive? (list-ref b 8))
                    (harvested? (list-ref b 9))
                    (creature? (not (or (npc-kind? (car b))
-                                       (memq (car b) '(reliquary gold potion dart bile quest-site
+                                       (memq (car b) '(reliquary gold potion dart bile quest-site sconce
                                                        chest-locked chest-open
                                                        trap-maw-snare trap-ichor-vent trap-whisper-eye)))))
                    (sense-glow? (and creature? alive?
@@ -748,7 +839,7 @@
                                 ((and creature? (not alive?) harvested?) (* 0.45 base-shade))
                                 (else base-shade)))
                    (hurt? (> (list-ref b 5) 0))
-                   (glow? (memq (car b) '(dart bile reliquary quest-site)))
+                   (glow? (memq (car b) '(dart bile reliquary quest-site sconce)))
                    (pulse (+ 0.75 (* 0.25 (sin (* 7 (km/time))))))
                    (r (int (clamp (* 255 (cond (glow? 1)
                                                (winding? (max shade 0.9))
@@ -770,12 +861,28 @@
                                             (town? 255)
                                             (else 210))
                                       (if glow? 1 shade))
-                                   0 255))))
+                                   0 255)))
+                   (sconce? (eq? (car b) 'sconce))
+                   (rgb (cond (sconce? (map (lambda (c) (int (* 255 c)))
+                                            (light-at light-grid (cadr b) (caddr b) (km/time))))
+                              ;; Combat tells keep their exact colors.
+                              ((or glow? hurt? winding? staggered?) (list r g bl))
+                              (else (map (lambda (c n) (int (min 255 (+ c n))))
+                                         (list r g bl) (light-boost (cadr b) (caddr b)))))))
               (do ((c (max 0 (int (/ left col-w))) (+ c 1)))
                   ((or (>= c columns) (> (* c col-w) (+ left wpx))))
                 (when (< depth (vector-ref zbuf c))
                   (let ((sx (clamp (int (* aw (/ (- (+ (* c col-w) (/ col-w 2.0)) left) wpx))) 0 (- aw 1))))
-                    (km/sprite tex sx 0 1 ah (* c col-w) top col-w hpx 0 #f #f r g bl 255))))
+                    (km/sprite tex sx 0 1 ah (* c col-w) top col-w hpx 0 #f #f
+                               (car rgb) (cadr rgb) (caddr rgb) 255))))
+              (when sconce?
+                (let ((col (int (/ cx col-w))))
+                  (when (and (<= 0 col) (< col columns) (< depth (vector-ref zbuf col)))
+                    (for-each
+                      (lambda (size alpha)
+                        (km/circle cx (+ top (* 0.3 hpx)) (* size hpx)
+                                   (car rgb) (cadr rgb) (caddr rgb) alpha))
+                      '(0.9 0.55) '(22 34)))))
               ;; Purple eyes circling above the frenzied
               (when (list-ref b 10)
                 (let ((size (clamp (* 0.05 hpx) 2 9)))
@@ -1119,21 +1226,20 @@
 ;; The world view
 
 (define (draw-world)
+  (sync-lights!)
   (if (in-town?)
       (let ((light (daylight)))
         (gradient 0 horizon (sky-top light) (sky-horizon light) 16)
         (draw-volcano light)
-        (gradient horizon screen-h (scale-rgb light 95 80 65) (scale-rgb light 60 48 40) 12))
+        (draw-town-floor light))
       (let ((d (game-crypt-depth game)))
         (cond ((>= d 3)
-               (gradient 0 horizon '(12 14 24) '(3 4 8) 10)
-               (gradient horizon screen-h '(3 4 8) '(26 30 44) 10))
+               (gradient 0 horizon '(12 14 24) '(3 4 8) 10))
               ((= d 2)
-               (gradient 0 horizon '(14 20 18) '(4 6 6) 10)
-               (gradient horizon screen-h '(4 6 6) '(32 42 36) 10))
+               (gradient 0 horizon '(14 20 18) '(4 6 6) 10))
               (else
-               (gradient 0 horizon '(22 18 16) '(6 5 5) 10)
-               (gradient horizon screen-h '(6 5 5) '(48 38 30) 10)))))
+               (gradient 0 horizon '(22 18 16) '(6 5 5) 10)))
+        (draw-crypt-floor d)))
   (draw-walls)
   (draw-billboards)
   (when (in-town?) (draw-ash (daylight))))
