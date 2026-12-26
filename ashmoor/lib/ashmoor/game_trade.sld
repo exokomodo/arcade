@@ -389,7 +389,8 @@
         (%active-side-effect-set! g se-id)
         (case se-id
           ((caustic-sting)
-           (character-health-set! c (max 1 (- (character-health c) (min 6 (max 1 (quotient sev 2))))))
+           (character-health-set! c (max 1 (- (character-health c)
+                                              (resist-damage c (min 6 (max 1 (quotient sev 2))) '(poison)))))
            (say! g "Side effect: Caustic Sting sears your throat!"))
           ((ravenous-hunger)
            (spend-fatigue! c (min 15 sev))

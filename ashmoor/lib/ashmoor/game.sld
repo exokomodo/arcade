@@ -978,9 +978,12 @@
     ;; Fire and poison deal their magnitude at once, then again each further second.
     (define (damage-with-effect! g cr eff)
       (when (creature-alive? cr)
-        (let ((mag (spell-effect-magnitude eff))
-              (dur (spell-effect-duration eff))
-              (fire? (eq? (spell-effect-id eff) 'fire-damage)))
+        (let* ((fire? (eq? (spell-effect-id eff) 'fire-damage))
+               (base (spell-effect-magnitude eff))
+               (mag (if (and fire? (character-has-trait? (game-character g) 'fire-power))
+                        (exact (round (* base 5/4)))
+                        base))
+               (dur (spell-effect-duration eff)))
           (if fire?
               (strike! g cr mag)
               (begin
@@ -1364,14 +1367,15 @@
             (game-secrets g)))))
 
     (define (scan-passive-traps! g)
-      (let ((c (game-character g)))
+      (let* ((c (game-character g))
+             (reach (if (character-has-trait? c 'dark-sight) 3.5 2.5)))
         (for-each
           (lambda (te)
             (let ((tr (trap-entry-trap te)))
               (when (and (not (trap-detected? tr))
                          (not (trap-disarmed? tr))
                          (not (trap-triggered? tr))
-                         (<= (distance g (trap-entry-x te) (trap-entry-y te)) 2.5))
+                         (<= (distance g (trap-entry-x te) (trap-entry-y te)) reach))
                 (when (detect-trap! c tr (%rng g))
                   (say! g (string-append "You spot a " (title-words (trap-kind tr)) " ahead!"))))))
           (game-traps g))))
@@ -1385,9 +1389,15 @@
                 (when (and (not (trap-disarmed? tr))
                            (not (trap-triggered? tr))
                            (<= (distance g (trap-entry-x te) (trap-entry-y te)) 0.48))
-                  (let ((res (trigger-trap! tr c)))
+                  (let ((res (trigger-trap! tr)))
                     (when (trap-result-triggered? res)
-                      (%hurt-set! g 0.3)
+                      (let ((damage (ward-damage! g (trap-result-damage res)
+                                                  (if (eq? (trap-kind tr) 'ichor-vent)
+                                                      '(magic poison)
+                                                      '(magic)))))
+                        (when (> damage 0)
+                          (hurt! c damage)
+                          (%hurt-set! g 0.3)))
                       (%trap-status-set! g (trap-result-status res))
                       (%trap-status-time-set! g (inexact (trap-result-duration res)))
                       (when (eq? (trap-result-status res) 'maddening-hum)
@@ -1643,7 +1653,11 @@
                                          (game-messages g))))
           (tick-callouts! g dt)
           (character-fatigue-set! c (min (max-fatigue c)
-                                         (+ (character-fatigue c) (* dt (fatigue-regen c)))))
+                                         (+ (character-fatigue c)
+                                            (* dt (fatigue-regen c)
+                                               (if (and (not (in-dungeon? g))
+                                                        (character-has-trait? c 'ash-lungs))
+                                                   1.25 1)))))
           (unless (character-has-trait? c 'stunted-magicka)
             (character-magicka-set!
               c (min (max-magicka c)
@@ -1753,12 +1767,12 @@
         ((enemy-bile)
          (when (take-blow! g (vector-ref p 6)
                            (absorb-damage (rng-int! (%rng g) 4 8) (game-total-armor-rating g))
-                           "'s bile" "'s bile splashes you for ")
-           (%bile-ticks-set! g 3)
+                           '(poison) "'s bile" "'s bile splashes you for ")
+           (%bile-ticks-set! g (resist-damage (game-character g) 3 '(poison)))
            (%bile-timer-set! g 0.8)))
-        ((gaze-orb) ; arcane, so armor does not help
+        ((gaze-orb) ; arcane and searing, so armor does not help
          (when (take-blow! g (vector-ref p 6) (rng-int! (%rng g) 4 8)
-                           "'s gaze" "'s gaze sears you for ")
+                           '(magic fire) "'s gaze" "'s gaze sears you for ")
            (spend-fatigue! (game-character g) 25)))
         (else
          (emit-cue! g 'hit)
@@ -1779,31 +1793,50 @@
                                            dx dy kind speed cr 0.0)
                                    (game-projectiles g)))))
 
-    ;; Deals an enemy's blow, which a raised guard may turn. blocked and landed
-    ;; follow the creature's name in the message. #t if it landed in full.
-    (define (take-blow! g cr damage blocked landed)
-      (let ((c (game-character g)))
-        (if (and (game-blocking? g)
-                 (> (character-fatigue c) 0)
-                 (roll! (%rng g) (game-block-chance g)))
-            (let ((reduced (exact (floor (* damage 0.25)))))
-              (%block-time-set! g 0.25)
-              (spend-fatigue! c 4)
-              (emit-cue! g 'block)
-              (callout! g 'block "BLOCK")
-              (when (> reduced 0) (hurt! c reduced))
-              (exercise-and-tell! g 'block 6)
-              (say! g (string-append "You block the " (creature-name cr) blocked
-                                     "! (" (number->string reduced) " damage)"))
-              #f)
+    ;; Damage left after the player's traits; kinds as in resist-damage. Spell
+    ;; absorption may turn all of a magical harm into magicka, leaving 0.
+    (define (ward-damage! g damage kinds)
+      (let* ((c (game-character g))
+             (left (resist-damage c damage kinds)))
+        (if (and (memq 'magic kinds)
+                 (character-has-trait? c 'spell-absorption)
+                 (roll! (%rng g) 25))
             (begin
-              (hurt! c damage)
-              (%hurt-set! g 0.3)
-              (emit-cue! g 'hit)
-              (say! g (string-append "The " (creature-name cr) landed
-                                     (number->string damage) "."))
-              (exercise-and-tell! g 'armor 4)
-              #t))))
+              (character-magicka-set! c (min (max-magicka c) (+ (character-magicka c) left)))
+              (emit-cue! g 'cast)
+              (say! g "Your hollow ribs drink the spell!")
+              0)
+            left)))
+
+    ;; Deals an enemy's blow, which traits may lessen or absorb and a raised guard
+    ;; may turn. kinds is as in resist-damage; blocked and landed follow the
+    ;; creature's name in the message. #t if it landed.
+    (define (take-blow! g cr raw kinds blocked landed)
+      (let* ((c (game-character g))
+             (damage (ward-damage! g raw kinds)))
+        (cond
+          ((= damage 0) #f)
+          ((and (game-blocking? g)
+                (> (character-fatigue c) 0)
+                (roll! (%rng g) (game-block-chance g)))
+           (let ((reduced (exact (floor (* damage 0.25)))))
+             (%block-time-set! g 0.25)
+             (spend-fatigue! c 4)
+             (emit-cue! g 'block)
+             (callout! g 'block "BLOCK")
+             (when (> reduced 0) (hurt! c reduced))
+             (exercise-and-tell! g 'block 6)
+             (say! g (string-append "You block the " (creature-name cr) blocked
+                                    "! (" (number->string reduced) " damage)"))
+             #f))
+          (else
+           (hurt! c damage)
+           (%hurt-set! g 0.3)
+           (emit-cue! g 'hit)
+           (say! g (string-append "The " (creature-name cr) landed
+                                  (number->string damage) "."))
+           (exercise-and-tell! g 'armor 4)
+           #t))))
 
     (define (update-bile-burn! g dt)
       (when (> (%bile-ticks g) 0)
@@ -1832,7 +1865,7 @@
                                     (game-px g) (game-py g)))
            (%shake-set! g 0.5)
            (when (take-blow! g cr (rng-int! (%rng g) 6 12)
-                             "'s hymn" "'s hymn rattles you for ")
+                             '(magic) "'s hymn" "'s hymn rattles you for ")
              (push-player! g cr 1.2))))
         (else #f)))
 
@@ -1913,7 +1946,7 @@
                    (let ((damage (absorb-damage
                                    (rng-int! (%rng g) (creature-min-damage cr) (creature-max-damage cr))
                                    (game-total-armor-rating g))))
-                     (unless (take-blow! g cr damage "'s blow" " hits you for ")
+                     (unless (take-blow! g cr damage '() "'s blow" " hits you for ")
                        (creature-stagger! cr 0.35))))
                   (else
                    (emit-cue! g 'miss)
