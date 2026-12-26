@@ -11,6 +11,8 @@
                     (set! reds (cons (list-ref args 12) reds)))
                   (apply base-sprite args)))
 (set! km/time (lambda () 0.0)) ; hold every flicker still
+;; Without light pools, which can wash a color out to 255 in either view.
+(set! light-boost (lambda (x y) '(0 0 0)))
 
 ;; Red of each wall column and billboard, seen from one spot.
 (define (view race depth)

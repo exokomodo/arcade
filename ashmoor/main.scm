@@ -300,6 +300,11 @@
   '("............" "............" ".....yy....." "....yYyy...." "...yyyYyy..."
     "..yYyyyyYy.." ".yyyYyyyyYy." "YYYYYYYYYYYY"))
 
+(define art-key
+  '("...yyyyyy..." "..yyYYYYyy.." "..yY.OO.Yy.." "..yYOkkOYy.." "..yY.OO.Yy.."
+    "..yyYYYYyy.." "...yyyyyy..." ".....yY....." ".....yY....." ".....yY....."
+    ".....yYyyy.." ".....yYYYy.." ".....yY....." ".....yYyy..." ".....yYYy..." ".....YY....."))
+
 (define art-potion
   '("...hh..." "...CC..." "...CC..." "..CccC.." ".CccccC." "CccccccC"
     "CccccccC" "CccccccC" "CccccccC" ".CccccC." "..CCCC.." "........"))
@@ -416,12 +421,23 @@
       (scale-rgb n 60 110 50)
       (stone-shade x y n)))
 
+(define (window-pane? x y)
+  (and (<= 11 x 20) (<= 5 y 12) (not (= x 15)) (not (= x 16)) (not (= y 8))))
+
 (define (house-shade x y n)
   (cond ((or (< x 3) (> x 28) (< y 3) (<= 15 y 17) (= (abs (- x (- 31 y))) 1))
          (scale-rgb n 85 58 36))
-        ((and (<= 11 x 20) (<= 5 y 12))
-         (if (or (= x 15) (= x 16) (= y 8)) (scale-rgb n 85 58 36) (list 60 55 40)))
+        ((window-pane? x y) (list 60 55 40))
+        ((and (<= 11 x 20) (<= 5 y 12)) (scale-rgb n 85 58 36))
         (else (scale-rgb n 205 192 168))))
+
+;; The panes of house-shade's windows, on both stories, in white to be tinted.
+(define (paint-window-glow)
+  (let ((tex (km/create-texture 32 64 "nearest")))
+    (do ((y 0 (+ y 1))) ((= y 64) tex)
+      (do ((x 0 (+ x 1))) ((= x 32))
+        (let ((v (if (window-pane? x (modulo y 32)) 255 0)))
+          (km/texture-set-pixel! tex x y v v v v))))))
 
 (define (cliff-shade x y n)
   (let ((band (modulo (+ y (quotient x 6)) 7)))
@@ -466,16 +482,21 @@
         (else (scale-rgb n 28 38 46))))
 
 (define wall-textures #f)
+(define window-glow-tex #f)
 (define sprites #f)
-(define weapon-tex #f)
+(define weapon-texs (make-vector 4 #f)) ; one per hilt frame x catalyst frame
 (define graft-preview-tex #f)
-(define cached-weapon-id #f)
+(define cached-weapon-ids (make-vector 4 #f))
 (define cached-preview-id #f)
 
-(define (ensure-weapon-tex! w)
-  (when (and weapon-tex (not (eq? (weapon-id w) cached-weapon-id)))
-    (paint-rows! weapon-tex (weapon-sprite-rows w) weapon-palette)
-    (set! cached-weapon-id (weapon-id w))))
+;; The texture for a (hilt . catalyst) frame pair, painted on first use.
+(define (weapon-tex! w frames)
+  (let* ((i (+ (* 2 (car frames)) (cdr frames)))
+         (tex (vector-ref weapon-texs i)))
+    (unless (eq? (weapon-id w) (vector-ref cached-weapon-ids i))
+      (paint-rows! tex (weapon-sprite-rows w (car frames) (cdr frames)) weapon-palette)
+      (vector-set! cached-weapon-ids i (weapon-id w)))
+    tex))
 
 (define (ensure-preview-tex! w)
   (when (and graft-preview-tex (not (eq? (weapon-id w) cached-preview-id)))
@@ -493,6 +514,7 @@
             (paint-texture (tiled locked-door-shade))
             (paint-texture (tiled secret-wall-shade))
             (paint-texture (tiled stairs-down-shade))))
+  (set! window-glow-tex (paint-window-glow))
   (set! sprites
     (list (cons 'npc (art->texture art-npc))
           (cons 'npc-orlo (art->texture art-npc-orlo))
@@ -511,6 +533,7 @@
           (cons 'hollow-choir (art->texture art-hollow-choir))
           (cons 'reliquary (art->texture art-reliquary))
           (cons 'gold (art->texture art-gold))
+          (cons 'crypt-key (art->texture art-key))
           (cons 'potion (art->texture art-potion))
           (cons 'dart (art->texture art-dart))
           (cons 'bile (art->texture art-bile))
@@ -524,9 +547,10 @@
           (cons 'trap-maw-snare (art->texture art-trap-maw-snare))
           (cons 'trap-ichor-vent (art->texture art-trap-ichor-vent))
           (cons 'trap-whisper-eye (art->texture art-trap-whisper-eye))))
-  (set! weapon-tex (km/create-texture 16 24 "nearest"))
+  (do ((i 0 (+ i 1))) ((= i 4))
+    (vector-set! weapon-texs i (km/create-texture 16 24 "nearest")))
   (set! graft-preview-tex (km/create-texture 16 24 "nearest"))
-  (set! cached-weapon-id #f)
+  (vector-fill! cached-weapon-ids #f)
   (set! cached-preview-id #f))
 
 ;; Falling ash, in screen space. Uses the engine's RNG so it never disturbs the game's.
@@ -688,6 +712,14 @@
 
 ;; Walls
 
+;; Opacity in [0, 1] of the lamplight behind a house's windows, from dusk to
+;; dawn. phase sets neighboring windows wavering apart.
+(define (window-glow light time phase)
+  (if (>= light 0.65)
+      0
+      (* (clamp (/ (- 0.65 light) 0.15) 0 1)
+         (+ 0.86 (* 0.09 (sin (+ phase (* 5 time)))) (* 0.05 (sin (+ (* 2 phase) (* 13 time))))))))
+
 (define (draw-walls)
   (let* ((a (game-angle game)) (dx (cos a)) (dy (sin a))
          (plx (* (- dy) plane-len)) (ply (* dx plane-len))
@@ -728,6 +760,13 @@
                   (km/sprite (vector-ref wall-textures tile) tx (- 64 (* 32 stories)) 1 (* 32 stories)
                              (* c col-w) top col-w (* stories line)
                              0 #f #f vr vg vb 255)
+                  (when (= tile tile:house)
+                    (let* ((phase (+ (* 5 (int (+ px (* (+ hit-dist 0.01) rdx))))
+                                     (* 3 (int (+ py (* (+ hit-dist 0.01) rdy))))))
+                           (glow (window-glow light (km/time) phase)))
+                      (when (> glow 0)
+                        (km/sprite window-glow-tex tx 0 1 64 (* c col-w) top col-w (* stories line)
+                                   0 #f #f 255 176 72 (int (* 255 glow))))))
                   (loop (+ c 1)
                         (if (> haze 0)
                             (cons (list (* c col-w) top col-w (* stories line)
@@ -740,14 +779,26 @@
 (define (npc-kind? k)
   (and (memq k '(npc npc-orlo npc-mirella npc-barnaby)) #t))
 
+;; Townsfolk breathe and shift from foot to foot. Only the picture moves; the
+;; game keeps them in place. Whole cycles per day put them exactly there at 9:00.
+(define (npc-billboard it)
+  (let* ((n (case (item-kind it) ((npc) 0) ((npc-orlo) 1) ((npc-mirella) 2) (else 3)))
+         (t (* 2 pi (/ (- (game-hours game) 9.0) 24)))
+         (sway (lambda (cycles) (* 0.1 (sin (* cycles t))))))
+    (list (item-kind it)
+          (+ (item-x it) (sway (+ 60 (* 14 n))))
+          (+ (item-y it) (sway (+ 46 (* 10 n))))
+          (* 0.95 (+ 1 (* 0.012 (sin (+ (* 1.7 n) (* 2 (km/time)))))))
+          0 0 0.0 #f #t #t #f)))
+
 (define (billboards)
   (append
-    (map (lambda (it) (list (item-kind it) (item-x it) (item-y it)
-                            (cond ((npc-kind? (item-kind it)) 0.95)
-                                  ((eq? (item-kind it) 'reliquary) 0.35)
-                                  ((eq? (item-kind it) 'gold) 0.22)
-                                  (else 0.3))
-                            0 0 0.0 #f #t #t #f))
+    (map (lambda (it)
+           (if (npc-kind? (item-kind it))
+               (npc-billboard it)
+               (list (item-kind it) (item-x it) (item-y it)
+                     (case (item-kind it) ((reliquary) 0.35) ((gold) 0.22) (else 0.3))
+                     0 0 0.0 #f #t #t #f)))
          (game-items game))
     (map (lambda (cr)
            (let* ((alive? (creature-alive? cr))
@@ -844,7 +895,7 @@
                    (alive? (list-ref b 8))
                    (harvested? (list-ref b 9))
                    (creature? (not (or (npc-kind? (car b))
-                                       (memq (car b) '(reliquary gold potion dart bile quest-site
+                                       (memq (car b) '(reliquary gold crypt-key potion dart bile quest-site
                                                        arrow enemy-bile gaze-orb sconce
                                                        chest-locked chest-open
                                                        trap-maw-snare trap-ichor-vent trap-whisper-eye)))))
@@ -995,9 +1046,8 @@
          (tint-r (if block-flash? 255 255))
          (tint-g (if block-flash? 245 255))
          (tint-b (if block-flash? 150 255)))
-    (ensure-weapon-tex! w)
-    (when weapon-tex
-      (km/sprite weapon-tex 0 0 16 24 dx dy dw dh rot #f #f tint-r tint-g tint-b alpha))
+    (km/sprite (weapon-tex! w (game-weapon-frames game (km/time)))
+               0 0 16 24 dx dy dw dh rot #f #f tint-r tint-g tint-b alpha)
     ;; Charge gauge below the crosshair while holding attack.
     (when charging?
       (let* ((gw (* 120 s)) (gh (* 7 s))
@@ -1042,6 +1092,47 @@
       (append (list (cons "N" (* -0.5 pi)) (cons "E" 0) (cons "S" (* 0.5 pi)) (cons "W" pi))
               (map (lambda (i) (cons #f (* i 0.25 pi))) '(-3 -1 1 3))))
     (km/pop-clip)))
+
+;; Name, health, and condition of the creature under the crosshair.
+(define (draw-nameplate)
+  (let ((cr (game-target game)))
+    (when cr
+      (let* ((s (ui-scale))
+             (pw (* 200 s))
+             (x (/ (- screen-w pw) 2))
+             (y (* 30 s))
+             (badges (append (if (creature-staggered? cr) '("STAGGERED") '())
+                             (if (creature-frenzied? cr) '("FRENZIED") '())
+                             (if (creature-winding? cr) '("WINDING") '()))))
+        (km/rect x y pw (* (if (null? badges) 30 43) s) 20 16 14 200)
+        (text-center (creature-name cr) (+ y (* 4 s)) (* 1.3 s) 245 220 180 255)
+        (bar (+ x (* 8 s)) (+ y (* 18 s)) (- pw (* 16 s)) (* 7 s)
+             (creature-hp cr) (creature-max-hp cr) 200 50 40)
+        (unless (null? badges)
+          (text-center (join badges) (+ y (* 30 s)) (* 1.0 s) 255 190 90 255))))))
+
+(define (callout-color kind)
+  (case kind
+    ((crit) '(255 120 50))
+    ((miss) '(190 190 190))
+    ((block) '(150 205 255))
+    ((stagger) '(255 225 90))
+    ((leech) '(130 240 140))
+    (else '(255 245 220))))
+
+;; Callouts drift up from the reticle as they fade, the newest lowest.
+(define (draw-callouts)
+  (let ((s (ui-scale)))
+    (let loop ((cs (game-callouts game)) (i 0))
+      (when (pair? cs)
+        (let* ((left (clamp (/ (callout-time (car cs)) callout-duration) 0 1))
+               (y (- horizon (* s (+ 32 (* 17 i) (* 18 (- 1 left))))))
+               (alpha (int (* 255 left)))
+               (rgb (callout-color (callout-kind (car cs))))
+               (str (callout-text (car cs))))
+          (text-center str (+ y (* 2 s)) (* 2 s) 0 0 0 alpha)
+          (text-center str y (* 2 s) (car rgb) (cadr rgb) (caddr rgb) alpha))
+        (loop (cdr cs) (+ i 1))))))
 
 (define (draw-messages)
   (let ((s (ui-scale)))
@@ -1153,7 +1244,9 @@
     (km/rect (- (/ screen-w 2) (* 6 s)) (- horizon 1) (* 12 s) 2 255 240 210 160)
     (let ((prompt (game-prompt game)))
       (when prompt (text-center prompt (+ horizon (* 20 s)) (* 1.5 s) 255 235 180 255))))
+  (draw-callouts)
   (draw-messages)
+  (draw-nameplate)
   (draw-buff-badges)
   (when (game-show-map? game) (draw-automap)))
 
@@ -1650,6 +1743,12 @@
                        (km/rect-lines bx (+ py (* 32 s)) (* 104 s) (* 24 s) 1 200 170 120 255)
                        (text label (+ bx (* 10 s)) (+ py (* 38 s)) (* 1.15 s) 245 225 180 255)))))
     (panel px py pw ph "Inventory & Organ Alchemy")
+    (let ((keys (game-crypt-keys game)) (art (cdr (assq 'crypt-key sprites))))
+      (when (pair? keys)
+        (km/sprite (vector-ref art 0) 0 0 (vector-ref art 1) (vector-ref art 2)
+                   (+ px (* 330 s)) (+ py (* 2 s)) (* 15 s) (* 20 s) 0 #f #f 255 255 255 255)
+        (text (string-append "Crypt Keys: " (join keys))
+              (+ px (* 352 s)) (+ py (* 8 s)) (* 1.15 s) 255 220 120 255)))
     (draw-tab 0 "Armor"   (eq? tab 'armor))
     (draw-tab 1 "Weapons" (eq? tab 'weapons))
     (draw-tab 2 "Potions" (eq? tab 'potions))

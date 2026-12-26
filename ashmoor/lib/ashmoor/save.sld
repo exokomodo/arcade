@@ -8,20 +8,20 @@
           save-data-character save-data-inventory save-data-organs
           save-data-weapons save-data-mark save-data-quest-stage
           save-data-journal save-data-kills save-data-potions
-          save-data-reliquary?
+          save-data-reliquary? save-data-crypts
           save->sexp sexp->save
           save-path write-save-file! read-save-file)
   (import (scheme base) (scheme file) (scheme inexact) (scheme process-context)
           (scheme read) (scheme write))
   (begin
-    (define save-version 1)
+    (define save-version 2)
     (define save-tag 'ashmoor-save)
     (define save-filename ".ashmoor-save.scm")
 
     (define-record-type <save-data>
       (%make-save-data version seed location x y angle hours
                        character inventory organs weapons mark
-                       quest-stage journal kills potions reliquary?)
+                       quest-stage journal kills potions reliquary? crypts)
       save-data?
       (version save-data-version)
       (seed save-data-seed)
@@ -39,14 +39,15 @@
       (journal save-data-journal)
       (kills save-data-kills)
       (potions save-data-potions)
-      (reliquary? save-data-reliquary?))
+      (reliquary? save-data-reliquary?)
+      (crypts save-data-crypts))
 
     (define (make-save-data seed location x y angle hours
                             character inventory organs weapons mark
-                            quest-stage journal kills potions reliquary?)
+                            quest-stage journal kills potions reliquary? crypts)
       (%make-save-data save-version seed location x y angle hours
                        character inventory organs weapons mark
-                       quest-stage journal kills potions reliquary?))
+                       quest-stage journal kills potions reliquary? crypts))
 
     ;; Validation primitives
 
@@ -162,7 +163,7 @@
              max-health health max-magicka magicka max-fatigue fatigue gold))
 
     (define character-optional-keys
-      '(skill-xp level-progress increases spells traits factions))
+      '(skill-xp level-progress increases spells traits factions blessed-at))
 
     (define (valid-character? ch)
       (and (alist-keys-valid? ch character-required-keys character-optional-keys)
@@ -195,12 +196,36 @@
            (or (not (alist-has? ch 'factions))
                (let ((fac (alist-ref ch 'factions)))
                  (and (valid-alist? fac) (all? (lambda (e) (nonneg-int? (cdr e))) fac))))
+           (or (not (alist-ref ch 'blessed-at)) ; absent, or #f when never blessed
+               (nonneg-real? (alist-ref ch 'blessed-at)))
            (or (not (alist-has? ch 'spells))
                (let ((sp (alist-ref ch 'spells)))
                  (and (list? sp) (all? valid-spell? sp))))))
 
     (define inventory-optional-keys
-      '(name kind count weight value slot equipped? armor-class rating charges))
+      '(name kind count weight value slot equipped? armor-class rating charges
+             potency effects side-effects ingredients))
+
+    ;; What a brewed potion is made of. v1 saves have none of these; an entry with
+    ;; any of them must be a whole potion.
+    (define potion-keys '(potency effects side-effects ingredients))
+
+    (define (valid-potion-effect? eff)
+      (and (list? eff)
+           (= (length eff) 3)
+           (symbol? (car eff))
+           (nonneg-int? (cadr eff))
+           (nonneg-int? (list-ref eff 2))))
+
+    (define (valid-potion-fields? entry)
+      (or (all? (lambda (k) (not (alist-has? entry k))) potion-keys)
+          (and (all? (lambda (k) (alist-has? entry k)) (append '(name weight value) potion-keys))
+               (nonneg-int? (alist-ref entry 'potency))
+               (list? (alist-ref entry 'effects))
+               (all? valid-potion-effect? (alist-ref entry 'effects))
+               (list? (alist-ref entry 'side-effects))
+               (all? valid-potion-effect? (alist-ref entry 'side-effects))
+               (symbol-list? (alist-ref entry 'ingredients)))))
 
     (define (valid-inventory-entry? entry)
       (cond ((and (pair? entry) (symbol? (car entry)) (pos-int? (cdr entry))) #t)
@@ -216,7 +241,8 @@
                   (or (not (alist-has? entry 'equipped?)) (boolean? (alist-ref entry 'equipped?)))
                   (or (not (alist-has? entry 'armor-class)) (symbol? (alist-ref entry 'armor-class)))
                   (or (not (alist-has? entry 'rating)) (nonneg-real? (alist-ref entry 'rating)))
-                  (or (not (alist-has? entry 'charges)) (nonneg-int? (alist-ref entry 'charges)))))
+                  (or (not (alist-has? entry 'charges)) (nonneg-int? (alist-ref entry 'charges)))
+                  (valid-potion-fields? entry)))
             (else #f)))
 
     (define (valid-inventory? inv)
@@ -269,6 +295,47 @@
                         (nonempty-string? (cdr entry))))
                  journal)))
 
+    ;; Crypt deltas: what differs from the crypt its seed generates, as (depth . alist).
+    ;;   slain    (index x y harvested?), index into the level's creatures
+    ;;   opened   (x y) cells of opened locks
+    ;;   traps    (x y detected? disarmed? triggered?)
+    ;;   secrets  (x y) cells of revealed secret walls
+    ;;   items    (kind x y amount), everything still lying there
+    ;;   explored alternating run lengths over the row-major automap, unexplored first
+    (define crypt-keys '(slain opened traps secrets items explored))
+
+    (define (row-of? . preds)
+      (lambda (row)
+        (and (list? row)
+             (= (length row) (length preds))
+             (let loop ((ps preds) (xs row))
+               (or (null? ps)
+                   (and ((car ps) (car xs)) (loop (cdr ps) (cdr xs))))))))
+
+    (define valid-cell? (row-of? nonneg-int? nonneg-int?))
+    (define valid-slain? (row-of? nonneg-int? nonneg-real? nonneg-real? boolean?))
+    (define valid-trap? (row-of? nonneg-int? nonneg-int? boolean? boolean? boolean?))
+    (define valid-item?
+      (row-of? (lambda (k) (memq k '(gold potion reliquary crypt-key))) nonneg-real? nonneg-real? nonneg-int?))
+
+    (define (valid-crypts? crypts)
+      (and (list? crypts)
+           (let loop ((rest crypts) (seen '()))
+             (or (null? rest)
+                 (let ((entry (car rest)))
+                   (and (pair? entry)
+                        (memv (car entry) '(1 2 3))
+                        (not (memv (car entry) seen))
+                        (let ((delta (cdr entry)))
+                          (and (alist-keys-valid? delta crypt-keys '())
+                               (all? valid-slain? (alist-ref delta 'slain))
+                               (all? valid-cell? (alist-ref delta 'opened))
+                               (all? valid-trap? (alist-ref delta 'traps))
+                               (all? valid-cell? (alist-ref delta 'secrets))
+                               (all? valid-item? (alist-ref delta 'items))
+                               (all? nonneg-int? (alist-ref delta 'explored))))
+                        (loop (cdr rest) (cons (car entry) seen))))))))
+
     (define (valid-save-data? d)
       (and (save-data? d)
            (exact-integer? (save-data-version d))
@@ -288,14 +355,15 @@
            (valid-journal? (save-data-journal d))
            (nonneg-int? (save-data-kills d))
            (nonneg-int? (save-data-potions d))
-           (boolean? (save-data-reliquary? d))))
+           (boolean? (save-data-reliquary? d))
+           (valid-crypts? (save-data-crypts d))))
 
     ;; S-expression conversion
 
     (define expected-envelope-keys
       '(version seed location x y angle hours
                 character inventory organs weapons mark
-                quest-stage journal kills potions reliquary?))
+                quest-stage journal kills potions reliquary? crypts))
 
     (define (save->sexp data)
       (guard (e (#t #f))
@@ -317,7 +385,8 @@
                   (list 'journal (save-data-journal data))
                   (list 'kills (save-data-kills data))
                   (list 'potions (save-data-potions data))
-                  (list 'reliquary? (save-data-reliquary? data)))
+                  (list 'reliquary? (save-data-reliquary? data))
+                  (list 'crypts (save-data-crypts data)))
             #f)))
 
     (define (parse-envelope-fields fields)
@@ -332,10 +401,18 @@
                      (loop (cdr rest) (cons (cons k v) acc) (cons k seen))
                      #f))))))
 
+    ;; v1 fields become v2 fields; those of any other version pass through. A v1
+    ;; crypt forgets its changes, as it always did, and is generated afresh.
+    (define (migrate-fields fields)
+      (if (and (eqv? (alist-ref fields 'version) 1) (not (alist-has? fields 'crypts)))
+          (append (list (cons 'version save-version) (cons 'crypts '())) fields)
+          fields))
+
     (define (sexp->save sexp)
       (guard (e (#t #f))
         (if (and (list? sexp) (pair? sexp) (eq? (car sexp) save-tag))
-            (let ((fields (parse-envelope-fields (cdr sexp))))
+            (let* ((parsed (parse-envelope-fields (cdr sexp)))
+                   (fields (and parsed (migrate-fields parsed))))
               (if (and fields
                        (all? (lambda (k) (alist-has? fields k)) expected-envelope-keys))
                   (let ((data (%make-save-data
@@ -355,7 +432,8 @@
                                 (alist-ref fields 'journal)
                                 (alist-ref fields 'kills)
                                 (alist-ref fields 'potions)
-                                (alist-ref fields 'reliquary?))))
+                                (alist-ref fields 'reliquary?)
+                                (alist-ref fields 'crypts))))
                     (and (valid-save-data? data) data))
                   #f))
             #f)))

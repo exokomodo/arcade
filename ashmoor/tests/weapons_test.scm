@@ -183,4 +183,43 @@
   (check-false "mandible differs from ash-iron" (equal? base diff-mandible))
   (check-false "rib-spine differs from mandible" (equal? diff-mandible diff-spine)))
 
+;; Two-frame living animation
+(define (section rows from to)
+  (let loop ((i from) (acc '()))
+    (if (= i to) (reverse acc) (loop (+ i 1) (cons (list-ref rows i) acc)))))
+
+(check-true "every part combo is valid in both frames, and frame 0 matches the 1-arg call"
+            (all? (lambda (h)
+                    (all? (lambda (c)
+                            (let ((w (graft-weapon 'longsword h 'ash-iron c)))
+                              (and (rows-valid? (weapon-sprite-rows w 1))
+                                   (rows-valid? (weapon-sprite-rows w 0 1))
+                                   (equal? (weapon-sprite-rows w) (weapon-sprite-rows w 0)))))
+                          (organ-parts-by-category 'catalyst)))
+                  (organ-parts-by-category 'hilt)))
+
+(let* ((maw (graft-weapon 'longsword 'gaping-maw 'serrated-mandible 'none))
+       (open (weapon-sprite-rows maw))
+       (shut (weapon-sprite-rows maw 1)))
+  (check-false "maw clamps shut" (equal? (section open 14 20) (section shut 14 20)))
+  (check-equal "the blade holds still" (section open 0 14) (section shut 0 14))
+  (check-false "no gullet shows when shut" (rows-contain-char? (section shut 14 20) #\p))
+  (check-true "teeth show when shut" (rows-contain-char? (section shut 14 20) #\w)))
+
+(for-each
+  (lambda (cat)
+    (let ((w (graft-weapon 'longsword 'gaping-maw 'ash-iron cat)))
+      (check-false (string-append (symbol->string cat) " animates")
+                   (equal? (section (weapon-sprite-rows w 0) 20 24)
+                           (section (weapon-sprite-rows w 1) 20 24)))
+      (check-equal "the catalyst frame leaves the hilt alone"
+                   (section (weapon-sprite-rows w 0) 0 20)
+                   (section (weapon-sprite-rows w 0 1) 0 20))
+      (check-equal "the catalyst frame defaults to the hilt frame"
+                   (weapon-sprite-rows w 1) (weapon-sprite-rows w 1 1))))
+  '(vitreous-eye ichor-sac hollow-bell))
+
+(check-equal "mundane weapons do not animate"
+             (weapon-sprite-rows starting-weapon) (weapon-sprite-rows starting-weapon 1))
+
 (check-done)
