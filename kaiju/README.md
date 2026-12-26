@@ -73,6 +73,8 @@ Press `K` to open Comfort & Accessibility settings (also accessible in space):
 - **SFX Subtitles** (diegetic captions like `[ROAR]`, `[SMASH]`, `[FROST BREATH]`, `[WHOOSH]`, `[ASTEROID]`)
 - **Reduced Motion** (zeroes shake & flash while remembering your previous values)
 
+Slams, a rival's claws and tail, and beating a rival or space kaiju freeze the action for a few hundredths of a second. Shake Scale shortens that freeze, down to none at `0%`, and Flash Scale thins out flying debris and fades the marks that breath and slams leave on the ground.
+
 Audio includes element-matched breath sounds (`fire`, `frost`, `plasma`, `acid`), `roar` (rivals & space kaiju), `asteroid` (impacts & smashes), and `whoosh` (dodges, slam start, and planet escape), alongside `step`, `eat`, `smash`, `land`, `jump`, `swing`, `shot`, and `boom`.
 
 ## Save & Load (`O` / `L`)
@@ -94,6 +96,7 @@ Press `O` to save and `L` to load atomically from `~/.kaiju-save.scm` (with `.tm
 - [`lib/kaiju/progression.sld`](lib/kaiju/progression.sld): skill mastery, Stage 2–6 Molt Perks, world quests, and planet affinity.
 - [`lib/kaiju/map.sld`](lib/kaiju/map.sld): orthographic globe projection, biomes, seeded landmarks, and minimap markers.
 - [`lib/kaiju/comfort.sld`](lib/kaiju/comfort.sld): comfort/accessibility scales, toggles, reduced motion, and `planet-nutrition-scale`.
+- [`lib/kaiju/juice.sld`](lib/kaiju/juice.sld): hitstop length, and the capped pools of flying debris and ground decals.
 - [`main.scm`](main.scm): input, rules, editor/star-map/molt/comfort/minimap UI, audio hooks, and rendering.
 
 The sounds come from [`sounds/make_sounds.py`](sounds/make_sounds.py).

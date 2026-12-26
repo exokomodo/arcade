@@ -4,7 +4,7 @@
         (kaiju space) (kaiju build) (kaiju save)
         (rename (kaiju solar) (body-radius solar-body-radius))
         (kaiju encounter)
-        (kaiju progression) (kaiju map) (kaiju comfort))
+        (kaiju progression) (kaiju map) (kaiju comfort) (kaiju juice))
 
 ;; -- Tuning ----------------------------------------------------------------------------------
 (define camera-bodies 6.0)     ; camera distance in body heights
@@ -64,6 +64,9 @@
 (define (reduced-motion-on?)
   (and (= (comfort-shake-scale comfort) 0.0)
        (= (comfort-flash-scale comfort) 0.0)))
+(define hitstop 0.0)           ; seconds left of the freeze after a heavy impact
+(define shards '())            ; flying debris
+(define decals '())            ; marks on the ground of this planet
 (define last-sfx-tag #f)
 (define subtitle-text "")
 (define subtitle-until -100.0)
@@ -83,6 +86,9 @@
     (set! world (vector-ref p 4))
     (set! frame (vector-ref p 5))
     (set! egg (vector-ref p 6))
+    (set! hitstop 0.0)
+    (set! shards '())
+    (set! decals '())
     (set! minimap-cache-planet -1)))
 (define (current-landmarks)
   (or (vector-ref planet-lms here)
@@ -226,6 +232,36 @@
 (define (sideways x y) (add (scale (frame-right frame) x) (scale (frame-ahead frame) y)))
 (define (puff! point radius)
   (set! puffs (cons (vector point now radius) puffs)))
+
+;; -- Combat juice ----------------------------------------------------------------------------
+(define spark-color #(255 206 112))
+(define dirt-color #(150 128 100))
+(define (freeze!) (set! hitstop (max hitstop (apply-shake comfort hitstop-seconds))))
+;; `floor` is the radius debris lands at, or #f in space.
+(define (debris! n point size color floor)
+  (set! shards (spawn-shards shards (exact (ceiling (* n (gentle (comfort-flash-scale comfort)))))
+                             point (frame-up frame) size (jump-speed height 0.6)
+                             (* 9.0 (comfort-shake-scale comfort)) color floor
+                             (max 1.0 (/ (sqrt height) 3.0)) now km/rand-range)))
+(define (mark-ground! kind up radius)
+  (set! decals (add-decal decals (make-decal kind up radius (lambda (dir) (terrain-radius world dir)) now km/rand-range))))
+;; Marks where the breath of a kaiju of height `h`, facing (mx my) in `fr`, meets the ground: about
+;; five times a second.
+(define (scorch! kind fr mx my h dt)
+  (when (< (km/rand) (* 5.0 dt))
+    (mark-ground! kind (frame-up (frame-walk fr mx my (/ (* h (km/rand-range 1.1 2.1)) (planet-radius)))) (* 0.4 h))))
+;; Rubble and dust from the whole height a thing used to have.
+(define (collapse! node tall)
+  (do ((i 0 (+ i 1))) ((= i 4))
+    (let ((point (thing-point node (* tall (/ i 3.0)))))
+      (puff! point (* (- 1.5 (* 0.25 i)) (collision-radius node)))
+      (debris! 5 point (* 0.1 height) (thing-color (node-thing node)) (node-radius node)))))
+;; Changes a thing's height. Returns #t if that brought it down to edible size.
+(define (lower! node to)
+  (let* ((t (node-thing node)) (tall (thing-height t)) (stood? (not (food? t))))
+    (thing-height-set! t to)
+    (and stood? (food? t) (begin (collapse! node tall) #t))))
+
 ;; Sounds. A missing file loads as 0, which plays nothing.
 (define (load-sound name) (km/load-sound (string-append "kaiju/sounds/" name ".wav")))
 (define step-sound (load-sound "step"))
@@ -445,8 +481,9 @@
   (define hit? #f)
   (define (knock! node)
     (let ((t (node-thing node)))
-      (thing-height-set! t (max (* 0.6 height) (- (thing-height t) (* power height))))
-      (puff! (thing-point node (thing-height t)) (* 0.8 (collision-radius node)))
+      (unless (lower! node (max (* 0.6 height) (- (thing-height t) (* power height))))
+        (puff! (thing-point node (thing-height t)) (* 0.8 (collision-radius node)))
+        (debris! 6 (thing-point node (thing-height t)) (* 0.07 height) (thing-color t) (node-radius node)))
       (set! hit? #t)))
   (define (under? node) (<= (roof-radius node) (+ feet (* step-up height))))
   (define targets
@@ -459,7 +496,9 @@
   (when (and (rival-standing?) (< (altitude) (rival-height rival))
              (< (meters-from spot (rival-up rival)) (+ reach (* body-radius (rival-height rival)))))
     (wound-rival! power)
-    (puff! (scale (rival-up rival) (+ rival-feet (* 0.5 (rival-height rival)))) (* 0.2 height))
+    (let ((point (scale (rival-up rival) (+ rival-feet (* 0.5 (rival-height rival))))))
+      (puff! point (* 0.2 height))
+      (debris! 6 point (* 0.04 height) spark-color rival-feet))
     (set! hit? #t))
   (for-each (lambda (n) (unless (under? n) (knock! n))) targets)
   (unless (or hit? (< (length things) count))
@@ -529,13 +568,16 @@
         ((eq? last-move 'left) 'tail)
         (else 'right)))
 
-(define (update-attacks! dt)
+(define (fire-key?) (km/key-down? 101)) ; E
+(define (read-attack-keys!)
   (define click? (km/mouse-pressed? 0))
-  (define fire-key? (km/key-down? 101)) ; E
-  (define burn? (or fire-key? (km/mouse-down? 2)))
-  (when (or click? (and burn? (not fire-key?)))
+  (when (or click? (and (km/mouse-down? 2) (not (fire-key?))))
     (set! facing (aim-angle (the-camera) frame feet (km/mouse-x) (km/mouse-y))))
-  (when (or click? (km/key-pressed? 102)) (set! queued? #t)) ; F
+  (when (or click? (km/key-pressed? 102)) (set! queued? #t))) ; F
+
+(define (update-attacks! dt)
+  (define burn? (or (fire-key?) (km/mouse-down? 2)))
+  (read-attack-keys!)
   (when move
     (set! move-time (+ move-time dt))
     (when (and (not landed-hit?) (not (eq? move 'slam)) (> (move-progress) 0.35))
@@ -600,6 +642,8 @@
   (define nutr (if (prog-flag? 'breath-scorch)
                    (min 1.0 (* (stats-breath-nutrition player-stats) 1.35))
                    (stats-breath-nutrition player-stats)))
+  (when (< (altitude) height)
+    (scorch! (build-breath player-build) frame (sin facing) (cos facing) height dt))
   (when (and (rival-standing?) (< (altitude) (rival-height rival)))
     (let ((d (add (rival-up rival) (scale (frame-up frame) -1.0))) (k (/ (planet-radius) height)))
       (when (in-flames-scaled? (* k (dot d r)) (* k (dot d f)) (/ (* body-radius (rival-height rival)) height) len-m wid-m)
@@ -612,7 +656,7 @@
        (when (and (> (roof-radius node) (- feet (* 0.5 height)))
                   (< (- feet (node-radius node)) (* 2.0 height))
                   (in-flames-scaled? (* k (dot d r)) (* k (dot d f)) (/ (collision-radius node) height) len-m wid-m))
-         (thing-height-set! t (- (thing-height t) (* dt pow-m (max (* 0.9 height) (* 2.5 (thing-full-height t))))))
+         (lower! node (- (thing-height t) (* dt pow-m (max (* 0.9 height) (* 2.5 (thing-full-height t))))))
          (when (< (km/rand) 0.15) (puff! (thing-point node (max 0.0 (thing-height t))) (collision-radius node)))
          ;; Burned food still feeds, but not as well (acid preserves more).
          (when (< (thing-height t) (* 0.15 (min height (thing-full-height t)))) (swallow! node nutr)))))
@@ -706,6 +750,7 @@
   (when (rival-hurt! rival (blow power height (rival-height rival)) now)
     (set! rival-fell now)
     (set! shake 0.6)
+    (freeze!)
     (puff! (scale (rival-up rival) rival-feet) (* 0.8 (rival-height rival)))
     (play! land-sound 0.9 0.6)
     (play-sfx! 'roar roar-sound 0.8 0.7 "[ROAR]")
@@ -767,10 +812,12 @@
       (lambda (side front)
         ;; Roofs are no refuge, only being in the air.
         (when (strike-hits? kind (/ side h) (/ front h) (if airborne? (/ (altitude) h) 0.0) (/ (* body-radius height) h))
+          (unless (or (eq? kind 'fire) down-until) (freeze!))
           (hurt! (* (strike-damage kind h height) (if (eq? kind 'fire) dt 1.0)) (not (eq? kind 'fire))))))
     (if (eq? kind 'fire)
         (let ((up (rival-up rival)) (f (frame-ahead fr)) (r (frame-right fr)) (k (/ (planet-radius) h)))
           (emit-flames! up rival-feet h f r (build-breath rival-build))
+          (scorch! (build-breath rival-build) fr 0.0 1.0 h dt)
           (topple-if! (lambda (n)
                         (let ((d (add (node-center n) (scale up -1.0))))
                           (in-flames? (* k (dot d r)) (* k (dot d f)) (/ (collision-radius n) h))))
@@ -784,11 +831,13 @@
   (for-each
    (lambda (n)
      (when (doomed? n)
-       (let* ((t (node-thing n)) (full (thing-full-height t)))
-         (thing-height-set! t (- (thing-height t) (* share (max full (rival-height rival)))))
+       (let* ((t (node-thing n)) (full (thing-full-height t)) (tall (thing-height t))
+              (fell? (lower! n (- tall (* share (max full (rival-height rival)))))))
          (when (< (thing-height t) (* 0.15 full))
            (thing-eat! t now)
-           (puff! (thing-point n 0.0) (collision-radius n))))))
+           (cond (fell? #f)
+                 ((> full (* crush-ratio height)) (collapse! n (max 0.0 tall)))
+                 (else (puff! (thing-point n 0.0) (collision-radius n))))))))
    things)
   (set! things (remove-eaten things)))
 
@@ -889,7 +938,10 @@
                          (if (prog-flag? 'meteor-slam) 1.25 1.0))))
         (set! move #f)
         (set! shake 0.6)
+        (freeze!)
         (puff! (scale (frame-up frame) feet) (/ reach 1.9)) ; dust spreads to 1.9 times its size
+        (debris! 12 (scale (frame-up frame) feet) (* 0.07 height) dirt-color feet)
+        (mark-ground! (build-breath player-build) (frame-up frame) (* 0.7 reach))
         (play-sfx! 'land land-sound 0.9 0.8 "[THUD]")
         (hit! (frame-up frame) reach slam-pow))
       ;; Small hops land softly.
@@ -1059,7 +1111,8 @@
     (set! star-x (+ star-x (/ dx height)))
     (set! star-y (+ star-y (/ dy height)))
     ;; Dust stays behind.
-    (for-each (lambda (p) (vector-set! p 0 (add (vector-ref p 0) (sideways (- dx) (- dy))))) puffs))
+    (for-each (lambda (p) (vector-set! p 0 (add (vector-ref p 0) (sideways (- dx) (- dy))))) puffs)
+    (set! shards (shift-shards shards (sideways (- dx) (- dy)))))
   (unless (or move (gauge-burning? fire))
     (set! facing (turn-toward facing (atan (* 0.5 (flight-vx flight)) 2.0) 6.0 dt)))
   (when (and (= here trip-from) (> (flight-y flight) (* 0.5 trip-length)))
@@ -1146,6 +1199,7 @@
   (puff! (rock-point r) (* 1.2 height (rock-size r)))
   (feed-on-rock! 0.006))
 (define (break-rock! r)
+  (debris! 7 (rock-point r) (* 0.3 height (rock-size r)) (rock-color r) #f)
   (puff! (rock-point r) (* 1.4 height (rock-size r))))
 
 ;; Claws, tail, and breath against asteroids, hurled rocks, and space kaiju encounters.
@@ -1279,6 +1333,7 @@
       (when defeated?
         (set! space-enc-event #f)
         (set! shake (max shake 0.55))
+        (freeze!)
         (advance-world-quest! 'orbital-signal)
         (say! (string-append sp-name " defeated! Fly into it to devour it.") 5.0)))))
 
@@ -1602,8 +1657,14 @@
        (set! minimap-open? (not minimap-open?)))
      (when (and (not flight) (not down-until) (km/key-pressed? 111)) ; O
        (if (save-state!) (say! "Game saved." 2.5) (say! "Save failed." 2.5)))
-     (update-game! dt)
+     (if (> hitstop 0.0) (hold-still! dt) (update-game! dt))
      (sync-state!))))
+
+;; Hitstop: nothing moves, not even the clock, but attacks can still be queued.
+;; ponytail: a space dodge pressed in these two or three frames is lost. Queue it too if anyone notices.
+(define (hold-still! dt)
+  (set! hitstop (max 0.0 (- hitstop dt)))
+  (unless down-until (read-attack-keys!)))
 
 (define (update-game! dt)
   (set! now (+ now dt))
@@ -1663,6 +1724,8 @@
   (update-army! dt)
   (unless flight (update-rival! dt))
   (set! look (turn-toward look facing 22.0 dt))
+  (set! shards (step-shards shards now dt))
+  (set! decals (live-decals decals now))
   (set! puffs (let loop ((ps puffs) (out '()))
                 (cond ((null? ps) out)
                       ((> (- now (vector-ref (car ps) 1)) 0.6) (loop (cdr ps) out))
@@ -1803,10 +1866,12 @@
 
 ;; -- Asteroids ---------------------------------------------------------------------------------
 
+(define (rock-color r)
+  (case (rock-kind r) ((pebble) #(236 196 96)) ((small) #(166 140 116)) (else #(104 98 122))))
 ;; A lumpy nine-sided rock that turns slowly, lit from the upper left like everything else.
 (define (draw-rock! r p)
   (let* ((kind (rock-kind r)) (radius (* (rock-radius r) body-unit (px p))) (seed (* 40.0 (rock-radius r)))
-         (color (case kind ((pebble) #(236 196 96)) ((small) #(166 140 116)) (else #(104 98 122))))
+         (color (rock-color r))
          (at (lambda (i k)
                (let ((a (+ (* i (/ pi 4.5)) seed (* now (/ 0.12 (rock-radius r))))) (lump (* k radius (+ 0.9 (* 0.14 (sin (+ seed (* 2.7 (modulo i 9)))))))))
                  (vector (+ (sx p) (* lump (cos a))) (+ (sy p) (* lump (sin a))) a))))
@@ -2145,6 +2210,41 @@
       (let ((r (* (vector-ref p 2) (px s) (+ 0.5 (* 1.1 (sqrt age))))) (al (exact (round (* 150 (- 1.0 age))))))
         (km/circle (sx s) (sy s) r 206 192 170 (max 0 al))
         (km/circle-lines (sx s) (sy s) (* 1.2 r) 3.0 240 230 210 (max 0 al))))))
+
+;; A triangle that spins and flips over as it flies.
+(define (draw-shard! s)
+  (let ((p (project cam (shard-point s))))
+    (when (seen? p)
+      (let* ((turn (* (shard-spin s) (- now (shard-born s)))) (flip (+ 0.6 (* 1.7 turn)))
+             (r (max 1.5 (* (shard-size s) (px p)))) (squash (+ 0.25 (* 0.75 (abs (cos flip)))))
+             (light (+ 0.85 (* 0.25 (cos flip)))) (c (shard-color s))
+             (x (lambda (a k) (+ (sx p) (* k r (cos (+ turn a))))))
+             (y (lambda (a k) (+ (sy p) (* k r squash (sin (+ turn a)))))))
+        (km/triangle (x 0.0 1.0) (y 0.0 1.0) (x 2.2 0.8) (y 2.2 0.8) (x 4.1 0.9) (y 4.1 0.9)
+                     (tint c 0 light) (tint c 1 light) (tint c 2 light)
+                     (exact (round (* 255 (shard-fade s now)))))))))
+
+;; Drawn over the ground and under everything that stands on it.
+(define (draw-decal! d)
+  (let* ((c (project cam (decal-center d))) (color (decal-color (decal-kind d))) (ring (decal-ring d)) (n (vector-length ring))
+         (w (km/width)) (h (km/height)) (r (* (decal-radius d) (px c)))
+         (alpha (* 170 (gentle (comfort-flash-scale comfort)) (decal-fade d now))))
+    (when (and (seen? c) (< (- r) (sx c) (+ w r)) (< (- r) (sy c) (+ h r))
+               ;; This side of the horizon.
+               (> (dot (decal-up d) (add (camera-eye cam) (scale (decal-center d) -1.0))) 0.0))
+      (let loop ((i 0) (a (project cam (vector-ref ring (- n 1)))))
+        (when (< i n)
+          (let ((b (project cam (vector-ref ring i))))
+            (when (and (seen? a) (seen? b))
+              (km/triangle (sx c) (sy c) (sx a) (sy a) (sx b) (sy b) (tint color 0 1.0) (tint color 1 1.0) (tint color 2 1.0)
+                           (exact (round alpha))))
+            (loop (+ i 1) b))))
+      (when (eq? (decal-kind d) 'acid)
+        (do ((i 0 (+ i 1))) ((= i 3))
+          (let ((a (+ (decal-born d) (* 2.1 i)))
+                (swell (+ 0.6 (* 0.4 (comfort-shake-scale comfort) (sin (+ (* 5.0 now) (* 2.0 i)))))))
+            (km/circle (+ (sx c) (* 0.45 r (cos a))) (+ (sy c) (* 0.4 r (sin a))) (* 0.13 r swell)
+                       196 250 128 (exact (round alpha)))))))))
 
 ;; -- Drawing the army --------------------------------------------------------------------------
 
@@ -3707,7 +3807,9 @@
   (draw-space!)
   ;; Beyond the horizon, the ground covers its lower half.
   (when (and rival (>= (rival-sunk) 0.0) (not (rival-hidden?))) (draw-kaiju! (rival-pose)))
-  (when (planet-in-view? cam) (for-each draw-ground! ground))
+  (when (planet-in-view? cam)
+    (for-each draw-ground! ground)
+    (for-each draw-decal! (reverse decals)))
   (let* ((me (project my-cam (scale (frame-up frame) feet)))
          (w (km/width)) (h (km/height))
          (placed (let loop ((ns things) (out '()))
@@ -3746,6 +3848,7 @@
                    (else (draw-tank! (cdar es) (caar es))))
              (loop (cdr es) drawn?))))
     (for-each draw-puff! puffs)
+    (for-each draw-shard! shards)
     (for-each (lambda (e) (draw-flyer! (cdr e) (car e))) (place-units '() #f))
     (for-each draw-flame! flames)
     (for-each draw-shell! shells)
