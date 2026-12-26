@@ -2,7 +2,7 @@
 ;; Chances are percentages; tired fighters miss more, as in the old games.
 (define-library (ashmoor combat)
   (export spells spell-name spell-school spell-cost spell-min spell-max
-          fatigue-term melee-chance melee-damage armor-rating absorb-damage
+          fatigue-term melee-chance melee-damage armor-rating absorb-damage resist-damage
           defense-chance cast-chance roll! swing-fatigue cast-fatigue fatigue-regen
           strike-kind weapon-damage weapon-hit-chance charge-fatigue
           block-chance stagger-hit?)
@@ -87,6 +87,16 @@
 
     (define (absorb-damage damage rating)
       (max 1 (exact (round (/ (* damage damage) (+ damage rating))))))
+
+    ;; Damage left after racial and birthsign traits. kinds lists what the harm is
+    ;; made of: magic, poison, fire, or nothing for plain steel and teeth.
+    (define (resist-damage c damage kinds)
+      (define (factor kind trait scale)
+        (if (and (memq kind kinds) (character-has-trait? c trait)) scale 1))
+      (max 1 (exact (round (* damage
+                              (factor 'magic 'spell-resistance 3/5)
+                              (factor 'poison 'poison-resistance 1/2)
+                              (factor 'fire 'fire-weakness 5/4))))))
 
     ;; Chance a foe with the given attack skill strikes the character.
     (define (defense-chance c attack)

@@ -646,8 +646,12 @@
 
 ;; Lights
 
+;; Dark-sight softens how fast the crypt fades to black with distance.
+(define (dark-falloff base)
+  (if (character-has-trait? (game-character game) 'dark-sight) (* 0.5 base) base))
+
 (define (crypt-falloff depth-lvl)
-  (cond ((>= depth-lvl 3) 0.08) ((= depth-lvl 2) 0.07) (else 0.06)))
+  (dark-falloff (cond ((>= depth-lvl 3) 0.08) ((= depth-lvl 2) 0.07) (else 0.06))))
 
 (define ember-tint '(1.0 0.62 0.28))
 
@@ -855,7 +859,7 @@
                    (lift (if winding? (* 0.06 hpx) 0))
                    (top (- floor-y hpx lift (/ (* focal (list-ref b 4)) depth)))
                    (left (- cx (/ wpx 2)))
-                   (base-shade (if town? light (/ 1 (+ 1 (* 0.06 depth depth)))))
+                   (base-shade (if town? light (/ 1 (+ 1 (* (dark-falloff 0.06) depth depth)))))
                    (shade (cond (sense-glow? (max base-shade 0.85))
                                 ((and creature? (not alive?) harvested?) (* 0.45 base-shade))
                                 (else base-shade)))

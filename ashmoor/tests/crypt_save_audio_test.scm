@@ -279,7 +279,10 @@
         (game-teleport! g (trap-entry-x vent) (trap-entry-y vent) 0)
         (game-update! g 1/60 0 0 0)
         (check-true "vent triggered" (trap-triggered? (trap-entry-trap vent)))
-        (check-true "vent damaged player" (< (character-health c) hp0))
+        ;; This Hollow-Kin may absorb the ichor instead.
+        (check-true "vent damaged player or was absorbed"
+                    (or (< (character-health c) hp0)
+                        (message-contains? g "Your hollow ribs drink the spell!")))
         (check-equal "vent applied ichor-slick status" 'ichor-slick (game-trap-status g))
         (check-true "vent status duration positive" (> (game-trap-status-time g) 0.0))
         (check-true "vent logged desc" (message-contains? g "peat-ichor"))))))

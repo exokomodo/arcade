@@ -43,18 +43,18 @@ The old random box-and-corridor generator is replaced by an `into-the-crypt`-sty
 
 - **Attributes (8):** Strength, Intelligence, Willpower, Agility, Speed, Endurance, Personality, Luck. Base values start at 40 (+10 for the class's two favored attributes), adjusted by race and birthsign modifiers.
 - **Weird Races (5):**
-  - **Ashlander** — balanced moor-folk (`ash-lungs`).
+  - **Ashlander** — balanced moor-folk (`ash-lungs`: +25% fatigue regeneration outside the crypt).
   - **Tide-Born** — amphibious gill-folk (+10 Agility/Willpower, −10 Endurance; `water-breath`, `cold-resistance`).
-  - **Hollow-Kin** — pale flute-ribbed husks (+10 Intelligence/Personality, −10 Strength; `spell-absorption`).
-  - **Spore-Folk** — mycelial wanderers (+10 Endurance/Willpower, −10 Speed; `slow-regen`, `poison-resistance`, `fire-weakness`).
-  - **Lantern-Child** — moth-eyed barrow-dreamers (+10 Speed/Luck, −10 Personality; `dark-sight`, `jump-bonus`).
+  - **Hollow-Kin** — pale flute-ribbed husks (+10 Intelligence/Personality, −10 Strength; `spell-absorption`: 25% chance to turn magical or trap damage into that much magicka).
+  - **Spore-Folk** — mycelial wanderers (+10 Endurance/Willpower, −10 Speed; `slow-regen`; `poison-resistance`: half damage from bile, ichor, and caustic potions; `fire-weakness`: +25% fire damage, such as the Ocular Sentinel's searing gaze).
+  - **Lantern-Child** — moth-eyed barrow-dreamers (+10 Speed/Luck, −10 Personality; `dark-sight`: crypt darkness falls off half as fast and traps are noticed from 3.5 tiles instead of 2.5; `jump-bonus`).
 - **Trade-Off Birthsigns (6):**
   - **The Wanderer** — unremarkable sky, no hidden tether.
   - **The Hungry Star** — 3× max magicka, stunted magicka (no passive regeneration).
   - **The Leap-Frog** — +25 Acrobatics, +5 Speed, absurd jump height; fragile knees on landing.
-  - **The Sunken Bell** — +15 Endurance and heavy spell resistance; lead-footed (−10 Speed).
+  - **The Sunken Bell** — +15 Endurance and `spell-resistance` (−40% magical and trap damage); lead-footed (−10 Speed).
   - **The Whisperer** — +15 Personality, +15 Illusion, +15 Mercantile; soft hands (−10 Blunt, −10 Armor).
-  - **The Cinder-Moth** — +10 Speed, +15 Destruction, fast attacks and fire power; −10 Endurance, −10 starting HP, and a bright aura that betrays stealth.
+  - **The Cinder-Moth** — +10 Speed, +15 Destruction, fast attacks and `fire-power` (+25% fire spell damage); −10 Endurance, −10 starting HP, and a bright aura that betrays stealth.
 - **Skills (17 across 3 specializations):**
   - *Combat:* Blade, Armor, Athletics, Blunt, Spear, Block.
   - *Magic:* Destruction, Restoration, Alteration, Illusion, Mysticism, Alchemy, Grafting.
