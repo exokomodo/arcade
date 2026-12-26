@@ -19,6 +19,7 @@ komodo_cartridge(
         name = src.removeprefix("tests/").removesuffix(".scm"),
         size = "small",
         srcs = [
+            "main.scm",
             "tests/check.sld",
             ":lib",
         ],

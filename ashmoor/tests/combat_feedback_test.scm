@@ -136,6 +136,24 @@
                        ((eq? (car ks) 'stagger) (loop (cdr ks) (+ n 1)))
                        (else (loop (cdr ks) n))))))
 
+;; Spells call out their damage too
+(for-each
+  (lambda (spell)
+    (let ((g (crypt-game starting-weapon)))
+      (for-each (lambda (skill) (train! g skill)) '(destruction illusion))
+      (let loop ((n 0))
+        (unless (or (callout g 'damage) (>= n 60))
+          (game-update! g 1.0 0 0 0)
+          (restore-all! (game-character g))
+          (face-foe! g 1.0)
+          (game-cast-spell! g spell)
+          (do ((i 0 (+ i 1))) ((or (= i 10) (callout g 'damage))) (game-update! g 1/30 0 0 0))
+          (loop (+ n 1))))
+      (check-true (string-append spell " calls out damage") (callout g 'damage))
+      (when (string=? spell "Maddening Murmur")
+        (check-true "the murmur calls out its stagger" (callout g 'stagger)))))
+  '("Cinder Dart" "Gulp-Bile Bolt" "Maddening Murmur"))
+
 ;; Blocking
 (let ((g (crypt-game starting-weapon)))
   (train! g 'block)

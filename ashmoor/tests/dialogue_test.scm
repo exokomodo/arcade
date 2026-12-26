@@ -48,6 +48,9 @@
 (check-equal "orlo opens graft bench" 'open-graft (npc-topic-action 'orlo 'graft-bench 0))
 (check-false "orlo lore topic has no action" (npc-topic-action 'orlo 'organs 0))
 (check-equal "mirella sells potions" 'buy-potion (npc-topic-action 'mirella 'buy-potion 0))
+(check-equal "barnaby offers spellmaking" "Craft Custom Spell"
+             (cdr (assq 'open-spellmake (npc-topics 'barnaby 0))))
+(check-equal "barnaby opens spellmaking" 'open-spellmake (npc-topic-action 'barnaby 'open-spellmake 0))
 (check-false "barnaby lore topic has no action" (npc-topic-action 'barnaby 'falling-stars 0))
 (check-equal "ilsa action delegates to quest effect" 10 (npc-topic-action 'ilsa 'barrow 0))
 
