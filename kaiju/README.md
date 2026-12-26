@@ -45,11 +45,11 @@ Press `C` or `Tab` on the ground to open the turntable editor (`Esc`, `C`, or `T
 
 ## Globe Minimap, Biomes & Landmarks (`G`)
 
-A lightweight orthographic globe minimap sits in the top-right corner during ground play (toggle with `G`). It caches sparse biome samples (`ocean`, `coast`, `plains`, `forest`, `highland`, `peak`, `ashfield`, `glacier`), plots units, your rival, and 6 seeded landmarks per planet (clamping back-hemisphere landmarks and rivals to the rim), and displays your current biome and nearest landmark. Approaching landmarks discovers them and advances matching world quests.
+A lightweight orthographic globe minimap sits in the top-right corner during ground play (toggle with `G`). It caches sparse biome samples (`ocean`, `coast`, `plains`, `forest`, `highland`, `peak`, `ashfield`, `glacier`, and `crater` on the Moon), plots units, your rival, and 6 seeded landmarks from each planet's own catalog (clamping back-hemisphere landmarks and rivals to the rim), and displays your current biome and nearest landmark. Approaching landmarks discovers them and advances matching world quests.
 
 ## Solar System & Space Encounters (`N`)
 
-A full jump beats escape velocity once you're tall enough, carrying you to the destination selected on the Star Map (`N`, click a body or press `1`–`5`, `Tab` to cycle). Each planet keeps its own terrain and size-scaled growth pacing (`planet-nutrition-scale`):
+A full jump beats escape velocity once you're tall enough, carrying you to the destination selected on the Star Map (`N`, click a body or press `1`–`5`, `Tab` to cycle). Each planet keeps its own terrain (dry cratered plains and research domes on the Moon, island archipelagos on Pelagia, calderas and basalt spires on Ember, snow ridges and crystals on Frost) and size-scaled growth pacing (`planet-nutrition-scale`):
 
 | Body | Radius | Height needed to leave | Nutrition scale |
 | --- | --- | --- | --- |

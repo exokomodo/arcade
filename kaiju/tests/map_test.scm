@@ -1,4 +1,5 @@
-(import (scheme base) (scheme inexact) (check) (kaiju sphere) (kaiju world) (kaiju map))
+(import (scheme base) (scheme inexact) (check) (kaiju sphere) (kaiju world) (kaiju map)
+        (rename (kaiju solar) (body-radius solar-body-radius)))
 
 (define (fibonacci-directions count)
   (let ((golden (* pi (- 3.0 (sqrt 5.0)))))
@@ -96,7 +97,9 @@
 (define expected-names
   '(("Hatching Nest" "Grand Spire" "Caldera" "Ancient Monolith" "Harbor Town" "Sunken Trench")
     ("Obsidian Gate" "Magma Well" "Ash Citadel" "Glass Arch" "Rival Ridge" "Basalt Basin")
-    ("Frozen Citadel" "Glacier Vault" "Aurora Spire" "Ice Trench" "Polar Beacon" "Rim Overlook")))
+    ("Frozen Citadel" "Glacier Vault" "Aurora Spire" "Ice Trench" "Polar Beacon" "Rim Overlook")
+    ("Tranquility Crater" "Helios Array" "Dust Monolith" "Rim Observatory" "Basalt Trench" "Seed Lander")
+    ("Coral Citadel" "Trench Gate" "Archipelago Spire" "Salt Basin" "Beacon Atoll" "Pelagic Vault")))
 
 (define (landmark-positions-equal? a b)
   (and (= (length a) (length b))
@@ -125,7 +128,7 @@
         (check-near "landmark-up is unit vector" 1.0 (dot (landmark-up lm) (landmark-up lm)))
         (check-false "starts undiscovered" (landmark-discovered? lm)))
       lms)))
- '(0 1 2))
+ '(0 1 2 3 4))
 
 ;; Determinism across seeds and planets.
 (for-each
@@ -135,7 +138,7 @@
       (let ((a (planet-landmarks seed p-idx 2000.0))
             (b (planet-landmarks seed p-idx 2000.0)))
         (check-true "same seed and planet gives same landmarks" (landmark-positions-equal? a b))))
-    '(0 1 2)))
+    '(0 1 2 3 4)))
  '(1 7 42))
 
 ;; Different seeds produce different placements on every planet.
@@ -144,7 +147,7 @@
    (let ((a (planet-landmarks 7 p-idx 2000.0))
          (b (planet-landmarks 8 p-idx 2000.0)))
      (check-false "different seeds vary placement" (landmark-positions-equal? a b))))
- '(0 1 2))
+ '(0 1 2 3 4))
 
 ;; Same seed across planets 0/1/2 yields distinct names and placements.
 (let ((h (planet-landmarks 7 0 2000.0))
@@ -154,7 +157,7 @@
   (check-false "ember and frost differ" (landmark-positions-equal? e f))
   (check-false "home and frost differ" (landmark-positions-equal? h f)))
 
-;; Minimum pairwise spacing across seeds 1..10 and planets 0..2.
+;; Minimum pairwise spacing across seeds 1..10 and planets 0..4.
 (do ((seed 1 (+ seed 1))) ((> seed 10))
   (for-each
    (lambda (p-idx)
@@ -170,7 +173,7 @@
                   (check-true "pairwise distance >= radius" (>= (surface-distance a b radius) radius))))
               (cdr xs)))
            (outer (cdr xs))))))
-   '(0 1 2)))
+   '(0 1 2 3 4)))
 
 ;; -- Discovery transitions and nearest-landmark ----------------------------------------------
 
@@ -259,13 +262,53 @@
             (check-true "channel is exact integer" (and (integer? ch) (exact? ch)))
             (check-true "channel in [0, 255]" (<= 0 ch 255))))))
     valid-biomes))
- '(0 1 2))
+ '(0 1 2 3 4))
 
 (check-false "home and ember ocean colors differ" (equal? (biome-color 'ocean 0) (biome-color 'ocean 1)))
 (check-false "ember and frost ocean colors differ" (equal? (biome-color 'ocean 1) (biome-color 'ocean 2)))
 (check-false "home and frost ocean colors differ" (equal? (biome-color 'ocean 0) (biome-color 'ocean 2)))
 (check-false "home and ember plains colors differ" (equal? (biome-color 'plains 0) (biome-color 'plains 1)))
 (check-false "ember and frost plains colors differ" (equal? (biome-color 'plains 1) (biome-color 'plains 2)))
+
+;; Moon and Pelagia have their own biomes, on their own terrain.
+(define (themed-biomes p-idx solar-idx)
+  (let ((b (solar-body-ref solar-idx)))
+    (use-planet-radius! (solar-body-radius b))
+    (let ((w (make-world 7 (body-look b) (body-theme b))))
+      (map (lambda (u) (biome-at w u p-idx)) biome-samples))))
+(define (share biome biomes)
+  (/ (let loop ((bs biomes) (n 0)) (if (null? bs) n (loop (cdr bs) (if (eq? biome (car bs)) (+ n 1) n))))
+     (inexact (length biomes))))
+
+(let ((moon (themed-biomes 3 0)) (pelagia (themed-biomes 4 2)))
+  (for-each (lambda (b) (check-true "moon includes biome" (and (memq b moon) #t))) '(crater plains highland))
+  (for-each (lambda (b) (check-false "moon lacks biome" (memq b moon))) '(ocean coast forest glacier ashfield))
+  (for-each (lambda (b) (check-true "pelagia includes biome" (and (memq b pelagia) #t))) '(ocean coast plains forest))
+  (check-false "pelagia has no ashfield" (memq 'ashfield pelagia))
+  (check-true "pelagia is mostly ocean" (> (share 'ocean pelagia) 0.6)))
+
+;; Every pair of planets has different landmarks and different palettes.
+(do ((a 0 (+ a 1))) ((= a 5))
+  (do ((b (+ a 1) (+ b 1))) ((= b 5))
+    (for-each
+     (lambda (lm)
+       (check-false "landmark on one planet only"
+                    (memq (landmark-id lm) (map landmark-id (planet-landmarks 7 b 2000.0)))))
+     (planet-landmarks 7 a 2000.0))
+    (for-each
+     (lambda (biome)
+       (check-false "palettes differ" (equal? (biome-color biome a) (biome-color biome b))))
+     valid-biomes)))
+
+;; Moon and Pelagia match their looks in (kaiju solar).
+(for-each
+ (lambda (p-idx solar-idx)
+   (let ((look (body-look (solar-body-ref solar-idx))))
+     (check-equal "ocean matches look" (vector-ref look 0) (biome-color 'ocean p-idx))
+     (check-equal "plains match look" (vector-ref look 7) (biome-color 'plains p-idx))
+     (check-equal "peaks match look" (vector-ref look 2) (biome-color 'peak p-idx))))
+ '(3 4) '(0 2))
+(check-equal "moon craters match look" (vector-ref (body-look (solar-body-ref 0)) 3) (biome-color 'crater 3))
 
 ;; -- Minimap markers and back-hemisphere clamping --------------------------------------------
 

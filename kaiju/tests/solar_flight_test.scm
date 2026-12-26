@@ -4,7 +4,8 @@
         (scheme process-context) (check)
         (kaiju sphere) (kaiju world) (kaiju attack) (kaiju army)
         (kaiju space) (kaiju rival) (kaiju build) (kaiju save)
-        (rename (kaiju solar) (body-radius solar-body-radius)) (kaiju encounter))
+        (rename (kaiju solar) (body-radius solar-body-radius)) (kaiju encounter)
+        (only (kaiju map) landmark-name))
 (load "kaiju/tests/driver.scm")
 
 (define dt (/ 1.0 60.0))
@@ -158,6 +159,12 @@
 (check-near "MOON radius is 1000 m" 1000.0 (planet-radius))
 (check-false "selected-dest cleared on arrival" selected-dest)
 (check-true "touched down on MOON" (cruise! (lambda () (not airborne?)) 15))
+(check-equal "MOON has its own landmarks" "Tranquility Crater" (landmark-name (car (current-landmarks))))
+(check-true "MOON landing town has domes or antennas"
+            (let ((seen? #f))
+              (visit-world world (frame-up frame) 0.4 7 100000 (lambda (n) #f)
+                           (lambda (n) (when (memq (thing-kind (node-thing n)) '(dome antenna)) (set! seen? #t))))
+              seen?))
 (km-draw)
 
 ;; Rival build safety on Moon (here = 3).
@@ -201,6 +208,7 @@
 (check-near "PELAGIA radius is 4000 m" 4000.0 (planet-radius))
 (check-false "selected-dest cleared on PELAGIA arrival" selected-dest)
 (check-true "touched down on PELAGIA" (cruise! (lambda () (not airborne?)) 15))
+(check-equal "PELAGIA has its own landmarks" "Coral Citadel" (landmark-name (car (current-landmarks))))
 (km-draw)
 
 ;; Rival build safety on Pelagia (here = 4).

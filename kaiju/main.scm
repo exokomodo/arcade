@@ -71,7 +71,9 @@
   (let ((p (vector-ref planets i)))
     (use-planet-radius! (vector-ref p 3))
     (unless (vector-ref p 4)
-      (let* ((w (make-world (+ world-seed-base (* 7919 i)) (vector-ref p 1))) (start (world-start w))
+      (let* ((w (make-world (+ world-seed-base (* 7919 i)) (vector-ref p 1)
+                            (body-theme (solar-body-ref (planet->solar-idx i)))))
+             (start (world-start w))
              ;; Everywhere but home, come down in the biggest town.
              (fr (if (= i 0) start (frame-walk start 0.0 1.0 (/ 400.0 (planet-radius))))))
         (vector-set! p 4 w) (vector-set! p 5 fr) (vector-set! p 6 (frame-up fr))))
@@ -346,7 +348,7 @@
     (case (thing-kind t)
       ((tree) (* 2.5 w w h))
       ((cow) (* 20.0 w w h))
-      (else (* (if (eq? (thing-kind t) 'rock) 0.35 1.0) h (square (* w (cell-size (node-level node)))))))))
+      (else (* (if (memq (thing-kind t) '(building car)) 1.0 0.35) h (square (* w (cell-size (node-level node)))))))))
 
 (define (take-n xs n)
   (if (or (<= n 0) (null? xs)) '() (cons (car xs) (take-n (cdr xs) (- n 1)))))
@@ -394,7 +396,7 @@
     (when (>= now next-eat-sound)
       (set! next-eat-sound (+ now 0.11))
       (play! eat-sound (clamp (* 0.7 (/ (thing-full-height t) height)) 0.12 0.5)))
-    (when (memq (thing-kind t) '(building car)) (cause-trouble! 0.07))
+    (when (memq (thing-kind t) '(building car dome antenna)) (cause-trouble! 0.07))
     (feed! (* share (volume node)))))
 
 (define (feed! amount)
@@ -1745,8 +1747,7 @@
     (case (thing-kind t)
       ((tree) (draw-tree! node t base alpha))
       ((cow) (draw-cow! node t base))
-      ((rock) (draw-box! node t base rock-taper alpha))
-      (else (draw-box! node t base 1.0 alpha)))))
+      (else (draw-box! node t base (thing-taper t) alpha)))))
 
 ;; -- Asteroids ---------------------------------------------------------------------------------
 
@@ -3174,6 +3175,7 @@
     ((peak) "PEAK")
     ((ashfield) "ASHFIELD")
     ((glacier) "GLACIER")
+    ((crater) "CRATER")
     (else "TERRAIN")))
 
 (define (refresh-minimap-cache!)
