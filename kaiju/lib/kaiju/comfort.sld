@@ -6,6 +6,7 @@
           comfort-set-shake! comfort-set-flash! comfort-set-turn-speed! comfort-set-tilt!
           comfort-toggle-mute! comfort-toggle-subtitles! toggle-reduced-motion!
           apply-shake apply-flash
+          comfort->sexp sexp->comfort
           planet-nutrition-scale)
   (import (scheme base) (scheme inexact))
   (begin
@@ -91,6 +92,38 @@
     (define (apply-flash c intensity)
       (let ((v (inexact intensity)))
         (* (max 0.0 (if (= v v) v 0.0)) (comfort-flash-scale c))))
+
+    ;; The saved scales are what leaving reduced motion goes back to.
+    (define (comfort->sexp c)
+      (list (list 'shake (comfort-shake-scale c))
+            (list 'flash (comfort-flash-scale c))
+            (list 'turn-speed (comfort-turn-speed c))
+            (list 'camera-tilt (comfort-camera-tilt c))
+            (list 'muted? (comfort-muted? c))
+            (list 'subtitles? (comfort-subtitles? c))
+            (list 'reduced-motion (comfort-reduced? c))
+            (list 'saved-shake (comfort-saved-shake c))
+            (list 'saved-flash (comfort-saved-flash c))))
+
+    ;; Builds new settings from untrusted data, or returns #f if any of it is invalid.
+    (define (sexp->comfort sexp)
+      (define (pairs? xs)
+        (or (null? xs)
+            (and (list? (car xs)) (= (length (car xs)) 2) (pairs? (cdr xs)))))
+      (define (value key) (let ((e (assq key sexp))) (if e (cadr e) 'missing)))
+      (define (within? key lo hi)
+        (let ((v (value key))) (and (real? v) (finite? v) (<= lo v hi))))
+      (and (list? sexp)
+           (pairs? sexp)
+           (within? 'shake 0.0 1.0) (within? 'flash 0.0 1.0)
+           (within? 'saved-shake 0.0 1.0) (within? 'saved-flash 0.0 1.0)
+           (within? 'turn-speed 0.4 2.0) (within? 'camera-tilt 20.0 50.0)
+           (boolean? (value 'muted?)) (boolean? (value 'subtitles?)) (boolean? (value 'reduced-motion))
+           (or (not (value 'reduced-motion)) (and (= (value 'shake) 0.0) (= (value 'flash) 0.0)))
+           (%make-comfort (inexact (value 'shake)) (inexact (value 'flash))
+                          (inexact (value 'turn-speed)) (inexact (value 'camera-tilt))
+                          (value 'muted?) (value 'subtitles?) (value 'reduced-motion)
+                          (inexact (value 'saved-shake)) (inexact (value 'saved-flash)))))
 
     ;; Smooth C1-continuous, monotonic non-increasing pacing scale keyed to planet radius (m).
     ;; Moon (1 km) -> 1.15, Home (2 km) -> 1.0, Ember (4 km) -> ~0.82, Frost (6 km) -> ~0.62.

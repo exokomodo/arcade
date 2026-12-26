@@ -62,6 +62,7 @@
 (define minimap-cache-samples '())
 (define comfort (make-comfort))
 (define comfort-open? #f)
+(define save-slot 1)           ; which file O, L, and autosave use
 (define pause-open? #f)
 (define pause-reset-armed? #f) ; RESET RUN was pressed once, and waits for a second press
 (define hatched-at -100.0)     ; when the run began, for the banner
@@ -81,18 +82,30 @@
              ;; Everywhere but home, come down in the biggest town.
              (fr (if (= i 0) start (frame-walk start 0.0 1.0 (/ 400.0 (planet-radius))))))
         (vector-set! p 4 w) (vector-set! p 5 fr) (vector-set! p 6 (frame-up fr))))
-    (unless (vector-ref planet-lms i)
-      (vector-set! planet-lms i (planet-landmarks (+ world-seed-base (* 7919 i)) i (planet i 3))))
     (set! here i)
     (set! world (vector-ref p 4))
     (set! frame (vector-ref p 5))
     (set! egg (vector-ref p 6))
     (set! minimap-cache-planet -1)))
-(define (current-landmarks)
-  (or (vector-ref planet-lms here)
-      (let ((lms (planet-landmarks (+ world-seed-base (* 7919 here)) here (planet here 3))))
-        (vector-set! planet-lms here lms)
+(define (landmarks-on i)
+  (or (vector-ref planet-lms i)
+      (let ((lms (planet-landmarks (+ world-seed-base (* 7919 i)) i (planet i 3))))
+        (vector-set! planet-lms i lms)
         lms)))
+(define (current-landmarks) (landmarks-on here))
+;; As saved: ((planet id ...) ...), without planets where nothing is discovered.
+(define (discovered-ids)
+  (let loop ((i (- (vector-length planet-lms) 1)) (out '()))
+    (if (< i 0)
+        out
+        (let ((ids (map landmark-id (discovered-landmarks (or (vector-ref planet-lms i) '())))))
+          (loop (- i 1) (if (null? ids) out (cons (cons i ids) out)))))))
+(define (restore-discovered! saved)
+  (for-each
+   (lambda (entry)
+     (for-each (lambda (lm) (when (memq (landmark-id lm) (cdr entry)) (landmark-discovered-set! lm #t)))
+               (landmarks-on (car entry))))
+   saved))
 (define world #f)
 (define frame #f)
 (define egg #f)                ; the point distances are measured from
@@ -272,11 +285,13 @@
   (case kind ((frost) frost-sound) ((plasma) plasma-sound) ((acid) acid-sound) (else fire-sound)))
 (define (breath-subtitle-for kind)
   (case kind ((frost) "[FROST BREATH]") ((plasma) "[PLASMA BREATH]") ((acid) "[ACID BREATH]") (else "[FIRE BREATH]")))
+(define (sync-mute!)
+  (set! muted? (comfort-muted? comfort))
+  (km/audio-volume! (if muted? 0.0 1.0)))
 (define (toggle-mute!)
-  (let ((m (comfort-toggle-mute! comfort)))
-    (set! muted? m)
-    (km/audio-volume! (if m 0.0 1.0))
-    m))
+  (comfort-toggle-mute! comfort)
+  (sync-mute!)
+  muted?)
 
 ;; -- Progression helpers ---------------------------------------------------------------------
 (define (prog-bonuses) (effective-bonuses prog here))
@@ -1518,12 +1533,20 @@
   (set! editor-flames '()))
 
 (define (current-save-data)
-  (make-save-data world-seed-base here height player-build health eaten-log))
+  (make-save-data world-seed-base here height player-build health eaten-log
+                  prog (discovered-ids) comfort))
 
 (define (save-state! . opt-path)
-  (if (pair? opt-path)
-      (write-save-file! (current-save-data) (car opt-path))
-      (write-save-file! (current-save-data))))
+  (write-save-file! (current-save-data) (if (pair? opt-path) (car opt-path) (save-path save-slot))))
+
+(define (next-save-slot!)
+  (set! save-slot (+ 1 (modulo save-slot save-slots)))
+  (let ((data (read-save-file (save-path save-slot))))
+    (say! (string-append "Save slot " (whole save-slot)
+                         (if data
+                             (string-append ": " (planet (save-data-planet data) 0) ", " (whole (save-data-height data)) " m.")
+                             " (no valid save)."))
+          3.0)))
 
 (define (reset-planets!)
   (do ((i 0 (+ i 1))) ((= i (vector-length planets)))
@@ -1538,14 +1561,16 @@
   (set! minimap-cache-samples '()))
 
 (define (load-state! . opt-path)
-  (let ((data (if (pair? opt-path)
-                  (read-save-file (car opt-path))
-                  (read-save-file))))
+  (let ((data (read-save-file (if (pair? opt-path) (car opt-path) (save-path save-slot)))))
     (and data (begin (begin-run! data) #t))))
 
 (define (begin-run! data)
   (set! world-seed-base (save-data-seed data))
   (reset-planets!)
+  (restore-discovered! (save-data-landmarks data))
+  (set! prog (save-data-progression data))
+  (set! comfort (save-data-comfort data))
+  (sync-mute!)
   (set! flight #f)
   (set! rocks '())
   (set! starmap-open? #f)
@@ -1611,20 +1636,21 @@
   (set! split-budget 100000)
   (look-around!))
 
-;; Hatches again under the same stars. The save file is left alone.
+;; Hatches again under the same stars. The save file and comfort settings are left alone.
 (define (reset-run!)
-  (begin-run! (make-save-data world-seed-base 0 min-height default-build 100.0 '()))
-  (set! prog (make-progression))
+  (begin-run! (make-save-data world-seed-base 0 min-height default-build 100.0 '() (make-progression) '() comfort))
   (set! message-until now)
   (hatch!))
 
 (define (save-game!)
-  (if (save-state!) (say! "Game saved." 2.5) (say! "Save failed." 2.5)))
+  (if (save-state!)
+      (say! (string-append "Saved to slot " (whole save-slot) ".") 2.5)
+      (say! "Save failed." 2.5)))
 
 (define (load-game!)
   (if (load-state!)
-      (say! (string-append "Loaded " (planet here 0) " (" (whole height) " m).") 3.0)
-      (say! "No valid save found." 2.5)))
+      (say! (string-append "Loaded slot " (whole save-slot) ": " (planet here 0) " (" (whole height) " m).") 3.0)
+      (say! (string-append "No valid save in slot " (whole save-slot) ".") 2.5)))
 
 (define (copy-build-code)
   (encode-build player-build))
@@ -1729,11 +1755,15 @@
     ((and (not flight) (not down-until) (km/key-pressed? 108)) ; L
      (load-game!)
      (sync-state!))
+    ((and (not flight) (not down-until) (km/key-pressed? 111)) ; O
+     (save-game!)
+     (sync-state!))
+    ((and (not flight) (not down-until) (km/key-pressed? 106)) ; J
+     (next-save-slot!)
+     (sync-state!))
     (else
      (when (km/key-pressed? 103) ; G
        (set! minimap-open? (not minimap-open?)))
-     (when (and (not flight) (not down-until) (km/key-pressed? 111)) ; O
-       (save-game!))
      (update-game! dt)
      (sync-state!))))
 
@@ -2777,7 +2807,8 @@
     (km/rect 0 (- h 30) w 30 8 12 22 170)
     (km/text (if flight
                  "WASD steer  SHIFT boost  SPACE dodge  CLICK attack  R-CLICK breath  K comfort  M mute  ESC pause"
-                 "WASD move  SPACE jump  CLICK/E attack  C edit  P perks  N stars  G globe  K comfort  O/L save  M mute  ESC pause")
+                 (string-append "WASD move  SPACE jump  CLICK/E attack  C edit  P perks  N stars  G globe  K comfort  O/L save  J slot "
+                                (whole save-slot) "  M mute  ESC pause"))
              16 (- h 21) 1.35 200 208 222)))
 
 ;; -- Kaiju Editor (pure Scheme, shared layout for rendering and hit testing) ----------------
