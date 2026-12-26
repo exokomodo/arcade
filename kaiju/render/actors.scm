@@ -236,16 +236,37 @@
         (km/line (sx p) (sy p) (sx q) (sy q) r 255 170 70 170)
         (km/circle (sx p) (sy p) r 255 240 190 255)))))
 
-;; An arrow at the edge of the screen for something at `point` that's out of view.
-(define (draw-warning! point size hidden? r g b)
+;; A marker at the edge of the screen for something at `point` that's out of view. Each kind has its
+;; own shape and label, so color is never the only difference.
+(define (draw-warning! kind point size hidden? r g b)
   (let* ((p (project cam point)) (w (km/width)) (h (- (km/height) 30)))
     (unless (and (not hidden?) (seen? p) (< 0 (sx p) w) (< 0 (sy p) h))
       (let* ((x (dot point (frame-right frame))) (y (- (dot point (frame-ahead frame))))
              (len (max 1e-9 (sqrt (+ (* x x) (* y y))))) (x (/ x len)) (y (/ y len))
              (k (min (/ (- (/ w 2.0) 26.0) (max 1e-6 (abs x))) (/ (- (/ h 2.0) 26.0) (max 1e-6 (abs y)))))
              (cx (+ (/ w 2.0) (* k x))) (cy (+ (/ h 2.0) (* k y))))
-        (km/triangle (+ cx (* 1.6 size x)) (+ cy (* 1.6 size y)) (- cx (* size y)) (+ cy (* size x))
-                     (+ cx (* size y)) (- cy (* size x)) r g b 230)))))
+        ;; Corners are (outward, sideways) from the marker's center, in sizes.
+        (define (tri! o1 s1 o2 s2 o3 s3)
+          (define (at-x out side) (+ cx (* size (- (* out x) (* side y)))))
+          (define (at-y out side) (+ cy (* size (+ (* out y) (* side x)))))
+          (km/triangle (at-x o1 s1) (at-y o1 s1) (at-x o2 s2) (at-y o2 s2) (at-x o3 s3) (at-y o3 s3) r g b 230))
+        (define (both! o1 s1 o2 s2 o3 s3) ; mirrored
+          (tri! o1 s1 o2 s2 o3 s3)
+          (tri! o1 (- s1) o2 (- s2) o3 (- s3)))
+        (case kind
+          ((army) (both! 1.6 0.0 -0.8 1.1 0.1 0.0)) ; chevron
+          ((rival) ; horned diamond
+           (both! 0.9 0.0 -1.1 0.0 -0.1 0.9)
+           (both! 1.6 0.95 -0.1 0.9 0.5 0.35))
+          ((destination) ; ringed planet
+           (km/circle cx cy (* 0.6 size) r g b 230)
+           (km/circle-lines cx cy (* 1.1 size) 2.5 r g b 230))
+          (else ; four-point star
+           (both! 1.6 0.0 0.0 0.35 -1.6 0.0)
+           (both! 0.0 1.4 0.35 0.0 -0.35 0.0)))
+        (let ((inward (+ size 28.0)))
+          (ed-text-cx (case kind ((army) "ARMY") ((rival) "RIVAL") ((destination) "GOAL") ((devour) "DEVOUR") (else "SPACE"))
+                      (- cx (* inward x)) (- cy (* inward y) 4.0) 1.0 r g b))))))
 
 ;; -- Drawing the rival -------------------------------------------------------------------------
 
@@ -268,13 +289,17 @@
                    (let loop ((i 0) (out '()))
                      (if (> i 20) out
                          (let ((a (* i (/ pi 10.0)))) (loop (+ i 1) (cons (at (* radius (sin a)) (+ y (* radius (cos a)))) out)))))))
-           (middle (case kind ((claw) claw-ahead) ((tail stomp) 0.0) (else 1.3)))
+           (len-m (stats-breath-length rival-stats)) (wid-m (stats-breath-width rival-stats))
+           (middle (case kind ((claw) claw-ahead) ((tail stomp) 0.0) (else (* 1.3 len-m))))
+           ;; The sides of the cone in `in-flames-scaled?`.
+           (side (lambda (way y) (at (* way wid-m (+ 0.12 (* 0.3 (- y 0.4)))) y)))
+           (far (* 2.0 len-m)) (tip-x (* 0.32 len-m wid-m)) (tip-y (* 2.3 len-m))
            (edge (case kind
                    ((claw) (ring middle claw-reach))
                    ((tail) (ring middle tail-reach))
                    ((stomp) (ring middle stomp-reach))
-                   (else (list (at -0.12 0.4) (at -0.6 2.0) (at -0.32 2.3) (at 0.0 flame-length) (at 0.32 2.3) (at 0.6 2.0) (at 0.12 0.4)
-                               (at -0.12 0.4)))))
+                   (else (list (side -1.0 0.4) (side -1.0 far) (at (- tip-x) tip-y) (at 0.0 (* flame-length len-m))
+                               (at tip-x tip-y) (side 1.0 far) (side 1.0 0.4) (side -1.0 0.4)))))
            (c (at 0.0 middle)) (alpha (exact (round (+ 50 (* 110 ready))))))
       (let loop ((ps edge))
         (when (pair? (cdr ps))

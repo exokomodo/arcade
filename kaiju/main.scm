@@ -207,7 +207,12 @@
     (set! editor-undo (cdr editor-undo))))
 (define gliding? #f)
 (define rival-slow-until -100.0)
+(define player-slow-until -100.0) ; chilled by a rival's frost breath
 (define rival-build (rival-build-for 0))
+(define rival-stats (build-stats rival-build))
+(define (set-rival-build! b)
+  (set! rival-build b)
+  (set! rival-stats (build-stats b)))
 (define last-stage 1)
 (define editor-open? #f)
 (define editor-tab 0)          ; 0=SHAPE 1=PARTS 2=PAINT 3=PRESETS
@@ -272,6 +277,8 @@
 (define acid-sound (load-sound "acid"))
 (define asteroid-sound (load-sound "asteroid"))
 (define whoosh-sound (load-sound "whoosh"))
+(define wind-sound (load-sound "wind"))
+(define space-sound (load-sound "space_amb"))
 (define chime-sound (load-sound "chime"))
 (define muted? #f)
 (define next-eat-sound 0.0)
@@ -302,6 +309,24 @@
   (comfort-toggle-mute! comfort)
   (sync-mute!)
   muted?)
+
+;; Komodo can't change a playing sound's volume, so each ambient bed is a stack of quiet loops, and
+;; blending adds or drops one at a time. Each runs at its own pitch, so they don't line up.
+(define ambient-layers 4)
+(define wind-voices '())
+(define space-voices '())
+(define (blend-loops voices sound share)
+  (let ((target (if muted? 0 (exact (round (* ambient-layers share))))) (n (length voices)))
+    (cond ((> n target)
+           (km/stop-sound (car voices))
+           (blend-loops (cdr voices) sound share))
+          ((< n target)
+           (let ((voice (km/play-sound sound 0.06 0.0 (- 1.0 (* 0.07 n)) #t)))
+             (if (> voice 0) (blend-loops (cons voice voices) sound share) voices))) ; 0 is a failure
+          (else voices))))
+(define (update-ambience!)
+  (set! wind-voices (blend-loops wind-voices wind-sound (- 1.0 spaciness)))
+  (set! space-voices (blend-loops space-voices space-sound spaciness)))
 
 ;; -- Progression helpers ---------------------------------------------------------------------
 (define (prog-bonuses) (effective-bonuses prog here))
@@ -345,7 +370,30 @@
 ;; -- Update ----------------------------------------------------------------------------------
 
 (define (key-axis neg pos) (- (if (km/key-down? pos) 1.0 0.0) (if (km/key-down? neg) 1.0 0.0)))
-(define (sprinting?) (odd? (km/mods))) ; bit 0 is Shift
+(define (shift-down?) (odd? (km/mods))) ; bit 0 is Shift
+(define (breath-key?) (km/key-down? 101)) ; E
+(define (breath-down?) (or (breath-key?) (km/mouse-down? 2)))
+;; With their Comfort toggles on, a press starts sprint or breath and the next one stops it.
+(define sprint-latched? #f)
+(define breath-latched? #f)
+(define breath-by-key? #f)
+(define shift-was-down? #f)
+(define breath-was-down? #f)
+(define (sprinting?) (if (comfort-sprint-toggle? comfort) sprint-latched? (shift-down?)))
+(define (breathing?) (if (comfort-breath-toggle? comfort) breath-latched? (breath-down?)))
+;; Runs even while a menu is open, so a key held as it closes isn't a new press.
+(define (update-latches! playing?)
+  (let ((shift? (shift-down?)) (breath? (breath-down?)))
+    (when playing?
+      (set! sprint-latched? (latch-step sprint-latched? (comfort-sprint-toggle? comfort) shift? shift-was-down?))
+      (set! breath-latched? (latch-step breath-latched? (comfort-breath-toggle? comfort) breath? breath-was-down?)))
+    (when (or (not (comfort-breath-toggle? comfort)) (and breath? (not breath-was-down?)))
+      (set! breath-by-key? (breath-key?)))
+    (set! shift-was-down? shift?)
+    (set! breath-was-down? breath?)))
+(define (release-latches!)
+  (set! sprint-latched? #f)
+  (set! breath-latched? #f))
 
 (define (collision-radius node)
   (let ((t (node-thing node)))
@@ -583,9 +631,8 @@
 
 (define (update-attacks! dt)
   (define click? (km/mouse-pressed? 0))
-  (define fire-key? (km/key-down? 101)) ; E
-  (define burn? (or fire-key? (km/mouse-down? 2)))
-  (when (or click? (and burn? (not fire-key?)))
+  (define burn? (breathing?))
+  (when (or click? (and burn? (not breath-by-key?)))
     (set! facing (aim-angle (the-camera) frame feet (km/mouse-x) (km/mouse-y))))
   (when (or click? (km/key-pressed? 102)) (set! queued? #t)) ; F
   (when move
@@ -602,7 +649,9 @@
           ((and (not escaping?) (< (altitude) (* 12.0 height))) (start-move! 'slam))
           (else (set! queued? #f))))
   (set! fire (gauge-step-scaled fire burn? dt (stats-breath-drain player-stats) (stats-breath-refill player-stats)))
-  (when (gauge-burning? fire) (breathe! dt))
+  (if (gauge-burning? fire)
+      (breathe! dt)
+      (set! breath-latched? #f)) ; out of breath, so let it refill
   (set! flames (let loop ((fs flames) (out '()))
                  (cond ((null? fs) out)
                        ((> (- now (vector-ref (car fs) 2)) flame-seconds) (loop (cdr fs) out))
@@ -614,10 +663,10 @@
 
 (define flame-seconds 0.7)
 ;; Adds a moment's worth of flames from a kaiju of height `h` that faces `f`.
-(define (emit-flames! up feet h f r . kind-opt)
-  (define kind (if (pair? kind-opt) (car kind-opt) 'fire))
-  (define len-m (case kind ((frost) 1.25) ((plasma) 1.15) (else 1.0)))
-  (define wid-m (case kind ((acid) 1.35) ((plasma) 0.85) (else 1.0)))
+;; `mults` are the length and width multipliers of the cone it hits, 1.0 if left out.
+(define (emit-flames! up feet h f r kind . mults)
+  (define len-m (if (pair? mults) (car mults) 1.0))
+  (define wid-m (if (pair? mults) (cadr mults) 1.0))
   (define (jitter) (km/rand-range -1.0 1.0))
   (when (>= now next-fire-sound)
     (set! next-fire-sound (+ now 0.16))
@@ -643,7 +692,8 @@
       (set! breath-use-acc (- breath-use-acc 0.8))
       (record-skill-use! 'breath)
       (loop)))
-  (emit-flames! (frame-up frame) feet height f r (build-breath player-build))
+  (emit-flames! (frame-up frame) feet height f r (build-breath player-build)
+                (stats-breath-length player-stats) (stats-breath-width player-stats))
   (if flight (burn-rocks! dt) (burn-land! f r dt)))
 (define (burn-land! f r dt)
   (define len-m (stats-breath-length player-stats))
@@ -830,7 +880,7 @@
         (else (apex-for here))))
 (define (spawn-rival! apex)
   (let ((a (km/rand-range 0.0 (* 2.0 pi))))
-    (set! rival-build (if apex (apex-build apex) (pick-rival-build)))
+    (set-rival-build! (if apex (apex-build apex) (pick-rival-build)))
     (set! rival-slow-until -100.0)
     (set! rival (make-rival (frame-walk frame (sin a) (cos a) (min 2.2 (/ (+ 500.0 (* 14.0 height)) (planet-radius))))
                             (* height (if apex (apex-scale apex) (km/rand-range 0.8 1.25)))
@@ -845,7 +895,7 @@
 (define (pick-rival-build)
   (let* ((pool (load-rival-pool)) (n (length pool)))
     (if (= n 0)
-        (rival-build-for (modulo here 3))
+        (rival-build-for here)
         (decode-build (list-ref pool (min (- n 1) (exact (floor (* n (km/rand))))))))))
 
 (define (update-rival! dt)
@@ -894,19 +944,21 @@
       (open-victory!))))
 
 (define (rival-strike! kind dt)
-  (let ((h (rival-height rival)) (fr (rival-frame rival)))
+  (let ((h (rival-height rival)) (fr (rival-frame rival))
+        (len-m (stats-breath-length rival-stats)) (wid-m (stats-breath-width rival-stats)))
     (call-with-values (lambda () (bearing fr (frame-up frame)))
       (lambda (side front)
         ;; Roofs are no refuge, only being in the air.
-        (when (strike-hits? kind (/ side h) (/ front h) (if airborne? (/ (altitude) h) 0.0) (/ (* body-radius height) h))
+        (when (strike-hits? kind (/ side h) (/ front h) (if airborne? (/ (altitude) h) 0.0) (/ (* body-radius height) h) len-m wid-m)
+          (when (and (eq? kind 'fire) (stats-frost-slow? rival-stats)) (set! player-slow-until (+ now 1.5)))
           (hurt! (* (strike-damage kind h height) (if (eq? kind 'fire) dt 1.0)) (not (eq? kind 'fire))))))
     (if (eq? kind 'fire)
         (let ((up (rival-up rival)) (f (frame-ahead fr)) (r (frame-right fr)) (k (/ (planet-radius) h)))
-          (emit-flames! up rival-feet h f r (build-breath rival-build))
+          (emit-flames! up rival-feet h f r (build-breath rival-build) len-m wid-m)
           (topple-if! (lambda (n)
                         (let ((d (add (node-center n) (scale up -1.0))))
-                          (in-flames? (* k (dot d r)) (* k (dot d f)) (/ (collision-radius n) h))))
-                      (* 2.5 dt)))
+                          (in-flames-scaled? (* k (dot d r)) (* k (dot d f)) (/ (collision-radius n) h) len-m wid-m)))
+                      (* 2.5 (stats-breath-power rival-stats) dt)))
         (let ((spot (if (eq? kind 'claw) (frame-up (frame-walk fr 0.0 1.0 (/ (* claw-ahead h) (planet-radius)))) (rival-up rival))))
           (if (eq? kind 'stomp)
               (begin
@@ -931,6 +983,7 @@
   (set! things (remove-eaten things)))
 
 (define (wake-up!)
+  (release-latches!)
   (set! down-until #f)
   (when flight
     (set! flight #f)
@@ -961,6 +1014,7 @@
   (set! shells '())
   (lose-rival! 30.0)
   (set! rival-slow-until -100.0)
+  (set! player-slow-until -100.0)
   (set! airborne? #f)
   (set! perched? #f)
   (set! escaping? #f)
@@ -982,7 +1036,8 @@
   (let* ((x (+ (key-axis 97 100))) (y (key-axis 115 119)) (len (sqrt (+ (* x x) (* y y)))))
     (when (> len 0.0)
       (let* ((mx (/ x len)) (my (/ y len))
-             (pace (* (walk-speed height) (stats-walk player-stats) (prog-mult 'walk) (if gliding? 1.4 1.0) (if (sprinting?) sprint 1.0)))
+             (pace (* (walk-speed height) (stats-walk player-stats) (prog-mult 'walk) (if (< now player-slow-until) 0.8 1.0)
+                     (if gliding? 1.4 1.0) (if (sprinting?) sprint 1.0)))
              (angle (/ (* pace dt air-rate) feet)))
         ;; Attacks and fire keep their aim while walking.
         (unless (or move (gauge-burning? fire)) (set! facing (turn-toward facing (atan mx my) 10.0 dt)))
@@ -1643,6 +1698,7 @@
   (set! pause-open? #f)
   (set! hatched-at -100.0)
   (set! breath-use-acc 0.0)
+  (release-latches!)
   (set! selected-dest #f)
   (set! space-enc #f)
   (set! space-enc-hurt-at -100.0)
@@ -1658,6 +1714,7 @@
   (set! rival #f)
   (set! next-rival 0.0)
   (set! rival-slow-until -100.0)
+  (set! player-slow-until -100.0)
   (set! down-until #f)
   (set! move #f)
   (set! queued? #f)
@@ -1788,6 +1845,8 @@
 (define (km-update dt)
   (when (and (not import-focus?) (km/key-pressed? 109)) ; M
     (toggle-mute!))
+  (update-ambience!)
+  (update-latches! (not (or victory-open? pause-open? editor-open? starmap-open? molt-open? comfort-open? down-until)))
   (cond
     (victory-open?
      (update-victory! dt)
@@ -2026,12 +2085,12 @@
     (for-each draw-flame! flames)
     (for-each draw-shell! shells)
     (draw-slashes! pose)
-    (for-each (lambda (u) (draw-warning! (unit-point u) 10 (unit-hidden? u) 255 84 60)) units)
+    (for-each (lambda (u) (draw-warning! 'army (unit-point u) 10 (unit-hidden? u) 255 84 60)) units)
     (for-each draw-mech-health! units)
     (when (and rival (not flight))
       (when (and (< (rival-sunk) 0.0) (not (rival-winding? rival))) (draw-slashes! (rival-pose)))
       (unless (rival-hidden?) (draw-rival-health!))
-      (draw-warning! (rival-point 0.5) 15 (rival-hidden?) 206 110 255)))
+      (draw-warning! 'rival (rival-point 0.5) 15 (rival-hidden?) 206 110 255)))
   (when (or down-until (< (- now hurt-at) 0.12))
     (let* ((raw-al (if down-until (clamp (* 80.0 (- 3.0 (- down-until now))) 40.0 230.0) 45.0))
            (al (exact (round (apply-flash comfort raw-al)))))

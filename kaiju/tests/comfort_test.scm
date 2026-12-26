@@ -11,6 +11,39 @@
 (check-near "default camera-tilt" 30.0 (comfort-camera-tilt c))
 (check-false "default muted?" (comfort-muted? c))
 (check-false "default subtitles?" (comfort-subtitles? c))
+(check-false "sprint is held by default" (comfort-sprint-toggle? c))
+(check-false "breath is held by default" (comfort-breath-toggle? c))
+
+;; Sprint and breath toggles flip independently and return the new state.
+(let ((t (make-comfort)))
+  (check-true "sprint toggle on" (comfort-toggle-sprint! t))
+  (check-true "sprint toggle reads back" (comfort-sprint-toggle? t))
+  (check-false "breath unaffected by sprint" (comfort-breath-toggle? t))
+  (check-true "breath toggle on" (comfort-toggle-breath! t))
+  (check-false "sprint toggle off" (comfort-toggle-sprint! t))
+  (check-true "breath still on" (comfort-breath-toggle? t))
+  (check-false "breath toggle off" (comfort-toggle-breath! t)))
+
+;; The toggles are saved. Older saves lack them and mean hold.
+(let ((t (make-comfort)))
+  (comfort-toggle-sprint! t)
+  (let* ((sexp (comfort->sexp t)) (back (sexp->comfort sexp)))
+    (check-true "sprint toggle survives a save" (comfort-sprint-toggle? back))
+    (check-false "breath toggle survives a save" (comfort-breath-toggle? back))
+    (let ((old (sexp->comfort (let loop ((es sexp)) (cond ((null? es) '()) ((memq (caar es) '(sprint-toggle? breath-toggle?)) (loop (cdr es)))
+                                                          (else (cons (car es) (loop (cdr es)))))))))
+      (check-true "an older save loads" (comfort? old))
+      (check-false "and holds to sprint" (comfort-sprint-toggle? old)))
+    (check-false "a bad toggle is rejected" (sexp->comfort (cons '(sprint-toggle? 3) sexp)))))
+
+;; latch-step: only a fresh press flips it, and only in toggle mode.
+(check-true "press latches" (latch-step #f #t #t #f))
+(check-true "holding keeps it" (latch-step #t #t #t #t))
+(check-true "letting go keeps it" (latch-step #t #t #f #t))
+(check-false "second press unlatches" (latch-step #t #t #t #f))
+(check-false "holding doesn't relatch" (latch-step #f #t #t #t))
+(check-false "hold mode never latches" (latch-step #f #f #t #f))
+(check-false "hold mode clears a latch" (latch-step #t #f #f #f))
 
 ;; Independent instances.
 (let ((other (make-comfort)))

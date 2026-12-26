@@ -99,6 +99,12 @@
 (let ((r (rival-at 20.0 50.0)))
   (run! r 60 50.0 0.3)
   (check-true "grows" (< 50.5 (rival-height r) 60.0)))
+;; A rival's breath reaches as far and as wide as its build's.
+(check-false "past a plain breath" (strike-hits? 'fire 0.0 2.8 0.0 0.2))
+(check-true "within a longer one" (strike-hits? 'fire 0.0 2.8 0.0 0.2 1.25 1.0))
+(check-false "beside a plain breath" (strike-hits? 'fire 0.9 2.0 0.0 0.2))
+(check-true "within a wider one" (strike-hits? 'fire 0.9 2.0 0.0 0.2 1.0 1.35))
+
 ;; Every planet has its own ruler, and the Prime Progenitor is above them all.
 (define rulers (map apex-for '(0 1 2 3 4)))
 (define (all-distinct? same? xs)
