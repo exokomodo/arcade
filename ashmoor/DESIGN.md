@@ -95,6 +95,15 @@ Legacy barrow foes live alongside eldritch crypt denizens, each with telegraphed
 | Ocular Sentinel | `vitreous-eye`, `chitin-shard` | Unblinking watcher with sweeping reach |
 | The Hollow Choir | `gaping-maw`, `vitreous-eye`, `hollow-bell` | Multi-organ sanctum apex horror |
 
+Some horrors have a special attack with its own windup and cooldown. All need line of sight, and Stagger interrupts any of them. `creature-update!` still returns `#t` only when a melee strike or pounce lands; `creature-event` reports the other specials for `(ashmoor game)` to resolve. A raised guard can block every one. A frenzied horror can still pounce, but does not spit, gaze, or sing.
+
+| Special | Horrors | Starts at | Effect |
+|---|---|---|---|
+| Pounce | Gulp-Hound | 2.0–4.0 tiles | Crouches, then dashes at where you stood |
+| Caustic bile | Lantern-Maw, Mire-Shoggoth | 2.5–6.5 tiles | Glob at 5 tiles/s; light damage, then three 1-damage burns unless blocked |
+| Gaze orb | Ocular Sentinel | 2.5–7.0 tiles | Slow orb at 3.5 tiles/s; ignores armor and drains 25 fatigue |
+| Discordant hymn | Pale Choirist, The Hollow Choir | within 3.0 tiles | Hurts, shakes, and shoves a player in line of sight within 3.5 tiles, ignoring armor |
+
 ### Organ-Forged Weapons (`(ashmoor weapons)`)
 
 Weapons are assembled from a base chassis (`longsword`, `dirk`, `mace`, `staff`, `spear`, `bow`) and three modular part slots:
@@ -112,7 +121,12 @@ Five schools (`destruction`, `restoration`, `alteration`, `illusion`, `mysticism
 
 - **Combat & survival:** *Cinder Dart* (fire damage), *Gulp-Bile Bolt* (lingering bile rot), *Mend Flesh* (restore health), *Feather-Stride* (feather + fortify speed).
 - **Classic whimsical Morrowind utility:** *Icarian Vault* (absurd Tarhiel-grade jump boost; landing arrangements sold separately), *Mark* & *Recall* (pin and snap back to a tether sigil across moor and crypt), *Detect Horrors* (sense beasts through stone), *Whisper-Veil* (chameleon ash-static), *Maddening Murmur* (frenzy: a foe turns on its nearest neighbor), *Unlatch* (open locks), *Beckon Hand* (telekinesis).
-- **Spellmaking:** `craft-custom-spell` weaves 1–8 validated effects into a bespoke spell, automatically determining dominant school, widest range, balanced magicka cost, and gold value. Cast chance scales with school skill, Willpower, Luck, spell cost, and fatigue.
+- **Spellmaking:** `craft-custom-spell` weaves 1–8 validated effects into a bespoke spell, automatically determining dominant school, widest range, balanced magicka cost, and gold value. Cast chance scales with school skill, Willpower, Luck, spell cost, and fatigue. Brother Barnaby sells spells of up to 4 effects at a Deep-Watchers barter price; they are saved under `spells` in the character record.
+- **Casting:** every effect of a spell executes, in order.
+  - *Duration* is seconds (Illusion skill stretches frenzy by up to 4). Damage and healing apply their magnitude at once and again each further second.
+  - *Self* applies to the caster. *Touch* reaches the creature in front of you. *Target* reaches across the room; fire and poison at this range share one projectile.
+  - Healing and buffs at touch or target range land on a creature if one is there, and otherwise settle on the caster.
+  - *Magnitude* sets damage, healing, jump height, sensing range (tiles), stealth, reach, unlock power, weight lifted, and Speed points gained.
 
 ### Cinderfell Townsfolk & Factions
 

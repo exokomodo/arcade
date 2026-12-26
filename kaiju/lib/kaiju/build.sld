@@ -430,8 +430,11 @@
                           cur
                           (build-with-part cur slot (part-id (pick-random choices roll-fn))))))))))
 
+    ;; Planets in order: Home, Ember, Frost, Moon, Pelagia.
     (define (rival-build-for planet-idx)
       (case planet-idx
         ((1) (make-build 1.15 0.95 1.10 1.05 'horns 'crusher 'spikes 'club 'fire 'biped 2 5 3))
         ((2) (make-build 0.95 1.05 1.15 1.00 'visor 'scythe 'wings 'thresher 'frost 'biped 6 3 6))
+        ((3) (make-build 0.85 1.35 1.10 0.95 'none 'scythe 'plates 'whip 'plasma 'hopper 7 1 4))
+        ((4) (make-build 1.05 0.85 1.35 1.15 'frill 'standard 'wings 'thresher 'acid 'quad 4 2 2))
         (else (make-build 1.00 1.00 1.00 1.00 'horns 'standard 'plates 'taper 'fire 'biped 3 4 2))))))
