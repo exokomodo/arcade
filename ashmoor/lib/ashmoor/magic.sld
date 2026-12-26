@@ -257,7 +257,7 @@
           "Wraps you in pale swamp-static until even ghosts squint past you.")
         (craft-custom-spell
           "Maddening Murmur"
-          '((frenzy 25 6 target))
+          '((frenzy 20 8 target))
           "Tucks a tiny bickering choir behind a foe's ears until they swing at shadows.")
         (craft-custom-spell
           "Unlatch"

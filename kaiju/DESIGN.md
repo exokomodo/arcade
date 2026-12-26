@@ -395,13 +395,14 @@ Gamepad support follows the same action layout once added to Komodo in `exokomod
 
 - Existing procedural WAV set: `step`, `eat`, `smash`, `land`, `jump`, `swing`, `shot`, `boom`, `fire`.
 - **Size-to-pitch scaling:** `clamp((8.0 / height)^0.16, 0.45, 1.0)` with subtle per-call jitter (`±9%`) gives larger kaiju deeper, heavier voices.
-- Planned audio (`#73`): distinct rival roars, muffled space rumble/ambience, and elemental breath layers (`frost`, `plasma`, `acid`).
+- Rival roars and elemental breath layers (`frost`, `plasma`, `acid`) (`#73`).
+- **Ambience (`#108`):** seamless `wind` and `space_amb` loops, blended by how far the camera has moved into space.
 
 ### Accessibility & Comfort Settings (`#40`, `#73`)
 
 - **Motion & camera:** Screen-shake intensity slider, camera smoothing/sensitivity control, optional FOV comfort limit, and a toggle to prevent automatic camera turning.
-- **Visual clarity:** Reduced flashing toggle for breath and explosions; no state signaled by color alone (distinct shapes/icons accompany red, gold, and purple indicators).
-- **Input & defaults:** Hold-vs-toggle options for sprint/breath; gentle defaults that players can dial up.
+- **Visual clarity:** Reduced flashing toggle for breath and explosions; no state signaled by color alone (edge markers pair red, purple, magenta, and gold with a chevron, horned diamond, four-point star, and ringed circle, each labeled).
+- **Input & defaults:** Hold-vs-toggle options for sprint/breath, held by default; gentle defaults that players can dial up.
 
 ---
 
