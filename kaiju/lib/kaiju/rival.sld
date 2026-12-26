@@ -105,13 +105,16 @@
               ((and (< gap 0.95) (< off 0.4)) 'claw)
               (else #f))))
 
-    (define (strike-hits? kind side front lift radius)
+    ;; Fire takes optional length and width multipliers.
+    (define (strike-hits? kind side front lift radius . fire-mults)
       (case kind
         ((claw) (and (< lift clears-swipe)
                      (< (sqrt (+ (square side) (square (- front claw-ahead)))) (+ claw-reach radius))))
         ((tail) (and (< lift clears-swipe) (< (sqrt (+ (square side) (square front))) (+ tail-reach radius))))
         ((stomp) (and (< lift clears-swipe) (< (sqrt (+ (square side) (square front))) (+ stomp-reach radius))))
-        (else (and (< lift clears-fire) (in-flames? side front radius)))))
+        (else (and (< lift clears-fire) (if (pair? fire-mults)
+                      (in-flames-scaled? side front radius (car fire-mults) (cadr fire-mults))
+                      (in-flames? side front radius))))))
 
     (define (relative a b lo hi) (max lo (min hi (/ a b))))
     ;; Damage out of 100 from a rival of height `h` to a player of height `player`. Fire's is per second.
