@@ -303,6 +303,10 @@
 (define art-bile
   '("..cccc.." ".cGGGGc." "cGGCCGGc" "cGcGGcGc" "cGGCCGGc" "cGGGGGGc" ".kcccck." "..kkkk.."))
 
+;; Seen from behind: pale fletching around a dark nock.
+(define art-arrow
+  '("...ww..." "...ww..." "...gg..." "wwgkkgww" "wwgkkgww" "...gg..." "...ww..." "...ww..."))
+
 (define art-chest-locked
   '("................" "................" "..BBBBBBBBBBBB.." ".BbyyyyyyyyyybB."
     ".BbBBBBBBBBBBbB." ".bbyyyyyyyyyybb." ".bBBBByyyyBBBBb." ".bBBBByOOyBBBBb."
@@ -483,6 +487,7 @@
           (cons 'potion (art->texture art-potion))
           (cons 'dart (art->texture art-dart))
           (cons 'bile (art->texture art-bile))
+          (cons 'arrow (art->texture art-arrow))
           (cons 'chest-locked (art->texture art-chest-locked))
           (cons 'chest-open (art->texture art-chest-open))
           (cons 'trap-maw-snare (art->texture art-trap-maw-snare))
@@ -779,7 +784,8 @@
          (blocking? (game-blocking? game))
          (block-flash? (> (game-block-time game) 0.0))
          (ch (game-charge game))
-         (kind (game-strike-kind game))
+         ;; A bow is drawn up toward the crosshair and kicks on release.
+         (kind (if (eq? (weapon-skill w) 'marksman) 'draw (game-strike-kind game)))
          (p (- 1.0 t))
          (arc (sin (* pi p)))
          (bob (* 5 s (sin (* 4 (km/time)))))
@@ -792,11 +798,13 @@
                     (case kind
                       ((slash) (+ (- screen-w (* 220 s)) (* 45 s ch)))
                       ((thrust) (- (- screen-w (* 220 s)) (* 18 s ch)))
+                      ((draw) (- (- screen-w (* 255 s)) (* 90 s ch)))
                       (else (- screen-w (* 230 s)))))
                    (swinging?
                     (case kind
                       ((slash) (- (- screen-w (* 170 s)) (* 470 s p)))
                       ((thrust) (- (- screen-w (* 220 s)) (* 160 s arc)))
+                      ((draw) (- (- screen-w (* 255 s)) (* 90 s t)))
                       (else (- (- screen-w (* 225 s)) (* 120 s arc)))))
                    (else (- screen-w (* 255 s)))))
          (dy (cond (blocking? (+ (- screen-h (* 245 s)) (* 8 s (if block-flash? 1 0))))
@@ -804,11 +812,13 @@
                     (case kind
                       ((chop) (- (- screen-h (* 260 s)) (* 55 s ch)))
                       ((thrust) (+ (- screen-h (* 240 s)) (* 38 s ch)))
+                      ((draw) (- (- screen-h (* 250 s)) (* 20 s ch)))
                       (else (- screen-h (* 240 s)))))
                    (swinging?
                     (case kind
                       ((chop) (+ (- screen-h (* 310 s)) (* 185 s p)))
                       ((slash) (+ (- screen-h (* 255 s)) (* 55 s arc)))
+                      ((draw) (- (- screen-h (* 250 s)) (* 20 s t) (* 14 s arc)))
                       (else (- (- screen-h (* 245 s)) (* 75 s arc)))))
                    (else (+ (- screen-h (* 250 s)) bob))))
          (rot (cond (blocking? -1.05)
@@ -816,11 +826,13 @@
                      (case kind
                        ((chop) (* 0.35 ch))
                        ((slash) (* 0.65 ch))
+                       ((draw) (lerp -0.14 0.0 ch))
                        (else -0.25)))
                     (swinging?
                      (case kind
                        ((chop) (lerp 0.45 -0.85 p))
                        ((slash) (lerp 0.85 -1.15 p))
+                       ((draw) (lerp 0.0 -0.14 p))
                        (else -0.32)))
                     (else -0.14)))
          (alpha (if (> (game-veil-time game) 0.0) 145 255))
@@ -959,8 +971,8 @@
            (wline (string-append (weapon-name w) " [" (title-case (game-strike-kind game)) "]"))
            (sline (string-append "[" (number->string (+ 1 (game-spell-index game))) "] "
                                  (magic-spell-name sp)
-                                 " (" (number->string (magic-spell-cost sp)) "M "
-                                 (number->string (magic-cast-chance c sp)) "%)")))
+                                 " (" (number->string (game-spell-cost game sp)) "M "
+                                 (number->string (game-cast-chance game sp)) "%)")))
       (text wline x (- by (* 34 s)) (* 1.15 s) 225 205 165 220)
       (text-center sline (- screen-h (* 32 s)) (* 1.2 s) 160 215 245 235)))
   (let* ((s (ui-scale))
@@ -1688,8 +1700,8 @@
                (sel? (= i (game-spell-index game))))
           (text (string-append (if sel? "> " "  ")
                                (number->string (+ i 1)) " " (magic-spell-name (car sp))
-                               " (" (number->string (magic-spell-cost (car sp))) "M, "
-                               (number->string (magic-cast-chance c (car sp))) "%)")
+                               " (" (number->string (game-spell-cost game (car sp))) "M, "
+                               (number->string (game-cast-chance game (car sp))) "%)")
                 sx sy (* 1.02 s) (if sel? 160 215) (if sel? 235 205) (if sel? 255 180) 255))
         (loop (cdr sp) (+ i 1))))
     (text "ESC or C to close   (* major, + minor)"
