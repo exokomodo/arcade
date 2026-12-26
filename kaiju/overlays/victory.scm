@@ -1,0 +1,58 @@
+;; The victory summary (V once the Prime Progenitor has been devoured). Included by main.scm.
+
+(define (open-victory!)
+  (set! victory-open? #t)
+  (set! victory-age 0.0)
+  (set! charge 0.0)
+  (set! move #f)
+  (set! queued? #f))
+(define (close-victory!) (set! victory-open? #f))
+
+(define (victory-lines)
+  (let ((count (lambda (key) (whole (campaign-ref campaign key)))))
+    (list (cons "TIME PLAYED" (format-time (campaign-ref campaign 'time)))
+          (cons "PLANETS VISITED" (string-append (whole (length (campaign-ref campaign 'visited))) " / "
+                                                 (whole (vector-length planets))))
+          (cons "QUESTS COMPLETED" (count 'quests))
+          (cons "RIVALS DEFEATED" (count 'rivals))
+          (cons "SPACE KAIJU DEFEATED" (count 'space))
+          (cons "FINAL HEIGHT" (string-append (whole height) " m"))
+          (cons "BUILD CODE" (or (copy-build-code) "")))))
+
+(define victory-w 620.0)
+(define victory-h 420.0)
+(define (victory-corner) (cons (* 0.5 (- (km/width) victory-w)) (* 0.5 (- (km/height) victory-h))))
+(define (victory-button-rect i) ; 0 keeps roaming, 1 starts New Game+
+  (let ((c (victory-corner)))
+    (vector (+ (car c) 30.0 (* i 290.0)) (+ (cdr c) victory-h -66.0) 270.0 42.0)))
+
+(define (update-victory! dt)
+  (define (clicked? i)
+    (let ((rc (victory-button-rect i)))
+      (and (km/mouse-pressed? 0)
+           (in-rect? (km/mouse-x) (km/mouse-y) (vector-ref rc 0) (vector-ref rc 1) (vector-ref rc 2) (vector-ref rc 3)))))
+  (set! victory-age (+ victory-age dt))
+  ;; It opens in the middle of a fight, so the first clicks and keys aren't meant for it.
+  (when (> victory-age 0.6)
+    (cond ((or (clicked? 0) (km/key-pressed? 118) (km/key-pressed? 27) (km/key-pressed? 13)) (close-victory!))
+          ((or (clicked? 1) (km/key-pressed? 110)) (new-game-plus!)))))
+
+(define (draw-victory!)
+  (let* ((c (victory-corner)) (x (car c)) (y (cdr c)) (mid (+ x (* 0.5 victory-w))))
+    (km/clear 8 12 22)
+    (km/rect x y victory-w victory-h 16 22 36 244)
+    (km/rect-lines x y victory-w victory-h 2.0 255 214 90 255)
+    (ed-text-cx "VICTORY" mid (+ y 24.0) 3.0 255 232 178)
+    (ed-text-cx "The Prime Progenitor is no more. The eggs are yours." mid (+ y 62.0) 1.3 190 210 236)
+    (let loop ((ls (victory-lines)) (ly (+ y 98.0)))
+      (when (pair? ls)
+        (km/text (caar ls) (+ x 40.0) ly 1.5 160 176 196)
+        (km/text (cdar ls) (+ x 330.0) ly 1.5 255 236 190)
+        (loop (cdr ls) (+ ly 34.0))))
+    (for-each
+     (lambda (i label)
+       (let* ((rc (victory-button-rect i)) (bx (vector-ref rc 0)) (by (vector-ref rc 1)) (bw (vector-ref rc 2)) (bh (vector-ref rc 3)))
+         (km/rect bx by bw bh (if (= i 0) 36 74) (if (= i 0) 44 58) (if (= i 0) 62 24) 255)
+         (km/rect-lines bx by bw bh 1.6 (if (= i 0) 96 242) (if (= i 0) 124 188) (if (= i 0) 162 76) 255)
+         (ed-text-cx label (+ bx (* 0.5 bw)) (+ by (* 0.4 bh)) 1.4 240 242 246)))
+     '(0 1) '("KEEP ROAMING (ESC)" "NEW GAME+ (N)"))))

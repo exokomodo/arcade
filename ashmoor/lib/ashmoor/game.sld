@@ -1,9 +1,12 @@
 ;; Session state machine:
-;; title -> chargen -> explore <-> dialogue / graft / inventory / journal / sheet / levelup / paused, explore -> dead.
+;; title -> chargen (<-> custom-class) -> explore <-> dialogue / graft / inventory / journal / sheet / levelup / paused, explore -> dead.
 ;; Menus stop the clock, as in the old games.
 (define-library (ashmoor game)
   (export make-game start-run! game-state game-seed game-seed-input game-class-index
           game-race-index game-birthsign-index game-chargen-column
+          game-custom-name game-custom-specialization game-custom-favored
+          game-custom-majors game-custom-minors game-custom-section game-custom-index
+          game-custom-naming? game-custom-problem game-custom-preview
           game-character game-world game-town game-dungeon game-px game-py game-angle
           game-creatures game-items game-projectiles game-messages game-journal
           game-quest-stage game-hours game-potions game-has-reliquary? game-kills
@@ -35,6 +38,7 @@
           game-shop-index game-graft-bases game-available-organs
           game-graft-preview game-graft! game-buy-weapon!
           game-spells game-spell-index game-active-spell game-select-spell! game-cast-spell!
+          game-spell-cost game-cast-chance
           game-mark game-vault-time game-vault-z game-detect-time game-veil-time game-murmur-time
           game-crypt-depth game-crypt-tier game-crypt-tier-name
           game-tier-hp-scale game-creature-effective-max-hp
@@ -48,7 +52,7 @@
           game-drain-audio-cues!
           item-kind item-x item-y item-amount projectile-x projectile-y projectile-kind
           game-prompt game-key! game-turn! game-teleport! game-update! hours->clock)
-  (import (scheme base) (scheme cxr) (scheme file) (scheme inexact)
+  (import (scheme base) (scheme char) (scheme cxr) (scheme file) (scheme inexact)
           (ashmoor rng) (ashmoor world) (ashmoor raycast) (ashmoor character)
           (ashmoor combat) (ashmoor creature) (ashmoor dialogue)
           (ashmoor weapons) (ashmoor magic) (ashmoor alchemy) (ashmoor factions)
@@ -101,10 +105,24 @@
       (y item-y)
       (amount item-amount))
 
-    ;; A projectile is a vector: #(x y dx dy kind), kind is 'dart or 'bile.
+    ;; A projectile is a vector: #(x y dx dy kind speed weapon charge), kind is
+    ;; 'dart, 'bile, or 'arrow. Only arrows carry a weapon.
+    (define spell-projectile-speed 8)
     (define (projectile-x p) (vector-ref p 0))
     (define (projectile-y p) (vector-ref p 1))
     (define (projectile-kind p) (vector-ref p 4))
+
+    ;; The custom class being built; section is one of custom-sections.
+    (define-record-type <class-draft>
+      (make-class-draft name specialization favored majors minors section index)
+      class-draft?
+      (name draft-name %draft-name-set!)
+      (specialization draft-specialization %draft-specialization-set!)
+      (favored draft-favored %draft-favored-set!)
+      (majors draft-majors %draft-majors-set!)
+      (minors draft-minors %draft-minors-set!)
+      (section draft-section %draft-section-set!)
+      (index draft-index %draft-index-set!))
 
     ;; A DoT entry is a vector: #(creature ticks interval timer damage label).
     (define-record-type <game>
@@ -123,7 +141,7 @@
                   crypt-depth crypt-levels
                   beckon-time feather-time
                   trap-status trap-status-time trap-scan-cd
-                  step-acc audio-cues)
+                  step-acc audio-cues class-draft)
       game?
       (state game-state %state-set!)
       (seed-input game-seed-input %seed-input-set!)
@@ -210,7 +228,8 @@
       (trap-status-time game-trap-status-time %trap-status-time-set!)
       (trap-scan-cd %trap-scan-cd %trap-scan-cd-set!)
       (step-acc %step-acc %step-acc-set!)
-      (audio-cues %audio-cues %audio-cues-set!))
+      (audio-cues %audio-cues %audio-cues-set!)
+      (class-draft %class-draft))
 
     (define (make-starter-inventory)
       (let ((inv (make-inventory))
@@ -237,7 +256,8 @@
                   0 '()
                   0.0 0.0
                   #f 0.0 0.0
-                  0.0 '()))
+                  0.0 '()
+                  (make-class-draft "Oath-Stitcher" 'combat '() '() '() 'name 0)))
 
     (define (emit-cue! g cue)
       (%audio-cues-set! g (cons cue (%audio-cues g))))
@@ -807,6 +827,7 @@
       (case (game-state g)
         ((title) (title-key! g key))
         ((chargen) (chargen-key! g key))
+        ((custom-class) (custom-class-key! g key))
         ((explore) (explore-key! g key))
         ((dialogue) (dialogue-key! g key))
         ((graft) (graft-key! g key))
@@ -844,20 +865,128 @@
         ((right d tab) (%chargen-column-set! g (cycle (game-chargen-column g) 1 3)))
         ((up w)
          (case (game-chargen-column g)
-           ((0) (%class-index-set! g (cycle (game-class-index g) -1 (length classes))))
+           ((0) (%class-index-set! g (cycle (game-class-index g) -1 (+ 1 (length classes)))))
            ((1) (%race-index-set! g (cycle (game-race-index g) -1 (length races))))
            (else (%birthsign-index-set! g (cycle (game-birthsign-index g) -1 (length birthsigns))))))
         ((down s)
          (case (game-chargen-column g)
-           ((0) (%class-index-set! g (cycle (game-class-index g) 1 (length classes))))
+           ((0) (%class-index-set! g (cycle (game-class-index g) 1 (+ 1 (length classes)))))
            ((1) (%race-index-set! g (cycle (game-race-index g) 1 (length races))))
            (else (%birthsign-index-set! g (cycle (game-birthsign-index g) 1 (length birthsigns))))))
         ((return space e)
-         (start-run! g (game-seed g)
-                     (list-ref classes (game-class-index g))
-                     (list-ref races (game-race-index g))
-                     (list-ref birthsigns (game-birthsign-index g))))
+         (if (= (game-class-index g) (length classes))
+             (begin
+               (%draft-section-set! (%class-draft g) 'name)
+               (%draft-index-set! (%class-draft g) 0)
+               (set-state! g 'custom-class))
+             (start-chosen-run! g (list-ref classes (game-class-index g)))))
         ((escape) (set-state! g 'title))))
+
+    (define (start-chosen-run! g class)
+      (start-run! g (game-seed g) class
+                  (list-ref races (game-race-index g))
+                  (list-ref birthsigns (game-birthsign-index g))))
+
+    ;; Custom class creator
+
+    (define custom-sections '(name specialization favored majors minors))
+    (define custom-name-max 20)
+    (define custom-class-desc "A self-made calling, stitched together from stubborn habits.")
+
+    (define (game-custom-name g) (draft-name (%class-draft g)))
+    (define (game-custom-specialization g) (draft-specialization (%class-draft g)))
+    (define (game-custom-favored g) (draft-favored (%class-draft g)))
+    (define (game-custom-majors g) (draft-majors (%class-draft g)))
+    (define (game-custom-minors g) (draft-minors (%class-draft g)))
+    (define (game-custom-section g) (draft-section (%class-draft g)))
+    (define (game-custom-index g) (draft-index (%class-draft g)))
+
+    ;; True while typed characters belong to the class name.
+    (define (game-custom-naming? g)
+      (and (eq? (game-state g) 'custom-class) (eq? (game-custom-section g) 'name)))
+
+    (define (game-custom-problem g)
+      (custom-class-problem (game-custom-name g) (game-custom-specialization g)
+                            (game-custom-favored g) (game-custom-majors g) (game-custom-minors g)))
+
+    ;; Vitals never depend on skills, so stand-in skills let the preview appear
+    ;; as soon as two attributes are favored; #f before that.
+    (define (game-custom-preview g)
+      (and (= (length (game-custom-favored g)) 2)
+           (make-character (make-custom-class "Preview" "" '(blade) '(armor) (game-custom-favored g))
+                           (list-ref races (game-race-index g))
+                           (list-ref birthsigns (game-birthsign-index g)))))
+
+    (define (step-in xs x delta)
+      (let loop ((rest xs) (i 0))
+        (if (eq? (car rest) x)
+            (list-ref xs (cycle i delta (length xs)))
+            (loop (cdr rest) (+ i 1)))))
+
+    ;; Removes x, or appends it so picks keep the order they were made.
+    (define (toggle xs x)
+      (if (memq x xs)
+          (filter (lambda (y) (not (eq? x y))) xs)
+          (append xs (list x))))
+
+    ;; Letters that begin a word are capitalized, so names need no Shift key.
+    (define (type-custom-name! d ch)
+      (let* ((name (draft-name d))
+             (n (string-length name))
+             (word-start? (or (= n 0) (memv (string-ref name (- n 1)) '(#\space #\-)))))
+        (when (and (< n custom-name-max)
+                   (or (char<=? #\a (char-downcase ch) #\z)
+                       (char<=? #\0 ch #\9)
+                       (memv ch '(#\- #\'))
+                       (and (char=? ch #\space) (> n 0))))
+          (%draft-name-set! d (string-append name (string (if word-start? (char-upcase ch) ch)))))))
+
+    (define (custom-class-key! g key)
+      (let* ((d (%class-draft g))
+             (section (draft-section d))
+             (options (case section
+                        ((favored) attributes)
+                        ((majors minors) skills)
+                        (else '(#f))))
+             (move-section!
+               (lambda (delta)
+                 (%draft-section-set! d (step-in custom-sections section delta))
+                 (when (eq? (draft-section d) 'favored)
+                   (%draft-index-set! d (min (draft-index d) (- (length attributes) 1))))))
+             (move-row!
+               (lambda (delta)
+                 (if (eq? section 'specialization)
+                     (%draft-specialization-set!
+                       d (step-in specializations (draft-specialization d) delta))
+                     (%draft-index-set! d (cycle (draft-index d) delta (length options)))))))
+        (case key
+          ((escape) (set-state! g 'chargen))
+          ((return)
+           (unless (game-custom-problem g)
+             (start-chosen-run! g (make-custom-class (draft-name d) custom-class-desc
+                                                     (draft-majors d) (draft-minors d)
+                                                     (draft-favored d) (draft-specialization d)))))
+          ((left) (move-section! -1))
+          ((right tab) (move-section! 1))
+          (else
+           (if (eq? section 'name)
+               (cond ((char? key) (type-custom-name! d key))
+                     ((eq? key 'space) (type-custom-name! d #\space))
+                     ((and (eq? key 'backspace) (> (string-length (draft-name d)) 0))
+                      (%draft-name-set!
+                        d (substring (draft-name d) 0 (- (string-length (draft-name d)) 1)))))
+               (case key
+                 ((a) (move-section! -1))
+                 ((d) (move-section! 1))
+                 ((up w) (move-row! -1))
+                 ((down s) (move-row! 1))
+                 ((space e)
+                  (let ((choice (list-ref options (modulo (draft-index d) (length options)))))
+                    (case section
+                      ((specialization) (move-row! 1))
+                      ((favored) (%draft-favored-set! d (toggle (draft-favored d) choice)))
+                      ((majors) (%draft-majors-set! d (toggle (draft-majors d) choice)))
+                      ((minors) (%draft-minors-set! d (toggle (draft-minors d) choice))))))))))))
 
     (define (explore-key! g key)
       (cond
@@ -1935,7 +2064,7 @@
                  (not (game-charging? g)))
         (%charging-set! g #t)
         (%charge-set! g 0.0)
-        (%strike-kind-set! g (strike-kind (%last-forward g) (%last-strafe g)))))
+        (%strike-kind-set! g (weapon-strike-kind g))))
 
     (define (game-release-charge! g)
       (when (game-charging? g)
@@ -1950,47 +2079,70 @@
     (define (add-dot! g cr ticks interval damage label)
       (%dots-set! g (cons (vector cr ticks interval interval damage label) (%dots g))))
 
+    ;; Bows always thrust; movement picks the strike for everything else.
+    (define (weapon-strike-kind g)
+      (if (ranged? (game-weapon g))
+          'thrust
+          (strike-kind (%last-forward g) (%last-strafe g))))
+
+    (define (ranged? w) (eq? (weapon-skill w) 'marksman))
+
     (define (game-swing! g charge)
       (when (and (eq? (game-state g) 'explore) (<= (%cooldown g) 0.0))
         (let* ((c (game-character g))
                (w (game-weapon g))
                (ch (clamp charge 0.0 1.0))
-               (kind (strike-kind (%last-forward g) (%last-strafe g)))
+               (kind (weapon-strike-kind g))
                (cone (case kind ((slash) 0.6) ((thrust) 0.45) (else 0.5)))
                (speed-mult (if (character-has-trait? c 'fast-attacks) 0.85 1.0)))
           (%strike-kind-set! g kind)
           (%cooldown-set! g (* (/ 0.7 (weapon-speed w)) speed-mult))
           (%swing-set! g 0.3)
           (emit-cue! g kind)
-          (let ((target (nearest (filter (lambda (cr)
-                                           (and (creature-alive? cr)
-                                                (in-front? g (creature-x cr) (creature-y cr)
-                                                           (weapon-reach w) cone)))
-                                         (game-creatures g))
-                                 (lambda (cr) (distance g (creature-x cr) (creature-y cr))))))
-            (when target
-              (if (roll! (%rng g) (weapon-hit-chance c w (creature-defense target)))
-                  (let* ((base-damage (weapon-damage c w kind ch (%rng g)))
-                         (damage (+ base-damage
-                                    (if (> (game-fortify-time g) 0.0)
-                                        (max 1 (quotient (game-fortify-bonus g) 4))
-                                        0))))
-                    (strike! g target damage)
-                    (emit-cue! g 'hit)
-                    (when (or (eq? (weapon-hilt-part w) 'gaping-maw)
-                              (weapon-has-trait? w 'leech))
-                      (emit-cue! g 'maw-chomp))
-                    (exercise-and-tell! g (weapon-skill w) 6)
-                    (when (and (creature-alive? target)
-                               (stagger-hit? damage (game-creature-effective-max-hp g target)))
-                      (creature-stagger! target 1.0)
-                      (emit-cue! g 'stagger)
-                      (say! g (string-append "The " (creature-name target) " staggers!")))
-                    (apply-weapon-traits! g w target damage))
-                  (begin
-                    (emit-cue! g 'miss)
-                    (say! g (string-append "You miss the " (creature-name target) ".")))))
-            (spend-fatigue! c (charge-fatigue w ch))))))
+          (if (ranged? w)
+              (launch! g 'arrow (+ 11.0 (* 7.0 ch)) w ch)
+              (let ((target (nearest (filter (lambda (cr)
+                                               (and (creature-alive? cr)
+                                                    (in-front? g (creature-x cr) (creature-y cr)
+                                                               (weapon-reach w) cone)))
+                                             (game-creatures g))
+                                     (lambda (cr) (distance g (creature-x cr) (creature-y cr))))))
+                (when target
+                  (resolve-weapon-strike! g w target kind ch))))
+          (spend-fatigue! c (charge-fatigue w ch)))))
+
+    ;; Rolls a blade or arrow that has reached its target.
+    (define (resolve-weapon-strike! g w target kind ch)
+      (let ((c (game-character g)))
+        (if (roll! (%rng g) (weapon-hit-chance c w (creature-defense target)))
+            (let* ((base-damage (weapon-damage c w kind ch (%rng g)))
+                   (damage (+ base-damage
+                              (if (> (game-fortify-time g) 0.0)
+                                  (max 1 (quotient (game-fortify-bonus g) 4))
+                                  0))))
+              (strike! g target damage)
+              (emit-cue! g 'hit)
+              (when (or (eq? (weapon-hilt-part w) 'gaping-maw)
+                        (weapon-has-trait? w 'leech))
+                (emit-cue! g 'maw-chomp))
+              (exercise-and-tell! g (weapon-skill w) 6)
+              (when (and (creature-alive? target)
+                         (stagger-hit? damage (game-creature-effective-max-hp g target)))
+                (creature-stagger! target 1.0)
+                (emit-cue! g 'stagger)
+                (say! g (string-append "The " (creature-name target) " staggers!")))
+              (apply-weapon-traits! g w target damage))
+            (begin
+              (emit-cue! g 'miss)
+              (say! g (string-append "You miss the " (creature-name target) "."))))))
+
+    ;; Sends a projectile along the player's facing. Spells pass #f for weapon.
+    (define (launch! g kind speed weapon charge)
+      (let ((dx (cos (game-angle g))) (dy (sin (game-angle g))))
+        (%projectiles-set! g (cons (vector (+ (game-px g) (* 0.3 dx))
+                                           (+ (game-py g) (* 0.3 dy))
+                                           dx dy kind speed weapon charge)
+                                   (game-projectiles g)))))
 
     (define (apply-weapon-traits! g w target damage)
       (let ((c (game-character g)))
@@ -2053,6 +2205,17 @@
             ((string? ref) (find-magic-spell ref))
             (else (error "invalid spell" ref))))
 
+    ;; An equipped staff takes 15% off the magicka cost, and the cheaper spell is
+    ;; easier to cast.
+    (define (game-spell-cost g spell)
+      (let ((cost (magic-spell-cost spell)))
+        (if (weapon-staff? (game-weapon g))
+            (max 1 (quotient (* cost 85) 100))
+            cost)))
+
+    (define (game-cast-chance g spell)
+      (magic-cast-chance (game-character g) spell (game-spell-cost g spell)))
+
     (define (game-cast-spell! g spell-ref)
       (let* ((c (game-character g))
              (spell (resolve-spell spell-ref))
@@ -2063,14 +2226,14 @@
           ((and (eq? primary 'recall) (not (game-mark g)))
            (say! g "You have no Mark to Recall to.")
            #f)
-          ((< (character-magicka c) (magic-spell-cost spell))
+          ((< (character-magicka c) (game-spell-cost g spell))
            (say! g "You do not have enough magicka.")
            #f)
           (else
            (%cooldown-set! g 0.7)
-           (character-magicka-set! c (- (character-magicka c) (magic-spell-cost spell)))
+           (character-magicka-set! c (- (character-magicka c) (game-spell-cost g spell)))
            (spend-fatigue! c cast-fatigue)
-           (if (not (roll! (%rng g) (magic-cast-chance c spell)))
+           (if (not (roll! (%rng g) (game-cast-chance g spell)))
                (begin
                  (emit-cue! g 'fizzle)
                  (say! g "Your spell fizzles.")
@@ -2078,19 +2241,11 @@
                (begin
                  (case primary
                    ((fire-damage)
-                    (let ((dx (cos (game-angle g))) (dy (sin (game-angle g))))
-                      (%projectiles-set! g (cons (vector (+ (game-px g) (* 0.3 dx))
-                                                         (+ (game-py g) (* 0.3 dy))
-                                                         dx dy 'dart)
-                                                 (game-projectiles g))))
+                    (launch! g 'dart spell-projectile-speed #f 0.0)
                     (emit-cue! g 'cast)
                     (exercise-and-tell! g 'destruction 8))
                    ((poison-damage)
-                    (let ((dx (cos (game-angle g))) (dy (sin (game-angle g))))
-                      (%projectiles-set! g (cons (vector (+ (game-px g) (* 0.3 dx))
-                                                         (+ (game-py g) (* 0.3 dy))
-                                                         dx dy 'bile)
-                                                 (game-projectiles g))))
+                    (launch! g 'bile spell-projectile-speed #f 0.0)
                     (emit-cue! g 'cast)
                     (say! g "You lob a wobbling sac of gulp-bile!")
                     (exercise-and-tell! g 'destruction 8))
@@ -2587,7 +2742,7 @@
           (when (<= (game-side-effect-time g) 0.0) (%active-side-effect-set! g #f))
           (when (game-charging? g)
             (%charge-set! g (min 1.0 (+ (game-charge g) (* 1.25 dt))))
-            (%strike-kind-set! g (strike-kind forward strafe)))
+            (%strike-kind-set! g (weapon-strike-kind g)))
           (update-vault! g c dt)
           (%messages-set! g (filter (lambda (m) (> (cdr m) 0))
                                     (map (lambda (m) (cons (car m) (- (cdr m) dt)))
@@ -2665,36 +2820,47 @@
             (exercise-and-tell! g 'athletics 1)))))
 
     (define (update-projectiles! g dt)
-      (%projectiles-set!
-        g
-        (filter
-          (lambda (p)
-            (vector-set! p 0 (+ (vector-ref p 0) (* 8 dt (vector-ref p 2))))
-            (vector-set! p 1 (+ (vector-ref p 1) (* 8 dt (vector-ref p 3))))
-            (let* ((x (vector-ref p 0)) (y (vector-ref p 1))
-                   (kind (vector-ref p 4))
-                   (victim (let find ((cs (game-creatures g)))
-                             (cond ((null? cs) #f)
-                                   ((and (creature-alive? (car cs))
-                                         (< (+ (square (- x (creature-x (car cs))))
-                                               (square (- y (creature-y (car cs)))))
-                                            0.2))
-                                    (car cs))
-                                   (else (find (cdr cs)))))))
-              (cond (victim
-                     (emit-cue! g 'hit)
-                     (if (eq? kind 'bile)
-                         (let ((dmg (rng-int! (%rng g) 5 10)))
-                           (strike-extra! g victim dmg "is splashed by bile")
-                           (when (creature-alive? victim)
-                             (add-dot! g victim 4 1.0 3 "sizzles with bile")))
-                         (strike! g victim (rng-int! (%rng g)
-                                                     (spell-min (car spells))
-                                                     (spell-max (car spells)))))
-                     #f)
-                    ((solid? (game-world g) x y) #f)
-                    (else #t))))
-          (game-projectiles g))))
+      (%projectiles-set! g (filter (lambda (p) (fly-projectile! g p dt))
+                                   (game-projectiles g))))
+
+    ;; Flies one projectile for dt, in short steps so that a slow frame cannot
+    ;; carry it through a creature or wall. False once it has struck something.
+    (define (fly-projectile! g p dt)
+      (let* ((travel (* (vector-ref p 5) dt))
+             (steps (max 1 (exact (ceiling (/ travel 0.4)))))
+             (step (/ travel steps)))
+        (let loop ((i 0))
+          (or (= i steps)
+              (begin
+                (vector-set! p 0 (+ (vector-ref p 0) (* step (vector-ref p 2))))
+                (vector-set! p 1 (+ (vector-ref p 1) (* step (vector-ref p 3))))
+                (let* ((x (vector-ref p 0)) (y (vector-ref p 1))
+                       (victim (let find ((cs (game-creatures g)))
+                                 (cond ((null? cs) #f)
+                                       ((and (creature-alive? (car cs))
+                                             (< (+ (square (- x (creature-x (car cs))))
+                                                   (square (- y (creature-y (car cs)))))
+                                                0.2))
+                                        (car cs))
+                                       (else (find (cdr cs)))))))
+                  (cond (victim (projectile-hit! g p victim) #f)
+                        ((solid? (game-world g) x y) #f)
+                        (else (loop (+ i 1))))))))))
+
+    (define (projectile-hit! g p victim)
+      (case (projectile-kind p)
+        ((arrow)
+         (resolve-weapon-strike! g (vector-ref p 6) victim 'thrust (vector-ref p 7)))
+        ((bile)
+         (emit-cue! g 'hit)
+         (strike-extra! g victim (rng-int! (%rng g) 5 10) "is splashed by bile")
+         (when (creature-alive? victim)
+           (add-dot! g victim 4 1.0 3 "sizzles with bile")))
+        (else
+         (emit-cue! g 'hit)
+         (strike! g victim (rng-int! (%rng g)
+                                     (spell-min (car spells))
+                                     (spell-max (car spells)))))))
 
     (define (update-dots! g dt)
       (%dots-set!
@@ -2910,18 +3076,17 @@
              (potion-entries (map potion->save-entry (inv-potions inv))))
         (append eq-armors pack-entries potion-entries)))
 
+    ;; Presets save by name; matching on identity keeps a custom class that
+    ;; borrows a preset's name from loading back as that preset.
     (define (encode-class cls)
-      (let loop ((cs classes))
-        (cond ((null? cs)
-               (list (cons 'name (class-name cls))
-                     (cons 'desc (class-desc cls))
-                     (cons 'majors (class-majors cls))
-                     (cons 'minors (class-minors cls))
-                     (cons 'favored (class-favored cls))
-                     (cons 'specialization (class-specialization cls))))
-              ((string=? (class-name (car cs)) (class-name cls))
-               (class-name cls))
-              (else (loop (cdr cs))))))
+      (if (memq cls classes)
+          (class-name cls)
+          (list (cons 'name (class-name cls))
+                (cons 'desc (class-desc cls))
+                (cons 'majors (class-majors cls))
+                (cons 'minors (class-minors cls))
+                (cons 'favored (class-favored cls))
+                (cons 'specialization (class-specialization cls)))))
 
     (define (game->save-data g)
       (let ((c (game-character g)))
