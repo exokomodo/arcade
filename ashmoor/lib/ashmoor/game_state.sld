@@ -368,13 +368,16 @@
         ((npc-barnaby) 'barnaby)
         (else 'ilsa)))
 
+    ;; A saved or marked spot can be wall if the crypt's layout has changed since;
+    ;; the player lands at the stairs instead.
     (define (enter-world! g w x y angle)
-      (%world-set! g w)
-      (%px-set! g x)
-      (%py-set! g y)
-      (%angle-set! g angle)
-      (%projectiles-set! g '())
-      (explore! w x y 3))
+      (let ((stuck? (solid? w x y)))
+        (%world-set! g w)
+        (%px-set! g (if stuck? (world-spawn-x w) x))
+        (%py-set! g (if stuck? (world-spawn-y w) y))
+        (%angle-set! g (if stuck? (world-spawn-angle w) angle))
+        (%projectiles-set! g '())
+        (explore! w (game-px g) (game-py g) 3)))
 
     (define (add-journal! g text)
       (%journal-set! g (cons (cons (game-hours g) text) (game-journal g)))

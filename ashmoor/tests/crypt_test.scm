@@ -104,9 +104,15 @@
     "Corner Crypt"
     "T-Junction Alcove"
     "Flooded Vault"
+    "Bone Ossuary Gallery"
+    "Drowned Cistern"
+    "Choir Amphitheater"
+    "Grafting Abattoir"
+    "Sunken Bell-Well"
+    "Spiral Reliquary"
     "Grand Reliquary Sanctum"))
 
-(check-true "at least 10 templates" (>= (length room-templates) 10))
+(check-equal "16 templates" 16 (length room-templates))
 (check-true "all required templates present"
             (all? (lambda (name)
                     (any? (lambda (t) (equal? (template-name t) name)) room-templates))
@@ -196,7 +202,7 @@
             (shapes-compatible? (find-template 'pillared-nave)
                                 (find-template 'grand-reliquary-sanctum)))
 
-;; 4. Assembled crypt invariants and 100% flood-fill reachability across 25 seeds.
+;; 4. Assembled crypt invariants and 100% flood-fill reachability across 30 seeds.
 
 (define (room-at rooms gx gy)
   (let loop ((rs rooms))
@@ -319,10 +325,21 @@
          ;; 100% floor and placement reachability in generated world.
          (all-floor-reachable? d))))
 
-(check-true "crypt invariants and reachability hold for seeds 1..25"
+(check-true "crypt invariants and reachability hold for seeds 1..30"
             (let loop ((seed 1))
-              (or (> seed 25)
+              (or (> seed 30)
                   (and (crypt-seed-ok? seed) (loop (+ seed 1))))))
+
+;; Usage balancing puts every template somewhere in the sweep.
+(let ((used (let loop ((seed 1) (acc '()))
+              (if (> seed 30)
+                  acc
+                  (loop (+ seed 1)
+                        (append (map (lambda (r) (template-id (room-template r)))
+                                     (crypt-rooms (assemble-crypt (make-rng seed))))
+                                acc))))))
+  (check-true "every template appears across seeds 1..30"
+              (all? (lambda (t) (memq (template-id t) used)) room-templates)))
 
 ;; 5. Loop connections occur across the seed sweep.
 

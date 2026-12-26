@@ -6,8 +6,8 @@
           quest-site-y game-site-choices level-world level-items %level-items-set!
           level-creatures %level-creatures-set! level-locks level-traps level-secrets
           level-down-spot level-sites make-item item-kind item-x item-y item-amount
-          placements->items extra-town-npcs placements->creatures decorate-crypt-level!
-          build-crypt-level filter)
+          placements->items extra-town-npcs placements->creatures crypt-key-id
+          crypt-key-name decorate-crypt-level! build-crypt-level filter)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor world)
           (ashmoor creature) (ashmoor factions) (ashmoor dungeon_interact))
   (begin
@@ -191,6 +191,14 @@
     (define (all? pred xs)
       (or (null? xs) (and (pred (car xs)) (all? pred (cdr xs)))))
 
+    ;; A Crypt Key on the floor is a 'crypt-key item whose amount is its tier's depth.
+    ;; In the pack it is an alist entry whose id matches the tier's locked door.
+    (define (crypt-key-id depth)
+      (string->symbol (string-append "crypt-key-d" (number->string depth))))
+
+    (define (crypt-key-name depth)
+      (string-append (tier-name (tier-for-depth depth)) " Crypt Key"))
+
     (define (tier-lock-loot depth rng)
       (let* ((scale (tier-loot-scale (tier-for-depth depth)))
              (gold (exact (round (* (rng-int! rng 20 45) scale))))
@@ -328,8 +336,7 @@
             (let* ((pick (rng-pick! rng door-cands))
                    (dx (list-ref pick 0))
                    (dy (list-ref pick 1))
-                   (key-sym (string->symbol (string-append "crypt-key-d" (number->string depth))))
-                   (lock (make-lock 'door (rng-int! rng lvl-lo lvl-hi) key-sym))
+                   (lock (make-lock 'door (rng-int! rng lvl-lo lvl-hi) (crypt-key-id depth)))
                    (loot (tier-lock-loot depth rng)))
               (tile-set! world dx dy tile:locked-door)
               (mark-used! dx dy)
@@ -364,31 +371,37 @@
                     (mark-used! tx ty)
                     (set! traps (cons (make-trap-entry tr (+ tx 0.5) (+ ty 0.5)) traps))
                     (loop (+ i 1))))))))
-        ;; 6. Place this tier's faction quest sites, preferring deep, open floor.
-        ;; Last, so that sites never disturb the rolls of older seeds and saves.
-        (let ((sites
-                (let loop ((qs (filter (lambda (q) (= (faction-quest-depth q) depth)) faction-quests))
-                           (sites '()))
-                  (if (null? qs)
-                      (reverse sites)
-                      (let* ((apart? (lambda (c)
-                                       (all? (lambda (s)
-                                               (>= (+ (abs (- (+ (car c) 0.5) (quest-site-x s)))
-                                                      (abs (- (+ (cdr c) 0.5) (quest-site-y s))))
-                                                   5))
-                                             sites)))
-                             (cands (let try ((min-dists '(6 3 1)))
-                                      (if (null? min-dists)
-                                          (any-floor-candidates)
-                                          (let ((cs (filter apart? (find-floor-candidates (car min-dists)))))
-                                            (if (pair? cs) cs (try (cdr min-dists)))))))
-                             (p (rng-pick! rng cands)))
-                        (mark-used! (car p) (cdr p))
-                        (loop (cdr qs)
-                              (cons (make-quest-site (faction-quest-id (car qs))
-                                                     (+ (car p) 0.5) (+ (cdr p) 0.5))
-                                    sites)))))))
-          (make-crypt-level depth world items creatures
+        ;; 6. Place this tier's faction quest sites, preferring deep, open floor, then
+        ;; its Crypt Key. New rolls go last, so they never disturb the ones above.
+        (let* ((pick-far-cell!
+                 (lambda (sites)
+                   (let* ((apart? (lambda (c)
+                                    (all? (lambda (s)
+                                            (>= (+ (abs (- (+ (car c) 0.5) (quest-site-x s)))
+                                                   (abs (- (+ (cdr c) 0.5) (quest-site-y s))))
+                                                5))
+                                          sites)))
+                          (cands (let try ((min-dists '(6 3 1)))
+                                   (if (null? min-dists)
+                                       (any-floor-candidates)
+                                       (let ((cs (filter apart? (find-floor-candidates (car min-dists)))))
+                                         (if (pair? cs) cs (try (cdr min-dists)))))))
+                          (p (rng-pick! rng cands)))
+                     (mark-used! (car p) (cdr p))
+                     p)))
+               (sites
+                 (let loop ((qs (filter (lambda (q) (= (faction-quest-depth q) depth)) faction-quests))
+                            (sites '()))
+                   (if (null? qs)
+                       (reverse sites)
+                       (let ((p (pick-far-cell! sites)))
+                         (loop (cdr qs)
+                               (cons (make-quest-site (faction-quest-id (car qs))
+                                                      (+ (car p) 0.5) (+ (cdr p) 0.5))
+                                     sites))))))
+               (key-cell (pick-far-cell! sites))
+               (key (make-item 'crypt-key (+ (car key-cell) 0.5) (+ (cdr key-cell) 0.5) depth)))
+          (make-crypt-level depth world (append items (list key)) creatures
                             (reverse locks) (reverse traps) (reverse secrets) down-spot sites))))
 
     (define (build-crypt-level seed depth)

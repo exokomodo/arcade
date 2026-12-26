@@ -48,7 +48,7 @@
           game-mark game-vault-time game-vault-z game-detect-time game-veil-time game-murmur-time
           game-crypt-depth game-crypt-tier game-crypt-tier-name
           game-tier-hp-scale game-creature-effective-max-hp
-          game-locks game-traps game-secrets
+          game-locks game-traps game-secrets game-crypt-keys
           lock-entry? lock-entry-lock lock-entry-x lock-entry-y lock-entry-loot
           trap-entry? trap-entry-trap trap-entry-x trap-entry-y
           game-descend-crypt! game-ascend-crypt!
@@ -74,6 +74,11 @@
     ;; horror. An arrow's cargo is its weapon; a spell's, its effects; a horror's
     ;; shot's, the horror.
     (define spell-projectile-speed 8)
+
+    ;; Tier names of the keys carried, shallowest first.
+    (define (game-crypt-keys g)
+      (map (lambda (depth) (tier-name (tier-for-depth depth)))
+           (filter (lambda (depth) (matching-key-in-inventory g (crypt-key-id depth))) '(1 2 3))))
 
     ;; Runs
 
@@ -104,7 +109,7 @@
         (%crypt-levels-set! g (list (cons 1 t1-level)))
         (%town-items-set! g (append (placements->items (world-placements town))
                                     (extra-town-npcs)))
-        (%dungeon-items-set! g t1-items)
+        (%dungeon-items-set! g (level-items t1-level))
         (%creatures-set! g t1-creatures)
         (%projectiles-set! g '())
         (%dots-set! g '())
@@ -1402,7 +1407,7 @@
                ((harvest) (string-append "E: Harvest " (creature-name (cdr target))))
                ((lock)
                 (let ((l (lock-entry-lock (cdr target))))
-                  (string-append "E: Pick "
+                  (string-append (if (matching-key-in-inventory g (lock-key-id l)) "E: Unlock " "E: Pick ")
                                  (if (eq? (lock-kind l) 'door) "Locked Door" "Locked Chest")
                                  " (Lv " (number->string (lock-level l)) ")")))
                ((trap)
@@ -1422,6 +1427,7 @@
       (case (item-kind it)
         ((reliquary) "the Ember Reliquary")
         ((gold) (string-append (number->string (item-amount it)) " marks"))
+        ((crypt-key) (string-append "the " (crypt-key-name (item-amount it))))
         (else "a potion of mending")))
 
     (define (join-strings strs)
@@ -1505,6 +1511,12 @@
          (let ((c (game-character g)))
            (character-gold-set! c (+ (character-gold c) (item-amount it)))))
         ((potion) (%potions-set! g (+ (game-potions g) 1)))
+        ((crypt-key)
+         (inv-add-item! (game-inventory g)
+                        (list (cons 'id (crypt-key-id (item-amount it)))
+                              (cons 'name (crypt-key-name (item-amount it)))
+                              (cons 'kind 'key)
+                              (cons 'weight 0.1))))
         ((reliquary)
          (%reliquary-set! g #t)
          (when (< (game-quest-stage g) 20) (set-stage! g 20)))))

@@ -314,7 +314,7 @@
     (define valid-slain? (row-of? nonneg-int? nonneg-real? nonneg-real? boolean?))
     (define valid-trap? (row-of? nonneg-int? nonneg-int? boolean? boolean? boolean?))
     (define valid-item?
-      (row-of? (lambda (k) (memq k '(gold potion reliquary))) nonneg-real? nonneg-real? nonneg-int?))
+      (row-of? (lambda (k) (memq k '(gold potion reliquary crypt-key))) nonneg-real? nonneg-real? nonneg-int?))
 
     (define (valid-crypts? crypts)
       (and (list? crypts)

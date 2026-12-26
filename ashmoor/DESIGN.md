@@ -32,7 +32,7 @@ Ashmoor is strange, tactile, and slightly dry-humored rather than grimdark. It k
 
 The old random box-and-corridor generator is replaced by an `into-the-crypt`-style modular room assembler:
 
-- **7×7 authored templates:** 10 handcrafted room templates covering entrances, corridors, pillars, chambers, junctions, shrines, and the sanctum.
+- **7×7 authored templates:** 16 handcrafted room templates covering entrances, corridors, pillars, chambers, junctions, vaults, shrines, and the sanctum.
 - **Typed connector sockets:** Every cardinal wall face declares a socket (`arch`, `narrow`, `sanctum`, or `none`) plus accepted neighbor room shapes.
 - **90° rotations:** Templates rotate cleanly in 90° increments, keeping socket directions and room layouts aligned.
 - **BFS expansion & loops:** Starting from the entrance room, rooms snap onto open sockets in breadth-first order. Occasional loop links connect adjacent compatible rooms so crypts twist back on themselves instead of forming sterile trees.
