@@ -250,14 +250,17 @@ Wrecking buildings and cars raises `alert` (`0.0 → 5.0`, decaying after 6 s ca
 
 Interplanetary trips remain playable from the tilted overhead camera on a flat 2D flight plane measured in **body heights at takeoff**:
 
-- **Corridor:** `x ∈ [-12.0, 12.0]` lateral lane, `y ∈ [0.0, 130.0]` trip length (`pull-in` draws the kaiju to center over the last `16` units).
-- **Pacing:** Steady forward drift `1.8 / s` (`W`/`S` throttle ±40%, `Shift` boost `2×`). Unboosted trip takes ~60–90 s; boosted ~25–50 s.
-- **Dodge:** `Space` dashes laterally (`9.0 / s` for `0.25 s`, `0.4 s` i-frames, `1.2 s` cooldown).
+- **Corridor:** `x ∈ [-12.0, 12.0]` lateral lane, `y ∈ [0.0, length]`, where `length` is `(route-trip-length from to)` in `(kaiju solar)`, from ~`101` (Home ↔ Moon) to ~`184` (Moon ↔ Frost); `130.0` is the default (`pull-in` draws the kaiju to center over the last `16` units).
+- **Pacing:** Steady forward drift `1.8 / s` (`W`/`S` throttle ±40%, `Shift` boost `2×`). Unboosted trip at the default length takes ~60–90 s; boosted ~25–50 s.
+- **Dodge:** `Space` dashes laterally (`9.0 / s` for `0.25 s`, `0.4 s` i-frames, `1.2 s` cooldown) and leaves fading afterimages.
+- **Slipstream rings:** Seeded from the route, about one every `26` units. Flying through one multiplies speed by `1.7` for `2.5 s`, resets the dodge cooldown, and restores `5` health.
+- **Speed lines:** Drawn while boosting or in a slipstream, except with reduced motion on.
+- **Planetary rings:** Tilted ice rings around Frost and ash rings around Ember, fading in with `spaciness`.
 - **Seeded asteroid belt:** Generated row by row (`row-gap = 2.5`), thickest at trip midpoint:
   - `pebble` (gold) — edible for growth (`0` damage).
   - `small` (brown) — breakable with claws, tail, or breath; `7` damage on collision.
   - `big` (gray) — indestructible hazard to dodge; `14` damage and `bump!` knockback.
-- **Seamless swap:** Destination planet replaces departure planet at `y > 0.5 × trip-length` while neither planet is visible.
+- **Seamless swap:** Destination planet replaces departure planet at `y > 0.5 × length` while neither planet is visible.
 
 ### Space Kaiju Encounters (`(kaiju encounter)`, `#29`, `#63`)
 
@@ -389,7 +392,7 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 | `(kaiju attack)` | Live | Breath gauge state machine, claw/tail/flame hit volumes, jump charge, ray aim |
 | `(kaiju army)` | Live | Stomach/digestion cap, alert scaling, tank/helicopter/jet AI, damage fade, defeat floor |
 | `(kaiju rival)` | Live | Surface rival AI, telegraphed moves, size-scaled combat, defeat & devour reward |
-| `(kaiju space)` | Live | Flight plane steering/boost/dodge, seeded asteroid belt, bumps, arrival |
+| `(kaiju space)` | Live | Flight plane steering/boost/dodge, seeded slipstream rings and asteroid belt, bumps, arrival |
 | `(kaiju encounter)` | Live | Space kaiju species, deterministic per-trip spawning, telegraphed attacks, recoil, escape, rewards |
 | `editor`, `map`, `progression`, `save` | Planned | Modular editor (`#55`), star-map & globe minimap (`#65`, `#71`), perks/quests (`#69`), atomic saves & share codes (`#67`) |
 

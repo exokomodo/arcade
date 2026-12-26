@@ -61,6 +61,8 @@ A full jump beats escape velocity once you're tall enough, carrying you to the d
 | Ember | 4 km | 1,000 m | `~0.82x` |
 | Frost | 6 km | 2,250 m | `~0.62x` |
 
+Trips take longer the further apart two orbits are: Home to the Moon is about half as far as the Moon to Frost. Fly through the golden slipstream rings along the way for a short burst of speed, a little health, and an instant dodge. Ember and Frost have rings of their own, which you can see from space.
+
 During interplanetary flights, eat golden pebbles, smash small asteroids, dodge big gray ones, and confront roaming space kaiju (`Void Stalker`, `Nebula Leviathan`, `Moon Wurm`). Defeat and devour space kaiju for bonus growth, or boost past them to trigger a retreat.
 
 ## Comfort, Accessibility & Audio (`K`, `M`)
@@ -71,9 +73,9 @@ Press `K` to open Comfort & Accessibility settings (also accessible in space):
 - **Camera Tilt** (`20°–50°`, default `30°`)
 - **Mute Audio** (synced with `M`)
 - **SFX Subtitles** (diegetic captions like `[ROAR]`, `[SMASH]`, `[FROST BREATH]`, `[WHOOSH]`, `[ASTEROID]`)
-- **Reduced Motion** (zeroes shake & flash while remembering your previous values)
+- **Reduced Motion** (zeroes shake & flash and hides speed lines in space, while remembering your previous values)
 
-Audio includes element-matched breath sounds (`fire`, `frost`, `plasma`, `acid`), `roar` (rivals & space kaiju), `asteroid` (impacts & smashes), and `whoosh` (dodges, slam start, and planet escape), alongside `step`, `eat`, `smash`, `land`, `jump`, `swing`, `shot`, and `boom`.
+Audio includes element-matched breath sounds (`fire`, `frost`, `plasma`, `acid`), `roar` (rivals & space kaiju), `asteroid` (impacts & smashes), and `whoosh` (dodges, slipstream rings, slam start, and planet escape), alongside `step`, `eat`, `smash`, `land`, `jump`, `swing`, `shot`, and `boom`.
 
 ## Save & Load (`O` / `L`)
 
@@ -86,10 +88,10 @@ Press `O` to save and `L` to load atomically from `~/.kaiju-save.scm` (with `.tm
 - [`lib/kaiju/attack.sld`](lib/kaiju/attack.sld): fire/element gauge, flame cone, reach, jump strength, and aiming.
 - [`lib/kaiju/army.sld`](lib/kaiju/army.sld): growth digestion limits, alert, military units, and damage.
 - [`lib/kaiju/rival.sld`](lib/kaiju/rival.sld): rival kaiju AI, telegraphed attacks, and damage.
-- [`lib/kaiju/space.sld`](lib/kaiju/space.sld): flight plane steering, dodging, and asteroid belt.
+- [`lib/kaiju/space.sld`](lib/kaiju/space.sld): flight plane steering, dodging, slipstream rings, and asteroid belt.
 - [`lib/kaiju/build.sld`](lib/kaiju/build.sld): body proportions, stage-gated parts, budgets, palettes, presets, and stats.
 - [`lib/kaiju/save.sld`](lib/kaiju/save.sld): atomic save/load serialization, `KJ1-...` build sharing codes, and the local rival pool.
-- [`lib/kaiju/solar.sld`](lib/kaiju/solar.sld): 5-body solar system catalog, orbital positions, and route helpers.
+- [`lib/kaiju/solar.sld`](lib/kaiju/solar.sld): 5-body solar system catalog, orbital positions, planetary ring colors, and route helpers.
 - [`lib/kaiju/encounter.sld`](lib/kaiju/encounter.sld): cosmic space kaiju encounters (`Void Stalker`, `Nebula Leviathan`, `Moon Wurm`).
 - [`lib/kaiju/progression.sld`](lib/kaiju/progression.sld): skill mastery, Stage 2–6 Molt Perks, world quests, and planet affinity.
 - [`lib/kaiju/map.sld`](lib/kaiju/map.sld): orthographic globe projection, biomes, seeded landmarks, and minimap markers.
