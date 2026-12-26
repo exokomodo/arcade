@@ -212,7 +212,11 @@ Opening a menu or conversation releases the mouse automatically. Click inside th
 | `(ashmoor creature)` | Legacy + Lovecraftian bestiary, windup telegraphs, stagger timers, organ harvest tables, and wall-sliding AI |
 | `(ashmoor dialogue)` | Keyword topics, quest stages, journal entries, and word wrapping |
 | `(ashmoor save)` | Versioned s-expression save schema, strict validation, and staged `$HOME/.ashmoor-save.scm` I/O |
-| `(ashmoor game)` | Session state machine tying all headless rules together |
+| `(ashmoor game_crypt)` | Crypt level record, tier creature and loot scaling, and seeded lock, trap, secret, and quest site placement |
+| `(ashmoor game_state)` | Mutable session record, its accessors, and helpers shared by the `game` libraries |
+| `(ashmoor game_trade)` | Prices, shops, inventory, organ alchemy, spellmaking, grafting, and their menu keys |
+| `(ashmoor game_save)` | Encodes and restores sessions as `(ashmoor save)` data |
+| `(ashmoor game)` | Session state machine tying all headless rules together, and the one public interface to the `game_*` libraries |
 
 `main.scm` handles input and rendering only: textured wall slices, perspective floor bands, sconce light pools, distance fog, depth-tested billboard sprites, first-person weapon rendering, HUD, and menus. Everything under `lib/ashmoor/` runs headless and is covered by tests under `ashmoor/tests/`.
 
