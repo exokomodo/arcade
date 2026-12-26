@@ -73,6 +73,7 @@ The old random box-and-corridor generator is replaced by an `into-the-crypt`-sty
 ### Directional & Charged Combat (`(ashmoor combat)`)
 
 - **Movement-driven strikes (`strike-kind`):** Strafe for a **slash**, step forward or back for a **thrust**, or stand/pivot for a **chop**. Each weapon defines separate `chop`, `slash`, and `thrust` damage ranges (e.g., spears favor thrusts, maces favor chops, mandibles tear on slashes).
+- **Bows:** Marksman weapons loose an arrow along the facing at 11–18 tiles/s, scaled by charge. The arrow carries its weapon and charge, and on contact makes the same hit, thrust damage, stagger, and living trait rolls as a melee strike. A miss spends the arrow.
 - **Hold-to-charge windup:** Charging interpolates between the minimum and maximum of the chosen directional range (`weapon-damage`), scales fatigue spent (`charge-fatigue`), and combines with Strength and a small jitter roll.
 - **Skill classes & odds:** Hit chance (`weapon-hit-chance`) rolls against the equipped weapon's governing skill (`blade`, `short-blade`, `blunt`, `spear`, or `marksman`), Agility, Luck, fatigue fraction, and living weapon traits like `true-sight` (+8%). Armor absorbs damage as d² / (d + rating).
 - **Block & Stagger:** `block-chance` deflects incoming blows using Block (falling back to Armor where needed), Agility, Luck, shield bonus, and fatigue. Heavy hits dealing at least 25% of a target's max HP trigger **Stagger** (`stagger-hit?`), interrupting enemy windup telegraphs.
@@ -102,6 +103,7 @@ Weapons are assembled from a base chassis (`longsword`, `dirk`, `mace`, `staff`,
 - **Edges:** `serrated-mandible` (`bleed`), `rib-spine` (`bleed`), `chitin-shard` (`caustic`), and mundane `ash-iron`.
 - **Catalysts:** `vitreous-eye` (`true-sight`), `ichor-sac` (`caustic`), `whispering-tendril` (`whisper`), `hollow-bell` (`siphon`, `whisper`), and `none`.
 - **Grafting & sprites:** `graft-weapon` merges directional damage ranges, reach, speed, weight, value, and unique living traits (`leech`, `bleed`, `true-sight`, `siphon`, `caustic`, `whisper`). `weapon-sprite-rows` composes modular 16×24 ASCII pixel-art sprites matching the shared palette so a Gulp-Hilt Mandible Blade actually renders with teeth and jaws in first person.
+- **Staves:** An equipped staff takes 15% off spell magicka cost (rounded down, minimum 1), which also raises cast chance. The HUD and spellbook show the adjusted numbers.
 - **Shop & starting kit:** Begins with the plain `Ash-Iron Longsword`; eccentric stock includes the `Whaler's Bone Spear`, `Maw-Hilt Dirk`, `Iron-Claw Mace`, `Ocular Ash-Staff`, `Chitin Longblade`, `Gulp-Hilt Mandible Blade`, and `Sinew Shortbow`.
 
 ### Whimsical Magic & Spellmaking (`(ashmoor magic)`)
