@@ -559,8 +559,17 @@
                     (+ i 1)
                     (cons (decorate-edge-row edge-id i buf) acc))))))
 
-    (define (hilt-rows hilt-id)
-      (case hilt-id
+    ;; Living parts have a second frame, frame 1; the rest look the same in both.
+    (define (hilt-rows hilt-id frame)
+      (case (if (eqv? frame 1) (alternate hilt-id) hilt-id)
+        ((gaping-maw-1)
+         ;; Jaws clamped shut, teeth interlocked.
+         '("....rRRRRRRr...."
+           "..rRRRRRRRRRRr.."
+           "..RwkwkwkwkwkR.."
+           "..RkwkwkwkwkwR.."
+           "..rRRRRRRRRRRr.."
+           "...rRRbbbbRRr..."))
         ((gaping-maw)
          ;; Open crimson mouth with ivory teeth framing a black gullet under the blade.
          '("...rRRRRRRRRr..."
@@ -591,8 +600,31 @@
            "......bhhb......"
            "......hbbh......"))))
 
-    (define (catalyst-rows cat-id hilt-id)
-      (case cat-id
+    (define (alternate part-id)
+      (case part-id
+        ((gaping-maw) 'gaping-maw-1)
+        ((vitreous-eye) 'vitreous-eye-1)
+        ((ichor-sac) 'ichor-sac-1)
+        ((hollow-bell) 'hollow-bell-1)
+        (else part-id)))
+
+    (define (catalyst-rows cat-id hilt-id frame)
+      (case (if (eqv? frame 1) (alternate cat-id) cat-id)
+        ((vitreous-eye-1) ; pupil darted aside
+         '("....kCCCCCCk...."
+           "...kCwyyCCwCk..."
+           "...kCwkkCCwCk..."
+           "....kCCCCCCk...."))
+        ((ichor-sac-1) ; swollen and dripping
+         '(".....kcGGck....."
+           "....kGGGGGGk...."
+           "....kcGGGGck...."
+           "......kGGk......"))
+        ((hollow-bell-1) ; the gleam slides as it swings
+         '("......yYYy......"
+           ".....YywwyY....."
+           "....YwwyyyyY...."
+           "....kkkwwkkk...."))
         ((vitreous-eye)
          '("....kCCCCCCk...."
            "...kCwCyyCwCk..."
@@ -636,7 +668,14 @@
               ".......YY......."
               "................"))))))
 
-    (define (weapon-sprite-rows weapon)
-      (append (render-edge-rows (weapon-skill weapon) (weapon-edge-part weapon))
-              (hilt-rows (weapon-hilt-part weapon))
-              (catalyst-rows (weapon-catalyst-part weapon) (weapon-hilt-part weapon))))))
+    ;; Optional frames, 0 (the default) or 1: one for the hilt, then one for the
+    ;; catalyst, which follows the hilt when omitted.
+    (define (weapon-sprite-rows weapon . frames)
+      (let* ((hilt-frame (if (pair? frames) (car frames) 0))
+             (catalyst-frame (if (and (pair? frames) (pair? (cdr frames)))
+                                 (cadr frames)
+                                 hilt-frame)))
+        (append (render-edge-rows (weapon-skill weapon) (weapon-edge-part weapon))
+                (hilt-rows (weapon-hilt-part weapon) hilt-frame)
+                (catalyst-rows (weapon-catalyst-part weapon) (weapon-hilt-part weapon)
+                               catalyst-frame))))))
