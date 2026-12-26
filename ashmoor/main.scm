@@ -421,12 +421,23 @@
       (scale-rgb n 60 110 50)
       (stone-shade x y n)))
 
+(define (window-pane? x y)
+  (and (<= 11 x 20) (<= 5 y 12) (not (= x 15)) (not (= x 16)) (not (= y 8))))
+
 (define (house-shade x y n)
   (cond ((or (< x 3) (> x 28) (< y 3) (<= 15 y 17) (= (abs (- x (- 31 y))) 1))
          (scale-rgb n 85 58 36))
-        ((and (<= 11 x 20) (<= 5 y 12))
-         (if (or (= x 15) (= x 16) (= y 8)) (scale-rgb n 85 58 36) (list 60 55 40)))
+        ((window-pane? x y) (list 60 55 40))
+        ((and (<= 11 x 20) (<= 5 y 12)) (scale-rgb n 85 58 36))
         (else (scale-rgb n 205 192 168))))
+
+;; The panes of house-shade's windows, on both stories, in white to be tinted.
+(define (paint-window-glow)
+  (let ((tex (km/create-texture 32 64 "nearest")))
+    (do ((y 0 (+ y 1))) ((= y 64) tex)
+      (do ((x 0 (+ x 1))) ((= x 32))
+        (let ((v (if (window-pane? x (modulo y 32)) 255 0)))
+          (km/texture-set-pixel! tex x y v v v v))))))
 
 (define (cliff-shade x y n)
   (let ((band (modulo (+ y (quotient x 6)) 7)))
@@ -471,6 +482,7 @@
         (else (scale-rgb n 28 38 46))))
 
 (define wall-textures #f)
+(define window-glow-tex #f)
 (define sprites #f)
 (define weapon-texs (make-vector 4 #f)) ; one per hilt frame x catalyst frame
 (define graft-preview-tex #f)
@@ -502,6 +514,7 @@
             (paint-texture (tiled locked-door-shade))
             (paint-texture (tiled secret-wall-shade))
             (paint-texture (tiled stairs-down-shade))))
+  (set! window-glow-tex (paint-window-glow))
   (set! sprites
     (list (cons 'npc (art->texture art-npc))
           (cons 'npc-orlo (art->texture art-npc-orlo))
@@ -695,6 +708,14 @@
 
 ;; Walls
 
+;; Opacity in [0, 1] of the lamplight behind a house's windows, from dusk to
+;; dawn. phase sets neighboring windows wavering apart.
+(define (window-glow light time phase)
+  (if (>= light 0.65)
+      0
+      (* (clamp (/ (- 0.65 light) 0.15) 0 1)
+         (+ 0.86 (* 0.09 (sin (+ phase (* 5 time)))) (* 0.05 (sin (+ (* 2 phase) (* 13 time))))))))
+
 (define (draw-walls)
   (let* ((a (game-angle game)) (dx (cos a)) (dy (sin a))
          (plx (* (- dy) plane-len)) (ply (* dx plane-len))
@@ -735,6 +756,13 @@
                   (km/sprite (vector-ref wall-textures tile) tx (- 64 (* 32 stories)) 1 (* 32 stories)
                              (* c col-w) top col-w (* stories line)
                              0 #f #f vr vg vb 255)
+                  (when (= tile tile:house)
+                    (let* ((phase (+ (* 5 (int (+ px (* (+ hit-dist 0.01) rdx))))
+                                     (* 3 (int (+ py (* (+ hit-dist 0.01) rdy))))))
+                           (glow (window-glow light (km/time) phase)))
+                      (when (> glow 0)
+                        (km/sprite window-glow-tex tx 0 1 64 (* c col-w) top col-w (* stories line)
+                                   0 #f #f 255 176 72 (int (* 255 glow))))))
                   (loop (+ c 1)
                         (if (> haze 0)
                             (cons (list (* c col-w) top col-w (* stories line)
@@ -747,14 +775,26 @@
 (define (npc-kind? k)
   (and (memq k '(npc npc-orlo npc-mirella npc-barnaby)) #t))
 
+;; Townsfolk breathe and shift from foot to foot. Only the picture moves; the
+;; game keeps them in place. Whole cycles per day put them exactly there at 9:00.
+(define (npc-billboard it)
+  (let* ((n (case (item-kind it) ((npc) 0) ((npc-orlo) 1) ((npc-mirella) 2) (else 3)))
+         (t (* 2 pi (/ (- (game-hours game) 9.0) 24)))
+         (sway (lambda (cycles) (* 0.1 (sin (* cycles t))))))
+    (list (item-kind it)
+          (+ (item-x it) (sway (+ 60 (* 14 n))))
+          (+ (item-y it) (sway (+ 46 (* 10 n))))
+          (* 0.95 (+ 1 (* 0.012 (sin (+ (* 1.7 n) (* 2 (km/time)))))))
+          0 0 0.0 #f #t #t #f)))
+
 (define (billboards)
   (append
-    (map (lambda (it) (list (item-kind it) (item-x it) (item-y it)
-                            (cond ((npc-kind? (item-kind it)) 0.95)
-                                  ((eq? (item-kind it) 'reliquary) 0.35)
-                                  ((eq? (item-kind it) 'gold) 0.22)
-                                  (else 0.3))
-                            0 0 0.0 #f #t #t #f))
+    (map (lambda (it)
+           (if (npc-kind? (item-kind it))
+               (npc-billboard it)
+               (list (item-kind it) (item-x it) (item-y it)
+                     (case (item-kind it) ((reliquary) 0.35) ((gold) 0.22) (else 0.3))
+                     0 0 0.0 #f #t #t #f)))
          (game-items game))
     (map (lambda (cr)
            (let* ((alive? (creature-alive? cr))
