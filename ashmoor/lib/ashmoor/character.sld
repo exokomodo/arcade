@@ -19,6 +19,7 @@
           max-health max-magicka max-fatigue
           character-gold character-gold-set!
           character-level-progress level-ready? attribute-multiplier
+          character-increase character-restore-growth!
           exercise! level-up! restore-all! hurt! heal! alive?)
   (import (scheme base))
   (begin
@@ -411,10 +412,29 @@
               #t)
             (begin (vector-set! (%xp c) i xp) #f))))
 
+    ;; Skill rises since the last level-up among the skills an attribute governs.
+    (define (character-increase c a) (vector-ref (%increases c) (index-of a attributes)))
+
+    ;; Sets saved growth directly. Each alist maps names to values; names it lacks
+    ;; keep their current value.
+    (define (character-restore-growth! c level progress max-hp attrs skill-levels xp increases)
+      (define (fill! vec names alist)
+        (for-each (lambda (name)
+                    (let ((p (assq name alist)))
+                      (when p (vector-set! vec (index-of name names) (cdr p)))))
+                  names))
+      (%level-set! c level)
+      (%progress-set! c progress)
+      (%max-health-set! c max-hp)
+      (fill! (%attrs c) attributes attrs)
+      (fill! (%skills c) skills skill-levels)
+      (fill! (%xp c) skills xp)
+      (fill! (%increases c) attributes increases))
+
     (define (level-ready? c) (>= (character-level-progress c) 10))
 
     (define (attribute-multiplier c a)
-      (let ((n (vector-ref (%increases c) (index-of a attributes))))
+      (let ((n (character-increase c a)))
         (cond ((eq? a 'luck) 1)
               ((= n 0) 1)
               ((<= n 4) 2)

@@ -5,7 +5,7 @@
           creature-x creature-y creature-hp creature-max-hp creature-attack creature-defense
           creature-min-damage creature-max-damage creature-scale creature-flash
           creature-alive? creature-aggro? creature-hurt! creature-heal! creature-update! move-with-collision
-          creature-drops creature-harvested? creature-harvest!
+          creature-drops creature-harvested? creature-harvest! creature-restore-slain!
           creature-windup creature-windup-duration creature-winding?
           creature-stagger creature-stagger! creature-staggered?
           creature-special creature-event hymn-radius
@@ -141,6 +141,13 @@
             (%harvested-set! c #t)
             (creature-drops c))
           '()))
+
+    ;; Lays a creature dead where a save left its corpse.
+    (define (creature-restore-slain! c x y harvested?)
+      (%x-set! c x)
+      (%y-set! c y)
+      (%hp-set! c 0)
+      (%harvested-set! c harvested?))
 
     ;; Staggers a living creature for duration seconds and interrupts any windup or pounce.
     (define (creature-stagger! c duration)
