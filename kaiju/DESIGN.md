@@ -407,7 +407,7 @@ Gamepad support follows the same action layout once added to Komodo in `exokomod
 
 ### Library Layout
 
-Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run and test headless without a window; `kaiju/main.scm` owns only input, rendering, audio triggers, and mutable frame glue.
+Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run and test headless without a window; `kaiju/main.scm`, with the `kaiju/render/` and `kaiju/overlays/` files it includes, owns only input, rendering, audio triggers, and mutable frame glue.
 
 | Library | Status | Responsibility |
 | --- | --- | --- |

@@ -322,7 +322,9 @@
         (game-update! gm 1.0 0 0 0)
         (game-teleport! gm (- (creature-x target) 1.0) (creature-y target) 0)
         (check-true "cast Maddening Murmur" (game-cast-spell! gm "Maddening Murmur"))
-        (check-true "target staggered by murmur" (creature-staggered? target))))
+        (check-true "target staggered by murmur" (creature-staggered? target))
+        (check-true "murmur stagger is brief" (<= (creature-stagger target) 0.6))
+        (check-true "target frenzied by murmur" (> (creature-frenzy target) 8.0))))
 
     ;; Gulp-Bile Bolt spawns a bile projectile.
     (game-update! gm 1.0 0 0 0)
@@ -345,5 +347,77 @@
   (press! gw 'e)
   (check-equal "depth 1 in Sunken Ossuary" 1 (game-crypt-depth gw))
   (check-true "tier 1 is game-dungeon" (eq? (game-world gw) (game-dungeon gw))))
+
+;; Frenzied creatures turn on their neighbors.
+
+;; Empties the first crypt level of life, then stands `brute` beside the player
+;; and `prey` `gap` tiles further along the same open row or column.
+(define (stage-infight! g brute-kind prey-kind gap)
+  (start-run! g 42 (car classes))
+  (game-teleport! g 11.5 14.5 south)
+  (press! g 'e)
+  (let* ((cs (game-creatures g)) (w (game-world g))
+         (open? (lambda (x y dx dy)
+                  (let loop ((i 0))
+                    (or (> i (+ gap 1))
+                        (and (not (solid? w (+ x (* i dx)) (+ y (* i dy))))
+                             (loop (+ i 1))))))))
+    (for-each (lambda (cr) (creature-hurt! cr 9999)) cs)
+    (let loop ((x 1.5) (y 1.5))
+      (cond ((> y (world-h w)) (error "no open row or column in the crypt"))
+            ((> x (world-w w)) (loop 1.5 (+ y 1)))
+            ((or (and (open? x y 1 0) '(1 0)) (and (open? x y 0 1) '(0 1)))
+             => (lambda (d)
+                  (let ((at (lambda (kind n)
+                              (make-creature kind (+ x (* n (car d))) (+ y (* n (cadr d)))))))
+                    (game-teleport! g x y 0)
+                    (set-car! cs (at brute-kind 1))
+                    (set-car! (cdr cs) (at prey-kind (+ 1 gap)))
+                    (values (car cs) (cadr cs)))))
+            (else (loop (+ x 1) y))))))
+
+(define (step-until! g done?)
+  (let loop ((n 0))
+    (or (done?)
+        (and (< n 1200)
+             (begin (game-update! g 1/60 0 0 0) (loop (+ n 1)))))))
+
+(let ((gf (make-game)))
+  (let-values (((brute prey) (stage-infight! gf 'wight 'rat 3)))
+    (let ((c (game-character gf)) (kills (game-kills gf)) (x0 (creature-x brute)) (y0 (creature-y brute)))
+      (creature-frenzy! brute 60.0)
+      (check-true "frenzied brute wounds its neighbor"
+                  (step-until! gf (lambda () (< (creature-hp prey) (creature-max-hp prey)))))
+      (check-true "frenzied brute left the player to chase"
+                  (> (+ (abs (- (creature-x brute) x0)) (abs (- (creature-y brute) y0))) 0.1))
+      (check-true "frenzied brute slays its neighbor"
+                  (step-until! gf (lambda () (not (creature-alive? prey)))))
+      (check-equal "infighting kill counts" (+ kills 1) (game-kills gf))
+      (check-equal "infighting leaves a harvestable corpse" '(rib-knuckle) (creature-harvest! prey))
+      ;; Alone now, the brute goes back to the player.
+      (restore-all! c)
+      (let ((hp (character-health c)))
+        (check-true "lone frenzied brute attacks the player"
+                    (step-until! gf (lambda () (< (character-health c) hp))))
+        (check-true "brute was still frenzied" (creature-frenzied? brute))))))
+
+;; Neighbors beyond six tiles are ignored, and calm creatures never infight.
+(let ((gf (make-game)))
+  (let-values (((brute prey) (stage-infight! gf 'wight 'rat 7)))
+    (let* ((c (game-character gf)) (hp (character-health c)))
+      (creature-frenzy! brute 60.0)
+      (check-true "distant neighbor leaves the player as the target"
+                  (step-until! gf (lambda () (< (character-health c) hp))))
+      (check-equal "distant neighbor is unharmed" (creature-max-hp prey) (creature-hp prey)))))
+
+(let ((gf (make-game)))
+  (let-values (((brute prey) (stage-infight! gf 'wight 'skeleton 1)))
+    (let ((c (game-character gf)))
+      (creature-frenzy! brute 0.2)
+      (do ((i 0 (+ i 1))) ((= i 600))
+        (restore-all! c)
+        (game-update! gf 1/60 0 0 0))
+      (check-false "frenzy expired" (creature-frenzied? brute))
+      (check-equal "calm brute spares its neighbor" (creature-max-hp prey) (creature-hp prey)))))
 
 (check-done)

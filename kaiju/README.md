@@ -138,7 +138,12 @@ A save holds your seed, planet, height, health, build, eaten-object log, skill m
 - [`lib/kaiju/comfort.sld`](lib/kaiju/comfort.sld): comfort/accessibility scales, toggles, reduced motion, and `planet-nutrition-scale`.
 - [`lib/kaiju/juice.sld`](lib/kaiju/juice.sld): hitstop length, and the capped pools of flying debris and ground decals.
 - [`lib/kaiju/sizes.sld`](lib/kaiju/sizes.sld): familiar heights and the scale comparison chart's zoom.
-- [`main.scm`](main.scm): input, rules, editor/star-map/molt/comfort/minimap/pause UI, audio hooks, and rendering.
+- [`lib/kaiju/ui_layout.sld`](lib/kaiju/ui_layout.sld): rects and number formats for the editor, star map, molt, and comfort overlays.
+- [`lib/kaiju/pose.sld`](lib/kaiju/pose.sld): the kaiju's body parts for a pose and build, projected and sorted for drawing.
+- [`lib/kaiju/math_util.sld`](lib/kaiju/math_util.sld): clamping, easing, number formatting, and projected-point helpers.
+- [`main.scm`](main.scm): state, input, rules, audio hooks, and the frame loop. It includes the files below, which share its state.
+- [`render/`](render/): drawing for the scene, the kaiju and its enemies, space trips, and the HUD and minimap.
+- [`overlays/`](overlays/): input and drawing for the editor, star map, molt, comfort, victory, and pause screens.
 
 The sounds come from [`sounds/make_sounds.py`](sounds/make_sounds.py).
 
