@@ -38,7 +38,7 @@
                        (map (lambda (s) (starmap-list-rect sm s)) '(0 4))
                        (map (lambda (s) (molt-stage-rect mo s)) '(2 6)) (map (lambda (i) (molt-card-rect mo i)) '(0 2))
                        (list (molt-respec-rect mo))
-                       (map (lambda (row) (comfort-row-rect w h row)) '(0 6))))))
+                       (map (lambda (row) (comfort-row-rect w h row)) '(0 8))))))
  '(1280.0 960.0) '(720.0 540.0))
 
 ;; Body parts come back far to near, and the build decides how many there are.

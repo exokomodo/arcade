@@ -1,5 +1,5 @@
 ;; Barrow denizens & Lovecraftian horrors: stats, organ harvest tables,
-;; telegraphed windups, stagger states, and wake-on-sight AI.
+;; telegraphed windups, special attacks, stagger states, and wake-on-sight AI.
 (define-library (ashmoor creature)
   (export creature-kinds make-creature creature? creature-kind creature-name
           creature-x creature-y creature-hp creature-max-hp creature-attack creature-defense
@@ -8,6 +8,7 @@
           creature-drops creature-harvested? creature-harvest!
           creature-windup creature-windup-duration creature-winding?
           creature-stagger creature-stagger! creature-staggered?
+          creature-special creature-event hymn-radius
           creature-frenzy creature-frenzy! creature-frenzied?)
   (import (scheme base) (scheme inexact) (ashmoor world) (ashmoor raycast))
   (begin
@@ -25,8 +26,25 @@
         (ocular-sentinel "Ocular Sentinel" 48 68 18 6 14 0.9 1.55 1.65 1.1 0.55 (vitreous-eye chitin-shard))
         (hollow-choir "The Hollow Choir" 95 72 22 9 18 1.15 1.5 1.7 1.3 0.7 (gaping-maw vitreous-eye hollow-bell))))
 
+    ;; kind special min-range max-range windup cooldown. Specials need line of sight.
+    ;; A pounce resolves here as a dash into a strike; the rest are creature-events.
+    (define specials
+      '((gulp-hound pounce 2.0 4.0 0.45 4.0)
+        (lantern-maw enemy-bile 2.5 6.5 0.6 3.0)
+        (mire-shoggoth enemy-bile 2.5 6.5 0.75 3.5)
+        (ocular-sentinel gaze-orb 2.5 7.0 0.8 3.5)
+        (pale-choirist hymn 0.0 3.0 1.2 6.5)
+        (hollow-choir hymn 0.0 3.0 1.4 6.0)))
+
+    ;; Wider than the range that starts a hymn, so leaving takes a real retreat.
+    (define hymn-radius 3.5)
+
+    (define pounce-speed 9.0)
+    (define pounce-time 0.4)
+
     (define-record-type <creature>
       (%make-creature kind stats x y hp aggro cooldown flash harvested windup stagger
+                      special special-cooldown event dash dash-x dash-y
                       frenzy-timer)
       creature?
       (kind creature-kind)
@@ -40,13 +58,32 @@
       (harvested creature-harvested? %harvested-set!)
       (windup creature-windup %windup-set!)
       (stagger creature-stagger %stagger-set!)
+      ;; The special being wound up, or #f during a plain windup.
+      (special creature-special %special-set!)
+      (special-cooldown %special-cooldown %special-cooldown-set!)
+      ;; The special released by the last creature-update!, or #f.
+      (event creature-event %event-set!)
+      ;; Seconds of pounce left, and its unit direction.
+      (dash %dash %dash-set!)
+      (dash-x %dash-x %dash-x-set!)
+      (dash-y %dash-y %dash-y-set!)
       (frenzy-timer creature-frenzy %frenzy-set!))
 
     (define (make-creature kind x y)
       (let ((entry (assq kind creature-kinds)))
         (unless entry (error "unknown creature kind" kind))
         (let ((stats (cdr entry)))
-          (%make-creature kind stats x y (list-ref stats 1) #f 0.5 0.0 #f 0.0 0.0 0.0))))
+          (%make-creature kind stats x y (list-ref stats 1) #f 0.5 0.0 #f 0.0 0.0
+                          #f 2.0 #f 0.0 0.0 0.0 0.0))))
+
+    ;; Shooters advance at half pace while the target is in their firing band.
+    (define (walk-speed c dist)
+      (let ((sp (usable-special c)))
+        (if (and sp
+                 (memq (list-ref sp 1) '(enemy-bile gaze-orb))
+                 (<= (list-ref sp 2) dist (list-ref sp 3)))
+            (* 0.5 (speed c))
+            (speed c))))
 
     (define (stat c i) (list-ref (%stats c) i))
     (define (creature-name c) (stat c 0))
@@ -59,8 +96,25 @@
     (define (reach c) (stat c 7))
     (define (attack-cooldown c) (stat c 8))
     (define (creature-scale c) (stat c 9))
-    (define (creature-windup-duration c) (stat c 10))
+    ;; Length of the windup in progress; the melee windup when idle.
+    (define (creature-windup-duration c)
+      (if (creature-special c) (list-ref (special-of c) 4) (stat c 10)))
     (define (creature-drops c) (stat c 11))
+
+    (define (special-of c) (assq (creature-kind c) specials))
+
+    ;; A frenzied horror can still pounce, but is too maddened to spit, gaze, or
+    ;; sing: those only ever strike the player, and it may be after another horror.
+    (define (usable-special c)
+      (let ((sp (special-of c)))
+        (and sp
+             (or (not (creature-frenzied? c)) (eq? (list-ref sp 1) 'pounce))
+             sp)))
+
+    (define (interrupt! c)
+      (%windup-set! c 0.0)
+      (%special-set! c #f)
+      (%dash-set! c 0.0))
 
     (define (creature-alive? c) (> (creature-hp c) 0))
     (define (creature-winding? c) (> (creature-windup c) 0.0))
@@ -72,7 +126,7 @@
       (%aggro-set! c #t)
       (%flash-set! c 0.2)
       (when (= (creature-hp c) 0)
-        (%windup-set! c 0.0)
+        (interrupt! c)
         (%stagger-set! c 0.0)
         (%frenzy-set! c 0.0)))
 
@@ -88,11 +142,11 @@
             (creature-drops c))
           '()))
 
-    ;; Staggers a living creature for duration seconds and interrupts any windup.
+    ;; Staggers a living creature for duration seconds and interrupts any windup or pounce.
     (define (creature-stagger! c duration)
       (when (and (creature-alive? c) (> duration 0))
         (%stagger-set! c (max (creature-stagger c) duration))
-        (%windup-set! c 0.0)))
+        (interrupt! c)))
 
     ;; Maddens a living creature for duration seconds. The caller picks its target.
     (define (creature-frenzy! c duration)
@@ -113,19 +167,64 @@
              (ny (if (clear? w nx (+ y dy)) (+ y dy) y)))
         (cons nx ny)))
 
+    ;; True when the creature's special is ready and the target is in its band.
+    (define (special-ready? c w px py dist)
+      (let ((sp (usable-special c)))
+        (and sp
+             (<= (%special-cooldown c) 0.0)
+             (<= (list-ref sp 2) dist (list-ref sp 3))
+             (line-of-sight? w (creature-x c) (creature-y c) px py))))
+
+    ;; Dashes for up to dt in short steps, so a slow frame cannot cross a wall or
+    ;; the target. Returns #t when the pounce reaches the target.
+    (define (dash! c dt w px py)
+      (let loop ((left (min dt (%dash c))))
+        (let ((dx (- px (creature-x c))) (dy (- py (creature-y c))))
+          (cond
+            ((<= (sqrt (+ (* dx dx) (* dy dy))) (* 0.8 (reach c)))
+             (%dash-set! c 0.0)
+             #t)
+            ((<= left 0.0) #f)
+            (else
+             (let* ((t (min left 0.02))
+                    (step (* pounce-speed t))
+                    (p (move-with-collision w (creature-x c) (creature-y c)
+                                            (* step (%dash-x c)) (* step (%dash-y c)))))
+               (%x-set! c (car p))
+               (%y-set! c (cdr p))
+               (%dash-set! c (max 0.0 (- (%dash c) t)))
+               (loop (- left t))))))))
+
+    ;; Ends a windup. Returns #t for a melee strike that connects; specials
+    ;; start their dash or post their event instead.
+    (define (release! c dx dy dist)
+      (let ((special (creature-special c)))
+        (%windup-set! c 0.0)
+        (%special-set! c #f)
+        (%cooldown-set! c (attack-cooldown c))
+        (case special
+          ((#f) (<= dist (* 1.15 (reach c))))
+          ((pounce)
+           (let ((d (max dist 0.001)))
+             (%dash-set! c pounce-time)
+             (%dash-x-set! c (/ dx d))
+             (%dash-y-set! c (/ dy d))
+             #f))
+          (else (%event-set! c special) #f))))
+
     ;; Steps the creature toward (px, py) with telegraphed windups and stagger.
-    ;; Returns #t when a windup finishes with the target still in reach.
+    ;; Returns #t when a melee strike or pounce lands; see creature-event for
+    ;; the other specials.
     (define (creature-update! c dt w px py)
+      (%event-set! c #f)
       (%flash-set! c (max 0.0 (- (creature-flash c) dt)))
       (%cooldown-set! c (max 0.0 (- (%cooldown c) dt)))
+      (%special-cooldown-set! c (max 0.0 (- (%special-cooldown c) dt)))
       (%stagger-set! c (max 0.0 (- (creature-stagger c) dt)))
       (%frenzy-set! c (max 0.0 (- (creature-frenzy c) dt)))
       (cond
-        ((not (creature-alive? c))
-         (%windup-set! c 0.0)
-         #f)
-        ((creature-staggered? c)
-         (%windup-set! c 0.0)
+        ((or (not (creature-alive? c)) (creature-staggered? c))
+         (interrupt! c)
          #f)
         (else
          (let* ((dx (- px (creature-x c))) (dy (- py (creature-y c)))
@@ -135,21 +234,25 @@
              (%aggro-set! c #t))
            (when (> dist 14)
              (%aggro-set! c #f)
-             (%windup-set! c 0.0))
+             (interrupt! c))
            (and (creature-aggro? c)
                 (cond
+                  ((> (%dash c) 0.0) (dash! c dt w px py))
                   ((creature-winding? c)
                    (let ((remaining (- (creature-windup c) dt)))
                      (if (<= remaining 0.0)
-                         (begin
-                           (%windup-set! c 0.0)
-                           (%cooldown-set! c (attack-cooldown c))
-                           (<= dist (* 1.15 (reach c))))
+                         (release! c dx dy dist)
                          (begin
                            (%windup-set! c remaining)
                            #f))))
+                  ((special-ready? c w px py dist)
+                   (let ((sp (special-of c)))
+                     (%special-set! c (list-ref sp 1))
+                     (%windup-set! c (list-ref sp 4))
+                     (%special-cooldown-set! c (list-ref sp 5))
+                     #f))
                   ((> dist (* 0.8 (reach c)))
-                   (let* ((step (* (speed c) dt))
+                   (let* ((step (* (walk-speed c dist) dt))
                           (p (move-with-collision w (creature-x c) (creature-y c)
                                                   (* step (/ dx dist)) (* step (/ dy dist)))))
                      (%x-set! c (car p))

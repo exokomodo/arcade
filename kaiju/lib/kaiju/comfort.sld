@@ -5,6 +5,8 @@
           comfort-camera-tilt comfort-muted? comfort-subtitles?
           comfort-set-shake! comfort-set-flash! comfort-set-turn-speed! comfort-set-tilt!
           comfort-toggle-mute! comfort-toggle-subtitles! toggle-reduced-motion!
+          comfort-sprint-toggle? comfort-breath-toggle?
+          comfort-toggle-sprint! comfort-toggle-breath! latch-step
           apply-shake apply-flash
           comfort->sexp sexp->comfort
           planet-nutrition-scale)
@@ -16,7 +18,8 @@
 
     (define-record-type <comfort>
       (%make-comfort shake-scale flash-scale turn-speed camera-tilt
-                     muted? subtitles? reduced? saved-shake saved-flash)
+                     muted? subtitles? reduced? saved-shake saved-flash
+                     sprint-toggle? breath-toggle?)
       comfort?
       (shake-scale comfort-shake-scale comfort-shake-scale-set!)
       (flash-scale comfort-flash-scale comfort-flash-scale-set!)
@@ -26,10 +29,12 @@
       (subtitles? comfort-subtitles? comfort-subtitles?-set!)
       (reduced? comfort-reduced? comfort-reduced?-set!)
       (saved-shake comfort-saved-shake comfort-saved-shake-set!)
-      (saved-flash comfort-saved-flash comfort-saved-flash-set!))
+      (saved-flash comfort-saved-flash comfort-saved-flash-set!)
+      (sprint-toggle? comfort-sprint-toggle? comfort-sprint-toggle?-set!)
+      (breath-toggle? comfort-breath-toggle? comfort-breath-toggle?-set!))
 
     (define (make-comfort)
-      (%make-comfort 1.0 1.0 1.0 30.0 #f #f #f 1.0 1.0))
+      (%make-comfort 1.0 1.0 1.0 30.0 #f #f #f 1.0 1.0 #f #f))
 
     (define (comfort-set-shake! c v)
       (let ((clamped (clamp-or v 0.0 1.0 1.0)))
@@ -64,6 +69,20 @@
       (let ((next (not (comfort-subtitles? c))))
         (comfort-subtitles?-set! c next)
         next))
+
+    (define (comfort-toggle-sprint! c)
+      (let ((next (not (comfort-sprint-toggle? c))))
+        (comfort-sprint-toggle?-set! c next)
+        next))
+
+    (define (comfort-toggle-breath! c)
+      (let ((next (not (comfort-breath-toggle? c))))
+        (comfort-breath-toggle?-set! c next)
+        next))
+
+    ;; Whether a toggled action is on after this frame. Each fresh press flips it; holding does nothing.
+    (define (latch-step on? toggle? down? was-down?)
+      (and toggle? (if (and down? (not was-down?)) (not on?) on?)))
 
     (define (toggle-reduced-motion! c)
       (let ((currently-reduced?
@@ -103,7 +122,9 @@
             (list 'subtitles? (comfort-subtitles? c))
             (list 'reduced-motion (comfort-reduced? c))
             (list 'saved-shake (comfort-saved-shake c))
-            (list 'saved-flash (comfort-saved-flash c))))
+            (list 'saved-flash (comfort-saved-flash c))
+            (list 'sprint-toggle? (comfort-sprint-toggle? c))
+            (list 'breath-toggle? (comfort-breath-toggle? c))))
 
     ;; Builds new settings from untrusted data, or returns #f if any of it is invalid.
     (define (sexp->comfort sexp)
@@ -111,6 +132,8 @@
         (or (null? xs)
             (and (list? (car xs)) (= (length (car xs)) 2) (pairs? (cdr xs)))))
       (define (value key) (let ((e (assq key sexp))) (if e (cadr e) 'missing)))
+      ;; Saves from before these toggles don't have them.
+      (define (toggle key) (let ((v (value key))) (if (eq? v 'missing) #f v)))
       (define (within? key lo hi)
         (let ((v (value key))) (and (real? v) (finite? v) (<= lo v hi))))
       (and (list? sexp)
@@ -119,11 +142,13 @@
            (within? 'saved-shake 0.0 1.0) (within? 'saved-flash 0.0 1.0)
            (within? 'turn-speed 0.4 2.0) (within? 'camera-tilt 20.0 50.0)
            (boolean? (value 'muted?)) (boolean? (value 'subtitles?)) (boolean? (value 'reduced-motion))
+           (boolean? (toggle 'sprint-toggle?)) (boolean? (toggle 'breath-toggle?))
            (or (not (value 'reduced-motion)) (and (= (value 'shake) 0.0) (= (value 'flash) 0.0)))
            (%make-comfort (inexact (value 'shake)) (inexact (value 'flash))
                           (inexact (value 'turn-speed)) (inexact (value 'camera-tilt))
                           (value 'muted?) (value 'subtitles?) (value 'reduced-motion)
-                          (inexact (value 'saved-shake)) (inexact (value 'saved-flash)))))
+                          (inexact (value 'saved-shake)) (inexact (value 'saved-flash))
+                          (toggle 'sprint-toggle?) (toggle 'breath-toggle?))))
 
     ;; Smooth C1-continuous, monotonic non-increasing pacing scale keyed to planet radius (m).
     ;; Moon (1 km) -> 1.15, Home (2 km) -> 1.0, Ember (4 km) -> ~0.82, Frost (6 km) -> ~0.62.

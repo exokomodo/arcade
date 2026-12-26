@@ -145,6 +145,10 @@
                   (axis (any-down? 115 131) (any-down? 119 130))
                   (axis (km/key-down? 97) (km/key-down? 100))
                   (axis (km/key-down? 128) (km/key-down? 129)))
+    ;; A hymn rattles the view.
+    (when (eq? (game-state game) 'explore)
+      (let ((shake (game-shake-time game)))
+        (set! horizon (+ horizon (int (* 24 shake (sin (* 60 shake))))))))
     (for-each play-audio-cue! (game-drain-audio-cues! game))
     (when (and (eq? (game-state game) 'explore) (> (game-crypt-depth game) 0))
       (let ((dc (drone-step! crypt-drone dt)))
@@ -305,6 +309,13 @@
 
 (define art-bile
   '("..cccc.." ".cGGGGc." "cGGCCGGc" "cGcGGcGc" "cGGCCGGc" "cGGGGGGc" ".kcccck." "..kkkk.."))
+
+;; Horrors' shots: a ragged sour glob, and a violet eye in a pale halo.
+(define art-enemy-bile
+  '("..y..Y.." ".yYyyY.." "yYycyyYy" ".yccGcyY" "YycGGcy." ".yyccyyY" "Y.YyyY.." "..y..Y.y"))
+
+(define art-gaze-orb
+  '("..vVVv.." ".VCwwCV." "vCwRRwCv" "VwRkkRwV" "VwRkkRwV" "vCwRRwCv" ".VCwwCV." "..vVVv.."))
 
 ;; Seen from behind: pale fletching around a dark nock.
 (define art-arrow
@@ -503,6 +514,8 @@
           (cons 'dart (art->texture art-dart))
           (cons 'bile (art->texture art-bile))
           (cons 'arrow (art->texture art-arrow))
+          (cons 'enemy-bile (art->texture art-enemy-bile))
+          (cons 'gaze-orb (art->texture art-gaze-orb))
           (cons 'quest-site (art->texture art-quest-site))
           (cons 'chest-locked (art->texture art-chest-locked))
           (cons 'chest-open (art->texture art-chest-open))
@@ -655,12 +668,16 @@
                                     0.0 1.0)
                              0.0)))
              (list (creature-kind cr) (creature-x cr) (creature-y cr)
-                   (if alive? (creature-scale cr) (* 0.28 (creature-scale cr)))
+                   (* (creature-scale cr)
+                      (cond ((not alive?) 0.28)
+                            ((eq? (creature-special cr) 'pounce) 0.65) ; crouched
+                            (else 1.0)))
                    0 (creature-flash cr) wfrac (creature-staggered? cr)
                    alive? (creature-harvested? cr) (creature-frenzied? cr))))
          (game-creatures game))
     (map (lambda (p) (list (projectile-kind p) (projectile-x p) (projectile-y p)
-                           0.2 0.35 0 0.0 #f #t #t #f))
+                           (if (eq? (projectile-kind p) 'gaze-orb) 0.32 0.2)
+                           0.35 0 0.0 #f #t #t #f))
          (game-projectiles game))
     (map (lambda (st) (list 'quest-site (quest-site-x st) (quest-site-y st)
                             0.7 0 0 0.0 #f #t #t #f))
@@ -738,6 +755,7 @@
                    (harvested? (list-ref b 9))
                    (creature? (not (or (npc-kind? (car b))
                                        (memq (car b) '(reliquary gold potion dart bile quest-site
+                                                       arrow enemy-bile gaze-orb
                                                        chest-locked chest-open
                                                        trap-maw-snare trap-ichor-vent trap-whisper-eye)))))
                    (sense-glow? (and creature? alive?
@@ -756,7 +774,7 @@
                                 ((and creature? (not alive?) harvested?) (* 0.45 base-shade))
                                 (else base-shade)))
                    (hurt? (> (list-ref b 5) 0))
-                   (glow? (memq (car b) '(dart bile reliquary quest-site)))
+                   (glow? (memq (car b) '(dart bile enemy-bile gaze-orb reliquary quest-site)))
                    (pulse (+ 0.75 (* 0.25 (sin (* 7 (km/time))))))
                    (r (int (clamp (* 255 (cond (glow? 1)
                                                (winding? (max shade 0.9))
