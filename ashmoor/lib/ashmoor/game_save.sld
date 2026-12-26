@@ -627,6 +627,7 @@
                 (%projectiles-set! g '())
                 (%dots-set! g '())
                 (%messages-set! g '())
+                (%callouts-set! g '())
                 (%swing-set! g 0.0)
                 (%cooldown-set! g 0.0)
                 (%hurt-set! g 0.0)

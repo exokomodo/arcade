@@ -56,6 +56,8 @@
           game-trap-status game-trap-status-time
           game->save-data game-save! game-load! game-save-exists?
           game-drain-audio-cues!
+          game-target game-weapon-frames
+          game-callouts callout-text callout-kind callout-time callout-duration
           item-kind item-x item-y item-amount projectile-x projectile-y projectile-kind
           game-prompt game-key! game-turn! game-teleport! game-set-creatures! game-update! hours->clock)
   (import (scheme base) (scheme inexact) (ashmoor rng) (ashmoor world) (ashmoor raycast)
@@ -109,6 +111,7 @@
         (%stage-set! g 0)
         (%journal-set! g '())
         (%messages-set! g '())
+        (%callouts-set! g '())
         (%hours-set! g 9.0)
         (%potions-set! g 1)
         (%reliquary-set! g #f)
@@ -722,6 +725,30 @@
               ((< (dist (car xs)) best-d) (loop (cdr xs) (car xs) (dist (car xs))))
               (else (loop (cdr xs) best best-d)))))
 
+    ;; The nearest living creature under the crosshair, within seven tiles and in
+    ;; sight, or #f. The aim allowance is about the width an arrow strikes.
+    (define (game-target g)
+      (let ((gap (lambda (cr) (distance g (creature-x cr) (creature-y cr)))))
+        (nearest (filter (lambda (cr)
+                           (and (creature-alive? cr)
+                                (in-front? g (creature-x cr) (creature-y cr)
+                                           7.0 (atan 0.45 (gap cr)))))
+                         (game-creatures g))
+                 gap)))
+
+    ;; Living weapon frames for weapon-sprite-rows at the given clock time, as
+    ;; (hilt . catalyst). Jaws shut on a swing and while drinking life; an eye
+    ;; darts about until it has a target; glands and bells pulse.
+    (define (game-weapon-frames g seconds)
+      (let ((phase (- seconds (* 2 (floor (/ seconds 2))))))
+        (cons (if (or (> (game-swing-time g) 0.0)
+                      (memq 'leech (map callout-kind (game-callouts g))))
+                  1 0)
+              (case (weapon-catalyst-part (game-weapon g))
+                ((vitreous-eye) (if (and (< phase 0.6) (not (game-target g))) 1 0))
+                ((ichor-sac hollow-bell) (if (or (< phase 0.5) (<= 1.0 phase 1.5)) 1 0))
+                (else 0)))))
+
     ;; How near a veiled player may come unseen; unveiled, beasts wake at 8.
     (define (stealth-aggro-radius g)
       (min 8.0 (* (if (character-has-trait? (game-character g) 'bright-aura) 4.0 2.5)
@@ -792,6 +819,8 @@
                                   (max 1 (quotient (game-fortify-bonus g) 4))
                                   0))))
               (strike! g target damage)
+              ;; A full charge lands the top of the weapon's range.
+              (when (>= ch 1.0) (callout! g 'crit "CRIT"))
               (emit-cue! g 'hit)
               (when (or (eq? (weapon-hilt-part w) 'gaping-maw)
                         (weapon-has-trait? w 'leech))
@@ -800,11 +829,13 @@
               (when (and (creature-alive? target)
                          (stagger-hit? damage (game-creature-effective-max-hp g target)))
                 (creature-stagger! target 1.0)
+                (callout! g 'stagger "STAGGER!")
                 (emit-cue! g 'stagger)
                 (say! g (string-append "The " (creature-name target) " staggers!")))
               (apply-weapon-traits! g w target damage))
             (begin
               (emit-cue! g 'miss)
+              (callout! g 'miss "MISS")
               (say! g (string-append "You miss the " (creature-name target) "."))))))
 
     ;; Sends a projectile along the player's facing.
@@ -823,6 +854,7 @@
               ((leech)
                (let ((amt (max 1 (quotient damage 3))))
                  (heal! c amt)
+                 (callout! g 'leech (string-append "+" (number->string amt) " LEECH"))
                  (say! g (string-append "Your weapon drinks " (number->string amt) " life."))))
               ((siphon)
                (let ((amt (max 2 (quotient damage 2))))
@@ -840,6 +872,9 @@
                      (add-dot! g target 2 1.0 2 "sizzles with acid")))))
               ((whisper)
                (when (creature-alive? target)
+                 ;; A heavy blow has already called out its own stagger.
+                 (unless (creature-staggered? target)
+                   (callout! g 'stagger "STAGGER!"))
                  (creature-stagger! target 1.2)
                  (say! g (string-append "Whispers unhinge the " (creature-name target) "."))))
               (else #f)))
@@ -854,6 +889,7 @@
     (define (strike! g cr damage)
       (let ((eff (effective-tier-damage g damage)))
         (creature-hurt! cr eff)
+        (callout-damage! g damage)
         (if (creature-alive? cr)
             (say! g (string-append "You hit the " (creature-name cr) " for " (number->string damage) "."))
             (begin
@@ -924,7 +960,9 @@
               (fire? (eq? (spell-effect-id eff) 'fire-damage)))
           (if fire?
               (strike! g cr mag)
-              (strike-extra! g cr mag "is splashed by bile"))
+              (begin
+                (callout-damage! g mag)
+                (strike-extra! g cr mag "is splashed by bile")))
           (when (and (creature-alive? cr) (> dur 1))
             (add-dot! g cr (- dur 1) 1.0 mag (if fire? "burns" "sizzles with bile"))))))
 
@@ -1070,11 +1108,13 @@
            (%murmur-time-set! g 0.4)
            (let ((foe (spell-victim g range)))
              (if foe
-                 (begin
+                 (let ((damage (max 1 (quotient mag 5))))
                    (creature-stagger! foe 0.6)
                    (creature-frenzy! foe (+ dur (* 0.04 (character-skill c 'illusion))))
                    (cast-cue! g 'stagger)
-                   (strike-extra! g foe (max 1 (quotient mag 5)) "reels from maddening whispers"))
+                   (callout! g 'stagger "STAGGER!")
+                   (callout-damage! g damage)
+                   (strike-extra! g foe damage "reels from maddening whispers"))
                  (say! g "A tiny bickering choir echoes into empty stone.")))
            (train! 'illusion 10))
           ((open-lock)
@@ -1522,6 +1562,7 @@
           (%messages-set! g (filter (lambda (m) (> (cdr m) 0))
                                     (map (lambda (m) (cons (car m) (- (cdr m) dt)))
                                          (game-messages g))))
+          (tick-callouts! g dt)
           (character-fatigue-set! c (min (max-fatigue c)
                                          (+ (character-fatigue c) (* dt (fatigue-regen c)))))
           (unless (character-has-trait? c 'stunted-magicka)
@@ -1670,6 +1711,7 @@
               (%block-time-set! g 0.25)
               (spend-fatigue! c 4)
               (emit-cue! g 'block)
+              (callout! g 'block "BLOCK")
               (when (> reduced 0) (hurt! c reduced))
               (exercise-and-tell! g 'block 6)
               (say! g (string-append "You block the " (creature-name cr) blocked

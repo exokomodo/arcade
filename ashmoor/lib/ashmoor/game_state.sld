@@ -12,31 +12,32 @@
           %town-items-set! %dungeon-items-set! %creatures-set! game-projectiles
           %projectiles-set! game-px %px-set! game-py %py-set! game-angle %angle-set!
           game-quest-stage %stage-set! game-journal %journal-set! game-messages
-          %messages-set! game-hours %hours-set! game-potions %potions-set!
-          game-has-reliquary? %reliquary-set! game-kills %kills-set! game-swing-time
-          %swing-set! %cooldown %cooldown-set! game-hurt-time %hurt-set! game-shake-time
-          %shake-set! %bile-ticks %bile-ticks-set! %bile-timer %bile-timer-set! %walked
-          %walked-set! game-show-map? %show-map-set! game-dialogue-npc %dialogue-npc-set!
-          game-dialogue-index %dialogue-index-set! game-dialogue-text %dialogue-text-set!
-          game-site-quest %site-quest-set! game-site-index %site-index-set!
-          game-levelup-index %levelup-index-set! game-levelup-chosen %levelup-chosen-set!
-          game-charging? %charging-set! game-charge %charge-set! game-blocking?
-          %blocking-set! game-block-time %block-time-set! game-strike-kind %strike-kind-set!
-          game-vault-z %vault-z-set! %vault-vz %vault-vz-set! game-vault-time
-          %vault-time-set! game-detect-time %detect-time-set! game-veil-time %veil-time-set!
-          game-murmur-time %murmur-time-set! game-spell-index %spell-index-set! game-mark
-          %mark-set! game-inventory %inventory-set! game-factions %factions-set! game-weapon
-          %weapon-set! game-weapons %weapons-set! %dots %dots-set! %last-forward
-          %last-forward-set! %last-strafe %last-strafe-set! game-graft-tab %graft-tab-set!
-          game-graft-row %graft-row-set! game-graft-base-index %graft-base-index-set!
-          game-graft-hilt-index %graft-hilt-index-set! game-graft-edge-index
-          %graft-edge-index-set! game-graft-catalyst-index %graft-catalyst-index-set!
-          game-shop-index %shop-index-set! game-armor-shop-index %armor-shop-index-set!
-          game-sell-index %sell-index-set! game-inv-tab %inv-tab-set! game-inv-index
-          %inv-index-set! game-alchemy-row %alchemy-row-set! %alchemy-idx-1
-          %alchemy-idx-1-set! %alchemy-idx-2 %alchemy-idx-2-set! game-shield-time
-          %shield-time-set! game-shield-bonus %shield-bonus-set! game-fortify-time
-          %fortify-time-set! game-fortify-bonus %fortify-bonus-set! game-side-effect-time
+          %messages-set! game-callouts %callouts-set! game-hours %hours-set! game-potions
+          %potions-set! game-has-reliquary? %reliquary-set! game-kills %kills-set!
+          game-swing-time %swing-set! %cooldown %cooldown-set! game-hurt-time %hurt-set!
+          game-shake-time %shake-set! %bile-ticks %bile-ticks-set! %bile-timer
+          %bile-timer-set! %walked %walked-set! game-show-map? %show-map-set!
+          game-dialogue-npc %dialogue-npc-set! game-dialogue-index %dialogue-index-set!
+          game-dialogue-text %dialogue-text-set! game-site-quest %site-quest-set!
+          game-site-index %site-index-set! game-levelup-index %levelup-index-set!
+          game-levelup-chosen %levelup-chosen-set! game-charging? %charging-set! game-charge
+          %charge-set! game-blocking? %blocking-set! game-block-time %block-time-set!
+          game-strike-kind %strike-kind-set! game-vault-z %vault-z-set! %vault-vz
+          %vault-vz-set! game-vault-time %vault-time-set! game-detect-time %detect-time-set!
+          game-veil-time %veil-time-set! game-murmur-time %murmur-time-set! game-spell-index
+          %spell-index-set! game-mark %mark-set! game-inventory %inventory-set!
+          game-factions %factions-set! game-weapon %weapon-set! game-weapons %weapons-set!
+          %dots %dots-set! %last-forward %last-forward-set! %last-strafe %last-strafe-set!
+          game-graft-tab %graft-tab-set! game-graft-row %graft-row-set!
+          game-graft-base-index %graft-base-index-set! game-graft-hilt-index
+          %graft-hilt-index-set! game-graft-edge-index %graft-edge-index-set!
+          game-graft-catalyst-index %graft-catalyst-index-set! game-shop-index
+          %shop-index-set! game-armor-shop-index %armor-shop-index-set! game-sell-index
+          %sell-index-set! game-inv-tab %inv-tab-set! game-inv-index %inv-index-set!
+          game-alchemy-row %alchemy-row-set! %alchemy-idx-1 %alchemy-idx-1-set!
+          %alchemy-idx-2 %alchemy-idx-2-set! game-shield-time %shield-time-set!
+          game-shield-bonus %shield-bonus-set! game-fortify-time %fortify-time-set!
+          game-fortify-bonus %fortify-bonus-set! game-side-effect-time
           %side-effect-time-set! game-active-side-effect %active-side-effect-set! %regen-acc
           %regen-acc-set! game-crypt-depth %crypt-depth-set! %crypt-levels
           %crypt-levels-set! game-beckon-time %beckon-time-set! game-feather-time
@@ -51,12 +52,15 @@
           game-spells game-active-spell game-select-spell! in-dungeon? current-crypt-level
           game-crypt-tier game-crypt-tier-name game-tier-hp-scale
           game-creature-effective-max-hp game-creatures game-items set-items! game-locks
-          game-traps game-secrets game-quest-sites set-state! say! clamp hours->clock
-          npc-item? item->npc-id enter-world! add-journal! set-stage! cycle step-in
-          type-name title-words remove-eq exercise-and-tell! spend-fatigue! buff-mag)
-  (import (scheme base) (scheme char) (ashmoor world) (ashmoor character) (ashmoor creature)
-          (ashmoor dialogue) (ashmoor weapons) (ashmoor magic) (ashmoor alchemy)
-          (ashmoor factions) (ashmoor dungeon_interact) (ashmoor game_crypt))
+          game-traps game-secrets game-quest-sites set-state! say! callout-duration
+          callout-text callout-kind callout-time callout! callout-damage! tick-callouts!
+          clamp hours->clock npc-item? item->npc-id enter-world! add-journal! set-stage!
+          cycle step-in type-name title-words remove-eq exercise-and-tell! spend-fatigue!
+          buff-mag)
+  (import (scheme base) (scheme char) (scheme cxr) (ashmoor world) (ashmoor character)
+          (ashmoor creature) (ashmoor dialogue) (ashmoor weapons) (ashmoor magic)
+          (ashmoor alchemy) (ashmoor factions) (ashmoor dungeon_interact)
+          (ashmoor game_crypt))
   (begin
     (define (projectile-x p) (vector-ref p 0))
     (define (projectile-y p) (vector-ref p 1))
@@ -117,6 +121,7 @@
       (stage game-quest-stage %stage-set!)
       (journal game-journal %journal-set!) ; newest first: (hours . text)
       (messages game-messages %messages-set!) ; (text . seconds-left)
+      (callouts game-callouts %callouts-set!) ; newest first
       (hours game-hours %hours-set!)
       (potions game-potions %potions-set!)
       (reliquary game-has-reliquary? %reliquary-set!)
@@ -317,6 +322,26 @@
 
     (define (say! g text)
       (%messages-set! g (cons (cons text 6.0) (game-messages g))))
+
+    ;; Brief combat feedback floated by the reticle. A callout is a list
+    ;; (text kind seconds-left); kind is damage, crit, miss, block, stagger, or leech.
+    (define callout-duration 0.75)
+    (define callout-text car)
+    (define callout-kind cadr)
+    (define callout-time caddr)
+
+    (define (callout! g kind text)
+      (%callouts-set! g (cons (list text kind callout-duration) (game-callouts g))))
+
+    (define (callout-damage! g damage)
+      (callout! g 'damage (string-append (number->string damage) "!")))
+
+    (define (tick-callouts! g dt)
+      (%callouts-set! g (filter (lambda (c) (> (callout-time c) 0))
+                                (map (lambda (c)
+                                       (list (callout-text c) (callout-kind c)
+                                             (- (callout-time c) dt)))
+                                     (game-callouts g)))))
 
     (define (clamp v lo hi) (max lo (min hi v)))
 
