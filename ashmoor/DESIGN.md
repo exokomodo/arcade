@@ -111,10 +111,10 @@ Weapons are assembled from a base chassis (`longsword`, `dirk`, `mace`, `staff`,
 Five schools (`destruction`, `restoration`, `alteration`, `illusion`, `mysticism`), three ranges (`self`, `touch`, `target`), and 13 composable effects power 12 preset spells:
 
 - **Combat & survival:** *Cinder Dart* (fire damage), *Gulp-Bile Bolt* (lingering bile rot), *Mend Flesh* (restore health), *Feather-Stride* (feather + fortify speed).
-- **Classic whimsical Morrowind utility:** *Icarian Vault* (absurd Tarhiel-grade jump boost; landing arrangements sold separately), *Mark* & *Recall* (pin and snap back to a tether sigil across moor and crypt), *Detect Horrors* (sense beasts through stone), *Whisper-Veil* (chameleon ash-static), *Maddening Murmur* (frenzy), *Unlatch* (open locks), *Beckon Hand* (telekinesis).
+- **Classic whimsical Morrowind utility:** *Icarian Vault* (absurd Tarhiel-grade jump boost; landing arrangements sold separately), *Mark* & *Recall* (pin and snap back to a tether sigil across moor and crypt), *Detect Horrors* (sense beasts through stone), *Whisper-Veil* (chameleon ash-static), *Maddening Murmur* (frenzy: a foe turns on its nearest neighbor), *Unlatch* (open locks), *Beckon Hand* (telekinesis).
 - **Spellmaking:** `craft-custom-spell` weaves 1–8 validated effects into a bespoke spell, automatically determining dominant school, widest range, balanced magicka cost, and gold value. Cast chance scales with school skill, Willpower, Luck, spell cost, and fatigue. Brother Barnaby sells spells of up to 4 effects at a Deep-Watchers barter price; they are saved under `spells` in the character record.
 - **Casting:** every effect of a spell executes, in order.
-  - *Duration* is seconds. Damage and healing apply their magnitude at once and again each further second.
+  - *Duration* is seconds (Illusion skill stretches frenzy by up to 4). Damage and healing apply their magnitude at once and again each further second.
   - *Self* applies to the caster. *Touch* reaches the creature in front of you. *Target* reaches across the room; fire and poison at this range share one projectile.
   - Healing and buffs at touch or target range land on a creature if one is there, and otherwise settle on the caster.
   - *Magnitude* sets damage, healing, jump height, sensing range (tiles), stealth, reach, unlock power, weight lifted, and Speed points gained.

@@ -109,7 +109,9 @@
                 (cast! g "Spite" '(fire-damage 5 1 touch) '(frenzy 7 9 touch)))
     (check-equal "touch needs no projectile" '() (game-projectiles g))
     (check-equal "fire and frenzy both hurt" (- hp0 5 1) (creature-hp foe))
-    (check-near "frenzy staggers for its duration" 9.0 (creature-stagger foe))
+    (check-near "frenzy lasts its duration plus the skill bonus"
+                (+ 9.0 (* 0.04 (character-skill (game-character g) 'illusion)))
+                (creature-frenzy foe))
     (ready! g)
     (let ((hp1 (creature-hp foe)))
       (cast! g "Misplaced Mercy" '(restore-health 3 1 touch))

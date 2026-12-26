@@ -1,0 +1,118 @@
+;; The pause menu and scale comparison chart (Esc). Included by main.scm.
+
+;; #(action key label ground-only?), top to bottom.
+(define pause-items
+  '(#(resume 27 "RESUME" #f)
+    #(editor 99 "KAIJU EDITOR" #f)
+    #(starmap 110 "STAR MAP" #t)
+    #(molt 112 "MOLT PERKS" #t)
+    #(comfort 107 "COMFORT" #f)
+    #(save 111 "SAVE" #t)
+    #(load 108 "LOAD" #t)
+    #(reset 114 "RESET RUN" #f)))
+
+(define (open-pause!)
+  (set! pause-open? #t)
+  (set! pause-reset-armed? #f)
+  (set! charge 0.0))
+
+(define (pause-button-rect id)
+  (let* ((pitch (/ (- (km/height) 110.0) (length pause-items)))
+         (row (let loop ((items pause-items) (i 0))
+                (if (eq? id (vector-ref (car items) 0)) i (loop (cdr items) (+ i 1))))))
+    (vector 24.0 (+ 64.0 (* row pitch)) 200.0 (- pitch 10.0))))
+
+(define (pause-item-works? item) (not (and flight (vector-ref item 3))))
+
+(define (pause-action! id)
+  (define confirmed? (and (eq? id 'reset) pause-reset-armed?))
+  (define (leave-for! open!) (set! pause-open? #f) (open!))
+  (set! pause-reset-armed? #f)
+  (case id
+    ((resume) (set! pause-open? #f))
+    ((editor) (leave-for! open-editor!))
+    ((starmap) (leave-for! open-starmap!))
+    ((molt) (leave-for! open-molt!))
+    ((comfort) (leave-for! open-comfort!))
+    ((save) (save-game!))
+    ((load) (load-game!))
+    ((reset) (if confirmed? (reset-run!) (set! pause-reset-armed? #t)))))
+
+(define (update-pause!)
+  (define click? (km/mouse-pressed? 0))
+  (define (chosen? item)
+    (let ((rc (pause-button-rect (vector-ref item 0))))
+      (or (km/key-pressed? (vector-ref item 1))
+          (and click? (in-rect? (km/mouse-x) (km/mouse-y)
+                                (vector-ref rc 0) (vector-ref rc 1) (vector-ref rc 2) (vector-ref rc 3))))))
+  (if (km/key-pressed? 13) ; Enter
+      (pause-action! 'resume)
+      (let loop ((items pause-items))
+        (cond ((null? items) (when click? (set! pause-reset-armed? #f)))
+              ((not (chosen? (car items))) (loop (cdr items)))
+              ((pause-item-works? (car items)) (pause-action! (vector-ref (car items) 0)))))))
+
+(define (pause-marks) (size-marks (string-append (planet here 0) " RADIUS") (planet-radius)))
+(define (pause-column-width) (/ (- (km/width) 272.0) (+ 1 (length (pause-marks)))))
+
+;; The chart's bar for something `h` meters tall. The kaiju's column comes after all the marks.
+(define (pause-bar-rect col h)
+  (let* ((ground (- (km/height) 92.0))
+         (cw (pause-column-width))
+         (bar-h (* (- ground 112.0) (bar-fraction h (chart-top height (pause-marks))))))
+    (vector (+ 248.0 (* cw (+ col 0.18))) (- ground bar-h) (* 0.64 cw) bar-h)))
+
+(define (draw-pause-bar! col label h r g b)
+  (let* ((rc (pause-bar-rect col h))
+         (x (vector-ref rc 0)) (y (vector-ref rc 1)) (bw (vector-ref rc 2)) (bh (vector-ref rc 3))
+         (cx (+ x (* 0.5 bw))))
+    (km/rect x y bw bh r g b 255)
+    ;; A break near the top means there is more of it than fits.
+    (when (off-chart? h (chart-top height (pause-marks)))
+      (do ((i 0 (+ i 1))) ((= i 3))
+        (km/rect x (+ y 10.0 (* i 9.0)) bw 4.0 16 22 36 255)))
+    ;; Every other label sits lower, so long ones don't run together in a small window.
+    (ed-text-cx label cx (+ y bh (if (even? col) 8.0 20.0)) 1.0 200 208 222)
+    (ed-text-cx (string-append (with-commas h) " m") cx (+ y bh 35.0) 1.0 r g b)))
+
+(define (draw-pause!)
+  (let* ((w (inexact (km/width))) (h (inexact (km/height)))
+         (marks (pause-marks)) (you (length marks))
+         (you-top (vector-ref (pause-bar-rect you height) 1)))
+    (km/clear 8 12 22)
+    (km/text "PAUSED" 24.0 24.0 2.4 255 232 178)
+    (for-each
+     (lambda (item)
+       (let* ((id (vector-ref item 0)) (rc (pause-button-rect id))
+              (x (vector-ref rc 0)) (y (vector-ref rc 1)) (bw (vector-ref rc 2)) (bh (vector-ref rc 3))
+              (mid (- (+ y (* 0.5 bh)) 5.0))
+              (works? (pause-item-works? item))
+              (armed? (and (eq? id 'reset) pause-reset-armed?)))
+         (km/rect x y bw bh (if armed? 96 26) (if armed? 32 34) (if armed? 36 52) 255)
+         (km/rect-lines x y bw bh 1.2 (if armed? 240 66) (if armed? 110 86) (if armed? 96 118) 255)
+         (km/text (if armed? "CONFIRM RESET" (vector-ref item 2)) (+ x 12.0) mid 1.3
+                  (if works? 224 96) (if works? 232 104) (if works? 246 118))
+         (km/text (if (eq? id 'resume) "ESC" (string (char-upcase (integer->char (vector-ref item 1)))))
+                  (+ x bw (if (eq? id 'resume) -36.0 -20.0)) mid 1.3
+                  (if works? 255 96) (if works? 216 104) (if works? 118 118))))
+     pause-items)
+    (km/rect 240.0 64.0 (- w 256.0) (- h 104.0) 16 22 36 255)
+    (km/rect-lines 240.0 64.0 (- w 256.0) (- h 104.0) 1.8 82 110 150 255)
+    (km/text "SCALE COMPARISON" 256.0 78.0 1.5 255 232 178)
+    (let loop ((ms marks) (col 0))
+      (when (pair? ms)
+        (let ((planet? (= col (- you 1))))
+          (draw-pause-bar! col (mark-label (car ms)) (mark-height (car ms))
+                           (if planet? 150 108) (if planet? 132 150) (if planet? 214 188)))
+        (loop (cdr ms) (+ col 1))))
+    (draw-pause-bar! you "YOU" height 255 170 90)
+    (km/rect 248.0 (- h 92.0) (- w 272.0) 2.0 120 144 182 255)
+    ;; The kaiju's height, carried across to the other bars.
+    (km/rect 248.0 (- you-top 1.0) (- w 272.0) 2.0 255 170 90 170)
+    (km/rect 0 (- h 30.0) w 30.0 8 12 22 195)
+    (if (> message-until now)
+        (km/text message 16 (- h 21.0) 1.35 255 236 190)
+        (km/text (cond (pause-reset-armed? "Press R again to start over from the egg. Your save file is kept.")
+                       (flight "Click or press a key  ESC/ENTER resume  Gray buttons work on the ground only")
+                       (else "Click or press a key  ESC/ENTER resume  Striped bars go on past the top"))
+                 16 (- h 21.0) 1.35 200 208 222))))
