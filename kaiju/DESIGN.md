@@ -213,7 +213,7 @@ The editor (`C` / `Tab`) runs on an interactive turntable preview with unlimited
 
 - **3-hit melee combo** (Left click or `F`): `right` claw (`0.26 s`, `claw-ahead = 0.7 h`, `claw-reach = 0.42 h`) → `left` claw → `tail` spin (`0.45 s`, all-around `tail-reach = 0.8 h`).
 - **Airborne slam:** Attacking in mid-air dives at `5-body` jump speed, emitting a shockwave of radius `0.9–1.4 h` scaled by fall duration.
-- **Breath attack** (Right click or `E`): cone of length `2.4 h` (`in-flames?`). Gauge burns for `2.5 s`, pauses `0.5 s` after release, refills in `5.0 s`, and requires `0.2` level ("spark") to reignite.
+- **Breath attack** (Right click or `E`): cone of length `2.4 h` (`in-flames-scaled?`), scaled by the build's breath length and width, as are the flames drawn. Gauge burns for `2.5 s`, pauses `0.5 s` after release, refills in `5.0 s`, and requires `0.2` level ("spark") to reignite.
 - **Health & recovery:** `100` HP baseline. Staying unhurt for `calm-seconds = 6.0` heals `+3.0 HP/s`; eating also heals.
 - **Defeat (`height-after-defeat`):** Loses 20% height floored at the current stage boundary (`8 / 25 / 80 / 250 / 800 m`) — **never drops a stage**. Ground defeat wakes at the egg; space defeat wakes on the departure planet with full planet state preserved.
 
@@ -243,7 +243,9 @@ Wrecking buildings and cars raises `alert` (`0.0 → 5.0`, decaying after 6 s ca
 - **Telegraphed moves:** Ground highlights red before every strike:
   - `claw`: `0.65 s` wind-up, `1.0 s` total — cleared by hopping (`lift ≥ 0.15 h`) or sidestepping.
   - `tail`: `0.8 s` wind-up, `1.35 s` total — cleared by hopping (`lift ≥ 0.15 h`).
-  - `fire`: `1.0 s` wind-up, `2.3 s` total, `7.0 s` cooldown — cleared by jumping high (`lift ≥ 0.6 h`) or stepping out of the cone.
+  - `fire`: `1.0 s` wind-up, `2.3 s` total, `7.0 s` cooldown — cleared by jumping high (`lift ≥ 0.6 h`) or stepping out of the cone. The cone, its flames, and its warning all scale with the rival's breath length and width.
+- **Breath elements:** Frost breath slows the player's walk by `20%` for `1.5 s`. Rivals with stronger breath, such as acid, bring down buildings faster.
+- **Stray builds (`rival-build-for`):** Home a balanced fire breather, Ember a fire brute, Frost an armored frost flier, Moon a spring-legged plasma leaper, and Pelagia a gliding acid swimmer.
 - **Defeat & devour:** Falling rival stays devourable for `90 s`. Walking over it restores `100` HP and multiplies height by `1.0 + 0.25 × clamp(h_r / h_p, 0.1, 1.5)` (next rival spawns `120 s` later).
 
 ### Planetary Rulers & the Prime Progenitor (`#104`)
