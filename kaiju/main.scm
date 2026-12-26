@@ -4,7 +4,7 @@
         (kaiju space) (kaiju build) (kaiju save)
         (rename (kaiju solar) (body-radius solar-body-radius))
         (kaiju encounter)
-        (kaiju progression) (kaiju map) (kaiju comfort))
+        (kaiju progression) (kaiju map) (kaiju comfort) (kaiju monument))
 
 ;; -- Tuning ----------------------------------------------------------------------------------
 (define camera-bodies 6.0)     ; camera distance in body heights
@@ -54,6 +54,7 @@
 (define molt-stage 2)
 (define breath-use-acc 0.0)
 (define planet-lms (make-vector 5 #f))
+(define woken '())             ; (landmark . when it woke), for the last few seconds
 (define minimap-open? #t)
 (define minimap-cache-up #f)
 (define minimap-cache-ahead #f)
@@ -243,6 +244,7 @@
 (define acid-sound (load-sound "acid"))
 (define asteroid-sound (load-sound "asteroid"))
 (define whoosh-sound (load-sound "whoosh"))
+(define chime-sound (load-sound "chime"))
 (define muted? #f)
 (define next-eat-sound 0.0)
 ;; Bigger kaiju sound deeper. A little variation keeps repeats from sounding mechanical.
@@ -1426,9 +1428,24 @@
                         (thing-revive! t))))
                   seen-things)
         (when (pair? pending-eaten) (apply-pending-eaten! seen-things))
-        (set! things (if (< shrink 0.1)
-                         (remove-finest (remove-eaten seen-things))
-                         (remove-eaten seen-things)))))))
+        (let ((standing (remove-overgrowth (remove-eaten seen-things))))
+          (set! things (if (< shrink 0.1) (remove-finest standing) standing)))))))
+
+;; Nothing stands where a monument does, or it could be buried in a boulder too big to get past.
+(define (remove-overgrowth ns)
+  (define eye (camera-eye (planet-camera)))
+  (define (clear-around up ns)
+    (let loop ((ns ns) (out '()))
+      (cond ((null? ns) out)
+            ;; Nothing is as much as eight degrees across, so most need no closer look.
+            ((and (> (dot (node-center (car ns)) up) 0.99) (touching? (car ns) up (* 0.5 monument-height)))
+             (loop (cdr ns) out))
+            (else (loop (cdr ns) (cons (car ns) out))))))
+  (let loop ((lms (current-landmarks)) (ns ns))
+    (cond ((null? lms) ns)
+          ((above-horizon? eye (landmark-up (car lms)) (planet-radius))
+           (loop (cdr lms) (clear-around (landmark-up (car lms)) ns)))
+          (else (loop (cdr lms) ns)))))
 
 (define (km-init)
   ;; Clear the hatching spot, so the kaiju never starts inside a rock.
@@ -1800,17 +1817,22 @@
     (when (and (seen? b0) (seen? b1) (seen? b2) (seen? b3))
       (let ((tw (* w taper)))
         (draw-faces! b0 b1 b2 b3 (roof 0 tw) (roof 1 tw) (roof 2 tw) (roof 3 tw) (thing-color t) alpha)))))
-;; The roof of a box and the sides that face the camera, from its projected corners.
-(define (draw-faces! b0 b1 b2 b3 t0 t1 t2 t3 color alpha)
+;; The roof of a box and the sides that face the camera, from its projected corners. `more` is a
+;; brightness, and `(on-side a b tb ta)` or #f to decorate each side that shows.
+(define (draw-faces! b0 b1 b2 b3 t0 t1 t2 t3 color alpha . more)
+  (define bright (if (pair? more) (car more) 1.0))
+  (define on-side (and (pair? more) (cadr more)))
   (when (and (seen? b0) (seen? b1) (seen? b2) (seen? b3) (seen? t0) (seen? t1) (seen? t2) (seen? t3))
     (let* ((area (lambda (a b c) (- (* (- (sx b) (sx a)) (- (sy c) (sy a)))
                                     (* (- (sy b) (sy a)) (- (sx c) (sx a))))))
            (way (area t0 t1 t2))
            (side (lambda (a b tb ta light)
-                   (when (> (* way (area a b tb)) 0.0) (shaded-quad a b tb ta color light alpha)))))
+                   (when (> (* way (area a b tb)) 0.0)
+                    (shaded-quad a b tb ta color (* bright light) alpha)
+                    (when on-side (on-side a b tb ta))))))
       (side b0 b1 t1 t0 0.78) (side b1 b2 t2 t1 0.58)
       (side b2 b3 t3 t2 0.78) (side b3 b0 t0 t3 0.58)
-      (shaded-quad t0 t1 t2 t3 color 1.08 alpha))))
+      (shaded-quad t0 t1 t2 t3 color (* bright 1.08) alpha))))
 
 (define (draw-tree! node t base alpha)
   (let* ((q (size-of node)) (tall (* q (drawn-height node)))
@@ -1857,6 +1879,114 @@
       ((tree) (draw-tree! node t base alpha))
       ((cow) (draw-cow! node t base))
       (else (draw-box! node t base (thing-taper t) alpha)))))
+
+;; -- Monuments at landmarks --------------------------------------------------------------------
+
+(define (landmark-point lm) (scale (landmark-up lm) (terrain-radius world (landmark-up lm))))
+(define (monument-size-at lm p)
+  (monument-size (px p) (max (* 0.2 (camera-distance)) (- eye-radius (terrain-radius world (landmark-up lm)) (* 0.45 (camera-distance))))
+                 camera-h))
+
+;; Adds (projected foot . landmark) for each one this side of the horizon and on screen.
+(define (place-monuments out)
+  (let loop ((lms (if (planet-in-view? cam) (current-landmarks) '())) (out out))
+    (cond ((null? lms) out)
+          ((above-horizon? (camera-eye cam) (landmark-up (car lms)) (planet-radius))
+           (let* ((p (project cam (landmark-point (car lms))))
+                  (room (if (seen? p) (* 1.5 (px p) (monument-size-at (car lms) p)) 0.0)))
+             (loop (cdr lms)
+                   (if (and (seen? p) (< (- room) (sx p) (+ (km/width) room)) (< (- room) (sy p) (+ (km/height) room)))
+                       (cons (cons p (car lms)) out)
+                       out))))
+          (else (loop (cdr lms) out)))))
+
+(define (draw-monument! lm base me)
+  (let* ((up (landmark-up lm)) (foot (landmark-point lm)) (size (monument-size-at lm base))
+         (awake? (landmark-discovered? lm)) (pulse (wake-pulse lm)) (still? (reduced-motion-on?))
+         (fr (make-frame up (if (< (abs (vector-ref up 1)) 0.9) #(0.0 1.0 0.0) #(1.0 0.0 0.0))))
+         (at (lambda (x y z)
+               (project cam (add foot (add (scale up (* z size))
+                                           (add (scale (frame-right fr) (* x size)) (scale (frame-ahead fr) (* y size))))))))
+         (glow (monument-glow (landmark-kind lm) awake?))
+         (throb (if (and awake? (not still?)) (+ 0.9 (* 0.2 (sin (* 3.0 now)))) 1.0))
+         (top (at 0.0 0.0 1.0))
+         ;; See-through when it hides the kaiju.
+         (alpha (if (and (seen? top) (> (sy base) (sy me)) (< (sy top) (sy me))
+                         (< (abs (- (sx base) (sx me))) (+ (* 0.5 size (px base)) (* 0.45 body-h (px me)))))
+                    95 255))
+         (paint (lambda (color) (if (eq? color 'glow) glow color)))
+         (bright (lambda (color) (cond ((eq? color 'glow) throb) (awake? 1.05) (else 0.8))))
+         ;; A flat circle on the ground: (edge i) for i from 0 to 16.
+         (circle (lambda (radius z) (lambda (i) (let ((a (* i (/ pi 8.0)))) (at (* radius (cos a)) (* radius (sin a)) z))))))
+
+    (define (draw-runes! a b tb ta)
+      (let ((on (lambda (u v) ; u along the side, v up it
+                  (let ((mix (lambda (get) (+ (* (- 1.0 v) (+ (* (- 1.0 u) (get a)) (* u (get b))))
+                                              (* v (+ (* (- 1.0 u) (get ta)) (* u (get tb))))))))
+                    (vector (mix sx) (mix sy) 1.0))))
+            (wide (max 1.0 (* 0.022 size (px base)))))
+        (for-each (lambda (r)
+                    (let ((p (on (list-ref r 0) (list-ref r 1))) (q (on (list-ref r 2) (list-ref r 3))))
+                      (km/line (sx p) (sy p) (sx q) (sy q) wide
+                               (tint glow 0 throb) (tint glow 1 throb) (tint glow 2 throb) alpha)))
+                  '((0.3 0.80 0.7 0.80) (0.5 0.80 0.5 0.64) (0.3 0.52 0.7 0.42) (0.3 0.30 0.7 0.30) (0.3 0.30 0.3 0.18)))))
+
+    (define (draw-monument-box! x y w d z0 z1 taper color runes?)
+      (let* ((tw (* w taper)) (td (* d taper))
+             (b0 (at (- x w) (- y d) z0)) (b1 (at (+ x w) (- y d) z0)) (b2 (at (+ x w) (+ y d) z0)) (b3 (at (- x w) (+ y d) z0))
+             (t0 (at (- x tw) (- y td) z1)) (t1 (at (+ x tw) (- y td) z1)) (t2 (at (+ x tw) (+ y td) z1)) (t3 (at (- x tw) (+ y td) z1)))
+        (draw-faces! b0 b1 b2 b3 t0 t1 t2 t3 (paint color) alpha (bright color) (and runes? draw-runes!))))
+
+    (define (draw-ball! x y z radius color cracked?)
+      (let* ((p (at x y z)) (r (* radius size (px p))) (light (bright color)))
+        (when (seen? p)
+          (when (and awake? (eq? color 'glow)) (disc p (* 2.0 r) glow throb 60))
+          (disc p r (paint color) (* 0.85 light) alpha)
+          (disc (vector (- (sx p) (* 0.22 r)) (- (sy p) (* 0.26 r))) (* 0.62 r) (paint color) (* 1.05 light) alpha)
+          (when cracked?
+            (let loop ((ps '((-0.86 . -0.10) (-0.50 . 0.16) (-0.24 . -0.18) (0.08 . 0.20) (0.36 . -0.14) (0.62 . 0.12) (0.88 . -0.06))))
+              (when (pair? (cdr ps))
+                (let ((a (car ps)) (b (cadr ps)))
+                  (km/line (+ (sx p) (* r (car a))) (+ (sy p) (* r (cdr a))) (+ (sx p) (* r (car b))) (+ (sy p) (* r (cdr b)))
+                           (max 1.0 (* 0.09 r)) (tint glow 0 throb) (tint glow 1 throb) (tint glow 2 throb) alpha))
+                (loop (cdr ps))))))))
+
+    (define (draw-pool! radius z color)
+      (let ((c (at 0.0 0.0 z)) (edge (circle radius z)) (k (paint color)) (light (bright color)))
+        (do ((i 0 (+ i 1))) ((= i 16))
+          (let ((a (edge i)) (b (edge (+ i 1))))
+            (when (and (seen? a) (seen? b) (seen? c))
+              (km/triangle (sx c) (sy c) (sx a) (sy a) (sx b) (sy b) (tint k 0 light) (tint k 1 light) (tint k 2 light) alpha))))))
+
+    (define (draw-beam! z)
+      (let* ((a (if still? 0.8 (* 0.9 now))) (tip (at 0.0 0.0 z))
+             (end (lambda (off) (at (* 2.2 (cos (+ a off))) (* 2.2 (sin (+ a off))) (* 0.7 z))))
+             (p (end -0.12)) (q (end 0.12)))
+        (when (and awake? (seen? tip) (seen? p) (seen? q))
+          (km/triangle (sx tip) (sy tip) (sx p) (sy p) (sx q) (sy q) (tint glow 0 1.0) (tint glow 1 1.0) (tint glow 2 1.0) 90))))
+
+    (define (draw-ring! radius al)
+      (let ((edge (circle radius 0.01)))
+        (do ((i 0 (+ i 1))) ((= i 16))
+          (let ((a (edge i)) (b (edge (+ i 1))))
+            (when (and (seen? a) (seen? b))
+              (km/line (sx a) (sy a) (sx b) (sy b) (max 2.0 (* 0.03 size (px base)))
+                       (tint glow 0 1.0) (tint glow 1 1.0) (tint glow 2 1.0) al))))))
+
+    ;; Bottom to top, then far to near.
+    (define (bottom part) (case (car part) ((box) (list-ref part 5)) ((ball) (list-ref part 3)) ((pool) (list-ref part 2)) (else (list-ref part 1))))
+    (define (nearness part) (if (memq (car part) '(box ball)) (px (at (list-ref part 1) (list-ref part 2) (bottom part))) 0.0))
+    (define parts
+      (list-sort (lambda (a b) (or (< (car a) (car b)) (and (= (car a) (car b)) (< (cadr a) (cadr b)))))
+                 (map (lambda (part) (list (bottom part) (nearness part) part)) (monument-parts (landmark-kind lm)))))
+
+    (when pulse
+      (draw-ring! (if still? 0.8 (+ 0.5 (* 1.6 pulse))) (exact (round (* 220.0 (- 1.0 pulse))))))
+    (for-each (lambda (entry)
+                (let ((part (list-ref entry 2)))
+                  (apply (case (car part) ((box) draw-monument-box!) ((ball) draw-ball!) ((pool) draw-pool!) (else draw-beam!))
+                         (cdr part))))
+              parts)))
 
 ;; -- Asteroids ---------------------------------------------------------------------------------
 
@@ -3394,15 +3524,34 @@
 
 ;; -- Orthographic Globe Minimap & Landmarks -----------------------------------------------
 
+;; Coming close to a monument, or attacking or breathing near it, wakes it for good.
 (define (check-landmarks!)
-  (let* ((reach (max 0.12 (/ (* 18.0 height) (planet-radius))))
-         (found (discover-nearby! (current-landmarks) (frame-up frame) reach)))
-    (for-each
-     (lambda (lm)
-       (say! (string-append "DISCOVERED: " (landmark-name lm) "!") 4.0)
-       (let ((qid (landmark-quest-kind (landmark-kind lm))))
-         (when qid (advance-world-quest! qid))))
-     found)))
+  (let ((reach (wake-reach height (or move (gauge-burning? fire) (km/key-down? 101))))) ; E
+    (for-each wake-landmark! (discover-nearby! (current-landmarks) (frame-up frame) (/ reach (planet-radius))))))
+
+(define (wake-landmark! lm)
+  (let* ((qid (landmark-quest-kind (landmark-kind lm)))
+         (open? (and qid (not (quest-complete? prog qid here))))
+         (found (string-append "DISCOVERED: " (landmark-name lm) "!")))
+    (set! woken (cons (cons lm now) (remove-faded woken)))
+    (play-sfx! 'chime chime-sound 0.5 1.0 "[CHIME]")
+    ;; Finishing the quest has its own message.
+    (unless (and open? (advance-world-quest! qid))
+      (say! (if open?
+                (string-append found (if (eq? qid 'ancient-monolith) " Old runes flare. " " The land stirs. ")
+                               (whole (quest-progress prog qid here)) "/" (whole (quest-goal (find-quest qid))))
+                found)
+            4.0))))
+
+;; How far the ring around a monument that just woke has spread, from 0 to 1, or #f.
+(define (wake-pulse lm)
+  (let* ((entry (assq lm woken)) (age (and entry (/ (- now (cdr entry)) wake-seconds))))
+    (and age (< age 1.0) age)))
+(define (remove-faded entries)
+  (let loop ((es entries) (out '()))
+    (cond ((null? es) (reverse out))
+          ((wake-pulse (caar es)) (loop (cdr es) (cons (car es) out)))
+          (else (loop (cdr es) out)))))
 
 (define minimap-sample-pts
   (let* ((inner (let loop ((i 0) (out '()))
@@ -3875,7 +4024,7 @@
          (placed (let loop ((ns things) (out '()))
                    (if (null? ns)
                        (let ((p (and rival (< (rival-sunk) 0.0) (project cam (rival-point 0.0)))))
-                         (place-rocks my-cam (place-units (if (and p (seen? p)) (cons (cons p rival) out) out) #t)))
+                         (place-rocks my-cam (place-units (place-monuments (if (and p (seen? p)) (cons (cons p rival) out) out)) #t)))
                        (let* ((p (project cam (thing-point (car ns) 0.0)))
                               (room (* (px p) (max (thing-height (node-thing (car ns)))
                                                    (cell-size (node-level (car ns)))))))
@@ -3906,6 +4055,7 @@
              (cond ((node? (cdar es)) (draw-thing! (cdar es) (caar es) me))
                    ((eq? (cdar es) rival) (draw-kaiju! (rival-pose)))
                    ((rock? (cdar es)) (draw-rock! (cdar es) (caar es)))
+                   ((landmark? (cdar es)) (draw-monument! (cdar es) (caar es) me))
                    (else (draw-ground-unit! (cdar es) (caar es))))
              (loop (cdr es) drawn?))))
     (for-each draw-puff! puffs)

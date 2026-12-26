@@ -43,11 +43,13 @@ To use someone else's code, click `IMPORT CODE` in the Presets tab, type it, and
 
 - **Skill Mastery**: Using `Claws`, `Tail`, `Breath` (throttled to 1 use per 0.8s of active breathing), `Leap`, and `Feast` levels each skill up to Lv 8 (up to +50% bonus with diminishing returns).
 - **Molt Perks (Stages 2–6)**: Reaching Stages 2–6 announces your perk slot without interrupting play. Press `P` to choose 1 of 3 deterministic perks (`1`/`2`/`3` or click a card), or press `R` to respec.
-- **World Quests & Planet Affinity**: Four diegetic quests per planet (`Rival's Challenge`, `Ancient Monolith`, `Dying Forest`, `Orbital Signal`) advance through devouring rivals, discovering landmarks, defeating space kaiju, and landing on new worlds. Completed quests shift each planet's affinity stance (`NEUTRAL`, `WORSHIPED`, `FEARED`, `FOUGHT`) and grant stacking bonuses.
+- **World Quests & Planet Affinity**: Four diegetic quests per planet (`Rival's Challenge`, `Ancient Monolith`, `Dying Forest`, `Orbital Signal`) advance through devouring rivals, waking landmark monuments, defeating space kaiju, and landing on new worlds. Completed quests shift each planet's affinity stance (`NEUTRAL`, `WORSHIPED`, `FEARED`, `FOUGHT`) and grant stacking bonuses.
 
 ## Globe Minimap, Biomes & Landmarks (`G`)
 
-A lightweight orthographic globe minimap sits in the top-right corner during ground play (toggle with `G`). It caches sparse biome samples (`ocean`, `coast`, `plains`, `forest`, `highland`, `peak`, `ashfield`, `glacier`, and `crater` on the Moon), plots units, your rival, and 6 seeded landmarks from each planet's own catalog (clamping back-hemisphere landmarks and rivals to the rim), and displays your current biome and nearest landmark. Approaching landmarks discovers them and advances matching world quests.
+A lightweight orthographic globe minimap sits in the top-right corner during ground play (toggle with `G`). It caches sparse biome samples (`ocean`, `coast`, `plains`, `forest`, `highland`, `peak`, `ashfield`, `glacier`, and `crater` on the Moon), plots units, your rival, and 6 seeded landmarks from each planet's own catalog (clamping back-hemisphere landmarks and rivals to the rim), and displays your current biome and nearest landmark. It points the way to monuments.
+
+A monument stands at each landmark: rune-carved monoliths and gates, towers and citadels, glowing craters and sunken basins, beacons, a cracked nest, town banners, and jagged crests. They are dull and dark until you walk up to one, or attack or breathe (`E`) from a little further off. Then it lights up for good with a chime and a spreading ring, and matching world quests advance. They never block your way.
 
 ## Solar System & Space Encounters (`N`)
 
@@ -73,7 +75,7 @@ Press `K` to open Comfort & Accessibility settings (also accessible in space):
 - **SFX Subtitles** (diegetic captions like `[ROAR]`, `[SMASH]`, `[FROST BREATH]`, `[WHOOSH]`, `[ASTEROID]`)
 - **Reduced Motion** (zeroes shake & flash while remembering your previous values)
 
-Audio includes element-matched breath sounds (`fire`, `frost`, `plasma`, `acid`), `roar` (rivals & space kaiju), `asteroid` (impacts & smashes), and `whoosh` (dodges, slam start, and planet escape), alongside `step`, `eat`, `smash`, `land`, `jump`, `swing`, `shot`, and `boom`.
+Audio includes element-matched breath sounds (`fire`, `frost`, `plasma`, `acid`), `roar` (rivals & space kaiju), `asteroid` (impacts & smashes), `chime` (waking a monument), and `whoosh` (dodges, slam start, and planet escape), alongside `step`, `eat`, `smash`, `land`, `jump`, `swing`, `shot`, and `boom`.
 
 ## Save & Load (`O` / `L`)
 
@@ -93,6 +95,7 @@ Press `O` to save and `L` to load atomically from `~/.kaiju-save.scm` (with `.tm
 - [`lib/kaiju/encounter.sld`](lib/kaiju/encounter.sld): cosmic space kaiju encounters (`Void Stalker`, `Nebula Leviathan`, `Moon Wurm`).
 - [`lib/kaiju/progression.sld`](lib/kaiju/progression.sld): skill mastery, Stage 2–6 Molt Perks, world quests, and planet affinity.
 - [`lib/kaiju/map.sld`](lib/kaiju/map.sld): orthographic globe projection, biomes, seeded landmarks, and minimap markers.
+- [`lib/kaiju/monument.sld`](lib/kaiju/monument.sld): landmark monument shapes, colors, sizing, horizon culling, and wake distance.
 - [`lib/kaiju/comfort.sld`](lib/kaiju/comfort.sld): comfort/accessibility scales, toggles, reduced motion, and `planet-nutrition-scale`.
 - [`main.scm`](main.scm): input, rules, editor/star-map/molt/comfort/minimap UI, audio hooks, and rendering.
 
