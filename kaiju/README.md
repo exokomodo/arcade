@@ -24,6 +24,7 @@ Pass `-- --seed 3` for a different solar system seed. The default build works to
 | `G` | Toggle the orthographic globe minimap |
 | `K` | Open Comfort & Accessibility settings |
 | `O` / `L` | Save / load progress (also autosaves on planetary landing) |
+| `Esc` | Pause: menu and scale comparison chart |
 | `-` / `+` | Shrink or grow, for testing. `[` and `]` work too |
 | `M` | Mute / unmute audio |
 
@@ -32,6 +33,23 @@ Walk into anything shorter than about three quarters of your height to eat it an
 Once you reach 25 m, one rival kaiju roams the planet; the purple arrow points to it. It leaves you alone until you come close or hurt it. The ground lights up red where it is about to strike: jump over claws and tail, and step out of its fire. Beat it and walk over it to devour it, which heals you and makes you about a quarter taller. The next one turns up a couple of minutes later.
 
 Jump on top of a building or rock to stand on it; walk off the edge to drop. Eaten things grow back after a minute.
+
+## Pause Menu (`Esc`)
+
+`Esc` pauses on the ground or in space, and `Esc` or `Enter` resumes. Click a button or press its key:
+
+| Button | Key | In space |
+| --- | --- | --- |
+| Kaiju Editor | `C` | Yes |
+| Star Map | `N` | No |
+| Molt Perks | `P` | No |
+| Comfort | `K` | Yes |
+| Save / Load | `O` / `L` | No |
+| Reset Run | `R` twice | Yes |
+
+Resetting hatches a new 8 m kaiju at home in the same solar system and clears growth, build, perks, mastery, and quests. It doesn't touch your save file or comfort settings.
+
+The scale comparison chart stands your kaiju next to a hatchling, house, steeple, jumbo jet, cathedral, skyscraper, the tallest tower, a mountain, and the radius of the planet you're on. Bars are true to scale. The chart zooms out as you grow, and bars with stripes near the top are taller than the chart.
 
 ## Kaiju Editor (`C` / `Tab`)
 
@@ -97,7 +115,8 @@ Press `O` to save and `L` to load atomically from `~/.kaiju-save.scm` (with `.tm
 - [`lib/kaiju/map.sld`](lib/kaiju/map.sld): orthographic globe projection, biomes, seeded landmarks, and minimap markers.
 - [`lib/kaiju/monument.sld`](lib/kaiju/monument.sld): landmark monument shapes, colors, sizing, horizon culling, and wake distance.
 - [`lib/kaiju/comfort.sld`](lib/kaiju/comfort.sld): comfort/accessibility scales, toggles, reduced motion, and `planet-nutrition-scale`.
-- [`main.scm`](main.scm): input, rules, editor/star-map/molt/comfort/minimap UI, audio hooks, and rendering.
+- [`lib/kaiju/sizes.sld`](lib/kaiju/sizes.sld): familiar heights and the scale comparison chart's zoom.
+- [`main.scm`](main.scm): input, rules, editor/star-map/molt/comfort/minimap/pause UI, audio hooks, and rendering.
 
 The sounds come from [`sounds/make_sounds.py`](sounds/make_sounds.py).
 
