@@ -7,7 +7,7 @@
           game-unequip-slot! game-total-armor-rating game-block-chance game-walk-speed
           game-buy-armor! game-sell-organ! game-sell-weapon! game-sell-entries
           game-brewable-organs game-alchemy-slot-1 game-alchemy-slot-2 game-brew-potion!
-          game-drink-brewed-potion! inventory-key! game-spellmake-row-kind
+          game-drink-brewed-potion! inventory-key! select-tab! select-row! game-spellmake-row-kind
           game-spellmake-naming? find-known-spell open-spellmake! game-spellmake-preview
           game-spellmake-price game-craft-spell! spellmake-key! game-available-organs
           game-graft-preview game-add-organ! game-equip-weapon! cycle-weapon! game-graft!
@@ -433,6 +433,31 @@
                         (%active-side-effect-set! g (caar sides))))
                     removed))))))
 
+    (define (select-tab! g tab)
+      (if (eq? (game-state g) 'graft)
+          (begin
+            (%graft-tab-set! g tab)
+            (%sell-index-set! g 0))
+          (begin
+            (%inv-tab-set! g tab)
+            (%inv-index-set! g 0)
+            (%alchemy-row-set! g 0))))
+
+    (define (select-row! g i)
+      (case (game-state g)
+        ((dialogue) (%dialogue-index-set! g i))
+        ((levelup) (%levelup-index-set! g i))
+        ((graft)
+         (case (game-graft-tab g)
+           ((graft) (%graft-row-set! g i))
+           ((shop) (%shop-index-set! g i))
+           ((armor) (%armor-shop-index-set! g i))
+           (else (%sell-index-set! g i))))
+        ((inventory)
+         (if (eq? (game-inv-tab g) 'alchemy)
+             (%alchemy-row-set! g i)
+             (%inv-index-set! g i)))))
+
     (define (inv-tab-next tab)
       (case tab
         ((armor) 'weapons)
@@ -443,10 +468,7 @@
     (define (inventory-key! g key)
       (case key
         ((escape i) (set-state! g 'explore))
-        ((tab)
-         (%inv-tab-set! g (inv-tab-next (game-inv-tab g)))
-         (%inv-index-set! g 0)
-         (%alchemy-row-set! g 0))
+        ((tab) (select-tab! g (inv-tab-next (game-inv-tab g))))
         (else
          (case (game-inv-tab g)
            ((armor)
@@ -826,9 +848,7 @@
     (define (graft-key! g key)
       (case key
         ((escape) (set-state! g 'explore))
-        ((tab)
-         (%graft-tab-set! g (graft-tab-next (game-graft-tab g)))
-         (%sell-index-set! g 0))
+        ((tab) (select-tab! g (graft-tab-next (game-graft-tab g))))
         (else
          (case (game-graft-tab g)
            ((graft)

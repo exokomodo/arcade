@@ -68,6 +68,23 @@ komodo_smoke_test(
     width = 960,
 )
 
+# Clicks Start Journey, Begin, and, after I opens the inventory, a tab.
+komodo_smoke_test(
+    name = "menu_mouse_smoke_test",
+    size = "small",
+    srcs = [":lib"],
+    entry = "main.scm",
+    expected_dron_substrings = [
+        ":screen inventory",
+        ":seed 42",
+    ],
+    frames = 30,
+    height = 540,
+    lib_paths = ["lib"],
+    replay = "tests/menu_mouse.dron",
+    width = 960,
+)
+
 # Turns around, enters the barrow, and keeps turning so the crypt is drawn from every angle.
 [
     komodo_smoke_test(

@@ -59,8 +59,8 @@
           game-target game-weapon-frames
           game-callouts callout-text callout-kind callout-time callout-duration
           item-kind item-x item-y item-amount projectile-x projectile-y projectile-kind
-          game-prompt game-key! game-turn! game-teleport! game-set-creatures! game-update! hours->clock)
-  (import (scheme base) (scheme inexact) (ashmoor rng) (ashmoor world) (ashmoor raycast)
+          game-prompt game-key! game-click! game-turn! game-teleport! game-set-creatures! game-update! hours->clock)
+  (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor world) (ashmoor raycast)
           (ashmoor character) (ashmoor combat) (ashmoor creature) (ashmoor dialogue)
           (ashmoor weapons) (ashmoor magic) (ashmoor alchemy) (ashmoor factions)
           (ashmoor dungeon_interact) (ashmoor game_crypt) (ashmoor game_state)
@@ -249,6 +249,23 @@
            ((q) (set-state! g 'title))))
         ((dead)
          (when (memq key '(return escape)) (set-state! g 'title)))))
+
+    ;; Mouse actions from (ashmoor menu): (key k), (tab name), (chargen column index),
+    ;; or (row index key ...), which selects a row and then presses the keys.
+    (define (game-click! g action)
+      (case (car action)
+        ((key) (game-key! g (cadr action)))
+        ((tab) (select-tab! g (cadr action)))
+        ((chargen)
+         (%chargen-column-set! g (cadr action))
+         ((case (cadr action)
+            ((0) %class-index-set!)
+            ((1) %race-index-set!)
+            (else %birthsign-index-set!))
+          g (caddr action)))
+        ((row)
+         (select-row! g (cadr action))
+         (for-each (lambda (key) (game-key! g key)) (cddr action)))))
 
     (define (title-key! g key)
       (let ((input (game-seed-input g)))
