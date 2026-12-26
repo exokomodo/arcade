@@ -48,7 +48,7 @@
           game-mark game-vault-time game-vault-z game-detect-time game-veil-time game-murmur-time
           game-crypt-depth game-crypt-tier game-crypt-tier-name
           game-tier-hp-scale game-creature-effective-max-hp
-          game-locks game-traps game-secrets
+          game-locks game-traps game-secrets game-crypt-keys
           lock-entry? lock-entry-lock lock-entry-x lock-entry-y lock-entry-loot
           trap-entry? trap-entry-trap trap-entry-x trap-entry-y
           game-descend-crypt! game-ascend-crypt!
@@ -56,6 +56,8 @@
           game-trap-status game-trap-status-time
           game->save-data game-save! game-load! game-save-exists?
           game-drain-audio-cues!
+          game-target game-weapon-frames
+          game-callouts callout-text callout-kind callout-time callout-duration
           item-kind item-x item-y item-amount projectile-x projectile-y projectile-kind
           game-prompt game-key! game-turn! game-teleport! game-set-creatures! game-update! hours->clock)
   (import (scheme base) (scheme char) (scheme cxr) (scheme file) (scheme inexact)
@@ -185,6 +187,7 @@
       (stage game-quest-stage %stage-set!)
       (journal game-journal %journal-set!) ; newest first: (hours . text)
       (messages game-messages %messages-set!) ; (text . seconds-left)
+      (callouts game-callouts %callouts-set!) ; newest first
       (hours game-hours %hours-set!)
       (potions game-potions %potions-set!)
       (reliquary game-has-reliquary? %reliquary-set!)
@@ -387,6 +390,26 @@
     (define (say! g text)
       (%messages-set! g (cons (cons text 6.0) (game-messages g))))
 
+    ;; Brief combat feedback floated by the reticle. A callout is a list
+    ;; (text kind seconds-left); kind is damage, crit, miss, block, stagger, or leech.
+    (define callout-duration 0.75)
+    (define callout-text car)
+    (define callout-kind cadr)
+    (define callout-time caddr)
+
+    (define (callout! g kind text)
+      (%callouts-set! g (cons (list text kind callout-duration) (game-callouts g))))
+
+    (define (callout-damage! g damage)
+      (callout! g 'damage (string-append (number->string damage) "!")))
+
+    (define (tick-callouts! g dt)
+      (%callouts-set! g (filter (lambda (c) (> (callout-time c) 0))
+                                (map (lambda (c)
+                                       (list (callout-text c) (callout-kind c)
+                                             (- (callout-time c) dt)))
+                                     (game-callouts g)))))
+
     (define (clamp v lo hi) (max lo (min hi v)))
 
     ;; "Day 2, 14:05"
@@ -545,6 +568,19 @@
     (define (all? pred xs)
       (or (null? xs) (and (pred (car xs)) (all? pred (cdr xs)))))
 
+    ;; A Crypt Key on the floor is a 'crypt-key item whose amount is its tier's depth.
+    ;; In the pack it is an alist entry whose id matches the tier's locked door.
+    (define (crypt-key-id depth)
+      (string->symbol (string-append "crypt-key-d" (number->string depth))))
+
+    (define (crypt-key-name depth)
+      (string-append (tier-name (tier-for-depth depth)) " Crypt Key"))
+
+    ;; Tier names of the keys carried, shallowest first.
+    (define (game-crypt-keys g)
+      (map (lambda (depth) (tier-name (tier-for-depth depth)))
+           (filter (lambda (depth) (matching-key-in-inventory g (crypt-key-id depth))) '(1 2 3))))
+
     (define (tier-lock-loot depth rng)
       (let* ((scale (tier-loot-scale (tier-for-depth depth)))
              (gold (exact (round (* (rng-int! rng 20 45) scale))))
@@ -682,8 +718,7 @@
             (let* ((pick (rng-pick! rng door-cands))
                    (dx (list-ref pick 0))
                    (dy (list-ref pick 1))
-                   (key-sym (string->symbol (string-append "crypt-key-d" (number->string depth))))
-                   (lock (make-lock 'door (rng-int! rng lvl-lo lvl-hi) key-sym))
+                   (lock (make-lock 'door (rng-int! rng lvl-lo lvl-hi) (crypt-key-id depth)))
                    (loot (tier-lock-loot depth rng)))
               (tile-set! world dx dy tile:locked-door)
               (mark-used! dx dy)
@@ -718,31 +753,37 @@
                     (mark-used! tx ty)
                     (set! traps (cons (make-trap-entry tr (+ tx 0.5) (+ ty 0.5)) traps))
                     (loop (+ i 1))))))))
-        ;; 6. Place this tier's faction quest sites, preferring deep, open floor.
-        ;; Last, so that sites never disturb the rolls of older seeds and saves.
-        (let ((sites
-                (let loop ((qs (filter (lambda (q) (= (faction-quest-depth q) depth)) faction-quests))
-                           (sites '()))
-                  (if (null? qs)
-                      (reverse sites)
-                      (let* ((apart? (lambda (c)
-                                       (all? (lambda (s)
-                                               (>= (+ (abs (- (+ (car c) 0.5) (quest-site-x s)))
-                                                      (abs (- (+ (cdr c) 0.5) (quest-site-y s))))
-                                                   5))
-                                             sites)))
-                             (cands (let try ((min-dists '(6 3 1)))
-                                      (if (null? min-dists)
-                                          (any-floor-candidates)
-                                          (let ((cs (filter apart? (find-floor-candidates (car min-dists)))))
-                                            (if (pair? cs) cs (try (cdr min-dists)))))))
-                             (p (rng-pick! rng cands)))
-                        (mark-used! (car p) (cdr p))
-                        (loop (cdr qs)
-                              (cons (make-quest-site (faction-quest-id (car qs))
-                                                     (+ (car p) 0.5) (+ (cdr p) 0.5))
-                                    sites)))))))
-          (make-crypt-level depth world items creatures
+        ;; 6. Place this tier's faction quest sites, preferring deep, open floor, then
+        ;; its Crypt Key. New rolls go last, so they never disturb the ones above.
+        (let* ((pick-far-cell!
+                 (lambda (sites)
+                   (let* ((apart? (lambda (c)
+                                    (all? (lambda (s)
+                                            (>= (+ (abs (- (+ (car c) 0.5) (quest-site-x s)))
+                                                   (abs (- (+ (cdr c) 0.5) (quest-site-y s))))
+                                                5))
+                                          sites)))
+                          (cands (let try ((min-dists '(6 3 1)))
+                                   (if (null? min-dists)
+                                       (any-floor-candidates)
+                                       (let ((cs (filter apart? (find-floor-candidates (car min-dists)))))
+                                         (if (pair? cs) cs (try (cdr min-dists)))))))
+                          (p (rng-pick! rng cands)))
+                     (mark-used! (car p) (cdr p))
+                     p)))
+               (sites
+                 (let loop ((qs (filter (lambda (q) (= (faction-quest-depth q) depth)) faction-quests))
+                            (sites '()))
+                   (if (null? qs)
+                       (reverse sites)
+                       (let ((p (pick-far-cell! sites)))
+                         (loop (cdr qs)
+                               (cons (make-quest-site (faction-quest-id (car qs))
+                                                      (+ (car p) 0.5) (+ (cdr p) 0.5))
+                                     sites))))))
+               (key-cell (pick-far-cell! sites))
+               (key (make-item 'crypt-key (+ (car key-cell) 0.5) (+ (cdr key-cell) 0.5) depth)))
+          (make-crypt-level depth world (append items (list key)) creatures
                             (reverse locks) (reverse traps) (reverse secrets) down-spot sites))))
 
     (define (build-crypt-level seed depth)
@@ -780,13 +821,14 @@
         (%crypt-levels-set! g (list (cons 1 t1-level)))
         (%town-items-set! g (append (placements->items (world-placements town))
                                     (extra-town-npcs)))
-        (%dungeon-items-set! g t1-items)
+        (%dungeon-items-set! g (level-items t1-level))
         (%creatures-set! g t1-creatures)
         (%projectiles-set! g '())
         (%dots-set! g '())
         (%stage-set! g 0)
         (%journal-set! g '())
         (%messages-set! g '())
+        (%callouts-set! g '())
         (%hours-set! g 9.0)
         (%potions-set! g 1)
         (%reliquary-set! g #f)
@@ -895,13 +937,16 @@
              #t))
           (else #f))))
 
+    ;; A saved or marked spot can be wall if the crypt's layout has changed since;
+    ;; the player lands at the stairs instead.
     (define (enter-world! g w x y angle)
-      (%world-set! g w)
-      (%px-set! g x)
-      (%py-set! g y)
-      (%angle-set! g angle)
-      (%projectiles-set! g '())
-      (explore! w x y 3))
+      (let ((stuck? (solid? w x y)))
+        (%world-set! g w)
+        (%px-set! g (if stuck? (world-spawn-x w) x))
+        (%py-set! g (if stuck? (world-spawn-y w) y))
+        (%angle-set! g (if stuck? (world-spawn-angle w) angle))
+        (%projectiles-set! g '())
+        (explore! w (game-px g) (game-py g) 3)))
 
     (define (add-journal! g text)
       (%journal-set! g (cons (cons (game-hours g) text) (game-journal g)))
@@ -2305,6 +2350,30 @@
               ((< (dist (car xs)) best-d) (loop (cdr xs) (car xs) (dist (car xs))))
               (else (loop (cdr xs) best best-d)))))
 
+    ;; The nearest living creature under the crosshair, within seven tiles and in
+    ;; sight, or #f. The aim allowance is about the width an arrow strikes.
+    (define (game-target g)
+      (let ((gap (lambda (cr) (distance g (creature-x cr) (creature-y cr)))))
+        (nearest (filter (lambda (cr)
+                           (and (creature-alive? cr)
+                                (in-front? g (creature-x cr) (creature-y cr)
+                                           7.0 (atan 0.45 (gap cr)))))
+                         (game-creatures g))
+                 gap)))
+
+    ;; Living weapon frames for weapon-sprite-rows at the given clock time, as
+    ;; (hilt . catalyst). Jaws shut on a swing and while drinking life; an eye
+    ;; darts about until it has a target; glands and bells pulse.
+    (define (game-weapon-frames g seconds)
+      (let ((phase (- seconds (* 2 (floor (/ seconds 2))))))
+        (cons (if (or (> (game-swing-time g) 0.0)
+                      (memq 'leech (map callout-kind (game-callouts g))))
+                  1 0)
+              (case (weapon-catalyst-part (game-weapon g))
+                ((vitreous-eye) (if (and (< phase 0.6) (not (game-target g))) 1 0))
+                ((ichor-sac hollow-bell) (if (or (< phase 0.5) (<= 1.0 phase 1.5)) 1 0))
+                (else 0)))))
+
     (define (exercise-and-tell! g skill amount)
       (let ((c (game-character g)))
         (when (exercise! c skill amount)
@@ -2407,6 +2476,8 @@
                                   (max 1 (quotient (game-fortify-bonus g) 4))
                                   0))))
               (strike! g target damage)
+              ;; A full charge lands the top of the weapon's range.
+              (when (>= ch 1.0) (callout! g 'crit "CRIT"))
               (emit-cue! g 'hit)
               (when (or (eq? (weapon-hilt-part w) 'gaping-maw)
                         (weapon-has-trait? w 'leech))
@@ -2415,11 +2486,13 @@
               (when (and (creature-alive? target)
                          (stagger-hit? damage (game-creature-effective-max-hp g target)))
                 (creature-stagger! target 1.0)
+                (callout! g 'stagger "STAGGER!")
                 (emit-cue! g 'stagger)
                 (say! g (string-append "The " (creature-name target) " staggers!")))
               (apply-weapon-traits! g w target damage))
             (begin
               (emit-cue! g 'miss)
+              (callout! g 'miss "MISS")
               (say! g (string-append "You miss the " (creature-name target) "."))))))
 
     ;; Sends a projectile along the player's facing.
@@ -2438,6 +2511,7 @@
               ((leech)
                (let ((amt (max 1 (quotient damage 3))))
                  (heal! c amt)
+                 (callout! g 'leech (string-append "+" (number->string amt) " LEECH"))
                  (say! g (string-append "Your weapon drinks " (number->string amt) " life."))))
               ((siphon)
                (let ((amt (max 2 (quotient damage 2))))
@@ -2455,6 +2529,9 @@
                      (add-dot! g target 2 1.0 2 "sizzles with acid")))))
               ((whisper)
                (when (creature-alive? target)
+                 ;; A heavy blow has already called out its own stagger.
+                 (unless (creature-staggered? target)
+                   (callout! g 'stagger "STAGGER!"))
                  (creature-stagger! target 1.2)
                  (say! g (string-append "Whispers unhinge the " (creature-name target) "."))))
               (else #f)))
@@ -2469,6 +2546,7 @@
     (define (strike! g cr damage)
       (let ((eff (effective-tier-damage g damage)))
         (creature-hurt! cr eff)
+        (callout-damage! g damage)
         (if (creature-alive? cr)
             (say! g (string-append "You hit the " (creature-name cr) " for " (number->string damage) "."))
             (begin
@@ -2550,7 +2628,9 @@
               (fire? (eq? (spell-effect-id eff) 'fire-damage)))
           (if fire?
               (strike! g cr mag)
-              (strike-extra! g cr mag "is splashed by bile"))
+              (begin
+                (callout-damage! g mag)
+                (strike-extra! g cr mag "is splashed by bile")))
           (when (and (creature-alive? cr) (> dur 1))
             (add-dot! g cr (- dur 1) 1.0 mag (if fire? "burns" "sizzles with bile"))))))
 
@@ -2696,11 +2776,13 @@
            (%murmur-time-set! g 0.4)
            (let ((foe (spell-victim g range)))
              (if foe
-                 (begin
+                 (let ((damage (max 1 (quotient mag 5))))
                    (creature-stagger! foe 0.6)
                    (creature-frenzy! foe (+ dur (* 0.04 (character-skill c 'illusion))))
                    (cast-cue! g 'stagger)
-                   (strike-extra! g foe (max 1 (quotient mag 5)) "reels from maddening whispers"))
+                   (callout! g 'stagger "STAGGER!")
+                   (callout-damage! g damage)
+                   (strike-extra! g foe damage "reels from maddening whispers"))
                  (say! g "A tiny bickering choir echoes into empty stone.")))
            (train! 'illusion 10))
           ((open-lock)
@@ -3039,7 +3121,7 @@
                ((harvest) (string-append "E: Harvest " (creature-name (cdr target))))
                ((lock)
                 (let ((l (lock-entry-lock (cdr target))))
-                  (string-append "E: Pick "
+                  (string-append (if (matching-key-in-inventory g (lock-key-id l)) "E: Unlock " "E: Pick ")
                                  (if (eq? (lock-kind l) 'door) "Locked Door" "Locked Chest")
                                  " (Lv " (number->string (lock-level l)) ")")))
                ((trap)
@@ -3064,6 +3146,7 @@
       (case (item-kind it)
         ((reliquary) "the Ember Reliquary")
         ((gold) (string-append (number->string (item-amount it)) " marks"))
+        ((crypt-key) (string-append "the " (crypt-key-name (item-amount it))))
         (else "a potion of mending")))
 
     (define (join-strings strs)
@@ -3148,6 +3231,12 @@
          (let ((c (game-character g)))
            (character-gold-set! c (+ (character-gold c) (item-amount it)))))
         ((potion) (%potions-set! g (+ (game-potions g) 1)))
+        ((crypt-key)
+         (inv-add-item! (game-inventory g)
+                        (list (cons 'id (crypt-key-id (item-amount it)))
+                              (cons 'name (crypt-key-name (item-amount it)))
+                              (cons 'kind 'key)
+                              (cons 'weight 0.1))))
         ((reliquary)
          (%reliquary-set! g #t)
          (when (< (game-quest-stage g) 20) (set-stage! g 20)))))
@@ -3205,6 +3294,7 @@
           (%messages-set! g (filter (lambda (m) (> (cdr m) 0))
                                     (map (lambda (m) (cons (car m) (- (cdr m) dt)))
                                          (game-messages g))))
+          (tick-callouts! g dt)
           (character-fatigue-set! c (min (max-fatigue c)
                                          (+ (character-fatigue c) (* dt (fatigue-regen c)))))
           (unless (character-has-trait? c 'stunted-magicka)
@@ -3353,6 +3443,7 @@
               (%block-time-set! g 0.25)
               (spend-fatigue! c 4)
               (emit-cue! g 'block)
+              (callout! g 'block "BLOCK")
               (when (> reduced 0) (hurt! c reduced))
               (exercise-and-tell! g 'block 6)
               (say! g (string-append "You block the " (creature-name cr) blocked
@@ -3586,7 +3677,10 @@
               (cons 'count 1)
               (cons 'weight (potion-weight p))
               (cons 'value (potion-value p))
-              (cons 'rating (potion-potency p)))))
+              (cons 'potency (potion-potency p))
+              (cons 'effects (potion-effects p))
+              (cons 'side-effects (potion-side-effects p))
+              (cons 'ingredients (potion-ingredients p)))))
 
     (define (slug-sym str)
       (let ((n (string-length str)))
@@ -3664,6 +3758,95 @@
                       (if desc (list (cdr desc)) '()))))
            (filter pair? entries)))
 
+    (define (cell v) (exact (floor v)))
+
+    ;; A flag vector as alternating run lengths, starting with a run of #f.
+    (define (flags->runs flags)
+      (let ((n (vector-length flags)))
+        (let loop ((i 0) (on? #f) (run 0) (acc '()))
+          (cond ((= i n) (reverse (cons run acc)))
+                ((eq? on? (vector-ref flags i)) (loop (+ i 1) on? (+ run 1) acc))
+                (else (loop i (not on?) 0 (cons run acc)))))))
+
+    (define (runs->flags! runs flags)
+      (let ((n (vector-length flags)))
+        (let loop ((runs runs) (on? #f) (start 0))
+          (when (pair? runs)
+            (let ((end (min n (+ start (car runs)))))
+              (do ((i start (+ i 1))) ((= i end))
+                (vector-set! flags i on?))
+              (loop (cdr runs) (not on?) end))))))
+
+    ;; Everything on a level that its seed would not regenerate; crypt-keys in
+    ;; (ashmoor save) describes each row.
+    (define (encode-crypt-level lvl)
+      (list
+        (cons 'slain
+              (let loop ((crs (level-creatures lvl)) (i 0) (acc '()))
+                (cond ((null? crs) (reverse acc))
+                      ((creature-alive? (car crs)) (loop (cdr crs) (+ i 1) acc))
+                      (else
+                       (let ((cr (car crs)))
+                         (loop (cdr crs) (+ i 1)
+                               (cons (list i (creature-x cr) (creature-y cr) (creature-harvested? cr))
+                                     acc)))))))
+        (cons 'opened
+              (map (lambda (le) (list (cell (lock-entry-x le)) (cell (lock-entry-y le))))
+                   (filter (lambda (le) (lock-opened? (lock-entry-lock le))) (level-locks lvl))))
+        (cons 'traps
+              (map (lambda (te)
+                     (let ((tr (trap-entry-trap te)))
+                       (list (cell (trap-entry-x te)) (cell (trap-entry-y te))
+                             (trap-detected? tr) (trap-disarmed? tr) (trap-triggered? tr))))
+                   (filter (lambda (te)
+                             (let ((tr (trap-entry-trap te)))
+                               (or (trap-detected? tr) (trap-disarmed? tr) (trap-triggered? tr))))
+                           (level-traps lvl))))
+        (cons 'secrets
+              (map (lambda (sw) (list (secret-wall-x sw) (secret-wall-y sw)))
+                   (filter secret-wall-revealed? (level-secrets lvl))))
+        (cons 'items
+              (map (lambda (it) (list (item-kind it) (item-x it) (item-y it) (item-amount it)))
+                   (level-items lvl)))
+        (cons 'explored (flags->runs (world-explored (level-world lvl))))))
+
+    ;; Replays a saved delta onto a freshly generated level. Rows that match
+    ;; nothing there are skipped.
+    (define (apply-crypt-delta! lvl delta)
+      (let* ((w (level-world lvl))
+             (rows (lambda (key) (cdr (assq key delta))))
+             (at-cell (lambda (row x y)
+                        (and (= (car row) (cell x)) (= (cadr row) (cell y)))))
+             (for-matches (lambda (key entries x-of y-of proc)
+                            (for-each
+                              (lambda (row)
+                                (for-each (lambda (e)
+                                            (when (at-cell row (x-of e) (y-of e)) (proc e row)))
+                                          entries))
+                              (rows key))))
+             (creatures (level-creatures lvl)))
+        (for-each
+          (lambda (row)
+            (when (< (car row) (length creatures))
+              (creature-restore-slain! (list-ref creatures (car row))
+                                       (cadr row) (caddr row) (cadddr row))))
+          (rows 'slain))
+        (for-matches 'opened (level-locks lvl) lock-entry-x lock-entry-y
+                     (lambda (le row)
+                       (let ((lock (lock-entry-lock le)))
+                         (restore-opened! lock)
+                         (when (eq? (lock-kind lock) 'door)
+                           (tile-set! w (car row) (cadr row) tile:floor)))))
+        (for-matches 'traps (level-traps lvl) trap-entry-x trap-entry-y
+                     (lambda (te row)
+                       (apply restore-trap! (trap-entry-trap te) (cddr row))))
+        (for-matches 'secrets (level-secrets lvl) secret-wall-x secret-wall-y
+                     (lambda (sw row)
+                       (reveal-secret! sw)
+                       (tile-set! w (car row) (cadr row) tile:floor)))
+        (%level-items-set! lvl (map (lambda (row) (apply make-item row)) (rows 'items)))
+        (runs->flags! (rows 'explored) (world-explored w))))
+
     (define (game->save-data g)
       (let ((c (game-character g)))
         (if (not (character? c))
@@ -3680,6 +3863,7 @@
                            (cons 'skills (map (lambda (s) (cons s (character-skill c s))) skills))
                            (cons 'skill-xp (map (lambda (s) (cons s (max 0 (character-skill-xp c s)))) skills))
                            (cons 'level-progress (max 0 (character-level-progress c)))
+                           (cons 'increases (map (lambda (a) (cons a (character-increase c a))) attributes))
                            (cons 'max-health mh)
                            (cons 'health (clamp (character-health c) 0 mh))
                            (cons 'max-magicka mm)
@@ -3721,7 +3905,8 @@
                 journal
                 (max 0 (game-kills g))
                 (max 0 (game-potions g))
-                (and (game-has-reliquary? g) #t))))))
+                (and (game-has-reliquary? g) #t)
+                (map (lambda (e) (cons (car e) (encode-crypt-level (cdr e)))) (%crypt-levels g)))))))
 
     (define (game-save-exists? . opt-path)
       (guard (e (#t #f))
@@ -3762,51 +3947,35 @@
                              (cdr (assq 'favored cls-val))
                              (cdr (assq 'specialization cls-val)))))
 
-    (define (repeat-item x n acc)
-      (if (<= n 0) acc (repeat-item x (- n 1) (cons x acc))))
+    ;; v1 saves lack increases. Skills gained since creation are the closest
+    ;; record: exact until the first level-up, generous after it.
+    (define (increases-since-creation c saved-skills)
+      (map (lambda (a)
+             (cons a
+                   (let loop ((ss saved-skills) (total 0))
+                     (cond ((null? ss) total)
+                           ((and (memq (caar ss) skills) (eq? (skill-governor (caar ss)) a))
+                            (loop (cdr ss)
+                                  (+ total (max 0 (- (cdar ss) (character-skill c (caar ss)))))))
+                           (else (loop (cdr ss) total))))))
+           attributes))
 
     (define (restore-character char-alist)
-      (let* ((cls (decode-class (cdr (assq 'class char-alist))))
-             (race (find-race (cdr (assq 'race char-alist))))
-             (sign (find-birthsign (cdr (assq 'birthsign char-alist))))
-             (c (make-character cls race sign))
-             (saved-level (cdr (assq 'level char-alist)))
-             (saved-attrs (cdr (assq 'attributes char-alist)))
-             (saved-skills (cdr (assq 'skills char-alist)))
-             (xp-entry (assq 'skill-xp char-alist)))
-        ;; Raise attributes via level-up! while attribute multipliers are all 1.
-        (when (> saved-level 1)
-          (let ((deltas (let loop ((as attributes) (acc '()))
-                          (if (null? as)
-                              acc
-                              (let* ((a (car as))
-                                     (p (assq a saved-attrs))
-                                     (d (if p (max 0 (- (cdr p) (character-attribute c a))) 0)))
-                                (loop (cdr as) (repeat-item a d acc)))))))
-            (level-up! c deltas)
-            (do ((i 2 (+ i 1))) ((>= i saved-level))
-              (level-up! c '()))))
-        ;; Restore skills by exercising up to saved values.
-        (for-each
-          (lambda (s)
-            (let ((p (assq s saved-skills)))
-              (when p
-                (let ((target (cdr p)))
-                  (let loop ()
-                    (when (< (character-skill c s) target)
-                      (exercise! c s (skill-needed c s))
-                      (loop)))))))
-          skills)
-        ;; Restore fractional skill XP without crossing a skill-up threshold.
-        (when xp-entry
-          (for-each
-            (lambda (e)
-              (let ((s (car e)) (xp (cdr e)))
-                (when (and (memq s skills) (> xp 0))
-                  (let ((need (skill-needed c s)))
-                    (when (< xp need)
-                      (exercise! c s xp))))))
-            (cdr xp-entry)))
+      (let* ((saved (lambda (key default)
+                      (let ((p (assq key char-alist))) (if p (cdr p) default))))
+             (c (make-character (decode-class (saved 'class #f))
+                                (find-race (saved 'race #f))
+                                (find-birthsign (saved 'birthsign #f))))
+             (saved-skills (saved 'skills '())))
+        (character-restore-growth! c
+                                   (saved 'level 1)
+                                   (saved 'level-progress 0)
+                                   (saved 'max-health (max-health c))
+                                   (saved 'attributes '())
+                                   saved-skills
+                                   (saved 'skill-xp '())
+                                   (or (saved 'increases #f)
+                                       (increases-since-creation c saved-skills)))
         (character-health-set! c (exact (round (cdr (assq 'health char-alist)))))
         (character-magicka-set! c (min (max-magicka c) (cdr (assq 'magicka char-alist))))
         (character-fatigue-set! c (min (max-fatigue c) (cdr (assq 'fatigue char-alist))))
@@ -3838,13 +4007,17 @@
         (let ((final-ws (if (null? ws) (list starting-weapon) (reverse ws))))
           (cons final-ws (or equipped (car final-ws))))))
 
-    (define (brew-saved-potion c o1 o2)
-      (let ((rng (make-rng 7919)))
-        (let loop ((n 0))
-          (cond ((>= n 400) #f)
-                (else
-                 (let ((p (brew-organ-potion c o1 o2 rng)))
-                   (if p p (loop (+ n 1)))))))))
+    ;; v1 saves kept only a potion's organs, so its strength follows present skill.
+    (define (restore-potion c entry)
+      (let ((field (lambda (key) (cdr (assq key entry)))))
+        (if (assq 'effects entry)
+            (make-potion (field 'name) (field 'effects) (field 'side-effects)
+                         (field 'potency) (field 'value) (field 'weight) (field 'ingredients))
+            (let ((pair (split-colon-sym (field 'id))))
+              (and pair
+                   (memq (car pair) alchemical-organs)
+                   (memq (cdr pair) alchemical-organs)
+                   (organ-potion c (car pair) (cdr pair)))))))
 
     (define (restore-inventory c inv-list organs-alist weapons eq-weapon)
       (let ((inv (make-inventory)))
@@ -3865,12 +4038,8 @@
                        (inv-add-item! inv a)
                        (when equipped? (inv-equip! inv a)))))
                   ((eq? kind 'brewed-potion)
-                   (let ((pair (split-colon-sym id)))
-                     (when (and pair
-                                (memq (car pair) alchemical-organs)
-                                (memq (cdr pair) alchemical-organs))
-                       (let ((p (brew-saved-potion c (car pair) (cdr pair))))
-                         (when p (inv-add-potion! inv p))))))
+                   (let ((p (restore-potion c entry)))
+                     (when p (inv-add-potion! inv p))))
                   (else
                    (let* ((name-p (assq 'name entry))
                           (wt-p (assq 'weight entry))
@@ -3962,16 +4131,14 @@
                      (town-its (append (placements->items (world-placements town))
                                        (extra-town-npcs)))
                      (t1-world (generate-dungeon rng))
-                     (t1-items-raw (placements->items (world-placements t1-world)))
-                     (t1-items (if (or reliquary? (>= qstage 20))
-                                   (filter (lambda (it) (not (eq? (item-kind it) 'reliquary)))
-                                           t1-items-raw)
-                                   t1-items-raw))
+                     (t1-items (placements->items (world-placements t1-world)))
                      (t1-creatures (placements->creatures rng (world-placements t1-world)))
                      (deco-rng (make-rng (+ (* seed 31) 1013)))
-                     (t1-level (decorate-crypt-level! 1 t1-world t1-items-raw t1-creatures deco-rng))
-                     (_ (when (not (equal? (length t1-items) (length t1-items-raw)))
-                          (%level-items-set! t1-level t1-items)))
+                     (t1-level (decorate-crypt-level! 1 t1-world t1-items t1-creatures deco-rng))
+                     (_ (when (or reliquary? (>= qstage 20))
+                          (%level-items-set! t1-level
+                                             (filter (lambda (it) (not (eq? (item-kind it) 'reliquary)))
+                                                     (level-items t1-level)))))
                      (levels (list (cons 1 t1-level)))
                      (get-lvl (lambda (d)
                                 (let ((hit (assv d levels)))
@@ -3980,6 +4147,8 @@
                                       (let ((nl (build-crypt-level seed d)))
                                         (set! levels (cons (cons d nl) levels))
                                         nl)))))
+                     (_ (for-each (lambda (e) (apply-crypt-delta! (get-lvl (car e)) (cdr e)))
+                                  (save-data-crypts data)))
                      (mark-data (save-data-mark data))
                      (mark-vec
                        (and mark-data
@@ -4003,7 +4172,7 @@
                 (%town-set! g town)
                 (%dungeon-set! g t1-world)
                 (%town-items-set! g town-its)
-                (%dungeon-items-set! g t1-items)
+                (%dungeon-items-set! g (level-items t1-level))
                 (%creatures-set! g t1-creatures)
                 (%crypt-levels-set! g levels)
                 (%crypt-depth-set! g target-depth)
@@ -4025,6 +4194,7 @@
                 (%projectiles-set! g '())
                 (%dots-set! g '())
                 (%messages-set! g '())
+                (%callouts-set! g '())
                 (%swing-set! g 0.0)
                 (%cooldown-set! g 0.0)
                 (%hurt-set! g 0.0)

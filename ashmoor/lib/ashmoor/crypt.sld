@@ -169,6 +169,60 @@
                        "m.m.m.m"
                        "m#...#m"
                        "##m.m##"))
+        (define-room 'bone-ossuary-gallery "Bone Ossuary Gallery" 'corridor
+                     '(narrow none narrow none)
+                     '("###.###"
+                       "#.....#"
+                       "#m.#.m#"
+                       "#..#..#"
+                       "#m.#.m#"
+                       "#.....#"
+                       "###.###"))
+        (define-room 'drowned-cistern "Drowned Cistern" 'vault
+                     '(none none arch none)
+                     '("##mmm##"
+                       "m.....m"
+                       "m.mmm.m"
+                       "m.mmm.m"
+                       "m.mmm.m"
+                       "m.....m"
+                       "##...##"))
+        (define-room 'choir-amphitheater "Choir Amphitheater" 'hub
+                     '(narrow arch narrow arch)
+                     '("###.###"
+                       "##...##"
+                       "..m.m.."
+                       "......."
+                       "..m.m.."
+                       "##...##"
+                       "###.###"))
+        (define-room 'grafting-abattoir "Grafting Abattoir" 'vault
+                     '(none none narrow none)
+                     '("#######"
+                       "#..#..#"
+                       "#..#..#"
+                       "#.....#"
+                       "#.mmm.#"
+                       "#.....#"
+                       "###.###"))
+        (define-room 'sunken-bell-well "Sunken Bell-Well" 'hub
+                     '(narrow narrow narrow narrow)
+                     '("###.###"
+                       "#.....#"
+                       "#.m.m.#"
+                       "...#..."
+                       "#.m.m.#"
+                       "#.....#"
+                       "###.###"))
+        (define-room 'spiral-reliquary "Spiral Reliquary" 'corner
+                     '(narrow arch none none)
+                     '("###.###"
+                       "#.....#"
+                       "#.###.."
+                       "#.#...."
+                       "#.###.."
+                       "#..m..#"
+                       "#######"))
         (define-room 'grand-reliquary-sanctum "Grand Reliquary Sanctum" 'sanctum
                      '(none none sanctum none)
                      '("##m#m##"

@@ -32,7 +32,7 @@ Ashmoor is strange, tactile, and slightly dry-humored rather than grimdark. It k
 
 The old random box-and-corridor generator is replaced by an `into-the-crypt`-style modular room assembler:
 
-- **7×7 authored templates:** 10 handcrafted room templates covering entrances, corridors, pillars, chambers, junctions, shrines, and the sanctum.
+- **7×7 authored templates:** 16 handcrafted room templates covering entrances, corridors, pillars, chambers, junctions, vaults, shrines, and the sanctum.
 - **Typed connector sockets:** Every cardinal wall face declares a socket (`arch`, `narrow`, `sanctum`, or `none`) plus accepted neighbor room shapes.
 - **90° rotations:** Templates rotate cleanly in 90° increments, keeping socket directions and room layouts aligned.
 - **BFS expansion & loops:** Starting from the entrance room, rooms snap onto open sockets in breadth-first order. Occasional loop links connect adjacent compatible rooms so crypts twist back on themselves instead of forming sterile trees.
@@ -111,7 +111,7 @@ Weapons are assembled from a base chassis (`longsword`, `dirk`, `mace`, `staff`,
 - **Hilts:** `gaping-maw` (open toothed creature mouth whose jaws clamp the tang, with the blade emerging wetly from its gullet; `leech`), `coiled-tendril` (`siphon`), `rib-knuckle` (`bleed`), and mundane `brass-shrine`.
 - **Edges:** `serrated-mandible` (`bleed`), `rib-spine` (`bleed`), `chitin-shard` (`caustic`), and mundane `ash-iron`.
 - **Catalysts:** `vitreous-eye` (`true-sight`), `ichor-sac` (`caustic`), `whispering-tendril` (`whisper`), `hollow-bell` (`siphon`, `whisper`), and `none`.
-- **Grafting & sprites:** `graft-weapon` merges directional damage ranges, reach, speed, weight, value, and unique living traits (`leech`, `bleed`, `true-sight`, `siphon`, `caustic`, `whisper`). `weapon-sprite-rows` composes modular 16×24 ASCII pixel-art sprites matching the shared palette so a Gulp-Hilt Mandible Blade actually renders with teeth and jaws in first person.
+- **Grafting & sprites:** `graft-weapon` merges directional damage ranges, reach, speed, weight, value, and unique living traits (`leech`, `bleed`, `true-sight`, `siphon`, `caustic`, `whisper`). `weapon-sprite-rows` composes modular 16×24 ASCII pixel-art sprites matching the shared palette so a Gulp-Hilt Mandible Blade actually renders with teeth and jaws in first person. Optional frame arguments pick a second frame for the hilt and catalyst; `game-weapon-frames` chooses them from the swing, leech, and target state.
 - **Staves:** An equipped staff takes 15% off spell magicka cost (rounded down, minimum 1), which also raises cast chance. The HUD and spellbook show the adjusted numbers.
 - **Shop & starting kit:** Begins with the plain `Ash-Iron Longsword`; eccentric stock includes the `Whaler's Bone Spear`, `Maw-Hilt Dirk`, `Iron-Claw Mace`, `Ocular Ash-Staff`, `Chitin Longblade`, `Gulp-Hilt Mandible Blade`, and `Sinew Shortbow`.
 
@@ -149,23 +149,28 @@ Each of the six faction quests has a shrine in Vel Aruun Barrow: *The Cold Brazi
 
 ### Persistent Atomic Saves (`(ashmoor save)`)
 
-Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versioned, strictly validated s-expression envelope (`save-version` = 1):
+Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versioned, strictly validated s-expression envelope (`save-version` = 2):
 
 ```scheme
 (ashmoor-save
-  (version 1)
+  (version 2)
   (seed <nonneg-int>)
   (location <symbol-or-nonempty-string>)
   (x <nonneg-real>) (y <nonneg-real>) (angle <finite-real>) (hours <nonneg-real>)
-  (character <race/birthsign/class/level/attributes/skills/vitals/gold/spells/factions>)
+  (character <race/birthsign/class/level/attributes/skills/increases/vitals/gold/custom spells/factions>)
   (inventory <items>)
   (organs <organ-id . count alist>)
   (weapons <grafted and standard weapon records>)
   (mark <#f or (location x y angle [depth])>)
   (quest-stage <nonneg-int>)
   (journal <(hours . text) entries>)
-  (kills <nonneg-int>) (potions <nonneg-int>) (reliquary? <boolean>))
+  (kills <nonneg-int>) (potions <nonneg-int>) (reliquary? <boolean>)
+  (crypts <(depth . delta) alist, depths 1-3>))
 ```
+
+- **Crypt deltas:** crypts regenerate from the seed, so each built level saves only what changed: `slain` creatures (index, corpse position, harvested), `opened` locks, `traps` (detected, disarmed, triggered), revealed `secrets`, the `items` still on the floor, and the `explored` automap as run lengths. Living creatures return to their posts at full health.
+- **Exact potions and growth:** brewed potions save their full recipe results, and characters save the skill increases that drive level-up multipliers.
+- **Version 1 files:** these still load and are written back as version 2. Their crypts are generated afresh, their potions are recomputed at the character's current alchemy skill, and their increases are estimated from skills gained since creation.
 
 - **Safe write staging:** `summa`'s R7RS `(scheme file)` provides `file-exists?`, `delete-file`, and `call-with-{input,output}-file` (without `rename-file`). `write-save-file!` validates and serializes the payload in memory, writes it to `<path>.tmp`, reads `<path>.tmp` back to verify integrity, replaces `<path>` only after verification succeeds, and cleans up `<path>.tmp`.
 - **Fail-safe reads:** `read-save-file` and `sexp->save` catch errors and reject missing, empty, truncated, trailing-garbage, wrong-version, duplicate/missing/unknown-key, or out-of-range files by returning `#f` without crashing.

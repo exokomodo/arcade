@@ -306,7 +306,7 @@
                         (save-data-angle d) (save-data-hours d) ch (save-data-inventory d)
                         (save-data-organs d) (save-data-weapons d) (save-data-mark d)
                         (save-data-quest-stage d) (save-data-journal d) (save-data-kills d)
-                        (save-data-potions d) (save-data-reliquary? d)))
+                        (save-data-potions d) (save-data-reliquary? d) (save-data-crypts d)))
       (check-false "impossible spell rejected" (game-load! g path))
       (check-equal "live spellbook untouched" 14 (length (game-spells g))))
     (delete-file path))
