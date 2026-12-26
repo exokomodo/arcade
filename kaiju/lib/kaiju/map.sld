@@ -34,7 +34,7 @@
       (* (inexact radius) (surface-angle a b)))
 
     (define (normalize-planet idx)
-      (modulo (exact (round idx)) 3))
+      (modulo (exact (round idx)) 5))
 
     ;; -- Orthographic globe projection -------------------------------------------------------
 
@@ -92,6 +92,20 @@
            (ice-trench "Ice Trench" trench)
            (polar-beacon "Polar Beacon" beacon)
            (rim-overlook "Rim Overlook" overlook)))
+        ((3)
+         '((tranquility-crater "Tranquility Crater" basin)
+           (helios-array "Helios Array" array)
+           (dust-monolith "Dust Monolith" monolith)
+           (rim-observatory "Rim Observatory" overlook)
+           (basalt-trench "Basalt Trench" trench)
+           (seed-lander "Seed Lander" nest)))
+        ((4)
+         '((coral-citadel "Coral Citadel" citadel)
+           (trench-gate "Trench Gate" gate)
+           (archipelago-spire "Archipelago Spire" spire)
+           (salt-basin "Salt Basin" basin)
+           (beacon-atoll "Beacon Atoll" beacon)
+           (pelagic-vault "Pelagic Vault" vault)))
         (else
          '((hatching-nest "Hatching Nest" nest)
            (grand-spire "Grand Spire" spire)
@@ -187,14 +201,20 @@
            (* 0.35 (sin (+ (* -2.9 x) (* 4.7 y) (* 1.9 z) 1.7)))
            (* 0.15 (sin (+ (* 6.1 x) (* -3.1 y) (* -5.3 z) 2.9))))))
 
-    ;; Classifies the biome at direction `up` on `world` for `planet-idx` (0 Home, 1 Ember, 2 Frost).
+    ;; Classifies the biome at direction `up` on `world` for `planet-idx` (0 Home, 1 Ember, 2 Frost,
+    ;; 3 Moon, 4 Pelagia). The Moon has no sea, so its low ground is crater floor.
     (define (biome-at world up planet-idx)
       (let* ((u (or (safe-normalize up) #(0.0 1.0 0.0)))
              (elev (- (terrain-radius world u) (sea-radius)))
              (lat (abs (vector-ref u 1)))
              (moist (moisture-at u))
              (p (normalize-planet planet-idx)))
-        (cond ((<= elev 0.05) 'ocean)
+        (cond ((= p 3)
+               (cond ((>= elev 52.0) 'peak)
+                     ((>= elev 28.0) 'highland)
+                     ((< elev 10.0) 'crater)
+                     (else 'plains)))
+              ((<= elev 0.05) 'ocean)
               ((< elev 5.0) 'coast)
               ((>= elev 52.0) 'peak)
               ((= p 1)
@@ -204,6 +224,11 @@
               ((= p 2)
                (cond ((>= elev 34.0) 'highland)
                      ((or (> lat 0.55) (< moist 0.35)) 'glacier)
+                     (else 'plains)))
+              ((= p 4)
+               (cond ((> lat 0.9) 'glacier)
+                     ((>= elev 34.0) 'highland)
+                     ((< moist 0.2) 'forest)
                      (else 'plains)))
               (else
                (cond ((> lat 0.85) 'glacier)
@@ -235,6 +260,29 @@
            ((peak)     #(250 252 255))
            ((ashfield) #(96 104 118))
            ((glacier)  #(150 204 214))
+           (else       #(128 128 128))))
+        ((3)
+         (case biome
+           ((ocean)    #(58 62 72))
+           ((coast)    #(156 152 146))
+           ((plains)   #(134 136 142))
+           ((forest)   #(84 88 98))
+           ((highland) #(92 94 102))
+           ((peak)     #(218 222 228))
+           ((ashfield) #(104 102 104))
+           ((glacier)  #(186 184 178))
+           ((crater)   #(116 118 126))
+           (else       #(128 128 128))))
+        ((4)
+         (case biome
+           ((ocean)    #(24 88 142))
+           ((coast)    #(82 184 182))
+           ((plains)   #(54 150 114))
+           ((forest)   #(32 118 98))
+           ((highland) #(92 104 114))
+           ((peak)     #(218 238 246))
+           ((ashfield) #(96 118 128))
+           ((glacier)  #(196 226 238))
            (else       #(128 128 128))))
         (else
          (case biome

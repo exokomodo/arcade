@@ -106,7 +106,7 @@ Orientation is never stored as latitude/longitude. Instead, a **frame** is an or
 - **Topology:** Six equal-angle cube faces projected onto the unit sphere eliminate polar pinching.
 - **Streaming:** Lazy quadtree nodes are created on first visit and cached in memory. Per-frame creation is capped at `split-budget = 12` (unlimited only on frame 0) so new ground refines over a few frames with zero stutter.
 - **Cell resolution:** Finest level is `max-level = 9 + ceiling(log2(pull))`, keeping finest ground cells roughly ~6 m across on every planet regardless of radius.
-- **Terrain & climate:** Deterministic integer `hash` feeds sums of sine waves for hills, continents (added for planets larger than Home so orbital views read as landmasses rather than noise), and climate zones (water `sea = -20 m`, shore, temperate, forest, desert, polar ice above `|y| > 0.9`, mountains above `42 m`).
+- **Terrain & climate:** Deterministic integer `hash` feeds sums of sine waves for hills, continents (added for planets larger than Home so orbital views read as landmasses rather than noise), and climate zones (water `sea = -20 m`, shore, temperate, forest, desert, polar ice above `|y| > 0.9`, mountains above `42 m`). `make-world` takes an optional theme (`moon`, `temperate`, `ocean`, `volcanic`, `glacial`) that reshapes those hills and picks the props: craters, domes, and antennas; ocean and islands; calderas and spires; snow ridges and crystals.
 - **Real-size props:** Buildings, cars, trees, cows, and rocks keep their real-world heights on every planet. Bigger worlds hold *more* towns and terrain (`round(12 × pull²)` dry-land towns), never oversized houses.
 
 ### Cities & Destruction (`#14`)
@@ -134,7 +134,7 @@ Height grows continuously between molt thresholds. Walking speed scales with the
 | 1 | 8 – 24.9 m | 8.0 m/s | 20.0 m/s | ~26 min | Cows, cars, cottages, small trees | Hatching form; tanks respond to alert |
 | 2 | 25 – 79.9 m | 14.2 m/s | 35.4 m/s | ~15 min | Mid-rise buildings, mature trees, tanks | Rivals appear; helicopters join army; moon escape at 62.5 m |
 | 3 | 80 – 249.9 m | 25.3 m/s | 63.3 m/s | ~8 min | Towers, big rocks, helicopters | Jets join army; horizon nears view |
-| 4 | 250 – 799.9 m | 44.7 m/s | 111.9 m/s | ~5 min | Skyscrapers, ridges, army squads | Home escape unlocked (250 m); curved horizon visible; giant defense mech tier (planned) |
+| 4 | 250 – 799.9 m | 44.7 m/s | 111.9 m/s | ~5 min | Skyscrapers, ridges, army squads | Home escape unlocked (250 m); curved horizon visible; giant defense mechs |
 | 5 | 800 – 2,499.9 m | 80.0 m/s | 200.1 m/s | ~2.6 min | Whole towns, cliffs, rival rulers | Ocean & Ember escape (1,000 m); Frost escape (2,250 m) |
 | 6 | 2,500 m+ | 141.5 m/s | 353.8 m/s | ~1.5 min | Rival rulers, moon-wurm, colonies | Taller than Home's radius; endgame confrontation |
 
@@ -226,9 +226,13 @@ Wrecking buildings and cars raises `alert` (`0.0 → 5.0`, decaying after 6 s ca
 | `< 25 m` | Tanks (ground, close in & hold range) |
 | `25 – 79 m` | Tanks, Helicopters (circling mid-altitude) |
 | `80 – 199 m` | Tanks, Helicopters, Jets (high-speed strafing passes) |
-| `200 m+` | Helicopters, Jets (plus planned Stage 4+ giant defense machine) |
+| `200 m+` | Helicopters, Jets |
+| `250 m+`, alert `≥ 3.5` | One giant defense mech at a time, as well as the above |
+| Any, on water | Destroyers, more often as alert rises and on ocean worlds (`spawn-kind`) |
 
 - Range and speed scale smoothly with kaiju height so units remain readable threats before tapering off.
+- **Destroyers** stay on water, cruise side-on once in range, and lob three-shell salvoes that bracket the target.
+- **Giant mechs** stand `0.55×` the kaiju's height with `200` HP (a base claw does `12`). Every attack has a `1.1 s` telegraph: a twin-cannon salvo from range, or a stomp shockwave (radius `1.8×` its height) that jumping clears. Beating one fills the stomach and adds 6% height at once.
 - Shells take ~0.7–1.2 s to arrive so moving players can dodge; impact damage falls off as $\sqrt{h_{\text{ref}} / h}$.
 - Off-screen threats display directional arrows at the viewport edge.
 
@@ -250,14 +254,17 @@ Wrecking buildings and cars raises `alert` (`0.0 → 5.0`, decaying after 6 s ca
 
 Interplanetary trips remain playable from the tilted overhead camera on a flat 2D flight plane measured in **body heights at takeoff**:
 
-- **Corridor:** `x ∈ [-12.0, 12.0]` lateral lane, `y ∈ [0.0, 130.0]` trip length (`pull-in` draws the kaiju to center over the last `16` units).
-- **Pacing:** Steady forward drift `1.8 / s` (`W`/`S` throttle ±40%, `Shift` boost `2×`). Unboosted trip takes ~60–90 s; boosted ~25–50 s.
-- **Dodge:** `Space` dashes laterally (`9.0 / s` for `0.25 s`, `0.4 s` i-frames, `1.2 s` cooldown).
+- **Corridor:** `x ∈ [-12.0, 12.0]` lateral lane, `y ∈ [0.0, length]`, where `length` is `(route-trip-length from to)` in `(kaiju solar)`, from ~`101` (Home ↔ Moon) to ~`184` (Moon ↔ Frost); `130.0` is the default (`pull-in` draws the kaiju to center over the last `16` units).
+- **Pacing:** Steady forward drift `1.8 / s` (`W`/`S` throttle ±40%, `Shift` boost `2×`). Unboosted trip at the default length takes ~60–90 s; boosted ~25–50 s.
+- **Dodge:** `Space` dashes laterally (`9.0 / s` for `0.25 s`, `0.4 s` i-frames, `1.2 s` cooldown) and leaves fading afterimages.
+- **Slipstream rings:** Seeded from the route, about one every `26` units. Flying through one multiplies speed by `1.7` for `2.5 s`, resets the dodge cooldown, and restores `5` health.
+- **Speed lines:** Drawn while boosting or in a slipstream, except with reduced motion on.
+- **Planetary rings:** Tilted ice rings around Frost and ash rings around Ember, fading in with `spaciness`.
 - **Seeded asteroid belt:** Generated row by row (`row-gap = 2.5`), thickest at trip midpoint:
   - `pebble` (gold) — edible for growth (`0` damage).
   - `small` (brown) — breakable with claws, tail, or breath; `7` damage on collision.
   - `big` (gray) — indestructible hazard to dodge; `14` damage and `bump!` knockback.
-- **Seamless swap:** Destination planet replaces departure planet at `y > 0.5 × trip-length` while neither planet is visible.
+- **Seamless swap:** Destination planet replaces departure planet at `y > 0.5 × length` while neither planet is visible.
 
 ### Space Kaiju Encounters (`(kaiju encounter)`, `#29`, `#63`)
 
@@ -335,7 +342,7 @@ Each system owns exactly one job so progression never collapses into redundant n
 
 - Compact encoded text strings (recipe only, never meshes) storing format version, 4 body proportions, 6 part slots, and 3 paint colors.
 - **Untrusted input rule:** Import parses strictly as data (never evaluated code) and clamps/validates every version tag, part ID, and slider bound against the active catalog.
-- Shared files dropped locally can optionally seed roaming rival builds.
+- `$HOME/.kaiju-rivals.scm` holds up to 32 codes, one per line, that seed roaming planet rivals. The editor's `SAVE AS RIVAL` adds to it; invalid lines are ignored.
 
 ---
 
@@ -387,9 +394,9 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 | `(kaiju sphere)` | Live | Planet radius/gravity, tangent frames, velocity-Verlet fall, stages, 30° camera projection |
 | `(kaiju world)` | Live | Seeded hash, cube-sphere quadtree terrain, climate/towns, props, roof collision |
 | `(kaiju attack)` | Live | Breath gauge state machine, claw/tail/flame hit volumes, jump charge, ray aim |
-| `(kaiju army)` | Live | Stomach/digestion cap, alert scaling, tank/helicopter/jet AI, damage fade, defeat floor |
+| `(kaiju army)` | Live | Stomach/digestion cap, alert scaling, tank/helicopter/jet/destroyer/mech AI, damage fade, defeat floor |
 | `(kaiju rival)` | Live | Surface rival AI, telegraphed moves, size-scaled combat, defeat & devour reward |
-| `(kaiju space)` | Live | Flight plane steering/boost/dodge, seeded asteroid belt, bumps, arrival |
+| `(kaiju space)` | Live | Flight plane steering/boost/dodge, seeded slipstream rings and asteroid belt, bumps, arrival |
 | `(kaiju encounter)` | Live | Space kaiju species, deterministic per-trip spawning, telegraphed attacks, recoil, escape, rewards |
 | `editor`, `map`, `progression`, `save` | Planned | Modular editor (`#55`), star-map & globe minimap (`#65`, `#71`), perks/quests (`#69`), atomic saves & share codes (`#67`) |
 

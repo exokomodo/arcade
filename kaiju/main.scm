@@ -1,10 +1,10 @@
 ;; Kaiju prototype: walk around a small round planet, seen from above, and grow.
 ;; Rules and numbers come from the design tickets (exokomodo/arcade#4). Lengths are in meters.
-(import (scheme base) (scheme inexact) (scheme sort) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju army) (kaiju rival)
+(import (scheme base) (scheme char) (scheme inexact) (scheme sort) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju army) (kaiju rival)
         (kaiju space) (kaiju build) (kaiju save)
         (rename (kaiju solar) (body-radius solar-body-radius))
         (kaiju encounter)
-        (kaiju progression) (kaiju map) (kaiju comfort))
+        (kaiju progression) (kaiju map) (kaiju comfort) (kaiju monument) (kaiju sizes))
 
 ;; -- Tuning ----------------------------------------------------------------------------------
 (define camera-bodies 6.0)     ; camera distance in body heights
@@ -54,6 +54,7 @@
 (define molt-stage 2)
 (define breath-use-acc 0.0)
 (define planet-lms (make-vector 5 #f))
+(define woken '())             ; (landmark . when it woke), for the last few seconds
 (define minimap-open? #t)
 (define minimap-cache-up #f)
 (define minimap-cache-ahead #f)
@@ -62,6 +63,9 @@
 (define comfort (make-comfort))
 (define comfort-open? #f)
 (define save-slot 1)           ; which file O, L, and autosave use
+(define pause-open? #f)
+(define pause-reset-armed? #f) ; RESET RUN was pressed once, and waits for a second press
+(define hatched-at -100.0)     ; when the run began, for the banner
 (define (reduced-motion-on?)
   (and (= (comfort-shake-scale comfort) 0.0)
        (= (comfort-flash-scale comfort) 0.0)))
@@ -72,7 +76,9 @@
   (let ((p (vector-ref planets i)))
     (use-planet-radius! (vector-ref p 3))
     (unless (vector-ref p 4)
-      (let* ((w (make-world (+ world-seed-base (* 7919 i)) (vector-ref p 1))) (start (world-start w))
+      (let* ((w (make-world (+ world-seed-base (* 7919 i)) (vector-ref p 1)
+                            (body-theme (solar-body-ref (planet->solar-idx i)))))
+             (start (world-start w))
              ;; Everywhere but home, come down in the biggest town.
              (fr (if (= i 0) start (frame-walk start 0.0 1.0 (/ 400.0 (planet-radius))))))
         (vector-set! p 4 w) (vector-set! p 5 fr) (vector-set! p 6 (frame-up fr))))
@@ -133,7 +139,7 @@
 (define alert 0.0)             ; 0 to 5
 (define trouble-at -100.0)     ; when it last caused trouble
 (define units '())
-(define shells '())            ; #(position velocity born kind), in meters
+(define shells '())            ; #(position velocity born kind fall), in meters
 (define next-unit 0.0)
 (define down-until #f)         ; set while knocked out
 (define flight #f)             ; the trip under way, if any
@@ -167,7 +173,8 @@
 (define now 0.0)
 (define message "")
 (define message-until 0.0)
-(define puffs '())             ; #(world-point born radius)
+(define puffs '())             ; #(world-point born radius color)
+(define ghosts '())            ; #(x y look born), afterimages of a dodge in flight-plane coords, newest first
 (define ground '())            ; visible ground nodes
 (define things '())            ; visible nodes with a thing standing on them
 (define shrink 1.0)            ; size of the smallest kind of thing, which is about to be outgrown
@@ -206,6 +213,10 @@
 (define editor-hover-info "")
 (define editor-time 0.0)
 (define editor-next-fire 0.0)
+(define import-text "")        ; build code being typed in the PRESETS tab
+(define import-focus? #f)      ; while set, keys type into it instead of driving the editor
+(define preset-note "")        ; feedback on the last import or saved rival
+(define preset-note-ok? #t)
 
 (define (clamp x lo hi) (max lo (min hi x)))
 (define (ease from to rate dt) (+ from (* (- to from) (- 1.0 (exp (- (* rate dt)))))))
@@ -231,8 +242,9 @@
   (let ((eye (add (camera-eye cam) (sideways x y))))
     (do ((i 0 (+ i 1))) ((= i 3) cam) (vector-set! cam i (vector-ref eye i)))))
 (define (sideways x y) (add (scale (frame-right frame) x) (scale (frame-ahead frame) y)))
-(define (puff! point radius)
-  (set! puffs (cons (vector point now radius) puffs)))
+(define dust '#(206 192 170))
+(define (puff! point radius . color)
+  (set! puffs (cons (vector point now radius (if (pair? color) (car color) dust)) puffs)))
 ;; Sounds. A missing file loads as 0, which plays nothing.
 (define (load-sound name) (km/load-sound (string-append "kaiju/sounds/" name ".wav")))
 (define step-sound (load-sound "step"))
@@ -250,6 +262,7 @@
 (define acid-sound (load-sound "acid"))
 (define asteroid-sound (load-sound "asteroid"))
 (define whoosh-sound (load-sound "whoosh"))
+(define chime-sound (load-sound "chime"))
 (define muted? #f)
 (define next-eat-sound 0.0)
 ;; Bigger kaiju sound deeper. A little variation keeps repeats from sounding mechanical.
@@ -361,7 +374,7 @@
     (case (thing-kind t)
       ((tree) (* 2.5 w w h))
       ((cow) (* 20.0 w w h))
-      (else (* (if (eq? (thing-kind t) 'rock) 0.35 1.0) h (square (* w (cell-size (node-level node)))))))))
+      (else (* (if (memq (thing-kind t) '(building car)) 1.0 0.35) h (square (* w (cell-size (node-level node)))))))))
 
 (define (take-n xs n)
   (if (or (<= n 0) (null? xs)) '() (cons (car xs) (take-n (cdr xs) (- n 1)))))
@@ -409,7 +422,7 @@
     (when (>= now next-eat-sound)
       (set! next-eat-sound (+ now 0.11))
       (play! eat-sound (clamp (* 0.7 (/ (thing-full-height t) height)) 0.12 0.5)))
-    (when (memq (thing-kind t) '(building car)) (cause-trouble! 0.07))
+    (when (memq (thing-kind t) '(building car dome antenna)) (cause-trouble! 0.07))
     (feed! (* share (volume node)))))
 
 (define (feed! amount)
@@ -464,7 +477,7 @@
             ((and (not (food? (node-thing (car ns)))) (touching? (car ns) spot reach)) (loop (cdr ns) (cons (car ns) out)))
             (else (loop (cdr ns) out)))))
   (eat-within! spot reach)
-  (when (crush-units! spot reach 1.25) (set! hit? #t))
+  (when (crush-units! spot reach 1.25 (* unit-blow power)) (set! hit? #t))
   (when (and (rival-standing?) (< (altitude) (rival-height rival))
              (< (meters-from spot (rival-up rival)) (+ reach (* body-radius (rival-height rival)))))
     (wound-rival! power)
@@ -477,23 +490,37 @@
     (set! shake 0.15)
     (play-sfx! 'smash smash-sound 0.55 1.0 "[SMASH]")))
 
-;; Destroy units within reach of `spot` and up to `top` body heights above the feet.
-(define (crush-units! spot reach top)
-  (crush-units-if! (lambda (u d)
+;; Hurt units within reach of `spot` and up to `top` body heights above the feet.
+(define unit-blow 40.0) ; damage to a unit from a hit of power 1
+(define (crush-units! spot reach top damage)
+  (crush-units-if! damage
+                   (lambda (u d)
                      (and (< (unit-top u) (* top height))
                           (< (* (planet-radius) (sqrt (dot d d))) (+ reach (* 0.5 (unit-size u)))))) spot))
 (define (unit-top u) (- (+ (terrain-radius world (unit-up u)) (unit-altitude u height)) feet))
-(define (crush-units-if! doomed? spot)
+;; Damages every unit that `hit?`, and returns whether there were any.
+(define (crush-units-if! damage hit? spot)
   (let loop ((us units) (keep '()) (any? #f))
     (cond ((null? us) (set! units keep) any?)
-          ((doomed? (car us) (add (unit-up (car us)) (scale spot -1.0)))
+          ((not (hit? (car us) (add (unit-up (car us)) (scale spot -1.0)))) (loop (cdr us) (cons (car us) keep) any?))
+          ((not (unit-hurt! (car us) damage))
+           (when (< (km/rand) (* 0.3 damage)) (puff! (unit-point (car us) 0.6) (* 0.15 height)))
+           (loop (cdr us) (cons (car us) keep) #t))
+          (else
            (puff! (unit-point (car us)) (max (unit-size (car us)) (* 0.12 height)))
            (play-sfx! 'boom boom-sound 0.4 1.0 "[BOOM]")
            (cause-trouble! 0.12)
            (feed! (* 0.4 (expt (unit-size (car us)) 3.0)))
-           (loop (cdr us) keep #t))
-          (else (loop (cdr us) (cons (car us) keep) any?)))))
-(define (unit-point u) (scale (unit-up u) (+ (terrain-radius world (unit-up u)) (unit-altitude u height))))
+           (when (eq? (unit-kind (car us)) 'mech)
+             (set! height (min max-height (* mech-reward height)))
+             (set! shake 0.6)
+             (say! "The giant mech falls! You feast on the wreck and grow." 4.0))
+           (loop (cdr us) keep #t)))))
+(define mech-reward 1.06) ; growth at once, on top of a full stomach
+;; Where a unit is, or a point `up` unit lengths above it.
+(define (unit-point u . up)
+  (scale (unit-up u) (+ (terrain-radius world (unit-up u)) (unit-altitude u height)
+                        (if (pair? up) (* (car up) (unit-size u)) 0.0))))
 
 (define (claw!)
   (record-skill-use! 'claws)
@@ -628,6 +655,7 @@
    things)
   (set! things (remove-eaten things))
   (crush-units-if!
+   (* unit-blow 0.8 pow-m dt)
    (lambda (u d)
      (let ((k (/ (planet-radius) height)))
        (and (< (unit-top u) (* 2.0 height))
@@ -635,6 +663,17 @@
    (frame-up frame)))
 
 ;; -- The army ---------------------------------------------------------------------------------
+
+(define (sea-at? up) (<= (terrain-radius world up) (+ (sea-radius) 0.5)))
+(define (ocean-world?) (eq? 'ocean (body-theme (solar-body-ref (planet->solar-idx here)))))
+(define (mech? u) (eq? (unit-kind u) 'mech))
+(define (mech-out?)
+  (let loop ((us units)) (and (pair? us) (or (mech? (car us)) (loop (cdr us))))))
+;; A spot out of view. On ocean worlds, look around for a stretch of water.
+(define (landing-spot tries)
+  (let* ((a (km/rand-range 0.0 (* 2.0 pi)))
+         (up (frame-up (frame-walk frame (sin a) (cos a) (min 2.5 (/ (+ 50.0 (* 5.0 height)) (planet-radius)))))))
+    (if (or (= tries 1) (sea-at? up)) up (landing-spot (- tries 1)))))
 
 (define (update-army! dt)
   (when (> (- now trouble-at) calm-seconds) (set! alert (max 0.0 (- alert (* 0.12 dt)))))
@@ -647,27 +686,56 @@
                       (else (loop (cdr us) (cons (car us) out))))))
   (when (and (> now next-unit) (< (length units) (wanted-units alert)))
     (set! next-unit (+ now 1.2))
-    (let* ((a (km/rand-range 0.0 (* 2.0 pi)))
-           (up (frame-up (frame-walk frame (sin a) (cos a) (min 2.5 (/ (+ 50.0 (* 5.0 height)) (planet-radius))))))
-           (kind (pick-kind height (km/rand-range 0.0 0.999))))
-      ;; Tanks don't start in the sea.
-      (unless (and (eq? kind 'tank) (<= (terrain-radius world up) (+ (sea-radius) 0.5)))
-        (when (null? units) (say! "They're coming for you." 3.0))
+    (let* ((up (landing-spot (if (ocean-world?) 6 1)))
+           (kind (spawn-kind height alert (km/rand-range 0.0 0.999) (sea-at? up) (ocean-world?) (mech-out?))))
+      (when kind
+        (cond ((eq? kind 'mech) (say! "A giant defense mech is coming! Jump over its stomps." 4.0))
+              ((null? units) (say! "They're coming for you." 3.0)))
         (set! units (cons (make-unit kind up height (km/rand-range 0.0 0.999)) units)))))
-  (for-each (lambda (u) (when (and (unit-step! u (frame-up frame) height dt) (not escaping?)) (shoot! u))) units)
-  (unless airborne? (crush-units! (frame-up frame) (* 0.25 height) 0.3))
+  (for-each (lambda (u)
+              (let ((attack (unit-step! u (frame-up frame) height dt sea-at?)))
+                (cond ((or (not attack) escaping?) #f)
+                      ((eq? attack 'stomp) (stomp! u))
+                      (else (shoot! u)))))
+            units)
+  ;; Mechs and ships much longer than the kaiju is tall are too big to trample.
+  (unless airborne?
+    (crush-units-if! unit-blow
+                     (lambda (u d)
+                       (and (not (mech? u)) (< (unit-size u) (* 1.5 height)) (< (unit-top u) (* 0.3 height))
+                            (< (* (planet-radius) (sqrt (dot d d))) (+ (* 0.25 height) (* 0.5 (unit-size u))))))
+                     (frame-up frame)))
   (update-shells! dt))
 
 (define shell-seconds 1.6)
 (define (shoot! u)
-  (let* ((from (add (unit-point u) (scale (unit-up u) (* 0.3 (unit-size u)))))
-         (gap (add (body-point) (scale from -1.0)))
+  (let* ((up (unit-up u)) (size (unit-size u)) (side (cross (unit-heading u) up)) (kind (unit-kind u))
+         (from (lambda (x z) (add (unit-point u z) (scale side (* x size))))))
+    (case kind
+      ;; One shell on target and one to either side, for whoever sidesteps.
+      ((destroyer)
+       (let* ((deck (from 0.0 0.3)) (across (normalize (cross (add (body-point) (scale deck -1.0)) up))))
+         (for-each (lambda (x) (launch! deck (add (body-point) (scale across (* x height))) kind 0.25)) '(-0.6 0.0 0.6))))
+      ((mech) (for-each (lambda (x) (launch! (from x 0.85) (body-point) kind 0.0)) '(-0.32 0.32)))
+      (else (launch! (from 0.0 0.3) (body-point) kind 0.0)))))
+;; `arc` is how high the shell rises on the way, as a fraction of the distance.
+(define (launch! from to kind arc)
+  (let* ((gap (add to (scale from -1.0))) (far (sqrt (dot gap gap)))
          ;; Shells take about a second to arrive, so moving targets dodge them.
-         (velocity (scale gap (/ 1.0 (max 0.7 (min 1.2 (/ (sqrt (dot gap gap)) 70.0)))))))
-    (set! shells (cons (vector from velocity now (unit-kind u)) shells))
+         (seconds (max 0.7 (min 1.2 (/ far 70.0))))
+         (fall (scale (normalize from) (/ (* -8.0 arc far) (* seconds seconds)))))
+    (set! shells (cons (vector from (add (scale gap (/ 1.0 seconds)) (scale fall (* -0.5 seconds))) now kind fall) shells))
     (when (>= now next-shot-sound)
       (set! next-shot-sound (+ now 0.15))
       (play! shot-sound 0.25))))
+;; A shockwave along the ground, cleared by being a little way up.
+(define (stomp! u)
+  (puff! (unit-point u) (/ (stomp-radius u) 1.9))
+  (play-sfx! 'land land-sound 0.7 0.7 "[THUD]")
+  (when (and (< (meters-from (frame-up frame) (unit-up u)) (stomp-radius u))
+             (not (and airborne? (> (altitude) (* 0.15 height)))))
+    (set! shake 0.4)
+    (hurt! (* 1.6 (hit-damage 'mech height)))))
 (define next-shot-sound 0.0)
 (define (body-point) (scale (frame-up frame) (+ feet (* 0.45 height))))
 
@@ -678,6 +746,7 @@
         (let* ((s (car ss)) (p (add (vector-ref s 0) (scale (vector-ref s 1) dt)))
                (d (add p (scale (body-point) -1.0))))
           (vector-set! s 0 p)
+          (vector-set! s 1 (add (vector-ref s 1) (scale (vector-ref s 4) dt)))
           (cond ((< (dot d d) (square (* 0.32 height)))
                  (puff! p (* 0.12 height))
                  (hurt! (hit-damage (vector-ref s 3) height))
@@ -720,10 +789,17 @@
     (play-sfx! 'roar roar-sound 0.8 0.7 "[ROAR]")
     (say! "Your rival falls! Walk over it to devour it." 5.0)))
 
+;; A creature from the local rival pool, or the planet's own rival if the pool is empty.
+(define (pick-rival-build)
+  (let* ((pool (load-rival-pool)) (n (length pool)))
+    (if (= n 0)
+        (rival-build-for (modulo here 3))
+        (decode-build (list-ref pool (min (- n 1) (exact (floor (* n (km/rand))))))))))
+
 (define (update-rival! dt)
   (when (and (not rival) (>= height rival-stage) (> now next-rival))
     (let ((a (km/rand-range 0.0 (* 2.0 pi))))
-      (set! rival-build (rival-build-for (modulo here 3)))
+      (set! rival-build (pick-rival-build))
       (set! rival-slow-until -100.0)
       (set! rival (make-rival (frame-walk frame (sin a) (cos a) (min 2.2 (/ (+ 500.0 (* 14.0 height)) (planet-radius))))
                               (* height (km/rand-range 0.8 1.25))))
@@ -990,6 +1066,9 @@
               (planet->solar-idx trip-from)
               (planet->solar-idx (destination))))
 
+(define (current-route-length)
+  (route-trip-length (planet->solar-idx trip-from) (planet->solar-idx (destination))))
+
 (define (species-display-name sp)
   (case sp
     ((void-stalker) "VOID STALKER")
@@ -1000,7 +1079,8 @@
 (define (leave-planet! climbing)
   (vector-set! (vector-ref planets here) 5 frame)
   (set! trip-from here)
-  (set! flight (make-flight))
+  (set! flight (let ((length (current-route-length))) (make-flight length (make-rings (current-route-seed) length))))
+  (set! ghosts '())
   (set! body-unit height)
   (set! slide height)
   ;; Carry on climbing just as fast at first.
@@ -1009,7 +1089,7 @@
   (set! next-row 0)
   (set! space-enc
     (encounter-spawn-for-trip
-      (route-seed world-seed-base (planet->solar-idx trip-from) (planet->solar-idx (destination)))
+      (current-route-seed)
       (planet->solar-idx trip-from)
       (planet->solar-idx (destination))
       height))
@@ -1036,7 +1116,7 @@
 ;; Out of sight, a planet only needs work while its ground is being made, just after halfway.
 (define (planet-idle?)
   (and flight (not (planet-in-view? (planet-camera)))
-       (or (= here trip-from) (> (flight-y flight) (* 0.6 trip-length)))))
+       (or (= here trip-from) (> (flight-y flight) (* 0.6 (flight-length flight))))))
 
 (define (update-flight! dt)
   (define was-x (flight-x flight))
@@ -1064,18 +1144,20 @@
     (for-each (lambda (p) (vector-set! p 0 (add (vector-ref p 0) (sideways (- dx) (- dy))))) puffs))
   (unless (or move (gauge-burning? fire))
     (set! facing (turn-toward facing (atan (* 0.5 (flight-vx flight)) 2.0) 6.0 dt)))
-  (when (and (= here trip-from) (> (flight-y flight) (* 0.5 trip-length)))
+  (when (and (= here trip-from) (> (flight-y flight) (* 0.5 (flight-length flight))))
     (set! rival #f)
     (set! next-rival (+ now rival-gap))
     (set-foot-on! (destination))
     (set! feet (flight-radius))
     (set! footing (ground-here))
     ;; Big planets come into view from further away.
-    (set! slide (max body-unit (/ (* 2.2 (flight-radius)) (* 0.5 trip-length))))
+    (set! slide (max body-unit (/ (* 2.2 (flight-radius)) (* 0.5 (flight-length flight)))))
     (set! off-x (* slide (flight-x flight)))
-    (set! off-y (* slide (- (flight-y flight) trip-length))))
+    (set! off-y (* slide (- (flight-y flight) (flight-length flight)))))
   (let ((fvy (/ (- (flight-y flight) was-y) (max 1e-4 dt))))
     (update-rocks! dt)
+    (update-ghosts!)
+    (update-rings! was-y)
     (update-space-encounter! fvy dt))
   (when (arrived? flight) (arrive!)))
 
@@ -1114,10 +1196,30 @@
 (define (rock-size r) (flight-scale (rock-radius r)))
 (define (rock-point r) (flight-point (rock-x r) (rock-y r)))
 
+(define (update-rings! was-y)
+  (let ((ring (and (not down-until) (take-ring! flight was-y))))
+    (when ring
+      (set! health (min 100.0 (+ health 5.0)))
+      (play-sfx! 'whoosh whoosh-sound 0.65 1.25 "[WHOOSH]")
+      (do ((i 0 (+ i 1))) ((= i 12))
+        (puff! (ring-point ring (* i (/ pi 6.0))) (* 0.16 body-unit) ring-gold)))))
+;; A point on a ring, which stands across the way. The angle is in radians.
+(define (ring-point ring angle)
+  (add (flight-point (+ (ring-x ring) (* ring-radius (cos angle))) (ring-y ring))
+       (scale (frame-up frame) (* body-unit ring-radius (sin angle)))))
+
+(define ghost-seconds 0.35)
+(define (update-ghosts!)
+  (set! ghosts (let keep ((gs ghosts))
+                 (if (or (null? gs) (> (- now (vector-ref (car gs) 3)) ghost-seconds)) '()
+                     (cons (car gs) (keep (cdr gs))))))
+  (when (and (flight-dodging? flight) (or (null? ghosts) (> (- now (vector-ref (car ghosts) 3)) 0.045)))
+    (set! ghosts (cons (vector (flight-x flight) (flight-y flight) look now) ghosts))))
+
 (define (update-rocks! dt)
   (let loop ()
-    (when (and (< next-row rows) (< (* 2.5 next-row) (+ (flight-y flight) 8.0)))
-      (set! rocks (append (make-row (current-route-seed) next-row) rocks))
+    (when (and (< next-row (belt-rows (flight-length flight))) (< (* 2.5 next-row) (+ (flight-y flight) 8.0)))
+      (set! rocks (append (make-row (current-route-seed) next-row (flight-length flight)) rocks))
       (set! next-row (+ next-row 1))
       (loop)))
   (remove-rocks!
@@ -1372,17 +1474,38 @@
                         (thing-revive! t))))
                   seen-things)
         (when (pair? pending-eaten) (apply-pending-eaten! seen-things))
-        (set! things (if (< shrink 0.1)
-                         (remove-finest (remove-eaten seen-things))
-                         (remove-eaten seen-things)))))))
+        (let ((standing (remove-overgrowth (remove-eaten seen-things))))
+          (set! things (if (< shrink 0.1) (remove-finest standing) standing)))))))
 
-(define (km-init)
+;; Nothing stands where a monument does, or it could be buried in a boulder too big to get past.
+(define (remove-overgrowth ns)
+  (define eye (camera-eye (planet-camera)))
+  (define (clear-around up ns)
+    (let loop ((ns ns) (out '()))
+      (cond ((null? ns) out)
+            ;; Nothing is as much as eight degrees across, so most need no closer look.
+            ((and (> (dot (node-center (car ns)) up) 0.99) (touching? (car ns) up (* 0.5 monument-height)))
+             (loop (cdr ns) out))
+            (else (loop (cdr ns) (cons (car ns) out))))))
+  (let loop ((lms (current-landmarks)) (ns ns))
+    (cond ((null? lms) ns)
+          ((above-horizon? eye (landmark-up (car lms)) (planet-radius))
+           (loop (cdr lms) (clear-around (landmark-up (car lms)) ns)))
+          (else (loop (cdr lms) ns)))))
+
+(define (km-init) (hatch!))
+
+(define (hatch!)
+  (set! hatched-at now)
   ;; Clear the hatching spot, so the kaiju never starts inside a rock.
   (look-around!)
   (for-each (lambda (n)
               (when (< (distance-to n) (+ (* 2.0 height) (collision-radius n)))
                 (thing-eat! (node-thing n) now)))
             things))
+
+;; The banner holds for a moment, then fades. Play goes on underneath.
+(define (hatch-alpha) (exact (round (* 255.0 (clamp (/ (- 3.5 (- now hatched-at)) 1.5) 0.0 1.0)))))
 
 (define (open-editor!)
   (set! editor-open? #t)
@@ -1393,12 +1516,16 @@
   (set! editor-preview-fire 0.0)
   (set! editor-flames '())
   (set! editor-hover-info "")
+  (set! import-text "")
+  (set! import-focus? #f)
+  (set! preset-note "")
   (set! charge 0.0)
   (set! move #f)
   (set! queued? #f))
 
 (define (close-editor!)
   (set! editor-open? #f)
+  (set! import-focus? #f)
   (set! editor-drag? #f)
   (set! editor-active-slider #f)
   (set! editor-preview-move #f)
@@ -1435,77 +1562,95 @@
 
 (define (load-state! . opt-path)
   (let ((data (read-save-file (if (pair? opt-path) (car opt-path) (save-path save-slot)))))
-    (and data
-         (begin
-           (set! world-seed-base (save-data-seed data))
-           (reset-planets!)
-           (restore-discovered! (save-data-landmarks data))
-           (set! prog (save-data-progression data))
-           (set! comfort (save-data-comfort data))
-           (sync-mute!)
-           (set! flight #f)
-           (set! rocks '())
-           (set! starmap-open? #f)
-           (set! molt-open? #f)
-           (set! comfort-open? #f)
-           (set! breath-use-acc 0.0)
-           (set! selected-dest #f)
-           (set! space-enc #f)
-           (set! space-enc-hurt-at -100.0)
-           (set! space-enc-event #f)
-           (set! space-hurls '())
-           (set! space-hurl-dmg 10.0)
-           (set! space-recoil-x 0.0)
-           (set! space-recoil-y 0.0)
-           (set! units '())
-           (set! shells '())
-           (set! flames '())
-           (set! puffs '())
-           (set! rival #f)
-           (set! next-rival 0.0)
-           (set! rival-slow-until -100.0)
-           (set! down-until #f)
-           (set! move #f)
-           (set! queued? #f)
-           (set! charge 0.0)
-           (set! alert 0.0)
-           (set! meal 0.0)
-           (set! fire full-gauge)
-           (set! off-x 0.0)
-           (set! off-y 0.0)
-           (set! spaciness 0.0)
-           (set! space-pull 0.0)
-           (set! airborne? #f)
-           (set! perched? #f)
-           (set! escaping? #f)
-           (set! gliding? #f)
-           (set! rise 0.0)
-           (set! air-rate 1.0)
-           (set! hurt-at -100.0)
-           (set! trouble-at -100.0)
-           (set! facing 0.0)
-           (set! look 0.0)
-           (set! stride 0.0)
-           (set! last-move #f)
-           (set! combo-until 0.0)
-           (set! shake 0.0)
-           (set! bite-until 0.0)
-           (set! eaten-log (save-data-eaten data))
-           (set! eaten-log-len (length eaten-log))
-           (set! pending-eaten (save-data-eaten data))
-           (set-foot-on! (save-data-planet data))
-           (set! height (save-data-height data))
-           (set! body-h height)
-           (set! camera-h height)
-           (set! last-stage (stage-of height))
-           (set! health (save-data-health data))
-           (set-player-build! (save-data-build data))
-           (set! editor-undo '())
-           (set! feet (ground-here))
-           (set! footing feet)
-           (set! split-budget 100000)
-           (look-around!)
-           #t))))
+    (and data (begin (begin-run! data) #t))))
+
+(define (begin-run! data)
+  (set! world-seed-base (save-data-seed data))
+  (reset-planets!)
+  (restore-discovered! (save-data-landmarks data))
+  (set! prog (save-data-progression data))
+  (set! comfort (save-data-comfort data))
+  (sync-mute!)
+  (set! flight #f)
+  (set! rocks '())
+  (set! starmap-open? #f)
+  (set! molt-open? #f)
+  (set! comfort-open? #f)
+  (set! pause-open? #f)
+  (set! hatched-at -100.0)
+  (set! breath-use-acc 0.0)
+  (set! selected-dest #f)
+  (set! space-enc #f)
+  (set! space-enc-hurt-at -100.0)
+  (set! space-enc-event #f)
+  (set! space-hurls '())
+  (set! space-hurl-dmg 10.0)
+  (set! space-recoil-x 0.0)
+  (set! space-recoil-y 0.0)
+  (set! units '())
+  (set! shells '())
+  (set! flames '())
+  (set! puffs '())
+  (set! rival #f)
+  (set! next-rival 0.0)
+  (set! rival-slow-until -100.0)
+  (set! down-until #f)
+  (set! move #f)
+  (set! queued? #f)
+  (set! charge 0.0)
+  (set! alert 0.0)
+  (set! meal 0.0)
+  (set! fire full-gauge)
+  (set! off-x 0.0)
+  (set! off-y 0.0)
+  (set! spaciness 0.0)
+  (set! space-pull 0.0)
+  (set! airborne? #f)
+  (set! perched? #f)
+  (set! escaping? #f)
+  (set! gliding? #f)
+  (set! rise 0.0)
+  (set! air-rate 1.0)
+  (set! hurt-at -100.0)
+  (set! trouble-at -100.0)
+  (set! facing 0.0)
+  (set! look 0.0)
+  (set! stride 0.0)
+  (set! last-move #f)
+  (set! combo-until 0.0)
+  (set! shake 0.0)
+  (set! bite-until 0.0)
+  (set! eaten-log (save-data-eaten data))
+  (set! eaten-log-len (length eaten-log))
+  (set! pending-eaten (save-data-eaten data))
+  (set-foot-on! (save-data-planet data))
+  (set! height (save-data-height data))
+  (set! body-h height)
+  (set! camera-h height)
+  (set! last-stage (stage-of height))
+  (set! health (save-data-health data))
+  (set-player-build! (save-data-build data))
+  (set! editor-undo '())
+  (set! feet (ground-here))
+  (set! footing feet)
+  (set! split-budget 100000)
+  (look-around!))
+
+;; Hatches again under the same stars. The save file and comfort settings are left alone.
+(define (reset-run!)
+  (begin-run! (make-save-data world-seed-base 0 min-height default-build 100.0 '() (make-progression) '() comfort))
+  (set! message-until now)
+  (hatch!))
+
+(define (save-game!)
+  (if (save-state!)
+      (say! (string-append "Saved to slot " (whole save-slot) ".") 2.5)
+      (say! "Save failed." 2.5)))
+
+(define (load-game!)
+  (if (load-state!)
+      (say! (string-append "Loaded slot " (whole save-slot) ": " (planet here 0) " (" (whole height) " m).") 3.0)
+      (say! (string-append "No valid save in slot " (whole save-slot) ".") 2.5)))
 
 (define (copy-build-code)
   (encode-build player-build))
@@ -1517,6 +1662,43 @@
            (apply-build! (build-fit-stage b (stage-of height)))
            #t))))
 
+(define (preset-note! ok? text)
+  (set! preset-note text)
+  (set! preset-note-ok? ok?))
+
+(define (import-build!)
+  (cond ((not (apply-build-code! import-text)) (preset-note! #f "Invalid build code"))
+        (else
+         (set! import-focus? #f)
+         (preset-note! #t (if (build-equal? player-build (decode-build import-text))
+                              "Imported!"
+                              (string-append "Imported! Trimmed to Stage "
+                                             (number->string (stage-of height)) " budget"))))))
+
+(define (save-as-rival!)
+  (let* ((pool (load-rival-pool)) (code (copy-build-code)))
+    (cond ((member code pool) (preset-note! #t "Already in your rival pool"))
+          ((save-rival-pool! (rival-pool-add pool code))
+           (preset-note! #t (string-append "Saved as rival ("
+                                           (number->string (min max-rivals (+ 1 (length pool)))) "/"
+                                           (number->string max-rivals) ")")))
+          (else (preset-note! #f "Could not save rival")))))
+
+(define import-keys "-0123456789abcdefghjkmnpqrstvwxyz") ; Crockford Base32 has no I, L, O, or U
+(define import-length (string-length "KJ1-XXXX-XXXX-XXXX"))
+
+(define (update-import-keys!)
+  (define (edit! text) (set! import-text text) (set! preset-note ""))
+  (string-for-each
+   (lambda (ch)
+     (when (and (km/key-pressed? (char->integer ch)) (< (string-length import-text) import-length))
+       (edit! (string-append import-text (string (char-upcase ch))))))
+   import-keys)
+  (when (and (km/key-pressed? 8) (> (string-length import-text) 0)) ; Backspace
+    (edit! (substring import-text 0 (- (string-length import-text) 1))))
+  (cond ((km/key-pressed? 13) (import-build!)) ; Enter
+        ((km/key-pressed? 27) (set! import-focus? #f)))) ; Esc
+
 (define (sync-state!)
   (km/set-state! "height" height)
   (km/set-state! "perched" perched?)
@@ -1525,14 +1707,15 @@
   (km/set-state! "health" health)
   (km/set-state! "stage" (stage-of height))
   (km/set-state! "editing" editor-open?)
+  (km/set-state! "paused" pause-open?)
   (km/set-state! "moved" (< (dot egg (frame-up frame)) 0.99999999)))
 
 (define (km-update dt)
-  (when (km/key-pressed? 109) ; M
+  (when (and (not import-focus?) (km/key-pressed? 109)) ; M
     (toggle-mute!))
   (cond
     (editor-open?
-     (if (or (km/key-pressed? 99) (km/key-pressed? 9) (km/key-pressed? 27))
+     (if (and (not import-focus?) (or (km/key-pressed? 99) (km/key-pressed? 9) (km/key-pressed? 27)))
          (close-editor!)
          (update-editor! dt))
      (sync-state!))
@@ -1551,6 +1734,12 @@
          (close-comfort!)
          (update-comfort! dt))
      (sync-state!))
+    (pause-open?
+     (update-pause!)
+     (sync-state!))
+    ((and (not down-until) (km/key-pressed? 27)) ; Esc
+     (open-pause!)
+     (sync-state!))
     ((and (not flight) (not down-until) (or (km/key-pressed? 99) (km/key-pressed? 9)))
      (open-editor!)
      (sync-state!))
@@ -1564,14 +1753,10 @@
      (open-comfort!)
      (sync-state!))
     ((and (not flight) (not down-until) (km/key-pressed? 108)) ; L
-     (if (load-state!)
-         (say! (string-append "Loaded slot " (whole save-slot) ": " (planet here 0) " (" (whole height) " m).") 3.0)
-         (say! (string-append "No valid save in slot " (whole save-slot) ".") 2.5))
+     (load-game!)
      (sync-state!))
     ((and (not flight) (not down-until) (km/key-pressed? 111)) ; O
-     (if (save-state!)
-         (say! (string-append "Saved to slot " (whole save-slot) ".") 2.5)
-         (say! "Save failed." 2.5))
+     (save-game!)
      (sync-state!))
     ((and (not flight) (not down-until) (km/key-pressed? 106)) ; J
      (next-save-slot!)
@@ -1686,6 +1871,65 @@
         (km/circle x y (* 1.05 radius) (tint glow 0 1.0) (tint glow 1 1.0) (tint glow 2 1.0) 70)
         (km/circle x y (* 1.02 radius) (tint glow 0 1.4) (tint glow 1 1.4) (tint glow 2 1.4) 90)))))
 
+;; Some planets have rings of their own, seen from space. The far half is drawn before the planet and
+;; the near half after it.
+(define (draw-planet-rings! near?)
+  (let ((color (body-ring-color (solar-body-ref (planet->solar-idx here)))) (al (exact (round (* 110 spaciness)))))
+    (when (and color (> al 3) (planet-in-view? cam))
+      (let* ((across (normalize (add (frame-right frame) (scale (frame-up frame) 0.45))))
+             (at (lambda (i k)
+                   (let ((a (* i (/ pi 24.0))) (r (* k (planet-radius))))
+                     (add (scale across (* r (cos a))) (scale (frame-ahead frame) (* r (sin a)))))))
+             (eye (camera-eye cam)))
+        (do ((i 0 (+ i 1))) ((= i 48))
+          ;; Near means on the eye's side of the planet's outline.
+          (when (eq? near? (> (dot eye (at (+ i 0.5) 1.7)) 0.0))
+            (for-each
+             (lambda (in out light)
+               (let ((a (project cam (at i in))) (b (project cam (at (+ i 1) in)))
+                     (c (project cam (at (+ i 1) out))) (d (project cam (at i out))))
+                 (when (and (seen? a) (seen? b) (seen? c) (seen? d) (not (off-screen? a b c d)))
+                   (quad a b c d (vector-ref color 0) (vector-ref color 1) (vector-ref color 2)
+                         (exact (round (* light al)))))))
+             '(1.4 1.66 1.9) '(1.62 1.87 2.0) '(0.7 1.0 0.5))))))))
+
+(define ring-gold '#(255 206 84))
+(define (draw-ring! ring)
+  (do ((i 0 (+ i 1))) ((= i 20))
+    (let ((a (project cam (ring-point ring (* i (/ pi 10.0))))) (b (project cam (ring-point ring (* (+ i 1) (/ pi 10.0))))))
+      (when (and (seen? a) (seen? b))
+        (let ((wide (max 2.0 (* 0.1 body-unit (px a)))))
+          (for-each (lambda (k al)
+                      (km/line (sx a) (sy a) (sx b) (sy b) (* k wide)
+                               (vector-ref ring-gold 0) (vector-ref ring-gold 1) (vector-ref ring-gold 2) al))
+                    '(2.6 1.0) '(70 240)))))))
+
+(define ghost-color '#(150 210 255))
+(define (draw-ghost! g)
+  (let* ((al (exact (round (* 130 (max 0.0 (- 1.0 (/ (- now (vector-ref g 3)) ghost-seconds)))))))
+         (center (flight-point (vector-ref g 0) (vector-ref g 1))) (look (vector-ref g 2))
+         ;; Along and to the side of where it was facing, in body heights.
+         (at (lambda (along side)
+               (project cam (add center (sideways (* body-h (+ (* along (sin look)) (* side (cos look))))
+                                                  (* body-h (- (* along (cos look)) (* side (sin look)))))))))
+         (nose (at 0.6 0.0)) (left (at 0.05 -0.19)) (right (at 0.05 0.19)) (tail (at -0.75 0.0)))
+    (when (and (seen? nose) (seen? left) (seen? right) (seen? tail))
+      (quad nose left tail right (vector-ref ghost-color 0) (vector-ref ghost-color 1) (vector-ref ghost-color 2) al))))
+
+;; Streaks from a point near the top of the screen, down and past its edges.
+(define speed-line-color '#(196 224 255))
+(define (draw-speed-lines!)
+  (when (and (not down-until) (or (sprinting?) (flight-boosted? flight)) (not (reduced-motion-on?)))
+    (let* ((w (inexact (km/width))) (h (inexact (km/height))) (x (* 0.5 w)) (y (* 0.2 h))
+           (part (lambda (x) (- x (floor x)))))
+      (do ((i 0 (+ i 1))) ((= i 28))
+        (let* ((turn (* pi (- (* 1.16 (part (* 0.618034 i))) 0.08))) (dx (cos turn)) (dy (sin turn))
+               (t (part (+ (* 1.8 now) (* 0.754878 i))))
+               (near (* w (+ 0.2 (* 0.4 t)))) (far (+ near (* w (+ 0.04 (* 0.1 t))))))
+          (km/line (+ x (* near dx)) (+ y (* near dy)) (+ x (* far dx)) (+ y (* far dy)) (+ 1.0 (* 1.5 t))
+                   (vector-ref speed-line-color 0) (vector-ref speed-line-color 1) (vector-ref speed-line-color 2)
+                   (exact (round (* 130 (sin (* pi t)))))))))))
+
 (define (draw-ground! node)
   (let* ((c (node-corners node))
          (a (project cam (vector-ref c 0))) (b (project cam (vector-ref c 1)))
@@ -1719,18 +1963,24 @@
          (roof (lambda (i w) (project cam (scale (normalize (spot i w)) (+ (node-radius node) tall)))))
          (b0 (foot 0)) (b1 (foot 1)) (b2 (foot 2)) (b3 (foot 3)))
     (when (and (seen? b0) (seen? b1) (seen? b2) (seen? b3))
-      (let* ((tw (* w taper))
-             (t0 (roof 0 tw)) (t1 (roof 1 tw)) (t2 (roof 2 tw)) (t3 (roof 3 tw))
-             (color (thing-color t)))
-        (when (and (seen? t0) (seen? t1) (seen? t2) (seen? t3))
-          (let* ((area (lambda (a b c) (- (* (- (sx b) (sx a)) (- (sy c) (sy a)))
-                                          (* (- (sy b) (sy a)) (- (sx c) (sx a))))))
-                 (way (area t0 t1 t2))
-                 (side (lambda (a b tb ta light)
-                         (when (> (* way (area a b tb)) 0.0) (shaded-quad a b tb ta color light alpha)))))
-            (side b0 b1 t1 t0 0.78) (side b1 b2 t2 t1 0.58)
-            (side b2 b3 t3 t2 0.78) (side b3 b0 t0 t3 0.58)
-            (shaded-quad t0 t1 t2 t3 color 1.08 alpha)))))))
+      (let ((tw (* w taper)))
+        (draw-faces! b0 b1 b2 b3 (roof 0 tw) (roof 1 tw) (roof 2 tw) (roof 3 tw) (thing-color t) alpha)))))
+;; The roof of a box and the sides that face the camera, from its projected corners. `more` is a
+;; brightness, and `(on-side a b tb ta)` or #f to decorate each side that shows.
+(define (draw-faces! b0 b1 b2 b3 t0 t1 t2 t3 color alpha . more)
+  (define bright (if (pair? more) (car more) 1.0))
+  (define on-side (and (pair? more) (cadr more)))
+  (when (and (seen? b0) (seen? b1) (seen? b2) (seen? b3) (seen? t0) (seen? t1) (seen? t2) (seen? t3))
+    (let* ((area (lambda (a b c) (- (* (- (sx b) (sx a)) (- (sy c) (sy a)))
+                                    (* (- (sy b) (sy a)) (- (sx c) (sx a))))))
+           (way (area t0 t1 t2))
+           (side (lambda (a b tb ta light)
+                   (when (> (* way (area a b tb)) 0.0)
+                    (shaded-quad a b tb ta color (* bright light) alpha)
+                    (when on-side (on-side a b tb ta))))))
+      (side b0 b1 t1 t0 0.78) (side b1 b2 t2 t1 0.58)
+      (side b2 b3 t3 t2 0.78) (side b3 b0 t0 t3 0.58)
+      (shaded-quad t0 t1 t2 t3 color (* bright 1.08) alpha))))
 
 (define (draw-tree! node t base alpha)
   (let* ((q (size-of node)) (tall (* q (drawn-height node)))
@@ -1776,8 +2026,115 @@
     (case (thing-kind t)
       ((tree) (draw-tree! node t base alpha))
       ((cow) (draw-cow! node t base))
-      ((rock) (draw-box! node t base rock-taper alpha))
-      (else (draw-box! node t base 1.0 alpha)))))
+      (else (draw-box! node t base (thing-taper t) alpha)))))
+
+;; -- Monuments at landmarks --------------------------------------------------------------------
+
+(define (landmark-point lm) (scale (landmark-up lm) (terrain-radius world (landmark-up lm))))
+(define (monument-size-at lm p)
+  (monument-size (px p) (max (* 0.2 (camera-distance)) (- eye-radius (terrain-radius world (landmark-up lm)) (* 0.45 (camera-distance))))
+                 camera-h))
+
+;; Adds (projected foot . landmark) for each one this side of the horizon and on screen.
+(define (place-monuments out)
+  (let loop ((lms (if (planet-in-view? cam) (current-landmarks) '())) (out out))
+    (cond ((null? lms) out)
+          ((above-horizon? (camera-eye cam) (landmark-up (car lms)) (planet-radius))
+           (let* ((p (project cam (landmark-point (car lms))))
+                  (room (if (seen? p) (* 1.5 (px p) (monument-size-at (car lms) p)) 0.0)))
+             (loop (cdr lms)
+                   (if (and (seen? p) (< (- room) (sx p) (+ (km/width) room)) (< (- room) (sy p) (+ (km/height) room)))
+                       (cons (cons p (car lms)) out)
+                       out))))
+          (else (loop (cdr lms) out)))))
+
+(define (draw-monument! lm base me)
+  (let* ((up (landmark-up lm)) (foot (landmark-point lm)) (size (monument-size-at lm base))
+         (awake? (landmark-discovered? lm)) (pulse (wake-pulse lm)) (still? (reduced-motion-on?))
+         (fr (make-frame up (if (< (abs (vector-ref up 1)) 0.9) #(0.0 1.0 0.0) #(1.0 0.0 0.0))))
+         (at (lambda (x y z)
+               (project cam (add foot (add (scale up (* z size))
+                                           (add (scale (frame-right fr) (* x size)) (scale (frame-ahead fr) (* y size))))))))
+         (glow (monument-glow (landmark-kind lm) awake?))
+         (throb (if (and awake? (not still?)) (+ 0.9 (* 0.2 (sin (* 3.0 now)))) 1.0))
+         (top (at 0.0 0.0 1.0))
+         ;; See-through when it hides the kaiju.
+         (alpha (if (and (seen? top) (> (sy base) (sy me)) (< (sy top) (sy me))
+                         (< (abs (- (sx base) (sx me))) (+ (* 0.5 size (px base)) (* 0.45 body-h (px me)))))
+                    95 255))
+         (paint (lambda (color) (if (eq? color 'glow) glow color)))
+         (bright (lambda (color) (cond ((eq? color 'glow) throb) (awake? 1.05) (else 0.8))))
+         ;; A flat circle on the ground: (edge i) for i from 0 to 16.
+         (circle (lambda (radius z) (lambda (i) (let ((a (* i (/ pi 8.0)))) (at (* radius (cos a)) (* radius (sin a)) z))))))
+
+    (define (draw-runes! a b tb ta)
+      (let ((on (lambda (u v) ; u along the side, v up it
+                  (let ((mix (lambda (get) (+ (* (- 1.0 v) (+ (* (- 1.0 u) (get a)) (* u (get b))))
+                                              (* v (+ (* (- 1.0 u) (get ta)) (* u (get tb))))))))
+                    (vector (mix sx) (mix sy) 1.0))))
+            (wide (max 1.0 (* 0.022 size (px base)))))
+        (for-each (lambda (r)
+                    (let ((p (on (list-ref r 0) (list-ref r 1))) (q (on (list-ref r 2) (list-ref r 3))))
+                      (km/line (sx p) (sy p) (sx q) (sy q) wide
+                               (tint glow 0 throb) (tint glow 1 throb) (tint glow 2 throb) alpha)))
+                  '((0.3 0.80 0.7 0.80) (0.5 0.80 0.5 0.64) (0.3 0.52 0.7 0.42) (0.3 0.30 0.7 0.30) (0.3 0.30 0.3 0.18)))))
+
+    (define (draw-monument-box! x y w d z0 z1 taper color runes?)
+      (let* ((tw (* w taper)) (td (* d taper))
+             (b0 (at (- x w) (- y d) z0)) (b1 (at (+ x w) (- y d) z0)) (b2 (at (+ x w) (+ y d) z0)) (b3 (at (- x w) (+ y d) z0))
+             (t0 (at (- x tw) (- y td) z1)) (t1 (at (+ x tw) (- y td) z1)) (t2 (at (+ x tw) (+ y td) z1)) (t3 (at (- x tw) (+ y td) z1)))
+        (draw-faces! b0 b1 b2 b3 t0 t1 t2 t3 (paint color) alpha (bright color) (and runes? draw-runes!))))
+
+    (define (draw-ball! x y z radius color cracked?)
+      (let* ((p (at x y z)) (r (* radius size (px p))) (light (bright color)))
+        (when (seen? p)
+          (when (and awake? (eq? color 'glow)) (disc p (* 2.0 r) glow throb 60))
+          (disc p r (paint color) (* 0.85 light) alpha)
+          (disc (vector (- (sx p) (* 0.22 r)) (- (sy p) (* 0.26 r))) (* 0.62 r) (paint color) (* 1.05 light) alpha)
+          (when cracked?
+            (let loop ((ps '((-0.86 . -0.10) (-0.50 . 0.16) (-0.24 . -0.18) (0.08 . 0.20) (0.36 . -0.14) (0.62 . 0.12) (0.88 . -0.06))))
+              (when (pair? (cdr ps))
+                (let ((a (car ps)) (b (cadr ps)))
+                  (km/line (+ (sx p) (* r (car a))) (+ (sy p) (* r (cdr a))) (+ (sx p) (* r (car b))) (+ (sy p) (* r (cdr b)))
+                           (max 1.0 (* 0.09 r)) (tint glow 0 throb) (tint glow 1 throb) (tint glow 2 throb) alpha))
+                (loop (cdr ps))))))))
+
+    (define (draw-pool! radius z color)
+      (let ((c (at 0.0 0.0 z)) (edge (circle radius z)) (k (paint color)) (light (bright color)))
+        (do ((i 0 (+ i 1))) ((= i 16))
+          (let ((a (edge i)) (b (edge (+ i 1))))
+            (when (and (seen? a) (seen? b) (seen? c))
+              (km/triangle (sx c) (sy c) (sx a) (sy a) (sx b) (sy b) (tint k 0 light) (tint k 1 light) (tint k 2 light) alpha))))))
+
+    (define (draw-beam! z)
+      (let* ((a (if still? 0.8 (* 0.9 now))) (tip (at 0.0 0.0 z))
+             (end (lambda (off) (at (* 2.2 (cos (+ a off))) (* 2.2 (sin (+ a off))) (* 0.7 z))))
+             (p (end -0.12)) (q (end 0.12)))
+        (when (and awake? (seen? tip) (seen? p) (seen? q))
+          (km/triangle (sx tip) (sy tip) (sx p) (sy p) (sx q) (sy q) (tint glow 0 1.0) (tint glow 1 1.0) (tint glow 2 1.0) 90))))
+
+    (define (draw-ring! radius al)
+      (let ((edge (circle radius 0.01)))
+        (do ((i 0 (+ i 1))) ((= i 16))
+          (let ((a (edge i)) (b (edge (+ i 1))))
+            (when (and (seen? a) (seen? b))
+              (km/line (sx a) (sy a) (sx b) (sy b) (max 2.0 (* 0.03 size (px base)))
+                       (tint glow 0 1.0) (tint glow 1 1.0) (tint glow 2 1.0) al))))))
+
+    ;; Bottom to top, then far to near.
+    (define (bottom part) (case (car part) ((box) (list-ref part 5)) ((ball) (list-ref part 3)) ((pool) (list-ref part 2)) (else (list-ref part 1))))
+    (define (nearness part) (if (memq (car part) '(box ball)) (px (at (list-ref part 1) (list-ref part 2) (bottom part))) 0.0))
+    (define parts
+      (list-sort (lambda (a b) (or (< (car a) (car b)) (and (= (car a) (car b)) (< (cadr a) (cadr b)))))
+                 (map (lambda (part) (list (bottom part) (nearness part) part)) (monument-parts (landmark-kind lm)))))
+
+    (when pulse
+      (draw-ring! (if still? 0.8 (+ 0.5 (* 1.6 pulse))) (exact (round (* 220.0 (- 1.0 pulse))))))
+    (for-each (lambda (entry)
+                (let ((part (list-ref entry 2)))
+                  (apply (case (car part) ((box) draw-monument-box!) ((ball) draw-ball!) ((pool) draw-pool!) (else draw-beam!))
+                         (cdr part))))
+              parts)))
 
 ;; -- Asteroids ---------------------------------------------------------------------------------
 
@@ -2118,28 +2475,126 @@
                      (+ (sx body) (* spread dx)) (+ (sy body) (* spread dy)) 14 22 34 90)))))
 
 (define (draw-puff! p)
-  (let* ((age (/ (- now (vector-ref p 1)) 0.6)) (s (project cam (vector-ref p 0))))
+  (let* ((age (/ (- now (vector-ref p 1)) 0.6)) (s (project cam (vector-ref p 0))) (color (vector-ref p 3)))
     (when (seen? s)
       (let ((r (* (vector-ref p 2) (px s) (+ 0.5 (* 1.1 (sqrt age))))) (al (exact (round (* 150 (- 1.0 age))))))
-        (km/circle (sx s) (sy s) r 206 192 170 (max 0 al))
-        (km/circle-lines (sx s) (sy s) (* 1.2 r) 3.0 240 230 210 (max 0 al))))))
+        (disc s r color 1.0 (max 0 al))
+        (km/circle-lines (sx s) (sy s) (* 1.2 r) 3.0 (tint color 0 1.17) (tint color 1 1.2) (tint color 2 1.24) (max 0 al))))))
 
 ;; -- Drawing the army --------------------------------------------------------------------------
 
-;; Adds (projected point . unit) for tanks, or for flyers.
+;; Adds (projected point . unit) for units on the ground this side of the horizon, or for flyers.
 (define (place-units out ground?)
   (let loop ((us units) (out out))
     (if (null? us)
         out
         (let ((p (project cam (unit-point (car us)))))
-          (loop (cdr us) (if (and (eq? ground? (unit-ground? (car us))) (seen? p)) (cons (cons p (car us)) out) out))))))
+          (loop (cdr us) (if (and (eq? ground? (unit-ground? (car us))) (seen? p) (not (unit-hidden? (car us)))) (cons (cons p (car us)) out) out))))))
+
+(define (unit-hidden? u) (and (unit-ground? u) (> (sunk (unit-up u)) 0.0)))
 
 (define speck 15.0) ; smallest a unit is drawn, in pixels
-;; Projects a point `x` right and `y` ahead of a unit, in unit lengths. Specks are drawn bigger.
+;; Projects a point `x` right, `y` ahead, and optionally `z` above a unit, in unit lengths. Specks
+;; are drawn bigger.
 (define (unit-corner u p)
   (let* ((up (unit-up u)) (ahead (unit-heading u)) (side (cross ahead up)) (c (unit-point u))
          (size (max (unit-size u) (/ speck (px p)))))
-    (lambda (x y) (project cam (add c (add (scale side (* x size)) (scale ahead (* y size))))))))
+    (lambda (x y . z)
+      (project cam (add c (add (scale up (if (pair? z) (* (car z) size) 0.0))
+                               (add (scale side (* x size)) (scale ahead (* y size)))))))))
+(define (draw-block! at x0 x1 y0 y1 z0 z1 color)
+  (draw-faces! (at x0 y0 z0) (at x1 y0 z0) (at x1 y1 z0) (at x0 y1 z0)
+               (at x0 y0 z1) (at x1 y0 z1) (at x1 y1 z1) (at x0 y1 z1) color 255))
+(define (draw-beam! a b width color light)
+  (when (and (seen? a) (seen? b))
+    (km/line (sx a) (sy a) (sx b) (sy b) width (tint color 0 light) (tint color 1 light) (tint color 2 light) 255)))
+
+(define (draw-ground-unit! u p)
+  (case (unit-kind u)
+    ((destroyer) (draw-destroyer! u p))
+    ((mech) (draw-mech! u p))
+    (else (draw-tank! u p))))
+
+(define hull '#(112 126 142))
+(define deck '#(168 178 188))
+(define (draw-destroyer! u p)
+  (let* ((at (unit-corner u p)) (k (max speck (* (px p) (unit-size u))))
+         (stern (at 0.0 -0.45)) (wl (at -0.3 -1.15)) (wr (at 0.3 -1.15))
+         (bow (at 0.0 0.62 0.1)) (l (at -0.11 0.25 0.1)) (r (at 0.11 0.25 0.1)) (keel (at 0.0 0.52 0.0))
+         (ll (at -0.1 0.25 0.0)) (lr (at 0.1 0.25 0.0)))
+    (when (and (seen? stern) (seen? wl) (seen? wr) (seen? bow) (seen? l) (seen? r) (seen? keel) (seen? ll) (seen? lr))
+      ;; Wake, then shadow, then hull.
+      (km/triangle (sx stern) (sy stern) (sx wl) (sy wl) (sx wr) (sy wr) 226 242 250 80)
+      (let ((dx (* 0.1 k)) (dy (* 0.05 k)) (a (at -0.12 -0.5)) (b (at 0.12 -0.5)))
+        (for-each (lambda (q) (km/triangle (+ dx (sx (car q))) (+ dy (sy (car q))) (+ dx (sx (cadr q))) (+ dy (sy (cadr q)))
+                                           (+ dx (sx (list-ref q 2))) (+ dy (sy (list-ref q 2))) 14 22 34 80))
+                  (list (list a b lr) (list a lr ll) (list ll lr keel))))
+      (quad ll keel bow l 84 96 112 255)
+      (quad lr keel bow r 70 82 98 255)
+      (draw-block! at -0.11 0.11 -0.5 0.25 0.0 0.1 hull)
+      (km/triangle (sx l) (sy l) (sx r) (sy r) (sx bow) (sy bow) 122 136 152 255)
+      ;; Funnel, bridge, mast, and a turret trained on the kaiju.
+      (draw-block! at -0.05 0.05 -0.3 -0.18 0.1 0.24 hull)
+      (draw-block! at -0.08 0.08 -0.12 0.08 0.1 0.26 deck)
+      (draw-beam! (at 0.0 -0.02 0.26) (at 0.0 -0.02 0.42) (max 1.0 (* 0.015 k)) hull 0.7)
+      (let* ((turret (at 0.0 0.24 0.14)) (way (normalize (add (body-point) (scale (unit-point u) -1.0))))
+             (ahead (dot way (unit-heading u))) (side (dot way (cross (unit-heading u) (unit-up u)))))
+        (draw-beam! turret (at (* 0.2 side) (+ 0.24 (* 0.2 ahead)) 0.18) (max 1.5 (* 0.03 k)) hull 0.5)
+        (when (seen? turret) (disc turret (* 0.055 k) deck 0.9 255))))))
+
+(define armor '#(150 156 168))
+(define armor-dark '#(84 90 106))
+(define hazard '#(236 172 52))
+(define (draw-mech! u p)
+  (let* ((at (unit-corner u p)) (k (max speck (* (px p) (unit-size u)))) (ready (unit-windup u))
+         ;; Its legs keep time with the ground they cover, and one lifts for a stomp.
+         (swing (* 0.14 (sin (* 9.0 (/ (meters-from (frame-up frame) (unit-up u)) (unit-size u))))))
+         (lift (if (and ready (eq? (unit-attack u) 'stomp)) (* 0.22 ready) 0.0))
+         (leg (lambda (x y z)
+                (let ((hip (at x 0.0 0.45)) (knee (at (* 1.2 x) (+ 0.08 y) (+ 0.24 z))) (foot (at (* 1.2 x) y (+ 0.04 z))))
+                  (draw-beam! hip knee (* 0.12 k) armor-dark 1.0)
+                  (draw-beam! knee foot (* 0.1 k) armor 0.8)
+                  (when (seen? knee) (disc knee (* 0.065 k) hazard 0.9 255))
+                  (draw-block! at (- (* 1.2 x) 0.08) (+ (* 1.2 x) 0.08) (- y 0.08) (+ y 0.13) z (+ z 0.07) armor-dark)))))
+    (leg -0.13 swing 0.0)
+    (leg 0.13 (- swing) lift)
+    (draw-block! at -0.14 0.14 -0.1 0.1 0.42 0.52 armor-dark)
+    (draw-block! at -0.22 0.22 -0.13 0.15 0.52 0.82 armor)
+    (draw-block! at -0.08 0.08 -0.02 0.14 0.82 0.96 hazard)
+    (for-each
+     (lambda (x)
+       (let ((muzzle (at x 0.36 0.85)))
+         (draw-block! at (- x 0.09) (+ x 0.09) -0.14 0.12 0.74 0.92 armor-dark)
+         (draw-beam! (at x 0.1 0.85) muzzle (* 0.07 k) armor 0.6)
+         ;; The cannons glow as they charge.
+         (when (and ready (eq? (unit-attack u) 'salvo) (seen? muzzle))
+           (km/circle (sx muzzle) (sy muzzle) (* 0.11 ready k) 255 90 60 150)
+           (km/circle (sx muzzle) (sy muzzle) (* 0.05 ready k) 255 236 190 240))))
+     '(-0.32 0.32))))
+
+;; A red ring under a mech that is about to attack. A stomp's covers the ground it will hit.
+(define (draw-mech-warning! u)
+  (when (and (unit-windup u) (not (unit-hidden? u)))
+    (let* ((ready (unit-windup u)) (fr (make-frame (unit-up u) (unit-heading u))) (middle (project cam (unit-point u)))
+           (radius (if (eq? (unit-attack u) 'stomp) (stomp-radius u) (* 0.6 (unit-size u))))
+           (alpha (exact (round (+ 40 (* 90 ready)))))
+           (at (lambda (i)
+                 (let ((a (* i (/ pi 12.0))))
+                   (project cam (scale (frame-up (frame-walk fr (sin a) (cos a) (/ radius (planet-radius))))
+                                       (terrain-radius world (unit-up u))))))))
+      (do ((i 0 (+ i 1))) ((= i 24))
+        (let ((a (at i)) (b (at (+ i 1))))
+          (when (and (seen? middle) (seen? a) (seen? b))
+            (km/triangle (sx a) (sy a) (sx b) (sy b) (sx middle) (sy middle) 255 50 40 alpha)
+            (km/line (sx a) (sy a) (sx b) (sy b) 3.0 255 90 70 230)))))))
+
+(define (draw-mech-health! u)
+  (when (and (mech? u) (< (unit-hp u) (unit-max-hp u)) (not (unit-hidden? u)))
+    (let ((p (project cam (unit-point u 1.15))))
+      (when (seen? p)
+        (let ((x (- (sx p) 50)) (y (sy p)))
+          (km/rect (- x 2) (- y 2) 104 12 8 12 22 200)
+          (km/rect x y (* 100.0 (/ (unit-hp u) (unit-max-hp u))) 8 255 96 64 255))))))
 
 (define (draw-tank! u p)
   (let* ((at (unit-corner u p)) (a (at -0.3 -0.5)) (b (at 0.3 -0.5)) (c (at 0.3 0.5)) (d (at -0.3 0.5))
@@ -2152,7 +2607,13 @@
         (km/line (sx p) (sy p) (sx aim) (sy aim) (max 1.5 (* 0.4 k)) 52 56 40 255)
         (km/circle (sx p) (sy p) (* 1.1 k) 140 150 92 255)))))
 
-(define (draw-flyer-shadow! u)
+(define (draw-unit-shadow! u)
+  (when (and (mech? u) (not (unit-hidden? u)))
+    (let ((p (project cam (unit-point u))) (head (project cam (add (unit-point u) (shadow-offset (* 0.8 (unit-size u)))))))
+      (when (and (seen? p) (seen? head))
+        (let ((k (* (px p) (unit-size u))))
+          (km/circle (sx p) (sy p) (* 0.24 k) 14 22 34 80)
+          (km/line (sx p) (sy p) (sx head) (sy head) (* 0.34 k) 14 22 34 70)))))
   (unless (unit-ground? u)
     (let ((p (project cam (scale (unit-up u) (terrain-radius world (unit-up u))))))
       (when (seen? p) (km/circle (sx p) (sy p) (max 2.0 (* 0.3 (unit-size u) (px p))) 14 22 34 80)))))
@@ -2194,9 +2655,10 @@
 
 (define (rival-point z) (scale (rival-up rival) (+ rival-feet (* z (rival-height rival)))))
 ;; How far past the horizon its feet are, in radians. Negative is in view.
-(define (rival-sunk)
+(define (rival-sunk) (sunk (rival-up rival)))
+(define (sunk up)
   (let ((eye (camera-eye cam)))
-    (- (acos (clamp (/ (dot eye (rival-up rival)) eye-radius) -1.0 1.0)) (acos (min 1.0 (/ (planet-radius) eye-radius))))))
+    (- (acos (clamp (/ (dot eye up) eye-radius) -1.0 1.0)) (acos (min 1.0 (/ (planet-radius) eye-radius))))))
 (define (rival-hidden?) (> (rival-sunk) (* 0.7 (acos (/ (planet-radius) (+ (planet-radius) (rival-height rival)))))))
 
 ;; The ground an attack is about to hit lights up during the warning.
@@ -2269,15 +2731,10 @@
               ((< p 0.65) (disc s r (vector-ref cols 1) 1.0 175))
               (else (disc s r (vector-ref cols 2) 1.0 (exact (round (* 330 (max 0.0 fade)))))))))))
 
-(define (compare-size h)
-  (let loop ((sizes '((15.0 . "a two-story house") (35.0 . "a church steeple") (75.0 . "a jumbo jet, stood on end")
-                      (160.0 . "a cathedral") (340.0 . "a skyscraper") (900.0 . "the tallest tower ever built")
-                      (1900.0 . "a mountain"))))
-    (cond ((null? sizes) "taller than any mountain")
-          ((< h (caar sizes)) (string-append "about as tall as " (cdar sizes)))
-          (else (loop (cdr sizes))))))
-
 (define (whole x) (number->string (exact (round x))))
+(define (with-commas x) ; good up to a million
+  (let* ((s (whole x)) (cut (- (string-length s) 3)))
+    (if (> cut 0) (string-append (substring s 0 cut) "," (substring s cut (string-length s))) s)))
 (define (draw-hud!)
   (let* ((w (km/width)) (h (km/height)) (stage (stage-of height))
          (home (* (planet-radius) (acos (clamp (dot egg (frame-up frame)) -1.0 1.0)))))
@@ -2295,7 +2752,7 @@
         (km/text (string-append "LEAVE AT " (whole eff-leave) " m") 240 44 1.5
                  (if ready? 255 160) (if ready? 214 176) (if ready? 90 196))))
     (km/text (if (>= height (planet-radius)) "taller than the planet's radius" (compare-size height)) 24 60 1.5 220 226 236)
-    (km/text (cond (flight (string-append "in space, " (whole (* 0.001 body-unit (max 0.0 (- trip-length (flight-y flight))))) " km from "
+    (km/text (cond (flight (string-append "in space, " (whole (* 0.001 body-unit (max 0.0 (- (flight-length flight) (flight-y flight))))) " km from "
                                           (planet (destination) 0)))
                    ((= here 0) (string-append (whole home) " m from the egg"))
                    (else (string-append "on " (planet here 0) ", " (whole home) " m from its biggest town")))
@@ -2304,7 +2761,7 @@
       (km/rect 12 164 372 26 8 12 22 170)
       (km/text "TRIP" 24 171 1.5 255 214 90)
       (km/rect 84 171 288 12 40 44 58 255)
-      (km/rect 84 171 (* 288.0 (min 1.0 (/ (flight-y flight) trip-length))) 12 232 190 80 255))
+      (km/rect 84 171 (* 288.0 (min 1.0 (/ (flight-y flight) (flight-length flight)))) 12 232 190 80 255))
     (km/rect 12 134 372 26 8 12 22 170)
     (km/text "HEALTH" 24 141 1.5 255 150 150)
     (km/rect 108 141 264 12 40 44 58 255)
@@ -2335,6 +2792,10 @@
     (when (> charge 0.0)
       (km/rect (- (/ w 2) 80) (- h 70) 160 10 8 12 22 180)
       (km/rect (- (/ w 2) 80) (- h 70) (* 160.0 charge) 10 240 150 70 255))
+    (let ((al (hatch-alpha)))
+      (when (> al 0)
+        (km/rect (- (/ w 2) 220) (- h 188) 440 44 8 12 22 (quotient (* 2 al) 3))
+        (km/text "HATCHED: 8 m - eat to grow" (- (/ w 2) 156) (- h 174) 2.0 255 236 190 al)))
     (when (> message-until now)
       (km/rect 0 (- h 134) w 44 8 12 22 170)
       (km/text message (- (/ w 2) (* 6.0 (string-length message))) (- h 120) 2.0 255 236 190))
@@ -2345,9 +2806,9 @@
         (ed-text-cx subtitle-text (/ w 2.0) (- h 46.0) 1.3 255 242 200)))
     (km/rect 0 (- h 30) w 30 8 12 22 170)
     (km/text (if flight
-                 "WASD steer  SHIFT boost  SPACE dodge  CLICK attack  R-CLICK breath  K comfort  M mute"
+                 "WASD steer  SHIFT boost  SPACE dodge  CLICK attack  R-CLICK breath  K comfort  M mute  ESC pause"
                  (string-append "WASD move  SPACE jump  CLICK/E attack  C edit  P perks  N stars  G globe  K comfort  O/L save  J slot "
-                                (whole save-slot) "  M mute"))
+                                (whole save-slot) "  M mute  ESC pause"))
              16 (- h 21) 1.35 200 208 222)))
 
 ;; -- Kaiju Editor (pure Scheme, shared layout for rendering and hit testing) ----------------
@@ -2433,8 +2894,18 @@
 (define (ed-preset-rect lay i)
   (let* ((px (vector-ref lay 3)) (pad (vector-ref lay 5)) (iw (vector-ref lay 6))
          (by (vector-ref lay 9)) (bh (vector-ref lay 10))
-         (row-h (clamp (/ (- bh 12.0) 4.0) 68.0 96.0)))
+         (row-h (clamp (/ (- bh 80.0) 4.0) 68.0 96.0)))
     (vector (+ px pad) (+ by (* i row-h)) iw (- row-h 10.0))))
+
+;; Below the presets: the import box, a line of feedback, then the build code and SAVE AS RIVAL.
+(define (ed-import-rect lay)
+  (vector (+ (vector-ref lay 3) (vector-ref lay 5)) (+ (vector-ref lay 9) (vector-ref lay 10) -78.0)
+          (vector-ref lay 6) 26.0))
+
+(define (ed-save-rival-rect lay)
+  (let ((bw 110.0))
+    (vector (- (+ (vector-ref lay 3) (vector-ref lay 5) (vector-ref lay 6)) bw)
+            (+ (vector-ref lay 9) (vector-ref lay 10) -30.0) bw 26.0)))
 
 (define (ed-prop-get b prop)
   (case prop
@@ -2488,11 +2959,15 @@
   (define cur-stage (stage-of height))
   (set! editor-time (+ editor-time dt))
   (set! editor-hover-info "")
-  (when (km/key-pressed? 122) (undo-build!)) ; Z
-  (let ((rot (+ (key-axis 97 100) (key-axis 113 114))))
-    (when (not (= rot 0.0))
-      (set! editor-spin? #f)
-      (set! editor-yaw (+ editor-yaw (* 2.0 dt rot)))))
+  (cond
+    (import-focus? (update-import-keys!))
+    (else
+     (when (km/key-pressed? 122) (undo-build!)) ; Z
+     (let ((rot (+ (key-axis 97 100) (key-axis 113 114))))
+       (when (not (= rot 0.0))
+         (set! editor-spin? #f)
+         (set! editor-yaw (+ editor-yaw (* 2.0 dt rot)))))))
+  (when click? (set! import-focus? #f)) ; a click on the box itself sets it again below
   (when (and editor-spin? (not editor-drag?) (not editor-preview-move) (<= editor-preview-fire 0.0))
     (set! editor-yaw (+ editor-yaw (* 0.45 dt))))
   ;; Preview animations.
@@ -2615,7 +3090,13 @@
          (let ((rc (ed-preset-rect lay i)))
            (when (and click? (in-rect? mx my (vector-ref rc 0) (vector-ref rc 1) (vector-ref rc 2) (vector-ref rc 3)))
              (apply-build! (build-fit-stage (vector-ref (car ps) 2) cur-stage)))
-           (loop (cdr ps) (+ i 1))))))))
+           (loop (cdr ps) (+ i 1)))))
+     (let ((rc (ed-import-rect lay)))
+       (when (and click? (in-rect? mx my (vector-ref rc 0) (vector-ref rc 1) (vector-ref rc 2) (vector-ref rc 3)))
+         (set! import-focus? #t)))
+     (let ((rc (ed-save-rival-rect lay)))
+       (when (and click? (in-rect? mx my (vector-ref rc 0) (vector-ref rc 1) (vector-ref rc 2) (vector-ref rc 3)))
+         (save-as-rival!))))))
 
 (define (draw-editor-turntable! ecam)
   (let* ((segs 32)
@@ -2821,11 +3302,27 @@
                (km/circle (- (+ x bw) (+ 22.0 (* d 22.0))) (+ y 22.0) 8.0
                           (vector-ref rgb 0) (vector-ref rgb 1) (vector-ref rgb 2) 255)))
            (loop (cdr ps) (+ i 1))))
-     (let ((info-y (+ by bh -30.0))
-           (code (or (copy-build-code) "")))
-       (km/rect (+ px pad) info-y iw 26.0 12 16 26 255)
-       (km/rect-lines (+ px pad) info-y iw 26.0 1.0 58 76 108 255)
-       (km/text (string-append "BUILD CODE: " code) (+ px pad 8.0) (+ info-y 9.0) 1.0 212 222 236)))))
+     (let* ((rc (ed-import-rect lay))
+            (x (vector-ref rc 0)) (y (vector-ref rc 1)) (bw (vector-ref rc 2)) (bht (vector-ref rc 3))
+            (on? import-focus?)
+            (hint? (and (not on?) (string=? import-text "")))
+            (caret (if (and on? (< (- editor-time (floor editor-time)) 0.5)) "_" "")))
+       (km/rect x y bw bht (if on? 24 12) (if on? 32 16) (if on? 48 26) 255)
+       (km/rect-lines x y bw bht (if on? 2.0 1.0) (if on? 240 58) (if on? 182 76) (if on? 76 108) 255)
+       (km/text (string-append "IMPORT CODE: " (if hint? "click to type a KJ1-... code" (string-append import-text caret)))
+                (+ x 8.0) (+ y 9.0) 1.0 (if hint? 130 236) (if hint? 146 240) (if hint? 170 246))
+       (km/text (if (and on? (string=? preset-note "")) "ENTER imports, ESC cancels" preset-note)
+                (+ x 8.0) (+ y bht 7.0) 1.0
+                (if preset-note-ok? 128 244) (if preset-note-ok? 220 112) (if preset-note-ok? 140 108)))
+     (let* ((rc (ed-save-rival-rect lay))
+            (x (vector-ref rc 0)) (y (vector-ref rc 1)) (bw (vector-ref rc 2)) (bht (vector-ref rc 3))
+            (code (or (copy-build-code) "")))
+       (km/rect (+ px pad) y (- iw bw 6.0) bht 12 16 26 255)
+       (km/rect-lines (+ px pad) y (- iw bw 6.0) bht 1.0 58 76 108 255)
+       (km/text (string-append "BUILD CODE: " code) (+ px pad 8.0) (+ y 9.0) 1.0 212 222 236)
+       (km/rect x y bw bht 36 44 62 255)
+       (km/rect-lines x y bw bht 1.2 90 112 146 255)
+       (ed-text-cx "SAVE AS RIVAL" (+ x (* 0.5 bw)) (+ y (* 0.5 bht)) 1.0 220 228 242)))))
   ;; Utility bar: UNDO, RANDOM, RESET, DONE.
   (let ((labels '#("UNDO (Z)" "RANDOM" "RESET" "DONE (C)"))
         (undo? (pair? editor-undo)))
@@ -3169,21 +3666,40 @@
 
 ;; The way to the destination, while it's out of sight.
 (define (draw-destination!)
-  (let ((ahead (sideways (* -1.0 body-unit (flight-x flight)) (* body-unit (- trip-length (flight-y flight))))))
+  (let ((ahead (sideways (* -1.0 body-unit (flight-x flight)) (* body-unit (- (flight-length flight) (flight-y flight))))))
     (unless (and (not (= here trip-from)) (planet-in-view? (planet-camera)))
       (draw-warning! (add (body-point) ahead) 15 #t 255 214 90))))
 
 ;; -- Orthographic Globe Minimap & Landmarks -----------------------------------------------
 
+;; Coming close to a monument, or attacking or breathing near it, wakes it for good.
 (define (check-landmarks!)
-  (let* ((reach (max 0.12 (/ (* 18.0 height) (planet-radius))))
-         (found (discover-nearby! (current-landmarks) (frame-up frame) reach)))
-    (for-each
-     (lambda (lm)
-       (say! (string-append "DISCOVERED: " (landmark-name lm) "!") 4.0)
-       (let ((qid (landmark-quest-kind (landmark-kind lm))))
-         (when qid (advance-world-quest! qid))))
-     found)))
+  (let ((reach (wake-reach height (or move (gauge-burning? fire) (km/key-down? 101))))) ; E
+    (for-each wake-landmark! (discover-nearby! (current-landmarks) (frame-up frame) (/ reach (planet-radius))))))
+
+(define (wake-landmark! lm)
+  (let* ((qid (landmark-quest-kind (landmark-kind lm)))
+         (open? (and qid (not (quest-complete? prog qid here))))
+         (found (string-append "DISCOVERED: " (landmark-name lm) "!")))
+    (set! woken (cons (cons lm now) (remove-faded woken)))
+    (play-sfx! 'chime chime-sound 0.5 1.0 "[CHIME]")
+    ;; Finishing the quest has its own message.
+    (unless (and open? (advance-world-quest! qid))
+      (say! (if open?
+                (string-append found (if (eq? qid 'ancient-monolith) " Old runes flare. " " The land stirs. ")
+                               (whole (quest-progress prog qid here)) "/" (whole (quest-goal (find-quest qid))))
+                found)
+            4.0))))
+
+;; How far the ring around a monument that just woke has spread, from 0 to 1, or #f.
+(define (wake-pulse lm)
+  (let* ((entry (assq lm woken)) (age (and entry (/ (- now (cdr entry)) wake-seconds))))
+    (and age (< age 1.0) age)))
+(define (remove-faded entries)
+  (let loop ((es entries) (out '()))
+    (cond ((null? es) (reverse out))
+          ((wake-pulse (caar es)) (loop (cdr es) (cons (car es) out)))
+          (else (loop (cdr es) out)))))
 
 (define minimap-sample-pts
   (let* ((inner (let loop ((i 0) (out '()))
@@ -3206,6 +3722,7 @@
     ((peak) "PEAK")
     ((ashfield) "ASHFIELD")
     ((glacier) "GLACIER")
+    ((crater) "CRATER")
     (else "TERRAIN")))
 
 (define (refresh-minimap-cache!)
@@ -3628,11 +4145,131 @@
     (km/text "Click controls to adjust  M mute  K/ESC close"
              16 (- h 21.0) 1.35 200 208 222)))
 
+;; -- Pause Menu & Scale Comparison Chart (Esc) ---------------------------------------------
+
+;; #(action key label ground-only?), top to bottom.
+(define pause-items
+  '(#(resume 27 "RESUME" #f)
+    #(editor 99 "KAIJU EDITOR" #f)
+    #(starmap 110 "STAR MAP" #t)
+    #(molt 112 "MOLT PERKS" #t)
+    #(comfort 107 "COMFORT" #f)
+    #(save 111 "SAVE" #t)
+    #(load 108 "LOAD" #t)
+    #(reset 114 "RESET RUN" #f)))
+
+(define (open-pause!)
+  (set! pause-open? #t)
+  (set! pause-reset-armed? #f)
+  (set! charge 0.0))
+
+(define (pause-button-rect id)
+  (let* ((pitch (/ (- (km/height) 110.0) (length pause-items)))
+         (row (let loop ((items pause-items) (i 0))
+                (if (eq? id (vector-ref (car items) 0)) i (loop (cdr items) (+ i 1))))))
+    (vector 24.0 (+ 64.0 (* row pitch)) 200.0 (- pitch 10.0))))
+
+(define (pause-item-works? item) (not (and flight (vector-ref item 3))))
+
+(define (pause-action! id)
+  (define confirmed? (and (eq? id 'reset) pause-reset-armed?))
+  (define (leave-for! open!) (set! pause-open? #f) (open!))
+  (set! pause-reset-armed? #f)
+  (case id
+    ((resume) (set! pause-open? #f))
+    ((editor) (leave-for! open-editor!))
+    ((starmap) (leave-for! open-starmap!))
+    ((molt) (leave-for! open-molt!))
+    ((comfort) (leave-for! open-comfort!))
+    ((save) (save-game!))
+    ((load) (load-game!))
+    ((reset) (if confirmed? (reset-run!) (set! pause-reset-armed? #t)))))
+
+(define (update-pause!)
+  (define click? (km/mouse-pressed? 0))
+  (define (chosen? item)
+    (let ((rc (pause-button-rect (vector-ref item 0))))
+      (or (km/key-pressed? (vector-ref item 1))
+          (and click? (in-rect? (km/mouse-x) (km/mouse-y)
+                                (vector-ref rc 0) (vector-ref rc 1) (vector-ref rc 2) (vector-ref rc 3))))))
+  (if (km/key-pressed? 13) ; Enter
+      (pause-action! 'resume)
+      (let loop ((items pause-items))
+        (cond ((null? items) (when click? (set! pause-reset-armed? #f)))
+              ((not (chosen? (car items))) (loop (cdr items)))
+              ((pause-item-works? (car items)) (pause-action! (vector-ref (car items) 0)))))))
+
+(define (pause-marks) (size-marks (string-append (planet here 0) " RADIUS") (planet-radius)))
+(define (pause-column-width) (/ (- (km/width) 272.0) (+ 1 (length (pause-marks)))))
+
+;; The chart's bar for something `h` meters tall. The kaiju's column comes after all the marks.
+(define (pause-bar-rect col h)
+  (let* ((ground (- (km/height) 92.0))
+         (cw (pause-column-width))
+         (bar-h (* (- ground 112.0) (bar-fraction h (chart-top height (pause-marks))))))
+    (vector (+ 248.0 (* cw (+ col 0.18))) (- ground bar-h) (* 0.64 cw) bar-h)))
+
+(define (draw-pause-bar! col label h r g b)
+  (let* ((rc (pause-bar-rect col h))
+         (x (vector-ref rc 0)) (y (vector-ref rc 1)) (bw (vector-ref rc 2)) (bh (vector-ref rc 3))
+         (cx (+ x (* 0.5 bw))))
+    (km/rect x y bw bh r g b 255)
+    ;; A break near the top means there is more of it than fits.
+    (when (off-chart? h (chart-top height (pause-marks)))
+      (do ((i 0 (+ i 1))) ((= i 3))
+        (km/rect x (+ y 10.0 (* i 9.0)) bw 4.0 16 22 36 255)))
+    ;; Every other label sits lower, so long ones don't run together in a small window.
+    (ed-text-cx label cx (+ y bh (if (even? col) 8.0 20.0)) 1.0 200 208 222)
+    (ed-text-cx (string-append (with-commas h) " m") cx (+ y bh 35.0) 1.0 r g b)))
+
+(define (draw-pause!)
+  (let* ((w (inexact (km/width))) (h (inexact (km/height)))
+         (marks (pause-marks)) (you (length marks))
+         (you-top (vector-ref (pause-bar-rect you height) 1)))
+    (km/clear 8 12 22)
+    (km/text "PAUSED" 24.0 24.0 2.4 255 232 178)
+    (for-each
+     (lambda (item)
+       (let* ((id (vector-ref item 0)) (rc (pause-button-rect id))
+              (x (vector-ref rc 0)) (y (vector-ref rc 1)) (bw (vector-ref rc 2)) (bh (vector-ref rc 3))
+              (mid (- (+ y (* 0.5 bh)) 5.0))
+              (works? (pause-item-works? item))
+              (armed? (and (eq? id 'reset) pause-reset-armed?)))
+         (km/rect x y bw bh (if armed? 96 26) (if armed? 32 34) (if armed? 36 52) 255)
+         (km/rect-lines x y bw bh 1.2 (if armed? 240 66) (if armed? 110 86) (if armed? 96 118) 255)
+         (km/text (if armed? "CONFIRM RESET" (vector-ref item 2)) (+ x 12.0) mid 1.3
+                  (if works? 224 96) (if works? 232 104) (if works? 246 118))
+         (km/text (if (eq? id 'resume) "ESC" (string (char-upcase (integer->char (vector-ref item 1)))))
+                  (+ x bw (if (eq? id 'resume) -36.0 -20.0)) mid 1.3
+                  (if works? 255 96) (if works? 216 104) (if works? 118 118))))
+     pause-items)
+    (km/rect 240.0 64.0 (- w 256.0) (- h 104.0) 16 22 36 255)
+    (km/rect-lines 240.0 64.0 (- w 256.0) (- h 104.0) 1.8 82 110 150 255)
+    (km/text "SCALE COMPARISON" 256.0 78.0 1.5 255 232 178)
+    (let loop ((ms marks) (col 0))
+      (when (pair? ms)
+        (let ((planet? (= col (- you 1))))
+          (draw-pause-bar! col (mark-label (car ms)) (mark-height (car ms))
+                           (if planet? 150 108) (if planet? 132 150) (if planet? 214 188)))
+        (loop (cdr ms) (+ col 1))))
+    (draw-pause-bar! you "YOU" height 255 170 90)
+    (km/rect 248.0 (- h 92.0) (- w 272.0) 2.0 120 144 182 255)
+    ;; The kaiju's height, carried across to the other bars.
+    (km/rect 248.0 (- you-top 1.0) (- w 272.0) 2.0 255 170 90 170)
+    (km/rect 0 (- h 30.0) w 30.0 8 12 22 195)
+    (if (> message-until now)
+        (km/text message 16 (- h 21.0) 1.35 255 236 190)
+        (km/text (cond (pause-reset-armed? "Press R again to start over from the egg. Your save file is kept.")
+                       (flight "Click or press a key  ESC/ENTER resume  Gray buttons work on the ground only")
+                       (else "Click or press a key  ESC/ENTER resume  Striped bars go on past the top"))
+                 16 (- h 21.0) 1.35 200 208 222))))
+
 (define (km-draw)
   (cond (editor-open? (draw-editor!))
         (starmap-open? (draw-starmap!))
         (molt-open? (draw-molt!))
         (comfort-open? (draw-comfort!))
+        (pause-open? (draw-pause!))
         (else (draw-game!))))
 
 (define (draw-game!)
@@ -3649,13 +4286,15 @@
   (draw-space!)
   ;; Beyond the horizon, the ground covers its lower half.
   (when (and rival (>= (rival-sunk) 0.0) (not (rival-hidden?))) (draw-kaiju! (rival-pose)))
+  (draw-planet-rings! #f)
   (when (planet-in-view? cam) (for-each draw-ground! ground))
+  (draw-planet-rings! #t)
   (let* ((me (project my-cam (scale (frame-up frame) feet)))
          (w (km/width)) (h (km/height))
          (placed (let loop ((ns things) (out '()))
                    (if (null? ns)
                        (let ((p (and rival (< (rival-sunk) 0.0) (project cam (rival-point 0.0)))))
-                         (place-rocks my-cam (place-units (if (and p (seen? p)) (cons (cons p rival) out) out) #t)))
+                         (place-rocks my-cam (place-units (place-monuments (if (and p (seen? p)) (cons (cons p rival) out) out)) #t)))
                        (let* ((p (project cam (thing-point (car ns) 0.0)))
                               (room (* (px p) (max (thing-height (node-thing (car ns)))
                                                    (cell-size (node-level (car ns)))))))
@@ -3671,13 +4310,16 @@
     (draw-danger!)
     (unless on-roof? (my-shadow!))
     (for-each (lambda (e) (if (node? (cdr e)) (draw-shadow! (cdr e) (car e)))) sorted)
-    (for-each draw-flyer-shadow! units)
+    (for-each draw-mech-warning! units)
+    (for-each draw-unit-shadow! units)
     (let loop ((es sorted) (drawn? #f))
       (cond ((and (not drawn?) (or (null? es) (> (px (caar es)) (px me))))
              (when on-roof? (my-shadow!))
              ;; High up, the kaiju may not be straight above the planet. Everything from here on is nearer.
              (set! cam my-cam)
              (when flight
+               (for-each draw-ring! (flight-rings flight))
+               (for-each draw-ghost! ghosts)
                (for-each draw-space-hurl! space-hurls)
                (when space-enc (draw-space-encounter-body!)))
              (draw-kaiju! pose) (loop es #t))
@@ -3685,14 +4327,16 @@
              (cond ((node? (cdar es)) (draw-thing! (cdar es) (caar es) me))
                    ((eq? (cdar es) rival) (draw-kaiju! (rival-pose)))
                    ((rock? (cdar es)) (draw-rock! (cdar es) (caar es)))
-                   (else (draw-tank! (cdar es) (caar es))))
+                   ((landmark? (cdar es)) (draw-monument! (cdar es) (caar es) me))
+                   (else (draw-ground-unit! (cdar es) (caar es))))
              (loop (cdr es) drawn?))))
     (for-each draw-puff! puffs)
     (for-each (lambda (e) (draw-flyer! (cdr e) (car e))) (place-units '() #f))
     (for-each draw-flame! flames)
     (for-each draw-shell! shells)
     (draw-slashes! pose)
-    (for-each (lambda (u) (draw-warning! (unit-point u) 10 #f 255 84 60)) units)
+    (for-each (lambda (u) (draw-warning! (unit-point u) 10 (unit-hidden? u) 255 84 60)) units)
+    (for-each draw-mech-health! units)
     (when (and rival (not flight))
       (when (and (< (rival-sunk) 0.0) (not (rival-winding? rival))) (draw-slashes! (rival-pose)))
       (unless (rival-hidden?) (draw-rival-health!))
@@ -3703,6 +4347,7 @@
       (when (> al 0)
         (km/rect 0 0 (km/width) (km/height) 150 20 20 al))))
   (when flight
+    (draw-speed-lines!)
     (draw-destination!)
     (when space-enc (draw-space-encounter-hud!)))
   (draw-hud!)

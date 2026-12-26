@@ -200,6 +200,22 @@ def whoosh_sweep(rng, length):
     return normalize(out)
 
 
+def chime(length):
+    """Two soft bells a fifth apart, the second a moment later."""
+    out = []
+    for i in range(int(length * RATE)):
+        t = i / RATE
+        s = 0.0
+        for start, hz in ((0.0, 523.25), (0.16, 783.99)):
+            u = t - start
+            if u > 0:
+                s += min(1.0, u / 0.006) * sum(
+                    level * math.sin(2 * math.pi * hz * ratio * u) * math.exp(-u / decay)
+                    for ratio, level, decay in ((1.0, 1.0, 0.40), (2.0, 0.35, 0.22), (2.76, 0.18, 0.12)))
+        out.append(s * min(1.0, (length - t) / 0.05))
+    return normalize(out)
+
+
 def main():
     rng = random.Random(4)
     save("step", mix((thump(0.28, 95, 48, 0.06), 1.0), (rumble(rng, 0.28, 500, 150, 0.05), 0.35)))
@@ -227,6 +243,7 @@ def main():
                          (rumble(rng_extra, 0.85, 620, 90, 0.26, attack=0.008), 0.85),
                          (lowpass(debris(rng_extra, 0.85, 22, 120, 420), 600), 0.55)))
     save("whoosh", mix((whoosh_sweep(rng_extra, 0.48), 1.0), (rumble(rng_extra, 0.48, 220, 480, 0.18, attack=0.14), 0.30)))
+    save("chime", mix((chime(1.3), 1.0)))
 
 
 if __name__ == "__main__":
