@@ -28,6 +28,8 @@ In Cinderfell, seek out **Ilsa Marrow** (north, *The Ember Reliquary*), **Orlo t
 - **Procedural Audio & Crypt Atmosphere:** Real-time synthesized swing, hit, `maw-chomp`, block, stagger, harvest, graft, spell, footstep, and deep subterranean drone cues via `km/play-tone`, with depth-graded crypt fog and lighting. Toggle mute anytime with `V`.
 - **Flagstone Floors & Sconce Light:** Floors recede in depth-graded stone courses that scroll as you walk. Flickering wall sconces (amber, then mossy green, then cold cyan as you descend), the Ember Reliquary, and the Hearth Shrine light nearby walls and creatures, with darkness between the pools.
 - **Responsive Fullscreen Layout:** The raycaster, z-buffer, horizon, first-person weapon, automap, HUD, and menus dynamically scale to the active window size while preserving exact `960x540` geometry for deterministic smoke testing.
+- **Hearth's Warmth:** Press `E` at the Hearth Shrine in Cinderfell once every 12 in-game hours to cure trap statuses and potion side effects, restore health, fatigue, and magicka (unless stunted), and gain a brief ward. Returning the Ember Reliquary makes the ward stronger and longer.
+- **Town by Day & Night:** House windows glow a flickering amber from dusk to dawn, and the townsfolk breathe and shift where they stand.
 
 ### Controls
 
@@ -40,7 +42,7 @@ In Cinderfell, seek out **Ilsa Marrow** (north, *The Ember Reliquary*), **Orlo t
 | `B` / Right Click | Block incoming strikes |
 | `1`–`9` / `0` / `[` `]` | Select active spell (`0` = *Unlatch*) |
 | `F` / `H` | Cast active spell / quick-cast *Mend Flesh* |
-| `E` | Talk, take loot, harvest corpse, pick lock, disarm trap, examine quest shrine, reveal secret wall, use doors/stairs |
+| `E` | Talk, take loot, harvest corpse, pick lock, disarm trap, examine quest shrine, warm yourself at the Hearth Shrine, reveal secret wall, use doors/stairs |
 | `X` | Cycle equipped weapons |
 | `Q` | Drink a potion of mending |
 | `R` | Rest (8 hours; triggers level-up when ready) |
@@ -57,4 +59,4 @@ In Cinderfell, seek out **Ilsa Marrow** (north, *The Ember Reliquary*), **Orlo t
 bazel test //ashmoor/...
 ```
 
-Every library under [`lib/ashmoor/`](lib/ashmoor/) has a headless test in [`tests/`](tests/). `game_test` exercises the core quest, directional combat, organ harvesting, grafting, weapon shopping, whimsical spells, and townsfolk; `custom_class_test` covers the class creator; `rpg_systems_test` covers armor, alchemy, and factions; `quest_site_test` covers the in-crypt quest shrines; `crypt_save_audio_test` covers multi-level crypts, locks, traps, secret walls, full save/load round-trips, and audio cues; and `smoke_test` replays [`tests/smoke.dron`](tests/smoke.dron) twice and requires identical frames (`custom_class_smoke_test` does the same for the creator screen).
+Every library under [`lib/ashmoor/`](lib/ashmoor/) has a headless test in [`tests/`](tests/). `game_test` exercises the core quest, directional combat, organ harvesting, grafting, weapon shopping, whimsical spells, and townsfolk; `custom_class_test` covers the class creator; `rpg_systems_test` covers armor, alchemy, and factions; `quest_site_test` covers the in-crypt quest shrines; `hearth_shrine_test` covers the town shrine's blessing; `town_draw_test` covers window light and townsfolk idling; `crypt_save_audio_test` covers multi-level crypts, locks, traps, secret walls, full save/load round-trips, and audio cues; and `smoke_test` replays [`tests/smoke.dron`](tests/smoke.dron) twice and requires identical frames (`custom_class_smoke_test` does the same for the creator screen).

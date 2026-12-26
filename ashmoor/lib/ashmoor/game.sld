@@ -161,7 +161,7 @@
                   beckon-time feather-time
                   trap-status trap-status-time trap-scan-cd
                   step-acc audio-cues
-                  custom-spells swift-time buff-mags class-draft)
+                  custom-spells swift-time buff-mags class-draft blessed-at)
       game?
       (state game-state %state-set!)
       (seed-input game-seed-input %seed-input-set!)
@@ -262,7 +262,8 @@
       (spellmake-row game-spellmake-row %spellmake-row-set!)
       (spellmake-field game-spellmake-field %spellmake-field-set!) ; effect magnitude duration range
       (spellmake-note game-spellmake-note %spellmake-note-set!)
-      (class-draft %class-draft))
+      (class-draft %class-draft)
+      (blessed-at %blessed-at %blessed-at-set!)) ; hours at the last Hearth's Warmth, or #f
 
     (define (make-starter-inventory)
       (let ((inv (make-inventory))
@@ -291,7 +292,7 @@
                   #f 0.0 0.0
                   0.0 '()
                   '() 0.0 '()
-                  (make-class-draft "Oath-Stitcher" 'combat '() '() '() 'name 0)))
+                  (make-class-draft "Oath-Stitcher" 'combat '() '() '() 'name 0) #f))
 
     (define (emit-cue! g cue)
       (%audio-cues-set! g (cons cue (%audio-cues g))))
@@ -848,6 +849,7 @@
         (%fortify-bonus-set! g 0)
         (%side-effect-time-set! g 0.0)
         (%active-side-effect-set! g #f)
+        (%blessed-at-set! g #f)
         (%regen-acc-set! g 0.0)
         (enter-world! g town (world-spawn-x town) (world-spawn-y town) (world-spawn-angle town))
         (say! g "You arrive in Cinderfell as the ash falls.")
@@ -2775,6 +2777,48 @@
               (%levelup-chosen-set! g '())
               (set-state! g 'levelup)))))
 
+    ;; Hearth's Warmth, the Hearth Shrine's blessing.
+
+    (define blessing-interval 12) ; hours
+
+    ;; Hours until the shrine will bless again; 0 when it will now.
+    (define (blessing-cooldown g)
+      (let ((at (%blessed-at g)))
+        (if at (max 0 (- (+ at blessing-interval) (game-hours g))) 0)))
+
+    ;; "7h 30m", rounded to the nearest minute but never down to nothing.
+    (define (hours->duration hours)
+      (let ((minutes (max 1 (exact (round (* 60 hours))))))
+        (string-append (number->string (quotient minutes 60)) "h "
+                       (number->string (modulo minutes 60)) "m")))
+
+    (define (receive-blessing! g)
+      (let ((c (game-character g))
+            (left (blessing-cooldown g))
+            (ember? (>= (game-quest-stage g) 30)))
+        (if (> left 0)
+            (say! g (string-append "Hearth's Warmth still clings to you. Return in "
+                                   (hours->duration left) "."))
+            (begin
+              (%trap-status-set! g #f)
+              (%trap-status-time-set! g 0.0)
+              (%side-effect-time-set! g 0.0)
+              (%active-side-effect-set! g #f)
+              (%murmur-time-set! g 0.0)
+              (character-health-set! c (max-health c))
+              (character-fatigue-set! c (max-fatigue c))
+              (unless (character-has-trait? c 'stunted-magicka)
+                (character-magicka-set! c (max-magicka c)))
+              (%shield-time-set! g (max (game-shield-time g) (if ember? 240.0 90.0)))
+              (%shield-bonus-set! g (max (game-shield-bonus g) (if ember? 12 5)))
+              (emit-cue! g 'cast)
+              (unless (%blessed-at g)
+                (add-journal! g "I warmed my hands at the Hearth Shrine in Cinderfell, and my hurts and ill humors left me. The coals will bless me again after twelve hours."))
+              (%blessed-at-set! g (game-hours g))
+              (say! g (if ember?
+                          "Hearth's Warmth floods you. The Ember Reliquary's coal wards you fiercely."
+                          "Hearth's Warmth settles over you, mending flesh and spirit."))))))
+
     ;; Crypt interactivity helpers: locks, traps, secret walls
 
     (define (lock-visible-in-front? g le range cone)
@@ -2925,7 +2969,7 @@
 
     ;; What E would act on: (talk . item), (site . quest-site), (take . item), (harvest . creature),
     ;; (lock . lock-entry), (trap . trap-entry), (secret . secret-wall),
-    ;; (door), (stairs), (stairs-down), or #f.
+    ;; (door), (stairs), (stairs-down), (shrine), or #f.
     (define (activation-target g)
       (let* ((reach-mult (beckon-reach-mult g))
              (items (game-items g))
@@ -2974,6 +3018,7 @@
               ((= t tile:door) (list 'door))
               ((= t tile:stairs) (list 'stairs))
               ((= t tile:stairs-down) (list 'stairs-down))
+              ((= t tile:shrine) (list 'shrine))
               ((= t tile:secret)
                (let ((sw (find-secret-at g cx cy)))
                  (and sw (cons 'secret sw))))
@@ -3001,6 +3046,11 @@
                 (string-append "E: Disarm " (title-words (trap-kind (trap-entry-trap (cdr target))))))
                ((secret) "E: Inspect Cracked Wall")
                ((door) "E: Enter Vel Aruun Barrow")
+               ((shrine)
+                (let ((left (blessing-cooldown g)))
+                  (if (> left 0)
+                      (string-append "E: Hearth Shrine (blessed, " (hours->duration left) " left)")
+                      "E: Warm yourself at the Hearth Shrine")))
                ((stairs-down)
                 (string-append "E: Descend to "
                                (tier-name (tier-for-depth (+ (game-crypt-depth g) 1)))))
@@ -3086,6 +3136,7 @@
                  (enter-world! g d (world-spawn-x d) (world-spawn-y d) (world-spawn-angle d))
                  (emit-cue! g 'step-stone)
                  (say! g "You descend into Vel Aruun Barrow."))))
+            ((shrine) (receive-blessing! g))
             ((stairs-down) (game-descend-crypt! g))
             ((stairs) (game-ascend-crypt! g))))))
 
@@ -3638,7 +3689,8 @@
                            (cons 'gold (max 0 (exact (round (character-gold c)))))
                            (cons 'spells (map spell->alist (%custom-spells g)))
                            (cons 'traits (character-traits c))
-                           (cons 'factions (encode-factions (game-factions g)))))
+                           (cons 'factions (encode-factions (game-factions g)))
+                           (cons 'blessed-at (%blessed-at g))))
                    (cur-wid (weapon-id (game-weapon g)))
                    (ws (map (lambda (w) (weapon->alist w (eq? (weapon-id w) cur-wid)))
                             (game-weapons g)))
@@ -3969,6 +4021,7 @@
                 (%potions-set! g (save-data-potions data))
                 (%reliquary-set! g reliquary?)
                 (%hours-set! g (save-data-hours data))
+                (%blessed-at-set! g (let ((p (assq 'blessed-at char-alist))) (and p (cdr p))))
                 (%projectiles-set! g '())
                 (%dots-set! g '())
                 (%messages-set! g '())
