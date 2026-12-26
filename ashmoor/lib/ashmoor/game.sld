@@ -2308,7 +2308,8 @@
                                          (lambda (cr) (distance g (creature-x cr) (creature-y cr)))))))
                       (if target
                           (let ((dmg (rng-int! (%rng g) 2 5)))
-                            (creature-stagger! target 3.5)
+                            (creature-stagger! target 0.6)
+                            (creature-frenzy! target (+ 8.0 (* 0.04 (character-skill c 'illusion))))
                             (emit-cue! g 'stagger)
                             (strike-extra! g target dmg "reels from maddening whispers"))
                           (say! g "A tiny bickering choir echoes into empty stone.")))
@@ -2885,44 +2886,68 @@
                  #t))))
           (%dots g))))
 
+    ;; The nearest other living creature a frenzied one can reach: in sight within
+    ;; six tiles, or close enough that a corner between them does not matter.
+    (define (frenzy-target g cr)
+      (let* ((x (creature-x cr)) (y (creature-y cr))
+             (gap (lambda (o)
+                    (sqrt (+ (square (- (creature-x o) x)) (square (- (creature-y o) y)))))))
+        (nearest (filter (lambda (o)
+                           (and (not (eq? o cr))
+                                (creature-alive? o)
+                                (let ((d (gap o)))
+                                  (or (< d 1.4)
+                                      (and (<= d 6.0)
+                                           (line-of-sight? (game-world g) x y
+                                                           (creature-x o) (creature-y o)))))))
+                         (game-creatures g))
+                 gap)))
+
     (define (update-creatures! g dt)
       (let* ((c (game-character g))
              (veil? (> (game-veil-time g) 0.0))
              (stealth-r (stealth-aggro-radius g)))
         (for-each
           (lambda (cr)
-            (let* ((hidden? (and veil?
+            (let* ((prey (and (creature-frenzied? cr) (frenzy-target g cr)))
+                   (hidden? (and veil?
                                  (not (creature-aggro? cr))
                                  (> (distance g (creature-x cr) (creature-y cr)) stealth-r)))
-                   (tx (if hidden? 9999.0 (game-px g)))
-                   (ty (if hidden? 9999.0 (game-py g))))
+                   (tx (cond (prey (creature-x prey)) (hidden? 9999.0) (else (game-px g))))
+                   (ty (cond (prey (creature-y prey)) (hidden? 9999.0) (else (game-py g)))))
               (when (creature-update! cr dt (game-world g) tx ty)
-                (if (roll! (%rng g) (defense-chance c (creature-attack cr)))
-                    (let ((damage (absorb-damage
-                                    (rng-int! (%rng g) (creature-min-damage cr) (creature-max-damage cr))
-                                    (game-total-armor-rating g))))
-                      (if (and (game-blocking? g)
-                               (> (character-fatigue c) 0)
-                               (roll! (%rng g) (game-block-chance g)))
-                          (let ((reduced (exact (floor (* damage 0.25)))))
-                            (%block-time-set! g 0.25)
-                            (spend-fatigue! c 4)
-                            (creature-stagger! cr 0.35)
-                            (emit-cue! g 'block)
-                            (when (> reduced 0) (hurt! c reduced))
-                            (exercise-and-tell! g 'block 6)
-                            (say! g (string-append "You block the " (creature-name cr)
-                                                   "'s blow! (" (number->string reduced) " damage)")))
-                          (begin
-                            (hurt! c damage)
-                            (%hurt-set! g 0.3)
-                            (emit-cue! g 'hit)
-                            (say! g (string-append "The " (creature-name cr) " hits you for "
-                                                   (number->string damage) "."))
-                            (exercise-and-tell! g 'armor 4))))
-                    (begin
-                      (emit-cue! g 'miss)
-                      (say! g (string-append "The " (creature-name cr) " misses you.")))))))
+                (cond
+                  (prey
+                   (emit-cue! g 'hit)
+                   (strike-extra! g prey
+                                  (rng-int! (%rng g) (creature-min-damage cr) (creature-max-damage cr))
+                                  (string-append "is mauled by the " (creature-name cr))))
+                  ((roll! (%rng g) (defense-chance c (creature-attack cr)))
+                   (let ((damage (absorb-damage
+                                   (rng-int! (%rng g) (creature-min-damage cr) (creature-max-damage cr))
+                                   (game-total-armor-rating g))))
+                     (if (and (game-blocking? g)
+                              (> (character-fatigue c) 0)
+                              (roll! (%rng g) (game-block-chance g)))
+                         (let ((reduced (exact (floor (* damage 0.25)))))
+                           (%block-time-set! g 0.25)
+                           (spend-fatigue! c 4)
+                           (creature-stagger! cr 0.35)
+                           (emit-cue! g 'block)
+                           (when (> reduced 0) (hurt! c reduced))
+                           (exercise-and-tell! g 'block 6)
+                           (say! g (string-append "You block the " (creature-name cr)
+                                                  "'s blow! (" (number->string reduced) " damage)")))
+                         (begin
+                           (hurt! c damage)
+                           (%hurt-set! g 0.3)
+                           (emit-cue! g 'hit)
+                           (say! g (string-append "The " (creature-name cr) " hits you for "
+                                                  (number->string damage) "."))
+                           (exercise-and-tell! g 'armor 4)))))
+                  (else
+                   (emit-cue! g 'miss)
+                   (say! g (string-append "The " (creature-name cr) " misses you.")))))))
           (game-creatures g))))
 
     ;; Persistent atomic save / load (#74)

@@ -206,4 +206,23 @@
     (creature-update! cr 0.2 open-arena 7.0 4.5)
     (check-true "resumes chasing after stagger" (> (creature-x cr) x1))))
 
+;; Frenzy ticks down on update, dies with the creature, and never lands on a corpse.
+(let ((cr (make-creature 'skeleton 4.5 4.5)))
+  (check-equal "calm by default" 0.0 (creature-frenzy cr))
+  (check-false "not frenzied by default" (creature-frenzied? cr))
+  (creature-frenzy! cr 1.0)
+  (check-true "frenzied" (creature-frenzied? cr))
+  (creature-frenzy! cr 0.5)
+  (check-near "a shorter frenzy does not cut a longer one" 1.0 (creature-frenzy cr))
+  (creature-stagger! cr 0.6)
+  (creature-update! cr 0.4 open-arena 5.0 4.5)
+  (check-near "frenzy ticks while staggered" 0.6 (creature-frenzy cr))
+  (creature-update! cr 0.7 open-arena 5.0 4.5)
+  (check-false "frenzy expires" (creature-frenzied? cr))
+  (creature-frenzy! cr 5.0)
+  (creature-hurt! cr 999)
+  (check-false "death ends frenzy" (creature-frenzied? cr))
+  (creature-frenzy! cr 5.0)
+  (check-false "corpses cannot be frenzied" (creature-frenzied? cr)))
+
 (check-done)

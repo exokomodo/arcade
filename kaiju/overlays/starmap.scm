@@ -1,0 +1,144 @@
+;; The star map (N). Included by main.scm.
+
+;; The layout for the window as it is now.
+(define (starmap-layout) (starmap-layout-in (inexact (km/width)) (inexact (km/height))))
+(define (starmap-body-rect solar-idx) (starmap-body-rect-in (starmap-layout) now solar-idx))
+
+(define (update-starmap! dt)
+  (define lay (starmap-layout))
+  (define mx (km/mouse-x))
+  (define my (km/mouse-y))
+  (define click? (km/mouse-pressed? 0))
+  ;; 1-5 quick select matching solar body order.
+  (do ((s 0 (+ s 1))) ((= s 5))
+    (when (km/key-pressed? (+ 49 s))
+      (select-destination! (solar->planet-idx s))))
+  (when (km/key-pressed? 9) ; Tab
+    (cycle-destination!))
+  (when click?
+    (let ((best-s #f) (best-d2 1e18))
+      (do ((s 0 (+ s 1))) ((= s 5))
+        (let* ((rc (starmap-body-rect s))
+               (rx (vector-ref rc 0)) (ry (vector-ref rc 1))
+               (rw (vector-ref rc 2)) (rh (vector-ref rc 3)))
+          (when (in-rect? mx my rx ry rw rh)
+            (let* ((cx (+ rx (* 0.5 rw))) (cy (+ ry (* 0.5 rh)))
+                   (d2 (+ (square (- mx cx)) (square (- my cy)))))
+              (when (< d2 best-d2)
+                (set! best-s s)
+                (set! best-d2 d2))))))
+      (if best-s
+          (select-destination! (solar->planet-idx best-s))
+          (do ((s 0 (+ s 1))) ((= s 5))
+            (let ((rc (starmap-list-rect lay s)))
+              (when (in-rect? mx my (vector-ref rc 0) (vector-ref rc 1)
+                              (vector-ref rc 2) (vector-ref rc 3))
+                (select-destination! (solar->planet-idx s)))))))))
+
+(define (draw-starmap!)
+  (define lay (starmap-layout))
+  (define w (vector-ref lay 0))
+  (define h (vector-ref lay 1))
+  (define map-w (vector-ref lay 2))
+  (define panel-w (vector-ref lay 3))
+  (define cx (vector-ref lay 4))
+  (define cy (vector-ref lay 5))
+  (define sr (vector-ref lay 6))
+  (define cur-s (planet->solar-idx here))
+  (define tgt-s (planet->solar-idx (destination)))
+  (define can-go? (can-leave-body? cur-s height (effective-jump-mult)))
+  (km/clear 6 9 20)
+  ;; Background stars.
+  (do ((i 0 (+ i 1))) ((= i 75))
+    (let ((bright (modulo (* i 47) 160)))
+      (km/rect (modulo (* i 7919) (exact (round (max 1.0 map-w))))
+               (modulo (* i i 311) (exact (round (max 1.0 h))))
+               2 2 190 202 232 (+ 55 bright))))
+  ;; Concentric orbit rings.
+  (do ((s 0 (+ s 1))) ((= s 5))
+    (let ((orad (* sr (body-orbit-radius (solar-body-ref s)))))
+      (km/circle-lines cx cy orad 1.2
+                       (if (= s tgt-s) 130 48)
+                       (if (= s tgt-s) 120 62)
+                       (if (= s tgt-s) 64 96)
+                       180)))
+  ;; Route line between HERE and TARGET.
+  (let ((hp (starmap-body-pos lay now cur-s))
+        (tp (starmap-body-pos lay now tgt-s)))
+    (km/line (vector-ref hp 0) (vector-ref hp 1)
+             (vector-ref tp 0) (vector-ref tp 1)
+             2.5 255 214 90 190))
+  ;; Central star.
+  (km/circle cx cy 34.0 255 186 70 48)
+  (km/circle cx cy 24.0 255 210 100 120)
+  (km/circle cx cy 16.0 255 244 196 255)
+  ;; Orbiting bodies.
+  (do ((s 0 (+ s 1))) ((= s 5))
+    (let* ((b (solar-body-ref s))
+           (atmo (body-atmosphere b))
+           (pos (starmap-body-pos lay now s))
+           (bx (vector-ref pos 0))
+           (by (vector-ref pos 1))
+           (rad (vector-ref pos 2))
+           (here? (= s cur-s))
+           (tgt? (= s tgt-s)))
+      (km/circle bx by (* 1.38 rad) (tint atmo 0 1.0) (tint atmo 1 1.0) (tint atmo 2 1.0) 80)
+      (km/circle bx by rad (tint atmo 0 1.15) (tint atmo 1 1.15) (tint atmo 2 1.15) 255)
+      (km/circle (- bx (* 0.22 rad)) (- by (* 0.22 rad)) (* 0.62 rad)
+                 (tint atmo 0 1.35) (tint atmo 1 1.35) (tint atmo 2 1.35) 255)
+      (when here?
+        (km/circle-lines bx by (+ rad 6.0) 2.2 120 242 186 240))
+      (when tgt?
+        (km/circle-lines bx by (+ rad 9.0) 2.4 255 214 90 250))
+      (ed-text-cx (string-append "[" (number->string (+ s 1)) "] " (body-name b))
+                  bx (+ by rad 18.0) 1.2
+                  (cond (tgt? 255) (here? 160) (else 216))
+                  (cond (tgt? 220) (here? 246) (else 224))
+                  (cond (tgt? 110) (here? 196) (else 238)))
+      (when here?
+        (ed-text-cx "HERE" bx (- by rad 14.0) 1.0 130 246 190))
+      (when tgt?
+        (ed-text-cx "TARGET" bx (- by rad 14.0) 1.0 255 214 90))))
+  ;; Right panel.
+  (km/rect map-w 0 panel-w h 16 20 34 242)
+  (km/rect map-w 0 2 h 72 92 128 255)
+  (km/text "STAR MAP" (+ map-w 16.0) 18.0 2.0 255 232 180)
+  (km/text (if can-go?
+               (string-append "READY TO LAUNCH (" (whole height) " m)")
+               (string-append "NEED " (format-leave-height (/ (body-leave-height (solar-body-ref cur-s))
+                                                              (effective-jump-mult)))
+                              " TO ESCAPE"))
+           (+ map-w 16.0) 48.0 1.2
+           (if can-go? 140 240) (if can-go? 236 164) (if can-go? 176 120))
+  (do ((s 0 (+ s 1))) ((= s 5))
+    (let* ((b (solar-body-ref s))
+           (atmo (body-atmosphere b))
+           (rc (starmap-list-rect lay s))
+           (rx (vector-ref rc 0)) (ry (vector-ref rc 1))
+           (rw (vector-ref rc 2)) (rh (vector-ref rc 3))
+           (here? (= s cur-s))
+           (tgt? (= s tgt-s)))
+      (km/rect rx ry rw rh
+               (cond (tgt? 62) (here? 26) (else 28))
+               (cond (tgt? 52) (here? 48) (else 34))
+               (cond (tgt? 28) (here? 44) (else 50))
+               255)
+      (km/rect-lines rx ry rw rh (if (or tgt? here?) 2.0 1.1)
+                     (cond (tgt? 255) (here? 120) (else 68))
+                     (cond (tgt? 214) (here? 236) (else 86))
+                     (cond (tgt? 90) (here? 182) (else 118))
+                     255)
+      (km/circle (+ rx 20.0) (+ ry (* 0.5 rh)) 10.0
+                 (tint atmo 0 1.1) (tint atmo 1 1.1) (tint atmo 2 1.1) 255)
+      (km/text (string-append "[" (number->string (+ s 1)) "] " (body-name b))
+               (+ rx 38.0) (+ ry 12.0) 1.4 240 240 246)
+      (km/text (string-append "r " (whole (solar-body-radius b)) " m  leave " (format-leave-height (body-leave-height b)))
+               (+ rx 38.0) (+ ry 34.0) 1.0 176 192 214)
+      (when here?
+        (km/text "HERE" (- (+ rx rw) 48.0) (+ ry 12.0) 1.0 130 246 190))
+      (when tgt?
+        (km/text "TARGET" (- (+ rx rw) 62.0) (+ ry 12.0) 1.0 255 214 90))))
+  ;; Footer hint.
+  (km/rect 0 (- h 30) w 30 8 12 22 190)
+  (km/text "Click body or press 1-5 to set target  TAB cycle  N/ESC/ENTER close"
+           16 (- h 21) 1.5 200 208 222))

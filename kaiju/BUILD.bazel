@@ -5,6 +5,15 @@ filegroup(
     srcs = glob(["lib/**/*.sld"]),
 )
 
+# Included by main.scm.
+filegroup(
+    name = "glue",
+    srcs = glob([
+        "overlays/*.scm",
+        "render/*.scm",
+    ]),
+)
+
 filegroup(
     name = "sounds",
     srcs = glob(["sounds/*.wav"]),
@@ -13,6 +22,7 @@ filegroup(
 komodo_cartridge(
     name = "kaiju",
     srcs = [
+        ":glue",
         ":lib",
         ":sounds",
     ],
@@ -30,6 +40,7 @@ komodo_cartridge(
             "main.scm",
             "tests/check.sld",
             "tests/driver.scm",
+            ":glue",
             ":lib",
             ":sounds",
         ],
@@ -47,6 +58,7 @@ komodo_smoke_test(
     name = "smoke_test",
     size = "small",
     srcs = [
+        ":glue",
         ":lib",
         ":sounds",
     ],

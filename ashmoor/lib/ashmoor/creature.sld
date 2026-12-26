@@ -7,7 +7,8 @@
           creature-alive? creature-aggro? creature-hurt! creature-update! move-with-collision
           creature-drops creature-harvested? creature-harvest!
           creature-windup creature-windup-duration creature-winding?
-          creature-stagger creature-stagger! creature-staggered?)
+          creature-stagger creature-stagger! creature-staggered?
+          creature-frenzy creature-frenzy! creature-frenzied?)
   (import (scheme base) (scheme inexact) (ashmoor world) (ashmoor raycast))
   (begin
     ;; kind name hp attack defense min-dmg max-dmg speed reach cooldown scale windup drops
@@ -25,7 +26,8 @@
         (hollow-choir "The Hollow Choir" 95 72 22 9 18 1.15 1.5 1.7 1.3 0.7 (gaping-maw vitreous-eye hollow-bell))))
 
     (define-record-type <creature>
-      (%make-creature kind stats x y hp aggro cooldown flash harvested windup stagger)
+      (%make-creature kind stats x y hp aggro cooldown flash harvested windup stagger
+                      frenzy-timer)
       creature?
       (kind creature-kind)
       (stats %stats)
@@ -37,13 +39,14 @@
       (flash creature-flash %flash-set!)
       (harvested creature-harvested? %harvested-set!)
       (windup creature-windup %windup-set!)
-      (stagger creature-stagger %stagger-set!))
+      (stagger creature-stagger %stagger-set!)
+      (frenzy-timer creature-frenzy %frenzy-set!))
 
     (define (make-creature kind x y)
       (let ((entry (assq kind creature-kinds)))
         (unless entry (error "unknown creature kind" kind))
         (let ((stats (cdr entry)))
-          (%make-creature kind stats x y (list-ref stats 1) #f 0.5 0.0 #f 0.0 0.0))))
+          (%make-creature kind stats x y (list-ref stats 1) #f 0.5 0.0 #f 0.0 0.0 0.0))))
 
     (define (stat c i) (list-ref (%stats c) i))
     (define (creature-name c) (stat c 0))
@@ -62,6 +65,7 @@
     (define (creature-alive? c) (> (creature-hp c) 0))
     (define (creature-winding? c) (> (creature-windup c) 0.0))
     (define (creature-staggered? c) (> (creature-stagger c) 0.0))
+    (define (creature-frenzied? c) (> (creature-frenzy c) 0.0))
 
     (define (creature-hurt! c amount)
       (%hp-set! c (max 0 (- (creature-hp c) amount)))
@@ -69,7 +73,8 @@
       (%flash-set! c 0.2)
       (when (= (creature-hp c) 0)
         (%windup-set! c 0.0)
-        (%stagger-set! c 0.0)))
+        (%stagger-set! c 0.0)
+        (%frenzy-set! c 0.0)))
 
     ;; Harvests organ parts once from a slain creature; returns '() otherwise.
     (define (creature-harvest! c)
@@ -84,6 +89,12 @@
       (when (and (creature-alive? c) (> duration 0))
         (%stagger-set! c (max (creature-stagger c) duration))
         (%windup-set! c 0.0)))
+
+    ;; Maddens a living creature for duration seconds. The caller picks its target.
+    (define (creature-frenzy! c duration)
+      (when (and (creature-alive? c) (> duration 0))
+        (%frenzy-set! c (max (creature-frenzy c) duration))
+        (%aggro-set! c #t)))
 
     (define radius 0.25)
 
@@ -104,6 +115,7 @@
       (%flash-set! c (max 0.0 (- (creature-flash c) dt)))
       (%cooldown-set! c (max 0.0 (- (%cooldown c) dt)))
       (%stagger-set! c (max 0.0 (- (creature-stagger c) dt)))
+      (%frenzy-set! c (max 0.0 (- (creature-frenzy c) dt)))
       (cond
         ((not (creature-alive? c))
          (%windup-set! c 0.0)
