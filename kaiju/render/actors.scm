@@ -303,13 +303,17 @@
                    (let loop ((i 0) (out '()))
                      (if (> i 20) out
                          (let ((a (* i (/ pi 10.0)))) (loop (+ i 1) (cons (at (* radius (sin a)) (+ y (* radius (cos a)))) out)))))))
-           (middle (case kind ((claw) claw-ahead) ((tail stomp) 0.0) (else 1.3)))
+           (len-m (stats-breath-length rival-stats)) (wid-m (stats-breath-width rival-stats))
+           (middle (case kind ((claw) claw-ahead) ((tail stomp) 0.0) (else (* 1.3 len-m))))
+           ;; The sides of the cone in `in-flames-scaled?`.
+           (side (lambda (way y) (at (* way wid-m (+ 0.12 (* 0.3 (- y 0.4)))) y)))
+           (far (* 2.0 len-m)) (tip-x (* 0.32 len-m wid-m)) (tip-y (* 2.3 len-m))
            (edge (case kind
                    ((claw) (ring middle claw-reach))
                    ((tail) (ring middle tail-reach))
                    ((stomp) (ring middle stomp-reach))
-                   (else (list (at -0.12 0.4) (at -0.6 2.0) (at -0.32 2.3) (at 0.0 flame-length) (at 0.32 2.3) (at 0.6 2.0) (at 0.12 0.4)
-                               (at -0.12 0.4)))))
+                   (else (list (side -1.0 0.4) (side -1.0 far) (at (- tip-x) tip-y) (at 0.0 (* flame-length len-m))
+                               (at tip-x tip-y) (side 1.0 far) (side 1.0 0.4) (side -1.0 0.4)))))
            (c (at 0.0 middle)) (alpha (exact (round (+ 50 (* 110 ready))))))
       (let loop ((ps edge))
         (when (pair? (cdr ps))

@@ -192,7 +192,15 @@
   (check-true "rival spawned" (and rival #t)))
 (grow-to! 40.0)
 (spawn-stray!)
-(check-true "empty pool falls back to planet rival" (build-equal? (rival-build-for (modulo here 3)) rival-build))
+(check-true "empty pool falls back to planet rival" (build-equal? (rival-build-for here) rival-build))
+(for-each
+ (lambda (planet)
+   (set! here planet)
+   (set! campaign (campaign-mark campaign 'rulers here))
+   (spawn-stray!)
+   (check-true "each planet has its own rival" (build-equal? (rival-build-for planet) rival-build))
+   (check-near "rival stats follow its build" (stats-breath-length (build-stats rival-build)) (stats-breath-length rival-stats)))
+ '(1 2 3 4 0))
 
 ;; SAVE AS RIVAL writes the build's code once.
 (set-player-build! plain)
