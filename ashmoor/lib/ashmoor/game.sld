@@ -39,7 +39,7 @@
           game-graft-hilt-index game-graft-edge-index game-graft-catalyst-index
           game-shop-index game-graft-bases game-available-organs
           game-graft-preview game-graft! game-buy-weapon!
-          game-spells game-spell-index game-active-spell game-select-spell! game-cast-spell!
+          game-spells game-spell-index game-active-spell game-select-spell! game-cast-spell! game-learn-spell!
           game-spell-cost game-cast-chance
           game-mark game-vault-time game-vault-z game-detect-time game-veil-time game-murmur-time
           game-crypt-depth game-crypt-tier game-crypt-tier-name
@@ -69,8 +69,6 @@
       (if (or (null? xs) (<= n 0))
           '()
           (cons (car xs) (take-n (cdr xs) (- n 1)))))
-
-    (define active-spell-list magic-spells)
 
     (define-record-type <lock-entry>
       (make-lock-entry lock x y loot)
@@ -155,7 +153,7 @@
                   crypt-depth crypt-levels
                   beckon-time feather-time
                   trap-status trap-status-time trap-scan-cd
-                  step-acc audio-cues class-draft)
+                  step-acc audio-cues class-draft custom-spells)
       game?
       (state game-state %state-set!)
       (seed-input game-seed-input %seed-input-set!)
@@ -245,7 +243,9 @@
       (trap-scan-cd %trap-scan-cd %trap-scan-cd-set!)
       (step-acc %step-acc %step-acc-set!)
       (audio-cues %audio-cues %audio-cues-set!)
-      (class-draft %class-draft))
+      (class-draft %class-draft)
+      ;; Spells beyond magic-spells, oldest first.
+      (custom-spells %custom-spells %custom-spells-set!))
 
     (define (make-starter-inventory)
       (let ((inv (make-inventory))
@@ -273,7 +273,8 @@
                   0.0 0.0
                   #f 0.0 0.0
                   0.0 '()
-                  (make-class-draft "Oath-Stitcher" 'combat '() '() '() 'name 0)))
+                  (make-class-draft "Oath-Stitcher" 'combat '() '() '() 'name 0)
+                  '()))
 
     (define (emit-cue! g cue)
       (%audio-cues-set! g (cons cue (%audio-cues g))))
@@ -286,12 +287,21 @@
     (define (game-organs g) (inv-organs (game-inventory g)))
     (define (game-brewed-potions g) (inv-potions (game-inventory g)))
 
-    (define (game-spells g) active-spell-list)
+    (define (game-spells g) (append magic-spells (%custom-spells g)))
     (define (game-active-spell g)
-      (list-ref active-spell-list (modulo (game-spell-index g) (length active-spell-list))))
+      (let ((spells (game-spells g)))
+        (list-ref spells (modulo (game-spell-index g) (length spells)))))
+
+    ;; Adds a custom spell to the spellbook; #f when its name is already there.
+    (define (game-learn-spell! g spell)
+      (let ((name (magic-spell-name spell)))
+        (and (all? (lambda (known) (not (string=? (magic-spell-name known) name))) (game-spells g))
+             (begin
+               (%custom-spells-set! g (append (%custom-spells g) (list spell)))
+               #t))))
 
     (define (game-select-spell! g idx)
-      (let ((n (length active-spell-list)))
+      (let ((n (length (game-spells g))))
         (when (and (>= idx 0) (< idx n))
           (%spell-index-set! g idx))))
 
@@ -798,6 +808,7 @@
         (%step-acc-set! g 0.0)
         (%audio-cues-set! g '())
         (%spell-index-set! g 0)
+        (%custom-spells-set! g '())
         (%mark-set! g #f)
         (%inventory-set! g (make-starter-inventory))
         (%factions-set! g (make-faction-state))
@@ -1065,8 +1076,8 @@
            ((space) (game-swing! g 0.5))
            ((b) (game-set-block! g (not (game-blocking? g))))
            ((x) (cycle-weapon! g))
-           ((prev-spell) (%spell-index-set! g (cycle (game-spell-index g) -1 (length active-spell-list))))
-           ((next-spell) (%spell-index-set! g (cycle (game-spell-index g) 1 (length active-spell-list))))
+           ((prev-spell) (%spell-index-set! g (cycle (game-spell-index g) -1 (length (game-spells g)))))
+           ((next-spell) (%spell-index-set! g (cycle (game-spell-index g) 1 (length (game-spells g)))))
            ((f) (game-cast-spell! g (game-active-spell g)))
            ((h) (game-cast-spell! g (find-magic-spell "Mend Flesh")))
            ((e) (activate! g))
@@ -3143,7 +3154,10 @@
               (cons 'count 1)
               (cons 'weight (potion-weight p))
               (cons 'value (potion-value p))
-              (cons 'rating (potion-potency p)))))
+              (cons 'potency (potion-potency p))
+              (cons 'effects (potion-effects p))
+              (cons 'side-effects (potion-side-effects p))
+              (cons 'ingredients (potion-ingredients p)))))
 
     (define (slug-sym str)
       (let ((n (string-length str)))
@@ -3204,6 +3218,103 @@
                 (cons 'favored (class-favored cls))
                 (cons 'specialization (class-specialization cls)))))
 
+    (define (encode-spell sp)
+      (list (cons 'name (magic-spell-name sp))
+            (cons 'desc (magic-spell-desc sp))
+            (cons 'effects (map (lambda (e)
+                                  (list (spell-effect-id e) (spell-effect-magnitude e)
+                                        (spell-effect-duration e) (spell-effect-range e)))
+                                (magic-spell-effects sp)))))
+
+    (define (cell v) (exact (floor v)))
+
+    ;; A flag vector as alternating run lengths, starting with a run of #f.
+    (define (flags->runs flags)
+      (let ((n (vector-length flags)))
+        (let loop ((i 0) (on? #f) (run 0) (acc '()))
+          (cond ((= i n) (reverse (cons run acc)))
+                ((eq? on? (vector-ref flags i)) (loop (+ i 1) on? (+ run 1) acc))
+                (else (loop i (not on?) 0 (cons run acc)))))))
+
+    (define (runs->flags! runs flags)
+      (let ((n (vector-length flags)))
+        (let loop ((runs runs) (on? #f) (start 0))
+          (when (pair? runs)
+            (let ((end (min n (+ start (car runs)))))
+              (do ((i start (+ i 1))) ((= i end))
+                (vector-set! flags i on?))
+              (loop (cdr runs) (not on?) end))))))
+
+    ;; Everything on a level that its seed would not regenerate; crypt-keys in
+    ;; (ashmoor save) describes each row.
+    (define (encode-crypt-level lvl)
+      (list
+        (cons 'slain
+              (let loop ((crs (level-creatures lvl)) (i 0) (acc '()))
+                (cond ((null? crs) (reverse acc))
+                      ((creature-alive? (car crs)) (loop (cdr crs) (+ i 1) acc))
+                      (else
+                       (let ((cr (car crs)))
+                         (loop (cdr crs) (+ i 1)
+                               (cons (list i (creature-x cr) (creature-y cr) (creature-harvested? cr))
+                                     acc)))))))
+        (cons 'opened
+              (map (lambda (le) (list (cell (lock-entry-x le)) (cell (lock-entry-y le))))
+                   (filter (lambda (le) (lock-opened? (lock-entry-lock le))) (level-locks lvl))))
+        (cons 'traps
+              (map (lambda (te)
+                     (let ((tr (trap-entry-trap te)))
+                       (list (cell (trap-entry-x te)) (cell (trap-entry-y te))
+                             (trap-detected? tr) (trap-disarmed? tr) (trap-triggered? tr))))
+                   (filter (lambda (te)
+                             (let ((tr (trap-entry-trap te)))
+                               (or (trap-detected? tr) (trap-disarmed? tr) (trap-triggered? tr))))
+                           (level-traps lvl))))
+        (cons 'secrets
+              (map (lambda (sw) (list (secret-wall-x sw) (secret-wall-y sw)))
+                   (filter secret-wall-revealed? (level-secrets lvl))))
+        (cons 'items
+              (map (lambda (it) (list (item-kind it) (item-x it) (item-y it) (item-amount it)))
+                   (level-items lvl)))
+        (cons 'explored (flags->runs (world-explored (level-world lvl))))))
+
+    ;; Replays a saved delta onto a freshly generated level. Rows that match
+    ;; nothing there are skipped.
+    (define (apply-crypt-delta! lvl delta)
+      (let* ((w (level-world lvl))
+             (rows (lambda (key) (cdr (assq key delta))))
+             (at-cell (lambda (row x y)
+                        (and (= (car row) (cell x)) (= (cadr row) (cell y)))))
+             (for-matches (lambda (key entries x-of y-of proc)
+                            (for-each
+                              (lambda (row)
+                                (for-each (lambda (e)
+                                            (when (at-cell row (x-of e) (y-of e)) (proc e row)))
+                                          entries))
+                              (rows key))))
+             (creatures (level-creatures lvl)))
+        (for-each
+          (lambda (row)
+            (when (< (car row) (length creatures))
+              (creature-restore-slain! (list-ref creatures (car row))
+                                       (cadr row) (caddr row) (cadddr row))))
+          (rows 'slain))
+        (for-matches 'opened (level-locks lvl) lock-entry-x lock-entry-y
+                     (lambda (le row)
+                       (let ((lock (lock-entry-lock le)))
+                         (restore-opened! lock)
+                         (when (eq? (lock-kind lock) 'door)
+                           (tile-set! w (car row) (cadr row) tile:floor)))))
+        (for-matches 'traps (level-traps lvl) trap-entry-x trap-entry-y
+                     (lambda (te row)
+                       (apply restore-trap! (trap-entry-trap te) (cddr row))))
+        (for-matches 'secrets (level-secrets lvl) secret-wall-x secret-wall-y
+                     (lambda (sw row)
+                       (reveal-secret! sw)
+                       (tile-set! w (car row) (cadr row) tile:floor)))
+        (%level-items-set! lvl (map (lambda (row) (apply make-item row)) (rows 'items)))
+        (runs->flags! (rows 'explored) (world-explored w))))
+
     (define (game->save-data g)
       (let ((c (game-character g)))
         (if (not (character? c))
@@ -3220,6 +3331,7 @@
                            (cons 'skills (map (lambda (s) (cons s (character-skill c s))) skills))
                            (cons 'skill-xp (map (lambda (s) (cons s (max 0 (character-skill-xp c s)))) skills))
                            (cons 'level-progress (max 0 (character-level-progress c)))
+                           (cons 'increases (map (lambda (a) (cons a (character-increase c a))) attributes))
                            (cons 'max-health mh)
                            (cons 'health (clamp (character-health c) 0 mh))
                            (cons 'max-magicka mm)
@@ -3228,6 +3340,7 @@
                            (cons 'fatigue (clamp (character-fatigue c) 0 mf))
                            (cons 'gold (max 0 (exact (round (character-gold c)))))
                            (cons 'traits (character-traits c))
+                           (cons 'spells (map encode-spell (%custom-spells g)))
                            (cons 'factions (encode-factions (game-factions g)))))
                    (cur-wid (weapon-id (game-weapon g)))
                    (ws (map (lambda (w) (weapon->alist w (eq? (weapon-id w) cur-wid)))
@@ -3259,7 +3372,8 @@
                 journal
                 (max 0 (game-kills g))
                 (max 0 (game-potions g))
-                (and (game-has-reliquary? g) #t))))))
+                (and (game-has-reliquary? g) #t)
+                (map (lambda (e) (cons (car e) (encode-crypt-level (cdr e)))) (%crypt-levels g)))))))
 
     (define (game-save-exists? . opt-path)
       (guard (e (#t #f))
@@ -3300,51 +3414,35 @@
                              (cdr (assq 'favored cls-val))
                              (cdr (assq 'specialization cls-val)))))
 
-    (define (repeat-item x n acc)
-      (if (<= n 0) acc (repeat-item x (- n 1) (cons x acc))))
+    ;; v1 saves lack increases. Skills gained since creation are the closest
+    ;; record: exact until the first level-up, generous after it.
+    (define (increases-since-creation c saved-skills)
+      (map (lambda (a)
+             (cons a
+                   (let loop ((ss saved-skills) (total 0))
+                     (cond ((null? ss) total)
+                           ((and (memq (caar ss) skills) (eq? (skill-governor (caar ss)) a))
+                            (loop (cdr ss)
+                                  (+ total (max 0 (- (cdar ss) (character-skill c (caar ss)))))))
+                           (else (loop (cdr ss) total))))))
+           attributes))
 
     (define (restore-character char-alist)
-      (let* ((cls (decode-class (cdr (assq 'class char-alist))))
-             (race (find-race (cdr (assq 'race char-alist))))
-             (sign (find-birthsign (cdr (assq 'birthsign char-alist))))
-             (c (make-character cls race sign))
-             (saved-level (cdr (assq 'level char-alist)))
-             (saved-attrs (cdr (assq 'attributes char-alist)))
-             (saved-skills (cdr (assq 'skills char-alist)))
-             (xp-entry (assq 'skill-xp char-alist)))
-        ;; Raise attributes via level-up! while attribute multipliers are all 1.
-        (when (> saved-level 1)
-          (let ((deltas (let loop ((as attributes) (acc '()))
-                          (if (null? as)
-                              acc
-                              (let* ((a (car as))
-                                     (p (assq a saved-attrs))
-                                     (d (if p (max 0 (- (cdr p) (character-attribute c a))) 0)))
-                                (loop (cdr as) (repeat-item a d acc)))))))
-            (level-up! c deltas)
-            (do ((i 2 (+ i 1))) ((>= i saved-level))
-              (level-up! c '()))))
-        ;; Restore skills by exercising up to saved values.
-        (for-each
-          (lambda (s)
-            (let ((p (assq s saved-skills)))
-              (when p
-                (let ((target (cdr p)))
-                  (let loop ()
-                    (when (< (character-skill c s) target)
-                      (exercise! c s (skill-needed c s))
-                      (loop)))))))
-          skills)
-        ;; Restore fractional skill XP without crossing a skill-up threshold.
-        (when xp-entry
-          (for-each
-            (lambda (e)
-              (let ((s (car e)) (xp (cdr e)))
-                (when (and (memq s skills) (> xp 0))
-                  (let ((need (skill-needed c s)))
-                    (when (< xp need)
-                      (exercise! c s xp))))))
-            (cdr xp-entry)))
+      (let* ((saved (lambda (key default)
+                      (let ((p (assq key char-alist))) (if p (cdr p) default))))
+             (c (make-character (decode-class (saved 'class #f))
+                                (find-race (saved 'race #f))
+                                (find-birthsign (saved 'birthsign #f))))
+             (saved-skills (saved 'skills '())))
+        (character-restore-growth! c
+                                   (saved 'level 1)
+                                   (saved 'level-progress 0)
+                                   (saved 'max-health (max-health c))
+                                   (saved 'attributes '())
+                                   saved-skills
+                                   (saved 'skill-xp '())
+                                   (or (saved 'increases #f)
+                                       (increases-since-creation c saved-skills)))
         (character-health-set! c (exact (round (cdr (assq 'health char-alist)))))
         (character-magicka-set! c (min (max-magicka c) (cdr (assq 'magicka char-alist))))
         (character-fatigue-set! c (min (max-fatigue c) (cdr (assq 'fatigue char-alist))))
@@ -3376,13 +3474,17 @@
         (let ((final-ws (if (null? ws) (list starting-weapon) (reverse ws))))
           (cons final-ws (or equipped (car final-ws))))))
 
-    (define (brew-saved-potion c o1 o2)
-      (let ((rng (make-rng 7919)))
-        (let loop ((n 0))
-          (cond ((>= n 400) #f)
-                (else
-                 (let ((p (brew-organ-potion c o1 o2 rng)))
-                   (if p p (loop (+ n 1)))))))))
+    ;; v1 saves kept only a potion's organs, so its strength follows present skill.
+    (define (restore-potion c entry)
+      (let ((field (lambda (key) (cdr (assq key entry)))))
+        (if (assq 'effects entry)
+            (make-potion (field 'name) (field 'effects) (field 'side-effects)
+                         (field 'potency) (field 'value) (field 'weight) (field 'ingredients))
+            (let ((pair (split-colon-sym (field 'id))))
+              (and pair
+                   (memq (car pair) alchemical-organs)
+                   (memq (cdr pair) alchemical-organs)
+                   (organ-potion c (car pair) (cdr pair)))))))
 
     (define (restore-inventory c inv-list organs-alist weapons eq-weapon)
       (let ((inv (make-inventory)))
@@ -3403,12 +3505,8 @@
                        (inv-add-item! inv a)
                        (when equipped? (inv-equip! inv a)))))
                   ((eq? kind 'brewed-potion)
-                   (let ((pair (split-colon-sym id)))
-                     (when (and pair
-                                (memq (car pair) alchemical-organs)
-                                (memq (cdr pair) alchemical-organs))
-                       (let ((p (brew-saved-potion c (car pair) (cdr pair))))
-                         (when p (inv-add-potion! inv p))))))
+                   (let ((p (restore-potion c entry)))
+                     (when p (inv-add-potion! inv p))))
                   (else
                    (let* ((name-p (assq 'name entry))
                           (wt-p (assq 'weight entry))
@@ -3516,6 +3614,16 @@
                                       (let ((nl (build-crypt-level seed d)))
                                         (set! levels (cons (cons d nl) levels))
                                         nl)))))
+                     (_ (for-each (lambda (e) (apply-crypt-delta! (get-lvl (car e)) (cdr e)))
+                                  (save-data-crypts data)))
+                     (spells-p (assq 'spells char-alist))
+                     ;; Plain names are standard spells, which every spellbook holds.
+                     (custom-spells
+                       (map (lambda (sp)
+                              (let ((desc (assq 'desc sp)))
+                                (apply craft-custom-spell (cdr (assq 'name sp)) (cdr (assq 'effects sp))
+                                       (if desc (list (cdr desc)) '()))))
+                            (filter pair? (if spells-p (cdr spells-p) '()))))
                      (mark-data (save-data-mark data))
                      (mark-vec
                        (and mark-data
@@ -3539,12 +3647,14 @@
                 (%town-set! g town)
                 (%dungeon-set! g t1-world)
                 (%town-items-set! g town-its)
-                (%dungeon-items-set! g t1-items)
+                (%dungeon-items-set! g (level-items t1-level))
                 (%creatures-set! g t1-creatures)
                 (%crypt-levels-set! g levels)
                 (%crypt-depth-set! g target-depth)
                 (%inventory-set! g inv)
                 (%factions-set! g fst)
+                (%custom-spells-set! g custom-spells)
+                (%spell-index-set! g (modulo (game-spell-index g) (length (game-spells g))))
                 (%weapons-set! g weapons)
                 (%weapon-set! g eq-weapon)
                 (%mark-set! g mark-vec)

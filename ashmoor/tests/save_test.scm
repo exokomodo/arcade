@@ -89,7 +89,13 @@
       (12.0 . "Descended past the mossy arch into Vel Aruun."))
     11
     4
-    #t))
+    #t
+    '((2 (slain (0 9.5 4.5 #t) (3 7.25 8.5 #f))
+         (opened (4 6))
+         (traps (5 5 #t #f #t))
+         (secrets (8 2))
+         (items (gold 3.5 3.5 12) (potion 4.5 3.5 1))
+         (explored 40 7 2)))))
 
 (define (replace-field sexp key value)
   (cons (car sexp)
@@ -126,7 +132,7 @@
          (string=? (substring str (- slen xlen) slen) suffix))))
 
 ;; Version & save-path
-(check-equal "save-version is 1" 1 save-version)
+(check-equal "save-version is 2" 2 save-version)
 (let ((p (save-path)))
   (check-true "save-path is a string under TEST_TMPDIR HOME" (string? p))
   (check-true "save-path ends with /.ashmoor-save.scm" (ends-with? p "/.ashmoor-save.scm")))
@@ -140,7 +146,7 @@
   (check-true "save->sexp produces list" (list? sexp))
   (check-equal "envelope tag" 'ashmoor-save (car sexp))
   (check-true "sexp->save succeeds" (save-data? decoded))
-  (check-equal "version" 1 (save-data-version decoded))
+  (check-equal "version" 2 (save-data-version decoded))
   (check-equal "seed" 1337 (save-data-seed decoded))
   (check-equal "location" 'vel-aruun-barrow (save-data-location decoded))
   (check-near "x" 14.25 (save-data-x decoded))
@@ -157,6 +163,7 @@
   (check-equal "kills" 11 (save-data-kills decoded))
   (check-equal "potions" 4 (save-data-potions decoded))
   (check-equal "reliquary?" #t (save-data-reliquary? decoded))
+  (check-equal "crypts round-trip" (save-data-crypts orig) (save-data-crypts decoded))
   (check-equal "re-serialized sexp identical" sexp (save->sexp decoded)))
 
 ;; Minimal round-trip: custom class alist, #f mark, empty collections, string location
@@ -180,7 +187,7 @@
            (fatigue . 160)
            (gold . 25)))
        (orig (make-save-data 0 "Cinderfell" 11.5 13.5 0.0 9.0
-                             custom-char '() '() '() #f 0 '() 0 1 #f))
+                             custom-char '() '() '() #f 0 '() 0 1 #f '()))
        (sexp (save->sexp orig))
        (decoded (sexp->save sexp)))
   (check-true "minimal custom-class save round-trips" (save-data? decoded))
@@ -196,10 +203,10 @@
 (check-false "save->sexp rejects non-record" (save->sexp '(ashmoor-save)))
 (check-false "save->sexp rejects non-boolean reliquary?"
              (save->sexp (make-save-data 1 "Cinderfell" 1 1 0 9 (sample-character)
-                                         '() '() '() #f 0 '() 0 0 'yes)))
+                                         '() '() '() #f 0 '() 0 0 'yes '())))
 (check-false "save->sexp rejects negative seed"
              (save->sexp (make-save-data -5 "Cinderfell" 1 1 0 9 (sample-character)
-                                         '() '() '() #f 0 '() 0 0 #f)))
+                                         '() '() '() #f 0 '() 0 0 #f '())))
 
 ;; File I/O in TEST_TMPDIR
 (define tmp-dir (or (get-environment-variable "TEST_TMPDIR") "/tmp"))
@@ -230,7 +237,7 @@
 ;; Overwrite existing save cleanly
 (let ((s2 (make-save-data 9001 "Cinderfell" 3.5 4.5 1.25 48.0
                           (sample-character) '((bandage . 2)) '((hollow-bell . 1))
-                          '() #f 30 '((48.0 . "Returned the reliquary.")) 19 0 #f)))
+                          '() #f 30 '((48.0 . "Returned the reliquary.")) 19 0 #f '())))
   (check-true "overwrite succeeds" (write-save-file! test-path s2))
   (check-false "temp file cleaned up after overwrite" (file-exists? tmp-stage-path))
   (let ((loaded (read-save-file test-path)))
@@ -240,7 +247,7 @@
     (check-equal "overwritten organs" '((hollow-bell . 1)) (save-data-organs loaded)))
   ;; Invalid write leaves prior good save intact
   (check-false "invalid save write fails"
-               (write-save-file! test-path (make-save-data -1 "Bad" 0 0 0 0 '() '() '() '() #f 0 '() 0 0 #f)))
+               (write-save-file! test-path (make-save-data -1 "Bad" 0 0 0 0 '() '() '() '() #f 0 '() 0 0 #f '())))
   (check-false "no stray tmp after failed write" (file-exists? tmp-stage-path))
   (let ((still-good (read-save-file test-path)))
     (check-true "previous valid save preserved" (save-data? still-good))
@@ -279,7 +286,7 @@
   (lambda (bad-ver)
     (check-false "bad version rejected"
                  (sexp->save (replace-field valid-sexp 'version bad-ver))))
-  '(0 -1 2 99 "1" 1.5 #f))
+  '(0 -1 3 99 "1" 1.5 #f))
 
 (check-false "missing required key" (sexp->save (remove-field valid-sexp 'mark)))
 (check-false "duplicate key" (sexp->save (append valid-sexp '((kills 1)))))
