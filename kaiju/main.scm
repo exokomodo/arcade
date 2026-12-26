@@ -4,7 +4,7 @@
         (kaiju space) (kaiju build) (kaiju save)
         (rename (kaiju solar) (body-radius solar-body-radius))
         (kaiju encounter)
-        (kaiju progression) (kaiju map) (kaiju comfort))
+        (kaiju progression) (kaiju map) (kaiju comfort) (kaiju monument))
 
 ;; -- Tuning ----------------------------------------------------------------------------------
 (define camera-bodies 6.0)     ; camera distance in body heights
@@ -54,6 +54,7 @@
 (define molt-stage 2)
 (define breath-use-acc 0.0)
 (define planet-lms (make-vector 5 #f))
+(define woken '())             ; (landmark . when it woke), for the last few seconds
 (define minimap-open? #t)
 (define minimap-cache-up #f)
 (define minimap-cache-ahead #f)
@@ -122,7 +123,7 @@
 (define alert 0.0)             ; 0 to 5
 (define trouble-at -100.0)     ; when it last caused trouble
 (define units '())
-(define shells '())            ; #(position velocity born kind), in meters
+(define shells '())            ; #(position velocity born kind fall), in meters
 (define next-unit 0.0)
 (define down-until #f)         ; set while knocked out
 (define flight #f)             ; the trip under way, if any
@@ -245,6 +246,7 @@
 (define acid-sound (load-sound "acid"))
 (define asteroid-sound (load-sound "asteroid"))
 (define whoosh-sound (load-sound "whoosh"))
+(define chime-sound (load-sound "chime"))
 (define muted? #f)
 (define next-eat-sound 0.0)
 ;; Bigger kaiju sound deeper. A little variation keeps repeats from sounding mechanical.
@@ -457,7 +459,7 @@
             ((and (not (food? (node-thing (car ns)))) (touching? (car ns) spot reach)) (loop (cdr ns) (cons (car ns) out)))
             (else (loop (cdr ns) out)))))
   (eat-within! spot reach)
-  (when (crush-units! spot reach 1.25) (set! hit? #t))
+  (when (crush-units! spot reach 1.25 (* unit-blow power)) (set! hit? #t))
   (when (and (rival-standing?) (< (altitude) (rival-height rival))
              (< (meters-from spot (rival-up rival)) (+ reach (* body-radius (rival-height rival)))))
     (wound-rival! power)
@@ -470,23 +472,37 @@
     (set! shake 0.15)
     (play-sfx! 'smash smash-sound 0.55 1.0 "[SMASH]")))
 
-;; Destroy units within reach of `spot` and up to `top` body heights above the feet.
-(define (crush-units! spot reach top)
-  (crush-units-if! (lambda (u d)
+;; Hurt units within reach of `spot` and up to `top` body heights above the feet.
+(define unit-blow 40.0) ; damage to a unit from a hit of power 1
+(define (crush-units! spot reach top damage)
+  (crush-units-if! damage
+                   (lambda (u d)
                      (and (< (unit-top u) (* top height))
                           (< (* (planet-radius) (sqrt (dot d d))) (+ reach (* 0.5 (unit-size u)))))) spot))
 (define (unit-top u) (- (+ (terrain-radius world (unit-up u)) (unit-altitude u height)) feet))
-(define (crush-units-if! doomed? spot)
+;; Damages every unit that `hit?`, and returns whether there were any.
+(define (crush-units-if! damage hit? spot)
   (let loop ((us units) (keep '()) (any? #f))
     (cond ((null? us) (set! units keep) any?)
-          ((doomed? (car us) (add (unit-up (car us)) (scale spot -1.0)))
+          ((not (hit? (car us) (add (unit-up (car us)) (scale spot -1.0)))) (loop (cdr us) (cons (car us) keep) any?))
+          ((not (unit-hurt! (car us) damage))
+           (when (< (km/rand) (* 0.3 damage)) (puff! (unit-point (car us) 0.6) (* 0.15 height)))
+           (loop (cdr us) (cons (car us) keep) #t))
+          (else
            (puff! (unit-point (car us)) (max (unit-size (car us)) (* 0.12 height)))
            (play-sfx! 'boom boom-sound 0.4 1.0 "[BOOM]")
            (cause-trouble! 0.12)
            (feed! (* 0.4 (expt (unit-size (car us)) 3.0)))
-           (loop (cdr us) keep #t))
-          (else (loop (cdr us) (cons (car us) keep) any?)))))
-(define (unit-point u) (scale (unit-up u) (+ (terrain-radius world (unit-up u)) (unit-altitude u height))))
+           (when (eq? (unit-kind (car us)) 'mech)
+             (set! height (min max-height (* mech-reward height)))
+             (set! shake 0.6)
+             (say! "The giant mech falls! You feast on the wreck and grow." 4.0))
+           (loop (cdr us) keep #t)))))
+(define mech-reward 1.06) ; growth at once, on top of a full stomach
+;; Where a unit is, or a point `up` unit lengths above it.
+(define (unit-point u . up)
+  (scale (unit-up u) (+ (terrain-radius world (unit-up u)) (unit-altitude u height)
+                        (if (pair? up) (* (car up) (unit-size u)) 0.0))))
 
 (define (claw!)
   (record-skill-use! 'claws)
@@ -621,6 +637,7 @@
    things)
   (set! things (remove-eaten things))
   (crush-units-if!
+   (* unit-blow 0.8 pow-m dt)
    (lambda (u d)
      (let ((k (/ (planet-radius) height)))
        (and (< (unit-top u) (* 2.0 height))
@@ -628,6 +645,17 @@
    (frame-up frame)))
 
 ;; -- The army ---------------------------------------------------------------------------------
+
+(define (sea-at? up) (<= (terrain-radius world up) (+ (sea-radius) 0.5)))
+(define (ocean-world?) (eq? 'ocean (body-theme (solar-body-ref (planet->solar-idx here)))))
+(define (mech? u) (eq? (unit-kind u) 'mech))
+(define (mech-out?)
+  (let loop ((us units)) (and (pair? us) (or (mech? (car us)) (loop (cdr us))))))
+;; A spot out of view. On ocean worlds, look around for a stretch of water.
+(define (landing-spot tries)
+  (let* ((a (km/rand-range 0.0 (* 2.0 pi)))
+         (up (frame-up (frame-walk frame (sin a) (cos a) (min 2.5 (/ (+ 50.0 (* 5.0 height)) (planet-radius)))))))
+    (if (or (= tries 1) (sea-at? up)) up (landing-spot (- tries 1)))))
 
 (define (update-army! dt)
   (when (> (- now trouble-at) calm-seconds) (set! alert (max 0.0 (- alert (* 0.12 dt)))))
@@ -640,27 +668,56 @@
                       (else (loop (cdr us) (cons (car us) out))))))
   (when (and (> now next-unit) (< (length units) (wanted-units alert)))
     (set! next-unit (+ now 1.2))
-    (let* ((a (km/rand-range 0.0 (* 2.0 pi)))
-           (up (frame-up (frame-walk frame (sin a) (cos a) (min 2.5 (/ (+ 50.0 (* 5.0 height)) (planet-radius))))))
-           (kind (pick-kind height (km/rand-range 0.0 0.999))))
-      ;; Tanks don't start in the sea.
-      (unless (and (eq? kind 'tank) (<= (terrain-radius world up) (+ (sea-radius) 0.5)))
-        (when (null? units) (say! "They're coming for you." 3.0))
+    (let* ((up (landing-spot (if (ocean-world?) 6 1)))
+           (kind (spawn-kind height alert (km/rand-range 0.0 0.999) (sea-at? up) (ocean-world?) (mech-out?))))
+      (when kind
+        (cond ((eq? kind 'mech) (say! "A giant defense mech is coming! Jump over its stomps." 4.0))
+              ((null? units) (say! "They're coming for you." 3.0)))
         (set! units (cons (make-unit kind up height (km/rand-range 0.0 0.999)) units)))))
-  (for-each (lambda (u) (when (and (unit-step! u (frame-up frame) height dt) (not escaping?)) (shoot! u))) units)
-  (unless airborne? (crush-units! (frame-up frame) (* 0.25 height) 0.3))
+  (for-each (lambda (u)
+              (let ((attack (unit-step! u (frame-up frame) height dt sea-at?)))
+                (cond ((or (not attack) escaping?) #f)
+                      ((eq? attack 'stomp) (stomp! u))
+                      (else (shoot! u)))))
+            units)
+  ;; Mechs and ships much longer than the kaiju is tall are too big to trample.
+  (unless airborne?
+    (crush-units-if! unit-blow
+                     (lambda (u d)
+                       (and (not (mech? u)) (< (unit-size u) (* 1.5 height)) (< (unit-top u) (* 0.3 height))
+                            (< (* (planet-radius) (sqrt (dot d d))) (+ (* 0.25 height) (* 0.5 (unit-size u))))))
+                     (frame-up frame)))
   (update-shells! dt))
 
 (define shell-seconds 1.6)
 (define (shoot! u)
-  (let* ((from (add (unit-point u) (scale (unit-up u) (* 0.3 (unit-size u)))))
-         (gap (add (body-point) (scale from -1.0)))
+  (let* ((up (unit-up u)) (size (unit-size u)) (side (cross (unit-heading u) up)) (kind (unit-kind u))
+         (from (lambda (x z) (add (unit-point u z) (scale side (* x size))))))
+    (case kind
+      ;; One shell on target and one to either side, for whoever sidesteps.
+      ((destroyer)
+       (let* ((deck (from 0.0 0.3)) (across (normalize (cross (add (body-point) (scale deck -1.0)) up))))
+         (for-each (lambda (x) (launch! deck (add (body-point) (scale across (* x height))) kind 0.25)) '(-0.6 0.0 0.6))))
+      ((mech) (for-each (lambda (x) (launch! (from x 0.85) (body-point) kind 0.0)) '(-0.32 0.32)))
+      (else (launch! (from 0.0 0.3) (body-point) kind 0.0)))))
+;; `arc` is how high the shell rises on the way, as a fraction of the distance.
+(define (launch! from to kind arc)
+  (let* ((gap (add to (scale from -1.0))) (far (sqrt (dot gap gap)))
          ;; Shells take about a second to arrive, so moving targets dodge them.
-         (velocity (scale gap (/ 1.0 (max 0.7 (min 1.2 (/ (sqrt (dot gap gap)) 70.0)))))))
-    (set! shells (cons (vector from velocity now (unit-kind u)) shells))
+         (seconds (max 0.7 (min 1.2 (/ far 70.0))))
+         (fall (scale (normalize from) (/ (* -8.0 arc far) (* seconds seconds)))))
+    (set! shells (cons (vector from (add (scale gap (/ 1.0 seconds)) (scale fall (* -0.5 seconds))) now kind fall) shells))
     (when (>= now next-shot-sound)
       (set! next-shot-sound (+ now 0.15))
       (play! shot-sound 0.25))))
+;; A shockwave along the ground, cleared by being a little way up.
+(define (stomp! u)
+  (puff! (unit-point u) (/ (stomp-radius u) 1.9))
+  (play-sfx! 'land land-sound 0.7 0.7 "[THUD]")
+  (when (and (< (meters-from (frame-up frame) (unit-up u)) (stomp-radius u))
+             (not (and airborne? (> (altitude) (* 0.15 height)))))
+    (set! shake 0.4)
+    (hurt! (* 1.6 (hit-damage 'mech height)))))
 (define next-shot-sound 0.0)
 (define (body-point) (scale (frame-up frame) (+ feet (* 0.45 height))))
 
@@ -671,6 +728,7 @@
         (let* ((s (car ss)) (p (add (vector-ref s 0) (scale (vector-ref s 1) dt)))
                (d (add p (scale (body-point) -1.0))))
           (vector-set! s 0 p)
+          (vector-set! s 1 (add (vector-ref s 1) (scale (vector-ref s 4) dt)))
           (cond ((< (dot d d) (square (* 0.32 height)))
                  (puff! p (* 0.12 height))
                  (hurt! (hit-damage (vector-ref s 3) height))
@@ -1398,9 +1456,24 @@
                         (thing-revive! t))))
                   seen-things)
         (when (pair? pending-eaten) (apply-pending-eaten! seen-things))
-        (set! things (if (< shrink 0.1)
-                         (remove-finest (remove-eaten seen-things))
-                         (remove-eaten seen-things)))))))
+        (let ((standing (remove-overgrowth (remove-eaten seen-things))))
+          (set! things (if (< shrink 0.1) (remove-finest standing) standing)))))))
+
+;; Nothing stands where a monument does, or it could be buried in a boulder too big to get past.
+(define (remove-overgrowth ns)
+  (define eye (camera-eye (planet-camera)))
+  (define (clear-around up ns)
+    (let loop ((ns ns) (out '()))
+      (cond ((null? ns) out)
+            ;; Nothing is as much as eight degrees across, so most need no closer look.
+            ((and (> (dot (node-center (car ns)) up) 0.99) (touching? (car ns) up (* 0.5 monument-height)))
+             (loop (cdr ns) out))
+            (else (loop (cdr ns) (cons (car ns) out))))))
+  (let loop ((lms (current-landmarks)) (ns ns))
+    (cond ((null? lms) ns)
+          ((above-horizon? eye (landmark-up (car lms)) (planet-radius))
+           (loop (cdr lms) (clear-around (landmark-up (car lms)) ns)))
+          (else (loop (cdr lms) ns)))))
 
 (define (km-init)
   ;; Clear the hatching spot, so the kaiju never starts inside a rock.
@@ -1829,18 +1902,24 @@
          (roof (lambda (i w) (project cam (scale (normalize (spot i w)) (+ (node-radius node) tall)))))
          (b0 (foot 0)) (b1 (foot 1)) (b2 (foot 2)) (b3 (foot 3)))
     (when (and (seen? b0) (seen? b1) (seen? b2) (seen? b3))
-      (let* ((tw (* w taper))
-             (t0 (roof 0 tw)) (t1 (roof 1 tw)) (t2 (roof 2 tw)) (t3 (roof 3 tw))
-             (color (thing-color t)))
-        (when (and (seen? t0) (seen? t1) (seen? t2) (seen? t3))
-          (let* ((area (lambda (a b c) (- (* (- (sx b) (sx a)) (- (sy c) (sy a)))
-                                          (* (- (sy b) (sy a)) (- (sx c) (sx a))))))
-                 (way (area t0 t1 t2))
-                 (side (lambda (a b tb ta light)
-                         (when (> (* way (area a b tb)) 0.0) (shaded-quad a b tb ta color light alpha)))))
-            (side b0 b1 t1 t0 0.78) (side b1 b2 t2 t1 0.58)
-            (side b2 b3 t3 t2 0.78) (side b3 b0 t0 t3 0.58)
-            (shaded-quad t0 t1 t2 t3 color 1.08 alpha)))))))
+      (let ((tw (* w taper)))
+        (draw-faces! b0 b1 b2 b3 (roof 0 tw) (roof 1 tw) (roof 2 tw) (roof 3 tw) (thing-color t) alpha)))))
+;; The roof of a box and the sides that face the camera, from its projected corners. `more` is a
+;; brightness, and `(on-side a b tb ta)` or #f to decorate each side that shows.
+(define (draw-faces! b0 b1 b2 b3 t0 t1 t2 t3 color alpha . more)
+  (define bright (if (pair? more) (car more) 1.0))
+  (define on-side (and (pair? more) (cadr more)))
+  (when (and (seen? b0) (seen? b1) (seen? b2) (seen? b3) (seen? t0) (seen? t1) (seen? t2) (seen? t3))
+    (let* ((area (lambda (a b c) (- (* (- (sx b) (sx a)) (- (sy c) (sy a)))
+                                    (* (- (sy b) (sy a)) (- (sx c) (sx a))))))
+           (way (area t0 t1 t2))
+           (side (lambda (a b tb ta light)
+                   (when (> (* way (area a b tb)) 0.0)
+                    (shaded-quad a b tb ta color (* bright light) alpha)
+                    (when on-side (on-side a b tb ta))))))
+      (side b0 b1 t1 t0 0.78) (side b1 b2 t2 t1 0.58)
+      (side b2 b3 t3 t2 0.78) (side b3 b0 t0 t3 0.58)
+      (shaded-quad t0 t1 t2 t3 color (* bright 1.08) alpha))))
 
 (define (draw-tree! node t base alpha)
   (let* ((q (size-of node)) (tall (* q (drawn-height node)))
@@ -1887,6 +1966,114 @@
       ((tree) (draw-tree! node t base alpha))
       ((cow) (draw-cow! node t base))
       (else (draw-box! node t base (thing-taper t) alpha)))))
+
+;; -- Monuments at landmarks --------------------------------------------------------------------
+
+(define (landmark-point lm) (scale (landmark-up lm) (terrain-radius world (landmark-up lm))))
+(define (monument-size-at lm p)
+  (monument-size (px p) (max (* 0.2 (camera-distance)) (- eye-radius (terrain-radius world (landmark-up lm)) (* 0.45 (camera-distance))))
+                 camera-h))
+
+;; Adds (projected foot . landmark) for each one this side of the horizon and on screen.
+(define (place-monuments out)
+  (let loop ((lms (if (planet-in-view? cam) (current-landmarks) '())) (out out))
+    (cond ((null? lms) out)
+          ((above-horizon? (camera-eye cam) (landmark-up (car lms)) (planet-radius))
+           (let* ((p (project cam (landmark-point (car lms))))
+                  (room (if (seen? p) (* 1.5 (px p) (monument-size-at (car lms) p)) 0.0)))
+             (loop (cdr lms)
+                   (if (and (seen? p) (< (- room) (sx p) (+ (km/width) room)) (< (- room) (sy p) (+ (km/height) room)))
+                       (cons (cons p (car lms)) out)
+                       out))))
+          (else (loop (cdr lms) out)))))
+
+(define (draw-monument! lm base me)
+  (let* ((up (landmark-up lm)) (foot (landmark-point lm)) (size (monument-size-at lm base))
+         (awake? (landmark-discovered? lm)) (pulse (wake-pulse lm)) (still? (reduced-motion-on?))
+         (fr (make-frame up (if (< (abs (vector-ref up 1)) 0.9) #(0.0 1.0 0.0) #(1.0 0.0 0.0))))
+         (at (lambda (x y z)
+               (project cam (add foot (add (scale up (* z size))
+                                           (add (scale (frame-right fr) (* x size)) (scale (frame-ahead fr) (* y size))))))))
+         (glow (monument-glow (landmark-kind lm) awake?))
+         (throb (if (and awake? (not still?)) (+ 0.9 (* 0.2 (sin (* 3.0 now)))) 1.0))
+         (top (at 0.0 0.0 1.0))
+         ;; See-through when it hides the kaiju.
+         (alpha (if (and (seen? top) (> (sy base) (sy me)) (< (sy top) (sy me))
+                         (< (abs (- (sx base) (sx me))) (+ (* 0.5 size (px base)) (* 0.45 body-h (px me)))))
+                    95 255))
+         (paint (lambda (color) (if (eq? color 'glow) glow color)))
+         (bright (lambda (color) (cond ((eq? color 'glow) throb) (awake? 1.05) (else 0.8))))
+         ;; A flat circle on the ground: (edge i) for i from 0 to 16.
+         (circle (lambda (radius z) (lambda (i) (let ((a (* i (/ pi 8.0)))) (at (* radius (cos a)) (* radius (sin a)) z))))))
+
+    (define (draw-runes! a b tb ta)
+      (let ((on (lambda (u v) ; u along the side, v up it
+                  (let ((mix (lambda (get) (+ (* (- 1.0 v) (+ (* (- 1.0 u) (get a)) (* u (get b))))
+                                              (* v (+ (* (- 1.0 u) (get ta)) (* u (get tb))))))))
+                    (vector (mix sx) (mix sy) 1.0))))
+            (wide (max 1.0 (* 0.022 size (px base)))))
+        (for-each (lambda (r)
+                    (let ((p (on (list-ref r 0) (list-ref r 1))) (q (on (list-ref r 2) (list-ref r 3))))
+                      (km/line (sx p) (sy p) (sx q) (sy q) wide
+                               (tint glow 0 throb) (tint glow 1 throb) (tint glow 2 throb) alpha)))
+                  '((0.3 0.80 0.7 0.80) (0.5 0.80 0.5 0.64) (0.3 0.52 0.7 0.42) (0.3 0.30 0.7 0.30) (0.3 0.30 0.3 0.18)))))
+
+    (define (draw-monument-box! x y w d z0 z1 taper color runes?)
+      (let* ((tw (* w taper)) (td (* d taper))
+             (b0 (at (- x w) (- y d) z0)) (b1 (at (+ x w) (- y d) z0)) (b2 (at (+ x w) (+ y d) z0)) (b3 (at (- x w) (+ y d) z0))
+             (t0 (at (- x tw) (- y td) z1)) (t1 (at (+ x tw) (- y td) z1)) (t2 (at (+ x tw) (+ y td) z1)) (t3 (at (- x tw) (+ y td) z1)))
+        (draw-faces! b0 b1 b2 b3 t0 t1 t2 t3 (paint color) alpha (bright color) (and runes? draw-runes!))))
+
+    (define (draw-ball! x y z radius color cracked?)
+      (let* ((p (at x y z)) (r (* radius size (px p))) (light (bright color)))
+        (when (seen? p)
+          (when (and awake? (eq? color 'glow)) (disc p (* 2.0 r) glow throb 60))
+          (disc p r (paint color) (* 0.85 light) alpha)
+          (disc (vector (- (sx p) (* 0.22 r)) (- (sy p) (* 0.26 r))) (* 0.62 r) (paint color) (* 1.05 light) alpha)
+          (when cracked?
+            (let loop ((ps '((-0.86 . -0.10) (-0.50 . 0.16) (-0.24 . -0.18) (0.08 . 0.20) (0.36 . -0.14) (0.62 . 0.12) (0.88 . -0.06))))
+              (when (pair? (cdr ps))
+                (let ((a (car ps)) (b (cadr ps)))
+                  (km/line (+ (sx p) (* r (car a))) (+ (sy p) (* r (cdr a))) (+ (sx p) (* r (car b))) (+ (sy p) (* r (cdr b)))
+                           (max 1.0 (* 0.09 r)) (tint glow 0 throb) (tint glow 1 throb) (tint glow 2 throb) alpha))
+                (loop (cdr ps))))))))
+
+    (define (draw-pool! radius z color)
+      (let ((c (at 0.0 0.0 z)) (edge (circle radius z)) (k (paint color)) (light (bright color)))
+        (do ((i 0 (+ i 1))) ((= i 16))
+          (let ((a (edge i)) (b (edge (+ i 1))))
+            (when (and (seen? a) (seen? b) (seen? c))
+              (km/triangle (sx c) (sy c) (sx a) (sy a) (sx b) (sy b) (tint k 0 light) (tint k 1 light) (tint k 2 light) alpha))))))
+
+    (define (draw-beam! z)
+      (let* ((a (if still? 0.8 (* 0.9 now))) (tip (at 0.0 0.0 z))
+             (end (lambda (off) (at (* 2.2 (cos (+ a off))) (* 2.2 (sin (+ a off))) (* 0.7 z))))
+             (p (end -0.12)) (q (end 0.12)))
+        (when (and awake? (seen? tip) (seen? p) (seen? q))
+          (km/triangle (sx tip) (sy tip) (sx p) (sy p) (sx q) (sy q) (tint glow 0 1.0) (tint glow 1 1.0) (tint glow 2 1.0) 90))))
+
+    (define (draw-ring! radius al)
+      (let ((edge (circle radius 0.01)))
+        (do ((i 0 (+ i 1))) ((= i 16))
+          (let ((a (edge i)) (b (edge (+ i 1))))
+            (when (and (seen? a) (seen? b))
+              (km/line (sx a) (sy a) (sx b) (sy b) (max 2.0 (* 0.03 size (px base)))
+                       (tint glow 0 1.0) (tint glow 1 1.0) (tint glow 2 1.0) al))))))
+
+    ;; Bottom to top, then far to near.
+    (define (bottom part) (case (car part) ((box) (list-ref part 5)) ((ball) (list-ref part 3)) ((pool) (list-ref part 2)) (else (list-ref part 1))))
+    (define (nearness part) (if (memq (car part) '(box ball)) (px (at (list-ref part 1) (list-ref part 2) (bottom part))) 0.0))
+    (define parts
+      (list-sort (lambda (a b) (or (< (car a) (car b)) (and (= (car a) (car b)) (< (cadr a) (cadr b)))))
+                 (map (lambda (part) (list (bottom part) (nearness part) part)) (monument-parts (landmark-kind lm)))))
+
+    (when pulse
+      (draw-ring! (if still? 0.8 (+ 0.5 (* 1.6 pulse))) (exact (round (* 220.0 (- 1.0 pulse))))))
+    (for-each (lambda (entry)
+                (let ((part (list-ref entry 2)))
+                  (apply (case (car part) ((box) draw-monument-box!) ((ball) draw-ball!) ((pool) draw-pool!) (else draw-beam!))
+                         (cdr part))))
+              parts)))
 
 ;; -- Asteroids ---------------------------------------------------------------------------------
 
@@ -2235,20 +2422,118 @@
 
 ;; -- Drawing the army --------------------------------------------------------------------------
 
-;; Adds (projected point . unit) for tanks, or for flyers.
+;; Adds (projected point . unit) for units on the ground this side of the horizon, or for flyers.
 (define (place-units out ground?)
   (let loop ((us units) (out out))
     (if (null? us)
         out
         (let ((p (project cam (unit-point (car us)))))
-          (loop (cdr us) (if (and (eq? ground? (unit-ground? (car us))) (seen? p)) (cons (cons p (car us)) out) out))))))
+          (loop (cdr us) (if (and (eq? ground? (unit-ground? (car us))) (seen? p) (not (unit-hidden? (car us)))) (cons (cons p (car us)) out) out))))))
+
+(define (unit-hidden? u) (and (unit-ground? u) (> (sunk (unit-up u)) 0.0)))
 
 (define speck 15.0) ; smallest a unit is drawn, in pixels
-;; Projects a point `x` right and `y` ahead of a unit, in unit lengths. Specks are drawn bigger.
+;; Projects a point `x` right, `y` ahead, and optionally `z` above a unit, in unit lengths. Specks
+;; are drawn bigger.
 (define (unit-corner u p)
   (let* ((up (unit-up u)) (ahead (unit-heading u)) (side (cross ahead up)) (c (unit-point u))
          (size (max (unit-size u) (/ speck (px p)))))
-    (lambda (x y) (project cam (add c (add (scale side (* x size)) (scale ahead (* y size))))))))
+    (lambda (x y . z)
+      (project cam (add c (add (scale up (if (pair? z) (* (car z) size) 0.0))
+                               (add (scale side (* x size)) (scale ahead (* y size)))))))))
+(define (draw-block! at x0 x1 y0 y1 z0 z1 color)
+  (draw-faces! (at x0 y0 z0) (at x1 y0 z0) (at x1 y1 z0) (at x0 y1 z0)
+               (at x0 y0 z1) (at x1 y0 z1) (at x1 y1 z1) (at x0 y1 z1) color 255))
+(define (draw-beam! a b width color light)
+  (when (and (seen? a) (seen? b))
+    (km/line (sx a) (sy a) (sx b) (sy b) width (tint color 0 light) (tint color 1 light) (tint color 2 light) 255)))
+
+(define (draw-ground-unit! u p)
+  (case (unit-kind u)
+    ((destroyer) (draw-destroyer! u p))
+    ((mech) (draw-mech! u p))
+    (else (draw-tank! u p))))
+
+(define hull '#(112 126 142))
+(define deck '#(168 178 188))
+(define (draw-destroyer! u p)
+  (let* ((at (unit-corner u p)) (k (max speck (* (px p) (unit-size u))))
+         (stern (at 0.0 -0.45)) (wl (at -0.3 -1.15)) (wr (at 0.3 -1.15))
+         (bow (at 0.0 0.62 0.1)) (l (at -0.11 0.25 0.1)) (r (at 0.11 0.25 0.1)) (keel (at 0.0 0.52 0.0))
+         (ll (at -0.1 0.25 0.0)) (lr (at 0.1 0.25 0.0)))
+    (when (and (seen? stern) (seen? wl) (seen? wr) (seen? bow) (seen? l) (seen? r) (seen? keel) (seen? ll) (seen? lr))
+      ;; Wake, then shadow, then hull.
+      (km/triangle (sx stern) (sy stern) (sx wl) (sy wl) (sx wr) (sy wr) 226 242 250 80)
+      (let ((dx (* 0.1 k)) (dy (* 0.05 k)) (a (at -0.12 -0.5)) (b (at 0.12 -0.5)))
+        (for-each (lambda (q) (km/triangle (+ dx (sx (car q))) (+ dy (sy (car q))) (+ dx (sx (cadr q))) (+ dy (sy (cadr q)))
+                                           (+ dx (sx (list-ref q 2))) (+ dy (sy (list-ref q 2))) 14 22 34 80))
+                  (list (list a b lr) (list a lr ll) (list ll lr keel))))
+      (quad ll keel bow l 84 96 112 255)
+      (quad lr keel bow r 70 82 98 255)
+      (draw-block! at -0.11 0.11 -0.5 0.25 0.0 0.1 hull)
+      (km/triangle (sx l) (sy l) (sx r) (sy r) (sx bow) (sy bow) 122 136 152 255)
+      ;; Funnel, bridge, mast, and a turret trained on the kaiju.
+      (draw-block! at -0.05 0.05 -0.3 -0.18 0.1 0.24 hull)
+      (draw-block! at -0.08 0.08 -0.12 0.08 0.1 0.26 deck)
+      (draw-beam! (at 0.0 -0.02 0.26) (at 0.0 -0.02 0.42) (max 1.0 (* 0.015 k)) hull 0.7)
+      (let* ((turret (at 0.0 0.24 0.14)) (way (normalize (add (body-point) (scale (unit-point u) -1.0))))
+             (ahead (dot way (unit-heading u))) (side (dot way (cross (unit-heading u) (unit-up u)))))
+        (draw-beam! turret (at (* 0.2 side) (+ 0.24 (* 0.2 ahead)) 0.18) (max 1.5 (* 0.03 k)) hull 0.5)
+        (when (seen? turret) (disc turret (* 0.055 k) deck 0.9 255))))))
+
+(define armor '#(150 156 168))
+(define armor-dark '#(84 90 106))
+(define hazard '#(236 172 52))
+(define (draw-mech! u p)
+  (let* ((at (unit-corner u p)) (k (max speck (* (px p) (unit-size u)))) (ready (unit-windup u))
+         ;; Its legs keep time with the ground they cover, and one lifts for a stomp.
+         (swing (* 0.14 (sin (* 9.0 (/ (meters-from (frame-up frame) (unit-up u)) (unit-size u))))))
+         (lift (if (and ready (eq? (unit-attack u) 'stomp)) (* 0.22 ready) 0.0))
+         (leg (lambda (x y z)
+                (let ((hip (at x 0.0 0.45)) (knee (at (* 1.2 x) (+ 0.08 y) (+ 0.24 z))) (foot (at (* 1.2 x) y (+ 0.04 z))))
+                  (draw-beam! hip knee (* 0.12 k) armor-dark 1.0)
+                  (draw-beam! knee foot (* 0.1 k) armor 0.8)
+                  (when (seen? knee) (disc knee (* 0.065 k) hazard 0.9 255))
+                  (draw-block! at (- (* 1.2 x) 0.08) (+ (* 1.2 x) 0.08) (- y 0.08) (+ y 0.13) z (+ z 0.07) armor-dark)))))
+    (leg -0.13 swing 0.0)
+    (leg 0.13 (- swing) lift)
+    (draw-block! at -0.14 0.14 -0.1 0.1 0.42 0.52 armor-dark)
+    (draw-block! at -0.22 0.22 -0.13 0.15 0.52 0.82 armor)
+    (draw-block! at -0.08 0.08 -0.02 0.14 0.82 0.96 hazard)
+    (for-each
+     (lambda (x)
+       (let ((muzzle (at x 0.36 0.85)))
+         (draw-block! at (- x 0.09) (+ x 0.09) -0.14 0.12 0.74 0.92 armor-dark)
+         (draw-beam! (at x 0.1 0.85) muzzle (* 0.07 k) armor 0.6)
+         ;; The cannons glow as they charge.
+         (when (and ready (eq? (unit-attack u) 'salvo) (seen? muzzle))
+           (km/circle (sx muzzle) (sy muzzle) (* 0.11 ready k) 255 90 60 150)
+           (km/circle (sx muzzle) (sy muzzle) (* 0.05 ready k) 255 236 190 240))))
+     '(-0.32 0.32))))
+
+;; A red ring under a mech that is about to attack. A stomp's covers the ground it will hit.
+(define (draw-mech-warning! u)
+  (when (and (unit-windup u) (not (unit-hidden? u)))
+    (let* ((ready (unit-windup u)) (fr (make-frame (unit-up u) (unit-heading u))) (middle (project cam (unit-point u)))
+           (radius (if (eq? (unit-attack u) 'stomp) (stomp-radius u) (* 0.6 (unit-size u))))
+           (alpha (exact (round (+ 40 (* 90 ready)))))
+           (at (lambda (i)
+                 (let ((a (* i (/ pi 12.0))))
+                   (project cam (scale (frame-up (frame-walk fr (sin a) (cos a) (/ radius (planet-radius))))
+                                       (terrain-radius world (unit-up u))))))))
+      (do ((i 0 (+ i 1))) ((= i 24))
+        (let ((a (at i)) (b (at (+ i 1))))
+          (when (and (seen? middle) (seen? a) (seen? b))
+            (km/triangle (sx a) (sy a) (sx b) (sy b) (sx middle) (sy middle) 255 50 40 alpha)
+            (km/line (sx a) (sy a) (sx b) (sy b) 3.0 255 90 70 230)))))))
+
+(define (draw-mech-health! u)
+  (when (and (mech? u) (< (unit-hp u) (unit-max-hp u)) (not (unit-hidden? u)))
+    (let ((p (project cam (unit-point u 1.15))))
+      (when (seen? p)
+        (let ((x (- (sx p) 50)) (y (sy p)))
+          (km/rect (- x 2) (- y 2) 104 12 8 12 22 200)
+          (km/rect x y (* 100.0 (/ (unit-hp u) (unit-max-hp u))) 8 255 96 64 255))))))
 
 (define (draw-tank! u p)
   (let* ((at (unit-corner u p)) (a (at -0.3 -0.5)) (b (at 0.3 -0.5)) (c (at 0.3 0.5)) (d (at -0.3 0.5))
@@ -2261,7 +2546,13 @@
         (km/line (sx p) (sy p) (sx aim) (sy aim) (max 1.5 (* 0.4 k)) 52 56 40 255)
         (km/circle (sx p) (sy p) (* 1.1 k) 140 150 92 255)))))
 
-(define (draw-flyer-shadow! u)
+(define (draw-unit-shadow! u)
+  (when (and (mech? u) (not (unit-hidden? u)))
+    (let ((p (project cam (unit-point u))) (head (project cam (add (unit-point u) (shadow-offset (* 0.8 (unit-size u)))))))
+      (when (and (seen? p) (seen? head))
+        (let ((k (* (px p) (unit-size u))))
+          (km/circle (sx p) (sy p) (* 0.24 k) 14 22 34 80)
+          (km/line (sx p) (sy p) (sx head) (sy head) (* 0.34 k) 14 22 34 70)))))
   (unless (unit-ground? u)
     (let ((p (project cam (scale (unit-up u) (terrain-radius world (unit-up u))))))
       (when (seen? p) (km/circle (sx p) (sy p) (max 2.0 (* 0.3 (unit-size u) (px p))) 14 22 34 80)))))
@@ -2303,9 +2594,10 @@
 
 (define (rival-point z) (scale (rival-up rival) (+ rival-feet (* z (rival-height rival)))))
 ;; How far past the horizon its feet are, in radians. Negative is in view.
-(define (rival-sunk)
+(define (rival-sunk) (sunk (rival-up rival)))
+(define (sunk up)
   (let ((eye (camera-eye cam)))
-    (- (acos (clamp (/ (dot eye (rival-up rival)) eye-radius) -1.0 1.0)) (acos (min 1.0 (/ (planet-radius) eye-radius))))))
+    (- (acos (clamp (/ (dot eye up) eye-radius) -1.0 1.0)) (acos (min 1.0 (/ (planet-radius) eye-radius))))))
 (define (rival-hidden?) (> (rival-sunk) (* 0.7 (acos (/ (planet-radius) (+ (planet-radius) (rival-height rival)))))))
 
 ;; The ground an attack is about to hit lights up during the warning.
@@ -3319,15 +3611,34 @@
 
 ;; -- Orthographic Globe Minimap & Landmarks -----------------------------------------------
 
+;; Coming close to a monument, or attacking or breathing near it, wakes it for good.
 (define (check-landmarks!)
-  (let* ((reach (max 0.12 (/ (* 18.0 height) (planet-radius))))
-         (found (discover-nearby! (current-landmarks) (frame-up frame) reach)))
-    (for-each
-     (lambda (lm)
-       (say! (string-append "DISCOVERED: " (landmark-name lm) "!") 4.0)
-       (let ((qid (landmark-quest-kind (landmark-kind lm))))
-         (when qid (advance-world-quest! qid))))
-     found)))
+  (let ((reach (wake-reach height (or move (gauge-burning? fire) (km/key-down? 101))))) ; E
+    (for-each wake-landmark! (discover-nearby! (current-landmarks) (frame-up frame) (/ reach (planet-radius))))))
+
+(define (wake-landmark! lm)
+  (let* ((qid (landmark-quest-kind (landmark-kind lm)))
+         (open? (and qid (not (quest-complete? prog qid here))))
+         (found (string-append "DISCOVERED: " (landmark-name lm) "!")))
+    (set! woken (cons (cons lm now) (remove-faded woken)))
+    (play-sfx! 'chime chime-sound 0.5 1.0 "[CHIME]")
+    ;; Finishing the quest has its own message.
+    (unless (and open? (advance-world-quest! qid))
+      (say! (if open?
+                (string-append found (if (eq? qid 'ancient-monolith) " Old runes flare. " " The land stirs. ")
+                               (whole (quest-progress prog qid here)) "/" (whole (quest-goal (find-quest qid))))
+                found)
+            4.0))))
+
+;; How far the ring around a monument that just woke has spread, from 0 to 1, or #f.
+(define (wake-pulse lm)
+  (let* ((entry (assq lm woken)) (age (and entry (/ (- now (cdr entry)) wake-seconds))))
+    (and age (< age 1.0) age)))
+(define (remove-faded entries)
+  (let loop ((es entries) (out '()))
+    (cond ((null? es) (reverse out))
+          ((wake-pulse (caar es)) (loop (cdr es) (cons (car es) out)))
+          (else (loop (cdr es) out)))))
 
 (define minimap-sample-pts
   (let* ((inner (let loop ((i 0) (out '()))
@@ -3802,7 +4113,7 @@
          (placed (let loop ((ns things) (out '()))
                    (if (null? ns)
                        (let ((p (and rival (< (rival-sunk) 0.0) (project cam (rival-point 0.0)))))
-                         (place-rocks my-cam (place-units (if (and p (seen? p)) (cons (cons p rival) out) out) #t)))
+                         (place-rocks my-cam (place-units (place-monuments (if (and p (seen? p)) (cons (cons p rival) out) out)) #t)))
                        (let* ((p (project cam (thing-point (car ns) 0.0)))
                               (room (* (px p) (max (thing-height (node-thing (car ns)))
                                                    (cell-size (node-level (car ns)))))))
@@ -3818,7 +4129,8 @@
     (draw-danger!)
     (unless on-roof? (my-shadow!))
     (for-each (lambda (e) (if (node? (cdr e)) (draw-shadow! (cdr e) (car e)))) sorted)
-    (for-each draw-flyer-shadow! units)
+    (for-each draw-mech-warning! units)
+    (for-each draw-unit-shadow! units)
     (let loop ((es sorted) (drawn? #f))
       (cond ((and (not drawn?) (or (null? es) (> (px (caar es)) (px me))))
              (when on-roof? (my-shadow!))
@@ -3834,14 +4146,16 @@
              (cond ((node? (cdar es)) (draw-thing! (cdar es) (caar es) me))
                    ((eq? (cdar es) rival) (draw-kaiju! (rival-pose)))
                    ((rock? (cdar es)) (draw-rock! (cdar es) (caar es)))
-                   (else (draw-tank! (cdar es) (caar es))))
+                   ((landmark? (cdar es)) (draw-monument! (cdar es) (caar es) me))
+                   (else (draw-ground-unit! (cdar es) (caar es))))
              (loop (cdr es) drawn?))))
     (for-each draw-puff! puffs)
     (for-each (lambda (e) (draw-flyer! (cdr e) (car e))) (place-units '() #f))
     (for-each draw-flame! flames)
     (for-each draw-shell! shells)
     (draw-slashes! pose)
-    (for-each (lambda (u) (draw-warning! (unit-point u) 10 #f 255 84 60)) units)
+    (for-each (lambda (u) (draw-warning! (unit-point u) 10 (unit-hidden? u) 255 84 60)) units)
+    (for-each draw-mech-health! units)
     (when (and rival (not flight))
       (when (and (< (rival-sunk) 0.0) (not (rival-winding? rival))) (draw-slashes! (rival-pose)))
       (unless (rival-hidden?) (draw-rival-health!))

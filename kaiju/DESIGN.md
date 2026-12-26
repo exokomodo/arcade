@@ -134,7 +134,7 @@ Height grows continuously between molt thresholds. Walking speed scales with the
 | 1 | 8 – 24.9 m | 8.0 m/s | 20.0 m/s | ~26 min | Cows, cars, cottages, small trees | Hatching form; tanks respond to alert |
 | 2 | 25 – 79.9 m | 14.2 m/s | 35.4 m/s | ~15 min | Mid-rise buildings, mature trees, tanks | Rivals appear; helicopters join army; moon escape at 62.5 m |
 | 3 | 80 – 249.9 m | 25.3 m/s | 63.3 m/s | ~8 min | Towers, big rocks, helicopters | Jets join army; horizon nears view |
-| 4 | 250 – 799.9 m | 44.7 m/s | 111.9 m/s | ~5 min | Skyscrapers, ridges, army squads | Home escape unlocked (250 m); curved horizon visible; giant defense mech tier (planned) |
+| 4 | 250 – 799.9 m | 44.7 m/s | 111.9 m/s | ~5 min | Skyscrapers, ridges, army squads | Home escape unlocked (250 m); curved horizon visible; giant defense mechs |
 | 5 | 800 – 2,499.9 m | 80.0 m/s | 200.1 m/s | ~2.6 min | Whole towns, cliffs, rival rulers | Ocean & Ember escape (1,000 m); Frost escape (2,250 m) |
 | 6 | 2,500 m+ | 141.5 m/s | 353.8 m/s | ~1.5 min | Rival rulers, moon-wurm, colonies | Taller than Home's radius; endgame confrontation |
 
@@ -226,9 +226,13 @@ Wrecking buildings and cars raises `alert` (`0.0 → 5.0`, decaying after 6 s ca
 | `< 25 m` | Tanks (ground, close in & hold range) |
 | `25 – 79 m` | Tanks, Helicopters (circling mid-altitude) |
 | `80 – 199 m` | Tanks, Helicopters, Jets (high-speed strafing passes) |
-| `200 m+` | Helicopters, Jets (plus planned Stage 4+ giant defense machine) |
+| `200 m+` | Helicopters, Jets |
+| `250 m+`, alert `≥ 3.5` | One giant defense mech at a time, as well as the above |
+| Any, on water | Destroyers, more often as alert rises and on ocean worlds (`spawn-kind`) |
 
 - Range and speed scale smoothly with kaiju height so units remain readable threats before tapering off.
+- **Destroyers** stay on water, cruise side-on once in range, and lob three-shell salvoes that bracket the target.
+- **Giant mechs** stand `0.55×` the kaiju's height with `200` HP (a base claw does `12`). Every attack has a `1.1 s` telegraph: a twin-cannon salvo from range, or a stomp shockwave (radius `1.8×` its height) that jumping clears. Beating one fills the stomach and adds 6% height at once.
 - Shells take ~0.7–1.2 s to arrive so moving players can dodge; impact damage falls off as $\sqrt{h_{\text{ref}} / h}$.
 - Off-screen threats display directional arrows at the viewport edge.
 
@@ -390,7 +394,7 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 | `(kaiju sphere)` | Live | Planet radius/gravity, tangent frames, velocity-Verlet fall, stages, 30° camera projection |
 | `(kaiju world)` | Live | Seeded hash, cube-sphere quadtree terrain, climate/towns, props, roof collision |
 | `(kaiju attack)` | Live | Breath gauge state machine, claw/tail/flame hit volumes, jump charge, ray aim |
-| `(kaiju army)` | Live | Stomach/digestion cap, alert scaling, tank/helicopter/jet AI, damage fade, defeat floor |
+| `(kaiju army)` | Live | Stomach/digestion cap, alert scaling, tank/helicopter/jet/destroyer/mech AI, damage fade, defeat floor |
 | `(kaiju rival)` | Live | Surface rival AI, telegraphed moves, size-scaled combat, defeat & devour reward |
 | `(kaiju space)` | Live | Flight plane steering/boost/dodge, seeded slipstream rings and asteroid belt, bumps, arrival |
 | `(kaiju encounter)` | Live | Space kaiju species, deterministic per-trip spawning, telegraphed attacks, recoil, escape, rewards |
