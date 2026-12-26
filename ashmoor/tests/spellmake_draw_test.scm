@@ -24,9 +24,7 @@
   (km-draw))
 
 (define pressed '())
-(define mods 0)
 (set! km/key-pressed? (lambda (code) (and (memv code pressed) #t)))
-(set! km/mods (lambda () mods))
 
 (define (type! . codes)
   (for-each (lambda (code)
@@ -51,11 +49,8 @@
 
 ;; Letters bound to other keys, V for mute included, are plain text in the name.
 (type! 130)
-(set! mods 1)
-(type! 118)
-(set! mods 0)
 (type! 118 32 39 101)
-(check-equal "typed into the name" "Barnaby's HexVv 'e" (game-spellmake-name game))
+(check-equal "typed into the name" "Barnaby's Hexv 'e" (game-spellmake-name game))
 (check-false "V did not mute" (mixer-muted? audio-mixer))
 
 ;; Fill all four effects and draw on every row, rich and poor.

@@ -32,6 +32,24 @@ komodo_cartridge(
     for src in glob(["tests/*_test.scm"])
 ]
 
+# Opens the custom class creator, retypes the end of the name, and picks two attributes.
+komodo_smoke_test(
+    name = "custom_class_smoke_test",
+    size = "small",
+    srcs = [":lib"],
+    entry = "main.scm",
+    expected_dron_substrings = [
+        ":screen custom-class",
+        ":custom-class-name \"Oath-Stitchevw\"",
+        ":custom-class-favored 2",
+    ],
+    frames = 30,
+    height = 540,
+    lib_paths = ["lib"],
+    replay = "tests/custom_class.dron",
+    width = 960,
+)
+
 # Types seed 42, makes an Ashguard, and walks north through Cinderfell.
 komodo_smoke_test(
     name = "smoke_test",

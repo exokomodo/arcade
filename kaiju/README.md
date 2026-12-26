@@ -22,6 +22,7 @@ Pass `-- --seed 3` for a different solar system seed. The default build works to
 | `P` | Open Molt Perks & Progression (perks, skill mastery, world quests, planet affinity) |
 | `N` | Open the Star Map to pick your next planetary destination |
 | `G` | Toggle the orthographic globe minimap |
+| `V` | Reopen the victory summary, once you have won |
 | `K` | Open Comfort & Accessibility settings |
 | `O` / `L` | Save / load the active slot (also autosaves on planetary landing) |
 | `J` | Switch between save slots 1, 2, and 3 |
@@ -34,6 +35,18 @@ Walk into anything shorter than about three quarters of your height to eat it an
 Once you reach 25 m, one rival kaiju roams the planet; the purple arrow points to it. It leaves you alone until you come close or hurt it. The ground lights up red where it is about to strike: jump over claws and tail, and step out of its fire. Beat it and walk over it to devour it, which heals you and makes you about a quarter taller. The next one turns up a couple of minutes later.
 
 Jump on top of a building or rock to stand on it; walk off the edge to drop. Eaten things grow back after a minute.
+
+## Rulers, the Prime Progenitor & New Game+
+
+The first rival on each planet is its ruler, with its own build, size, and a nameplate while you fight: Gorrak (Home), Cindermaw (Ember), Hoarfang (Frost), Selene (Moon), and Thalassor (Pelagia). A ruler keeps coming back until you beat it. After that, unnamed strays move in.
+
+Reach Stage 6 (2,500 m) on Frost and the **Prime Progenitor** wakes. Its health sets its phase:
+
+1. Claws, tail, and frost breath.
+2. Below 50%, enraged: shorter warnings, and stomps that send a shockwave all around it. Jump over them.
+3. Below 25%, desperate: shorter warnings still, and hardly a pause between attacks.
+
+If it beats you, or you load a save, the fight starts over. Devour it to win. The victory summary shows your time, planets, quests, kills, height, and build code, and offers **Keep Roaming** or **New Game+**: an 8 m egg in another solar system that keeps your build, parts, and paint, while perks, mastery, and quests start over. The finished run stays saved until you save or land in the new one, so `L` returns to it.
 
 ## Pause Menu (`Esc`)
 
@@ -61,7 +74,7 @@ To use someone else's code, click `IMPORT CODE` in the Presets tab, type it, and
 ## Progression & Molt Perks (`P`)
 
 - **Skill Mastery**: Using `Claws`, `Tail`, `Breath` (throttled to 1 use per 0.8s of active breathing), `Leap`, and `Feast` levels each skill up to Lv 8 (up to +50% bonus with diminishing returns).
-- **Molt Perks (Stages 2–6)**: Reaching Stages 2–6 announces your perk slot without interrupting play. Press `P` to choose 1 of 3 deterministic perks (`1`/`2`/`3` or click a card), or press `R` to respec.
+- **Molt Perks (Stages 2–6)**: Reaching Stages 2–6 announces your perk slot without interrupting play. Press `P` to choose 1 of 3 deterministic perks (`1`/`2`/`3` or click a card), or press `R` to respec. Stage 6's `World Eater` also raises what you can swallow from 75% to 92% of your height, and your feet and jaws reach 25% further.
 - **World Quests & Planet Affinity**: Four diegetic quests per planet (`Rival's Challenge`, `Ancient Monolith`, `Dying Forest`, `Orbital Signal`) advance through devouring rivals, waking landmark monuments, defeating space kaiju, and landing on new worlds. Completed quests shift each planet's affinity stance (`NEUTRAL`, `WORSHIPED`, `FEARED`, `FOUGHT`) and grant stacking bonuses.
 
 ## Globe Minimap, Biomes & Landmarks (`G`)
@@ -100,9 +113,9 @@ Audio includes element-matched breath sounds (`fire`, `frost`, `plasma`, `acid`)
 
 ## Save & Load (`O` / `L`)
 
-Press `J` to switch between three save slots (shown in the bottom bar), `O` to save, and `L` to load. Slot 1 is `~/.kaiju-save.scm`; slots 2 and 3 are `~/.kaiju-save-2.scm` and `~/.kaiju-save-3.scm`. Writes are staged in a `.tmp` file for crash recovery. Landing on a planet autosaves to the active slot.
+Press `J` to switch between three save slots (shown in the bottom bar), `O` to save, and `L` to load. Slot 1 is `~/.kaiju-save.scm`; slots 2 and 3 are `~/.kaiju-save-2.scm` and `~/.kaiju-save-3.scm`. Writes are staged in a `.tmp` file for crash recovery. Landing on a planet, and winning, autosaves to the active slot.
 
-A save holds your seed, planet, height, health, build, eaten-object log, skill mastery, Molt Perks, world quests, discovered landmarks, and comfort settings. Saves from before version 2 still load, with fresh progression and default comfort settings. A damaged or out-of-range save is refused and leaves the current game untouched.
+A save holds your seed, planet, height, health, build, eaten-object log, skill mastery, Molt Perks, world quests, discovered landmarks, comfort settings, and campaign record (time, planets, quests, kills, fallen rulers, victory). Saves from before version 2 still load, with fresh progression and default comfort settings, and saves without a campaign record start a new one. A damaged or out-of-range save is refused and leaves the current game untouched.
 
 ## Code
 
@@ -110,7 +123,8 @@ A save holds your seed, planet, height, health, build, eaten-object log, skill m
 - [`lib/kaiju/world.sld`](lib/kaiju/world.sld): seeded planet, terrain quadtree, and standing objects.
 - [`lib/kaiju/attack.sld`](lib/kaiju/attack.sld): fire/element gauge, flame cone, reach, jump strength, and aiming.
 - [`lib/kaiju/army.sld`](lib/kaiju/army.sld): growth digestion limits, alert, military units, and damage.
-- [`lib/kaiju/rival.sld`](lib/kaiju/rival.sld): rival kaiju AI, telegraphed attacks, and damage.
+- [`lib/kaiju/rival.sld`](lib/kaiju/rival.sld): rival kaiju AI, planetary rulers, the Prime Progenitor's phases, telegraphed attacks, and damage.
+- [`lib/kaiju/campaign.sld`](lib/kaiju/campaign.sld): what a run has done so far, for the victory summary, saves, and New Game+.
 - [`lib/kaiju/space.sld`](lib/kaiju/space.sld): flight plane steering, dodging, slipstream rings, and asteroid belt.
 - [`lib/kaiju/build.sld`](lib/kaiju/build.sld): body proportions, stage-gated parts, budgets, palettes, presets, and stats.
 - [`lib/kaiju/save.sld`](lib/kaiju/save.sld): atomic save/load serialization, `KJ1-...` build sharing codes, and the local rival pool.

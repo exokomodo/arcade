@@ -77,14 +77,13 @@
          (string->list "wasdefhqrjcmxiol"))
     (map (lambda (c) (cons (char->integer c) c)) (string->list "0123456789"))))
 
-;; Feeds this frame's printable keys to the spell-name field. The engine reports
-;; unshifted key codes, so Shift only capitalizes letters.
-(define (type-text!)
-  (let ((shift? (odd? (km/mods))))
-    (do ((code 32 (+ code 1))) ((= code 127))
-      (when (km/key-pressed? code)
-        (let ((ch (integer->char code)))
-          (game-type! game (string (if shift? (char-upcase ch) ch))))))))
+;; While a class or spell name has focus, letters type instead of acting as hotkeys.
+(define name-key-codes
+  (append
+    '((13 . return) (27 . escape) (8 . backspace) (9 . tab)
+      (128 . left) (129 . right) (130 . up) (131 . down))
+    (map (lambda (c) (cons (char->integer c) c))
+         (string->list "abcdefghijklmnopqrstuvwxyz0123456789 -'"))))
 
 (define (any-down? . codes)
   (and (pair? codes)
@@ -103,8 +102,7 @@
     (exit))
   (let ((dt (min frame-dt 1/30))
         (uncaptured-by-esc? #f)
-        (started-in-explore? (eq? (game-state game) 'explore))
-        (typing? (game-spellmake-naming? game)))
+        (started-in-explore? (eq? (game-state game) 'explore)))
     (when (and started-in-explore? (km/mouse-captured?) (km/key-pressed? 27))
       (km/mouse-capture! #f)
       (set! uncaptured-by-esc? #t))
@@ -114,10 +112,11 @@
                              (not (and uncaptured-by-esc? (= code 27)))
                              (not (and started-in-explore? (= code 32))))
                     (if (eq? sym 'toggle-mute)
-                        (unless typing? (mixer-toggle-mute! audio-mixer))
+                        (mixer-toggle-mute! audio-mixer)
                         (game-key! game sym)))))
-              key-codes)
-    (when typing? (type-text!))
+              (if (or (game-custom-naming? game) (game-spellmake-naming? game))
+                  name-key-codes
+                  key-codes))
     ;; Click captures the mouse for relative look; hold Space/LMB to charge, B/RMB to block.
     (if (eq? (game-state game) 'explore)
         (begin
@@ -155,7 +154,10 @@
 
 (define (publish-state!)
   (km/set-state! "screen" (game-state game))
-  (unless (memq (game-state game) '(title chargen))
+  (when (eq? (game-state game) 'custom-class)
+    (km/set-state! "custom-class-name" (game-custom-name game))
+    (km/set-state! "custom-class-favored" (length (game-custom-favored game))))
+  (unless (memq (game-state game) '(title chargen custom-class))
     (let ((c (game-character game)))
       (km/set-state! "seed" (game-seed game))
       (km/set-state! "location" (world-name (game-world game)))
@@ -303,6 +305,10 @@
 
 (define art-bile
   '("..cccc.." ".cGGGGc." "cGGCCGGc" "cGcGGcGc" "cGGCCGGc" "cGGGGGGc" ".kcccck." "..kkkk.."))
+
+;; Seen from behind: pale fletching around a dark nock.
+(define art-arrow
+  '("...ww..." "...ww..." "...gg..." "wwgkkgww" "wwgkkgww" "...gg..." "...ww..." "...ww..."))
 
 (define art-chest-locked
   '("................" "................" "..BBBBBBBBBBBB.." ".BbyyyyyyyyyybB."
@@ -484,6 +490,7 @@
           (cons 'potion (art->texture art-potion))
           (cons 'dart (art->texture art-dart))
           (cons 'bile (art->texture art-bile))
+          (cons 'arrow (art->texture art-arrow))
           (cons 'chest-locked (art->texture art-chest-locked))
           (cons 'chest-open (art->texture art-chest-open))
           (cons 'trap-maw-snare (art->texture art-trap-maw-snare))
@@ -780,7 +787,8 @@
          (blocking? (game-blocking? game))
          (block-flash? (> (game-block-time game) 0.0))
          (ch (game-charge game))
-         (kind (game-strike-kind game))
+         ;; A bow is drawn up toward the crosshair and kicks on release.
+         (kind (if (eq? (weapon-skill w) 'marksman) 'draw (game-strike-kind game)))
          (p (- 1.0 t))
          (arc (sin (* pi p)))
          (bob (* 5 s (sin (* 4 (km/time)))))
@@ -793,11 +801,13 @@
                     (case kind
                       ((slash) (+ (- screen-w (* 220 s)) (* 45 s ch)))
                       ((thrust) (- (- screen-w (* 220 s)) (* 18 s ch)))
+                      ((draw) (- (- screen-w (* 255 s)) (* 90 s ch)))
                       (else (- screen-w (* 230 s)))))
                    (swinging?
                     (case kind
                       ((slash) (- (- screen-w (* 170 s)) (* 470 s p)))
                       ((thrust) (- (- screen-w (* 220 s)) (* 160 s arc)))
+                      ((draw) (- (- screen-w (* 255 s)) (* 90 s t)))
                       (else (- (- screen-w (* 225 s)) (* 120 s arc)))))
                    (else (- screen-w (* 255 s)))))
          (dy (cond (blocking? (+ (- screen-h (* 245 s)) (* 8 s (if block-flash? 1 0))))
@@ -805,11 +815,13 @@
                     (case kind
                       ((chop) (- (- screen-h (* 260 s)) (* 55 s ch)))
                       ((thrust) (+ (- screen-h (* 240 s)) (* 38 s ch)))
+                      ((draw) (- (- screen-h (* 250 s)) (* 20 s ch)))
                       (else (- screen-h (* 240 s)))))
                    (swinging?
                     (case kind
                       ((chop) (+ (- screen-h (* 310 s)) (* 185 s p)))
                       ((slash) (+ (- screen-h (* 255 s)) (* 55 s arc)))
+                      ((draw) (- (- screen-h (* 250 s)) (* 20 s t) (* 14 s arc)))
                       (else (- (- screen-h (* 245 s)) (* 75 s arc)))))
                    (else (+ (- screen-h (* 250 s)) bob))))
          (rot (cond (blocking? -1.05)
@@ -817,11 +829,13 @@
                      (case kind
                        ((chop) (* 0.35 ch))
                        ((slash) (* 0.65 ch))
+                       ((draw) (lerp -0.14 0.0 ch))
                        (else -0.25)))
                     (swinging?
                      (case kind
                        ((chop) (lerp 0.45 -0.85 p))
                        ((slash) (lerp 0.85 -1.15 p))
+                       ((draw) (lerp 0.0 -0.14 p))
                        (else -0.32)))
                     (else -0.14)))
          (alpha (if (> (game-veil-time game) 0.0) 145 255))
@@ -964,8 +978,8 @@
            (wline (string-append (weapon-name w) " [" (title-case (game-strike-kind game)) "]"))
            (sline (string-append "[" (number->string (+ 1 (game-spell-index game))) "] "
                                  (magic-spell-name sp)
-                                 " (" (number->string (magic-spell-cost sp)) "M "
-                                 (number->string (magic-cast-chance c sp)) "%)")))
+                                 " (" (number->string (game-spell-cost game sp)) "M "
+                                 (number->string (game-cast-chance game sp)) "%)")))
       (text wline x (- by (* 34 s)) (* 1.15 s) 225 205 165 220)
       (text-center sline (- screen-h (* 32 s)) (* 1.2 s) 160 215 245 235)))
   (let* ((s (ui-scale))
@@ -1415,9 +1429,9 @@
       (km/rect-lines rx ry (* 272 s) (* 314 s) 1 200 170 120 255)
       (let loop ((ls (list (cons "School" (title-case (magic-spell-school spell)))
                            (cons "Range" (title-case (magic-spell-range spell)))
-                           (cons "Magicka" (string-append (number->string (magic-spell-cost spell)) " of "
+                           (cons "Magicka" (string-append (number->string (game-spell-cost game spell)) " of "
                                                           (number->string (max-magicka c))))
-                           (cons "Cast chance" (string-append (number->string (magic-cast-chance c spell)) "%"))
+                           (cons "Cast chance" (string-append (number->string (game-cast-chance game spell)) "%"))
                            (cons "Price" (string-append (number->string price) " marks"))
                            (cons "Your marks" (number->string (character-gold c)))))
                  (y (+ ry (* 14 s))))
@@ -1773,8 +1787,8 @@
                  (sel? (= i (game-spell-index game))))
             (text (string-append (if sel? "> " "  ")
                                  (number->string (+ i 1)) " " (magic-spell-name (car sp))
-                                 " (" (number->string (magic-spell-cost (car sp))) "M, "
-                                 (number->string (magic-cast-chance c (car sp))) "%)")
+                                 " (" (number->string (game-spell-cost game (car sp))) "M, "
+                                 (number->string (game-cast-chance game (car sp))) "%)")
                   sx sy (* 1.02 s) (if sel? 160 215) (if sel? 235 205) (if sel? 255 180) 255))
           (loop (cdr sp) (+ i 1)))))
     (text "ESC or C to close   (* major, + minor)"
@@ -1850,45 +1864,124 @@
                (text title (+ cx (* 12 s)) (+ top (* 7 s)) (* 1.35 s) 245 225 180 255)
                (let loop ((xs items) (i 0))
                  (when (pair? xs)
-                   (let ((ry (+ top (* 38 s) (* 44 s i)))
+                   (let ((ry (+ top (* 36 s) (* 39 s i)))
                          (sel? (= i sel-idx)))
-                     (km/rect (+ cx (* 8 s)) ry (- cw (* 16 s)) (* 36 s)
+                     (km/rect (+ cx (* 8 s)) ry (- cw (* 16 s)) (* 34 s)
                               (if sel? (if active? 110 74) 36)
                               (if sel? (if active? 80 54) 28)
                               (if sel? (if active? 48 34) 22) 245)
-                     (km/rect-lines (+ cx (* 8 s)) ry (- cw (* 16 s)) (* 36 s)
+                     (km/rect-lines (+ cx (* 8 s)) ry (- cw (* 16 s)) (* 34 s)
                                     (if sel? 2 1) 200 170 120 220)
                      (text (name-fn (car xs)) (+ cx (* 18 s)) (+ ry (* 11 s)) (* 1.35 s)
                            (if sel? 255 210) (if sel? 225 185) 145 255))
                    (loop (cdr xs) (+ i 1))))))))
     (gradient 0 screen-h '(30 20 18) '(10 8 8) 12)
     (text-center "WHO ARE YOU, OUTLANDER?" (* 24 s) (* 2.2 s) 245 200 140 255)
-    (draw-col 0 "CLASS" classes (game-class-index game) class-name)
+    (draw-col 0 "CLASS" (append (map class-name classes) '("+ Custom Class"))
+              (game-class-index game) (lambda (name) name))
     (draw-col 1 "RACE" races (game-race-index game) race-name)
     (draw-col 2 "BIRTHSIGN" birthsigns (game-birthsign-index game) birthsign-name)
     ;; Live summary box
-    (let* ((cls (list-ref classes (game-class-index game)))
+    (let* ((custom? (= (game-class-index game) (length classes)))
+           (cls (and (not custom?) (list-ref classes (game-class-index game))))
            (race (list-ref races (game-race-index game)))
            (sign (list-ref birthsigns (game-birthsign-index game)))
-           (preview (make-character cls race sign))
+           (preview (if custom? (game-custom-preview game) (make-character cls race sign)))
            (sy (+ top ch (* 12 s)))
            (sh (* 98 s)))
       (km/rect x0 sy total-w sh 32 24 19 240)
       (km/rect-lines x0 sy total-w sh 1 200 170 120 255)
-      (text (string-append (race-name race) " " (class-name cls) " — " (birthsign-name sign)
-                           "   |   HP " (number->string (max-health preview))
-                           "  MP " (number->string (max-magicka preview))
-                           "  FAT " (number->string (max-fatigue preview)))
+      (text (string-append (race-name race) " " (if custom? (game-custom-name game) (class-name cls))
+                           " — " (birthsign-name sign) "   |   " (vitals-line preview))
             (+ x0 (* 14 s)) (+ sy (* 10 s)) (* 1.25 s) 245 220 155 255)
-      (text (class-desc cls) (+ x0 (* 14 s)) (+ sy (* 30 s)) (* 1.05 s) 220 205 180 255)
+      (text (if custom?
+                "Press ENTER to name your own calling and choose its attributes and skills."
+                (class-desc cls))
+            (+ x0 (* 14 s)) (+ sy (* 30 s)) (* 1.05 s) 220 205 180 255)
       (text (string-append "Sign: " (birthsign-power sign) "  |  Drawback: " (birthsign-drawback sign))
             (+ x0 (* 14 s)) (+ sy (* 48 s)) (* 1.05 s) 190 220 190 255)
-      (text (string-append "Major: " (join (map title-case (class-majors cls)))
-                           "   Minor: " (join (map title-case (class-minors cls)))
-                           "   Traits: " (if (null? (character-traits preview)) "None"
-                                             (join (map title-case (character-traits preview)))))
-            (+ x0 (* 14 s)) (+ sy (* 68 s)) (* 1.0 s) 175 205 235 255))
+      (unless custom?
+        (text (string-append "Major: " (join (map title-case (class-majors cls)))
+                             "   Minor: " (join (map title-case (class-minors cls)))
+                             "   Traits: " (if (null? (character-traits preview)) "None"
+                                               (join (map title-case (character-traits preview)))))
+              (+ x0 (* 14 s)) (+ sy (* 68 s)) (* 1.0 s) 175 205 235 255)))
     (text-center "A/D or Left/Right column   W/S choose   ENTER begin   ESC back"
+                 (- screen-h (* 24 s)) (* 1.3 s) 170 150 120 255)))
+
+(define (vitals-line c)
+  (define (stat label value) (string-append label (if c (number->string (value c)) "--")))
+  (string-append (stat "HP " max-health) "  " (stat "MP " max-magicka) "  " (stat "FAT " max-fatigue)))
+
+(define (draw-custom-class)
+  (let* ((s (ui-scale))
+         (section (game-custom-section game))
+         (majors (game-custom-majors game))
+         (minors (game-custom-minors game))
+         (problem (game-custom-problem game))
+         (gap (* 18 s))
+         (cw (* 284 s))
+         (total-w (+ (* 3 cw) (* 2 gap)))
+         (x0 (/ (- screen-w total-w) 2))
+         (col-x (lambda (i) (+ x0 (* i (+ cw gap)))))
+         (box (lambda (x y w h title active?)
+                (km/rect x y w h (if active? 44 28) (if active? 33 22) (if active? 24 18) 240)
+                (km/rect x y w (* 20 s) (if active? 96 54) (if active? 68 40) (if active? 42 28) 255)
+                (km/rect-lines x y w h (if active? 2 1)
+                               (if active? 245 165) (if active? 210 140) (if active? 135 100) 255)
+                (text title (+ x (* 10 s)) (+ y (* 5 s)) (* 1.3 s) 245 225 180 255)))
+         (list-top (* 118 s))
+         (draw-picks
+           (lambda (col sec title limit names picks clashes note)
+             (let ((x (col-x col)) (active? (eq? sec section)))
+               (box x list-top cw (* 318 s)
+                    (string-append title " " (number->string (length picks)) "/" (number->string limit))
+                    active?)
+               (let loop ((ns names) (i 0))
+                 (when (pair? ns)
+                   (let* ((name (car ns))
+                          (y (+ list-top (* 26 s) (* 17 s i)))
+                          (picked? (memq name picks))
+                          (clash? (memq name clashes)))
+                     (when (and active? (= i (game-custom-index game)))
+                       (km/rect (+ x (* 6 s)) (- y (* 3 s)) (- cw (* 12 s)) (* 16 s) 110 80 48 255))
+                     (text (string-append (if picked? "[x] " "[ ] ") (title-case name))
+                           (+ x (* 12 s)) y (* 1.3 s)
+                           (if (or picked? (not clash?)) 255 140)
+                           (cond ((and picked? clash?) 110) (picked? 220) (clash? 125) (else 205))
+                           (cond ((and picked? clash?) 90) (picked? 120) (clash? 105) (else 180))
+                           255)
+                     (when clash?
+                       (text note (+ x (* 200 s)) y (* 1.1 s) 170 150 120 255)))
+                   (loop (cdr ns) (+ i 1))))))))
+    (gradient 0 screen-h '(30 20 18) '(10 8 8) 12)
+    (text-center "FORGE YOUR OWN CALLING" (* 20 s) (* 2.2 s) 245 200 140 255)
+    (box x0 (* 56 s) cw (* 50 s) "NAME" (eq? section 'name))
+    (text (string-append (game-custom-name game)
+                         (if (and (eq? section 'name) (even? (int (* 2 (km/time))))) "_" ""))
+          (+ x0 (* 12 s)) (+ (* 56 s) (* 29 s)) (* 1.5 s) 255 210 150 255)
+    (box (col-x 1) (* 56 s) (+ cw gap cw) (* 50 s) "SPECIALIZATION" (eq? section 'specialization))
+    (let loop ((specs specializations) (i 0))
+      (when (pair? specs)
+        (let ((chosen? (eq? (car specs) (game-custom-specialization game))))
+          (text (string-append (if chosen? "[x] " "[ ] ") (title-case (car specs)))
+                (+ (col-x 1) (* 12 s) (* 190 s i)) (+ (* 56 s) (* 29 s)) (* 1.4 s)
+                255 (if chosen? 220 205) (if chosen? 120 180) 255))
+        (loop (cdr specs) (+ i 1))))
+    (draw-picks 0 'favored "FAVORED ATTRIBUTES" 2 attributes (game-custom-favored game) '() "")
+    (draw-picks 1 'majors "MAJOR SKILLS" 3 skills majors minors "minor")
+    (draw-picks 2 'minors "MINOR SKILLS" 2 skills minors majors "major")
+    (let ((sy (* 446 s)))
+      (km/rect x0 sy total-w (* 56 s) 32 24 19 240)
+      (km/rect-lines x0 sy total-w (* 56 s) 1 200 170 120 255)
+      (text (string-append (race-name (list-ref races (game-race-index game))) "  |  "
+                           (birthsign-name (list-ref birthsigns (game-birthsign-index game))) "  |  "
+                           (vitals-line (game-custom-preview game)))
+            (+ x0 (* 14 s)) (+ sy (* 10 s)) (* 1.3 s) 245 220 155 255)
+      (text (or problem "Ready. Press ENTER to begin.")
+            (+ x0 (* 14 s)) (+ sy (* 33 s)) (* 1.3 s)
+            (if problem 255 150) (if problem 150 230) (if problem 110 150) 255))
+    (text-center "TAB or Left/Right section   Up/Down choose   SPACE toggle   ENTER begin   ESC back"
                  (- screen-h (* 24 s)) (* 1.3 s) 170 150 120 255)))
 
 (define (join strs)
@@ -1900,6 +1993,7 @@
   (case (game-state game)
     ((title) (draw-title))
     ((chargen) (draw-chargen))
+    ((custom-class) (draw-custom-class))
     (else
      (draw-world)
      (case (game-state game)

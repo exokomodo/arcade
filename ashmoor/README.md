@@ -10,7 +10,7 @@ See [`DESIGN.md`](DESIGN.md) for the pillars, systems, and roadmap.
 bazel run //ashmoor
 ```
 
-Type an optional seed on the title screen, then build your outlander across three columns: **Class** (6 presets), **Race** (5 weird moor lineages), and **Birthsign** (6 trade-off constellations). Default selection remains **Ashguard / Ashlander / The Wanderer**.
+Type an optional seed on the title screen, then build your outlander across three columns: **Class** (6 presets, or **+ Custom Class** to build your own), **Race** (5 weird moor lineages), and **Birthsign** (6 trade-off constellations). Default selection remains **Ashguard / Ashlander / The Wanderer**.
 
 In Cinderfell, seek out **Ilsa Marrow** (north, *The Ember Reliquary*), **Orlo the Bone-Graft** (west, grafting bench & weapon shop), **Mirella the Odd-Broker** (east, mending potions & odd rumors), and **Brother Barnaby** (by the shrine, falling stars & cosmic lore).
 
@@ -56,4 +56,4 @@ In Cinderfell, seek out **Ilsa Marrow** (north, *The Ember Reliquary*), **Orlo t
 bazel test //ashmoor/...
 ```
 
-Every library under [`lib/ashmoor/`](lib/ashmoor/) has a headless test in [`tests/`](tests/). `game_test` exercises the core quest, directional combat, organ harvesting, grafting, weapon shopping, whimsical spells, and townsfolk; `rpg_systems_test` covers armor, alchemy, and factions; `crypt_save_audio_test` covers multi-level crypts, locks, traps, secret walls, full save/load round-trips, and audio cues; and `smoke_test` replays [`tests/smoke.dron`](tests/smoke.dron) twice and requires identical frames.
+Every library under [`lib/ashmoor/`](lib/ashmoor/) has a headless test in [`tests/`](tests/). `game_test` exercises the core quest, directional combat, organ harvesting, grafting, weapon shopping, whimsical spells, and townsfolk; `custom_class_test` covers the class creator; `rpg_systems_test` covers armor, alchemy, and factions; `crypt_save_audio_test` covers multi-level crypts, locks, traps, secret walls, full save/load round-trips, and audio cues; and `smoke_test` replays [`tests/smoke.dron`](tests/smoke.dron) twice and requires identical frames (`custom_class_smoke_test` does the same for the creator screen).

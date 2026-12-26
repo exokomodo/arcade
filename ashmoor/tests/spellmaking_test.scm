@@ -9,6 +9,9 @@
 
 (define (press! g . keys) (for-each (lambda (k) (game-key! g k)) keys))
 
+;; Types into the focused name field.
+(define (type! g str) (string-for-each (lambda (ch) (game-key! g ch)) str))
+
 (define (repeat n thunk)
   (when (> n 0) (thunk) (repeat (- n 1) thunk)))
 
@@ -159,16 +162,16 @@
 
   ;; Row 0 is the name, and letters there are text rather than commands.
   (check-false "starts on an effect" (game-spellmake-naming? g))
-  (game-type! g "zzz")
+  (type! g "zzz")
   (check-equal "typing elsewhere is ignored" "Barnaby's Hex" (game-spellmake-name g))
   (press! g 'up)
   (check-true "on the name" (game-spellmake-naming? g))
   (repeat 3 (lambda () (press! g 'backspace)))
-  (game-type! g "Balm")
+  (type! g "Balm")
   (press! g 's 'w 'x)
   (check-equal "name edited" "Barnaby's Balm" (game-spellmake-name g))
   (check-true "letters do not leave the name" (game-spellmake-naming? g))
-  (repeat 60 (lambda () (game-type! g "m")))
+  (repeat 60 (lambda () (type! g "m")))
   (check-equal "name length is capped" 24 (string-length (game-spellmake-name g)))
   (repeat 30 (lambda () (press! g 'backspace)))
   (check-equal "name can be emptied" "" (game-spellmake-name g))
@@ -177,7 +180,7 @@
   (check-equal "a nameless spell is refused" 'spellmake (game-state g))
   (check-true "and says why" (> (string-length (game-spellmake-note g)) 0))
   (press! g 'down)
-  (game-type! g "Bounding Balm")
+  (type! g "Bounding Balm")
 
   ;; Tune the first effect to restore-health 12 for 1s on self.
   (press! g 'down 'right 'right)
