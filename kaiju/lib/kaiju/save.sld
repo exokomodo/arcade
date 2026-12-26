@@ -13,14 +13,14 @@
           make-save-data save-data?
           save-data-version save-data-seed save-data-planet
           save-data-height save-data-build save-data-health save-data-eaten
-          save-data-progression save-data-landmarks save-data-comfort
+          save-data-progression save-data-landmarks save-data-comfort save-data-campaign
           save->sexp sexp->save
           save-path write-save-file! read-save-file
           encode-build decode-build
           max-rivals rival-pool-path rival-pool-add load-rival-pool save-rival-pool!)
   (import (scheme base) (scheme char) (scheme file) (scheme inexact)
           (scheme process-context) (scheme read) (scheme write)
-          (kaiju build)
+          (kaiju build) (kaiju campaign)
           (only (kaiju progression) make-progression progression? progression->sexp sexp->progression)
           (only (kaiju map) landmark-ids)
           (only (kaiju comfort) make-comfort comfort? comfort->sexp sexp->comfort))
@@ -35,7 +35,7 @@
 
     ;; -- Save record -------------------------------------------------------------------------
     (define-record-type <save-data>
-      (%make-save-data version seed planet height build health eaten progression landmarks comfort)
+      (%make-save-data version seed planet height build health eaten progression landmarks comfort campaign)
       save-data?
       (version save-data-version)
       (seed save-data-seed)
@@ -46,15 +46,17 @@
       (eaten save-data-eaten)
       (progression save-data-progression)
       (landmarks save-data-landmarks)    ; discovered ones: ((planet id ...) ...)
-      (comfort save-data-comfort))
+      (comfort save-data-comfort)
+      (campaign save-data-campaign))
 
-    ;; Optional: progression, landmarks, comfort. Left out, they start fresh.
+    ;; Optional: progression, landmarks, comfort, and after those a campaign. Left out, they start fresh.
     (define (make-save-data seed planet height build health eaten . extras)
-      (let-values (((progression landmarks comfort)
+      (let-values (((progression landmarks comfort . opt-campaign)
                     (if (null? extras)
                         (values (make-progression) '() (make-comfort))
                         (apply values extras))))
-        (%make-save-data save-version seed planet height build health eaten progression landmarks comfort)))
+        (%make-save-data save-version seed planet height build health eaten progression landmarks comfort
+                         (if (pair? opt-campaign) (car opt-campaign) (new-campaign)))))
 
     ;; -- Validation helpers ------------------------------------------------------------------
     (define (exact-int-in? x lo hi)
@@ -204,7 +206,8 @@
                  (list 'eaten (save-data-eaten data))
                  (cons 'progression (progression->sexp (save-data-progression data)))
                  (cons 'landmarks (save-data-landmarks data))
-                 (cons 'comfort (comfort->sexp (save-data-comfort data))))))
+                 (cons 'comfort (comfort->sexp (save-data-comfort data)))
+                 (cons 'campaign (campaign->entries (save-data-campaign data))))))
 
     (define (sexp->save sexp)
       (and (list? sexp)
@@ -218,7 +221,9 @@
                   (height (alist-scalar entries 'height))
                   (health (alist-scalar entries 'health))
                   (build-entries (alist-build entries))
-                  (eaten-entry (alist-entry entries 'eaten)))
+                  (eaten-entry (alist-entry entries 'eaten))
+                  ;; Saves from before campaigns have no such entry.
+                  (campaign-entry (assq 'campaign entries)))
              (and (exact-integer? ver)
                   (<= 1 ver save-version)
                   (exact-integer? seed)
@@ -229,12 +234,13 @@
                   eaten-entry
                   (let ((bld (parse-build build-entries))
                         (clean-eaten (parse-eaten (cadr eaten-entry)))
+                        (campaign (if campaign-entry (entries->campaign (cdr campaign-entry)) (new-campaign)))
                         (section (lambda (key parse)
                                    (let ((e (assq key entries))) (and e (parse (cdr e)))))))
                     (define (finish progression landmarks comfort)
-                      (and bld clean-eaten progression landmarks comfort
+                      (and bld clean-eaten progression landmarks comfort campaign
                            (make-save-data seed planet (inexact height) bld (inexact health) clean-eaten
-                                           progression landmarks comfort)))
+                                           progression landmarks comfort campaign)))
                     (if (= ver 1)
                         (finish (make-progression) '() (make-comfort))
                         (finish (section 'progression sexp->progression)

@@ -75,7 +75,9 @@
                  "WASD steer  SHIFT boost  SPACE dodge  CLICK attack  R-CLICK breath  K comfort  M mute  ESC pause"
                  (string-append "WASD move  SPACE jump  CLICK/E attack  C edit  P perks  N stars  G globe  K comfort  O/L save  J slot "
                                 (whole save-slot) "  M mute  ESC pause"))
-             16 (- h 21) 1.35 200 208 222)))
+             16 (- h 21) 1.35 200 208 222)
+    (when (and (campaign-ref campaign 'won) (not flight))
+      (km/text "V ending" (- w 90) (- h 21) 1.35 255 214 90))))
 
 ;; -- Orthographic globe minimap -----------------------------------------------------------------
 

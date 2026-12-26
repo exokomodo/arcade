@@ -18,7 +18,9 @@
          (stride (rival-stride rival)))
     (make-pose (rival-frame rival) rival-feet (rival-height rival) 0.0 stride
                (case kind ((claw) (if (odd? (exact (floor stride))) 'left 'right)) ((tail) 'tail) (else #f)) p
-               (cond (dead? (min 0.5 (* 1.2 (- now rival-fell)))) ((rival-winding? rival) (* 0.25 p)) (else 0.0))
+               (cond (dead? (min 0.5 (* 1.2 (- now rival-fell))))
+                     ((rival-winding? rival) (* (if (eq? kind 'stomp) 0.6 0.25) p))
+                     (else 0.0))
                (if (eq? kind 'fire) (min 1.0 (/ p 0.3)) 0.0) 0.0 0.0
                (cond (dead? dead-skin)
                      ((< (- now (rival-hurt-at rival)) 0.1) hurt-skin)
@@ -266,10 +268,11 @@
                    (let loop ((i 0) (out '()))
                      (if (> i 20) out
                          (let ((a (* i (/ pi 10.0)))) (loop (+ i 1) (cons (at (* radius (sin a)) (+ y (* radius (cos a)))) out)))))))
-           (middle (case kind ((claw) claw-ahead) ((tail) 0.0) (else 1.3)))
+           (middle (case kind ((claw) claw-ahead) ((tail stomp) 0.0) (else 1.3)))
            (edge (case kind
                    ((claw) (ring middle claw-reach))
                    ((tail) (ring middle tail-reach))
+                   ((stomp) (ring middle stomp-reach))
                    (else (list (at -0.12 0.4) (at -0.6 2.0) (at -0.32 2.3) (at 0.0 flame-length) (at 0.32 2.3) (at 0.6 2.0) (at 0.12 0.4)
                                (at -0.12 0.4)))))
            (c (at 0.0 middle)) (alpha (exact (round (+ 50 (* 110 ready))))))
@@ -288,6 +291,17 @@
         (km/text (string-append "RIVAL " (whole (rival-height rival)) " m") x (- y 20) 1.5 226 180 250)
         (km/rect (- x 2) (- y 2) 144 14 8 12 22 200)
         (km/rect x y (* 1.4 (rival-health rival)) 10 196 96 232 255)))))
+
+;; The name of a ruler or the boss, on screen for as long as the fight lasts.
+(define (draw-nameplate!)
+  (when (and (rival-apex rival) (eq? (rival-mood rival) 'fight))
+    (let* ((boss? (rival-boss? rival)) (x 396) (y 50) (w 330))
+      (km/rect x y w 46 8 12 22 200)
+      (km/rect-lines x y w 46 (if boss? 2.0 1.2) (if boss? 255 196) (if boss? 196 96) (if boss? 90 232) 230)
+      (km/text (apex-name (rival-apex rival)) (+ x 12) (+ y 9) 1.5 255 226 250)
+      (when boss? (km/text (string-append "PHASE " (whole (rival-phase rival))) (+ x w -72) (+ y 11) 1.2 255 170 90))
+      (km/rect (+ x 12) (+ y 28) (- w 24) 10 40 44 58 255)
+      (km/rect (+ x 12) (+ y 28) (* 0.01 (- w 24) (rival-health rival)) 10 (if boss? 232 196) (if boss? 72 96) (if boss? 96 232) 255))))
 
 ;; Streaks that follow the claws, or the tail's tip, across the ground they hit.
 (define (draw-slashes! b)

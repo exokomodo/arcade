@@ -1,6 +1,6 @@
 ;; Kaiju builds: body proportions, modular parts, paint palettes, budgets, presets, and derived stats.
 (define-library (kaiju build)
-  (export build? default-build build-equal?
+  (export build? make-build default-build build-equal?
           build-bulk build-legs build-tail build-jaw
           build-crest build-claws build-back build-tail-tip build-breath build-stance
           build-hide-idx build-belly-idx build-plate-idx

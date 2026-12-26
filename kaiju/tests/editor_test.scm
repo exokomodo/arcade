@@ -1,5 +1,5 @@
 ;; Drives the kaiju editor UI and verifies live build effects in the cartridge.
-(import (scheme base) (scheme char) (scheme file) (scheme inexact) (scheme load) (check) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju army) (kaiju space) (kaiju rival) (kaiju build) (kaiju save))
+(import (scheme base) (scheme char) (scheme file) (scheme inexact) (scheme load) (check) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju army) (kaiju space) (kaiju rival) (kaiju build) (kaiju campaign) (kaiju save))
 (load "kaiju/tests/driver.scm")
 
 (define pressed '())
@@ -183,14 +183,15 @@
   (set! km/width w)
   (set! km/height h))
 
-;; With no pool, rivals keep their planet's own build.
-(define (spawn-rival!)
+;; With the ruler beaten and no pool, rivals keep their planet's own build.
+(set! campaign (campaign-mark campaign 'rulers here))
+(define (spawn-stray!)
   (set! rival #f)
   (set! next-rival (- now 1.0))
   (update-rival! (/ 1.0 60.0))
   (check-true "rival spawned" (and rival #t)))
 (grow-to! 40.0)
-(spawn-rival!)
+(spawn-stray!)
 (check-true "empty pool falls back to planet rival" (build-equal? (rival-build-for (modulo here 3)) rival-build))
 
 ;; SAVE AS RIVAL writes the build's code once.
@@ -206,7 +207,7 @@
 (km-draw)
 (tap-key! 27)
 
-(spawn-rival!)
+(spawn-stray!)
 (check-true "rival comes from pool" (build-equal? plain rival-build))
 (km-draw)
 
