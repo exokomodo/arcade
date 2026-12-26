@@ -332,7 +332,7 @@
 (check-true "G shows minimap again" minimap-open?)
 (km-draw)
 
-;; Landmarks & nearest-landmark across Home, Ember, Frost.
+;; Landmarks & nearest-landmark across all five planets.
 (for-each
  (lambda (p-idx)
    (set-foot-on! p-idx)
@@ -347,7 +347,7 @@
      (check-true "nearest-landmark returns landmark" (landmark? near))
      (check-true "biome-at returns symbol" (symbol? b))
      (km-draw)))
- '(0 1 2))
+ '(0 1 2 3 4))
 
 ;; -- 5. Comfort Overlay (K), Mute (M), Tilt, Turn Speed, Shake, Flash & Subtitles ----------
 (reset-sandbox!)
