@@ -1,5 +1,5 @@
 ;; Drives the kaiju editor UI and verifies live build effects in the cartridge.
-(import (scheme base) (scheme inexact) (scheme load) (check) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju army) (kaiju space) (kaiju rival) (kaiju build))
+(import (scheme base) (scheme char) (scheme file) (scheme inexact) (scheme load) (check) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju army) (kaiju space) (kaiju rival) (kaiju build) (kaiju save))
 (load "kaiju/tests/driver.scm")
 
 (define pressed '())
@@ -82,6 +82,146 @@
 (check-true "Tab opens editor" editor-open?)
 (tap-key! 99)
 (check-false "C closes editor" editor-open?)
+
+;; -- Importing build codes and saving rivals (PRESETS tab) ----------------------------------
+(define (type! str)
+  (string-for-each (lambda (ch) (tap-key! (char->integer (char-downcase ch)))) str))
+(define (clear-import!) (do ((i 0 (+ i 1))) ((= i 20)) (tap-key! 8)))
+(when (file-exists? (rival-pool-path)) (delete-file (rival-pool-path)))
+
+(define fancy (vector-ref (list-ref build-presets 1) 2)) ; needs more than Stage 1's budget
+(define plain (build-with-prop default-build 'bulk 1.2))
+(grow-to! 8.0)
+(set-player-build! default-build)
+(tap-key! 99)
+(click-rect! (ed-tab-rect lay 3))
+(type! "K")
+(check-equal "typing without focus does nothing" "" import-text)
+
+;; Keys that mean something else in the editor are only text while the box has focus.
+(click-rect! (ed-import-rect lay))
+(check-true "click focuses import box" import-focus?)
+(let ((yaw editor-yaw) (spin? editor-spin?) (muted? (comfort-muted? comfort)) (undo editor-undo))
+  (set! editor-spin? #f)
+  (type! "mzcadqr-7")
+  (check-equal "typed text is uppercased" "MZCADQR-7" import-text)
+  (check-true "C types instead of closing editor" editor-open?)
+  (check-equal "M types instead of muting" muted? (comfort-muted? comfort))
+  (check-equal "Z types instead of undoing" undo editor-undo)
+  (run! 0.1 '(97))
+  (check-equal "A types instead of turning" yaw editor-yaw)
+  (set! editor-spin? spin?))
+(type! "ilou")
+(check-equal "letters outside Crockford Base32 are ignored" "MZCADQR-7" import-text)
+(tap-key! 8)
+(check-equal "Backspace deletes" "MZCADQR-" import-text)
+(clear-import!)
+(check-equal "Backspace on empty text is harmless" "" import-text)
+
+;; A valid code.
+(type! (encode-build plain))
+(check-equal "whole code fits" (encode-build plain) import-text)
+(type! "00")
+(check-equal "text is no longer than a code" (encode-build plain) import-text)
+(km-draw)
+(tap-key! 13)
+(check-true "Enter imports build" (build-equal? plain player-build))
+(check-equal "import feedback" "Imported!" preset-note)
+(check-true "import feedback is green" preset-note-ok?)
+(km-draw)
+(tap-key! 122)
+(check-true "import can be undone" (build-equal? default-build player-build))
+
+;; Invalid codes leave the build and undo history alone.
+(let ((undo editor-undo) (good (encode-build plain)))
+  (for-each
+   (lambda (bad)
+     (click-rect! (ed-import-rect lay))
+     (clear-import!)
+     (type! bad)
+     (tap-key! 13)
+     (check-equal "invalid feedback" "Invalid build code" preset-note)
+     (check-false "invalid feedback is red" preset-note-ok?)
+     (check-true "invalid code keeps build" (build-equal? default-build player-build))
+     (check-equal "invalid code keeps undo history" undo editor-undo)
+     (check-true "invalid code keeps focus for fixing" import-focus?)
+     (km-draw))
+   (list "" "KJ1-" "KJ1-0000-0000-0000"
+         (string-append (substring good 0 17) (if (char=? (string-ref good 17) #\0) "1" "0")))))
+(tap-key! 8)
+(check-equal "editing clears old feedback" "" preset-note)
+
+;; A code for a later stage is trimmed, and says so.
+(clear-import!)
+(type! (encode-build fancy))
+(tap-key! 13)
+(check-true "trimmed import fits stage" (build-valid? player-build 1))
+(check-equal "trimmed import feedback" "Imported! Trimmed to Stage 1 budget" preset-note)
+
+;; Esc blurs first and closes second; clicking elsewhere blurs too.
+(click-rect! (ed-import-rect lay))
+(tap-key! 27)
+(check-true "Esc keeps editor open while typing" editor-open?)
+(check-false "Esc blurs import box" import-focus?)
+(click-rect! (ed-import-rect lay))
+(click-rect! (ed-tab-rect lay 3))
+(check-false "clicking elsewhere blurs import box" import-focus?)
+(click-rect! (ed-import-rect lay))
+(click-rect! (ed-util-rect lay 3))
+(check-false "DONE closes editor" editor-open?)
+(check-false "closing editor blurs import box" import-focus?)
+
+;; Nothing in the PRESETS tab overlaps, even in the smallest window we test with.
+(define (below? a b) (<= (+ (vector-ref a 1) (vector-ref a 3)) (vector-ref b 1)))
+(let ((w km/width) (h km/height))
+  (set! km/width (lambda () 960))
+  (set! km/height (lambda () 540))
+  (let ((small (ed-layout)))
+    (check-true "presets end above import box" (below? (ed-preset-rect small 3) (ed-import-rect small)))
+    (check-true "import box ends above rival button" (below? (ed-import-rect small) (ed-save-rival-rect small)))
+    (check-true "rival button ends above utility bar" (below? (ed-save-rival-rect small) (ed-util-rect small 0))))
+  (set! km/width w)
+  (set! km/height h))
+
+;; With no pool, rivals keep their planet's own build.
+(define (spawn-rival!)
+  (set! rival #f)
+  (set! next-rival (- now 1.0))
+  (update-rival! (/ 1.0 60.0))
+  (check-true "rival spawned" (and rival #t)))
+(grow-to! 40.0)
+(spawn-rival!)
+(check-true "empty pool falls back to planet rival" (build-equal? (rival-build-for (modulo here 3)) rival-build))
+
+;; SAVE AS RIVAL writes the build's code once.
+(set-player-build! plain)
+(tap-key! 99)
+(click-rect! (ed-tab-rect lay 3))
+(click-rect! (ed-save-rival-rect lay))
+(check-equal "rival saved" (list (encode-build plain)) (load-rival-pool))
+(check-equal "rival saved feedback" "Saved as rival (1/32)" preset-note)
+(click-rect! (ed-save-rival-rect lay))
+(check-equal "rival saved once" (list (encode-build plain)) (load-rival-pool))
+(check-equal "duplicate rival feedback" "Already in your rival pool" preset-note)
+(km-draw)
+(tap-key! 27)
+
+(spawn-rival!)
+(check-true "rival comes from pool" (build-equal? plain rival-build))
+(km-draw)
+
+;; The roll chooses which one, and any roll is safe.
+(save-rival-pool! (list (encode-build plain) (encode-build fancy)))
+(let ((rand km/rand))
+  (for-each
+   (lambda (roll+build)
+     (set! km/rand (lambda () (car roll+build)))
+     (check-true "roll picks from pool" (build-equal? (cdr roll+build) (pick-rival-build))))
+   (list (cons 0.0 plain) (cons 0.49 plain) (cons 0.5 fancy) (cons 0.9999 fancy)))
+  (set! km/rand rand))
+(delete-file (rival-pool-path))
+(set! rival #f)
+(set! next-rival (+ now 1000.0))
 
 ;; -- Live gameplay effect checks -----------------------------------------------------------
 (grow-to! 8.0)
