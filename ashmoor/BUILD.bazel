@@ -67,3 +67,27 @@ komodo_smoke_test(
     replay = "tests/smoke.dron",
     width = 960,
 )
+
+# Turns around, enters the barrow, and keeps turning so the crypt is drawn from every angle.
+[
+    komodo_smoke_test(
+        name = "crypt_smoke_test_{}x{}".format(width, height),
+        size = "medium",
+        srcs = [":lib"],
+        entry = "main.scm",
+        expected_dron_substrings = [
+            ":screen explore",
+            ":location \"Vel Aruun Barrow\"",
+        ],
+        frames = 280,
+        height = height,
+        lib_paths = ["lib"],
+        replay = "tests/crypt.dron",
+        width = width,
+    )
+    for width, height in [
+        (960, 540),
+        (1280, 720),
+        (1920, 1080),
+    ]
+]
