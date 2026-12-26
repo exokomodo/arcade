@@ -1,0 +1,25 @@
+{
+  :seed 7
+  :frames (
+    {:mx 0.0 :my 0.0 :mb () :keys (52) :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys (50) :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys (13) :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys (130) :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys (13) :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys (8) :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys (118) :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys (119) :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys (9) :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys (131) :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys (9) :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys (32) :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys (131) :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys (32) :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys (9) :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys (9) :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text ""}
+  )
+}

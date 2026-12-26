@@ -5,7 +5,7 @@
 (define-library (ashmoor character)
   (export attributes skills specializations skill-governor skill-specialization
           classes class? class-name class-desc class-majors class-minors
-          class-favored class-specialization make-custom-class
+          class-favored class-specialization make-custom-class custom-class-problem
           races race? race-id race-name race-desc race-mods race-traits
           default-race find-race
           birthsigns birthsign? birthsign-id birthsign-name birthsign-desc
@@ -242,6 +242,26 @@
         (make-class name desc
                     (list-copy majors) (list-copy minors) (list-copy favored)
                     spec)))
+
+    ;; The creator's rules for a player-built class: #f when it is ready,
+    ;; otherwise a message naming the first thing to fix.
+    (define (custom-class-problem name spec favored majors minors)
+      (define (pick-problem picks valid n what)
+        (cond ((not (= (length picks) n))
+               (string-append "Pick " (number->string n) " " what " ("
+                              (number->string (length picks)) " chosen)."))
+              ((not (all-in? picks valid)) (string-append "Unknown choice among " what "."))
+              ((not (all-distinct? picks)) (string-append "Choose distinct " what "."))
+              (else #f)))
+      (cond ((let loop ((cs (string->list name)))
+               (or (null? cs) (and (char=? (car cs) #\space) (loop (cdr cs)))))
+             "Name your class.")
+            ((not (memq spec specializations)) "Choose a specialization.")
+            ((pick-problem favored attributes 2 "favored attributes"))
+            ((not (disjoint? majors minors)) "A skill cannot be both major and minor.")
+            ((pick-problem majors skills 3 "major skills"))
+            ((pick-problem minors skills 2 "minor skills"))
+            (else #f)))
 
     (define classes
       (list
