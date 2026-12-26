@@ -111,7 +111,7 @@ Weapons are assembled from a base chassis (`longsword`, `dirk`, `mace`, `staff`,
 Five schools (`destruction`, `restoration`, `alteration`, `illusion`, `mysticism`), three ranges (`self`, `touch`, `target`), and 13 composable effects power 12 preset spells:
 
 - **Combat & survival:** *Cinder Dart* (fire damage), *Gulp-Bile Bolt* (lingering bile rot), *Mend Flesh* (restore health), *Feather-Stride* (feather + fortify speed).
-- **Classic whimsical Morrowind utility:** *Icarian Vault* (absurd Tarhiel-grade jump boost; landing arrangements sold separately), *Mark* & *Recall* (pin and snap back to a tether sigil across moor and crypt), *Detect Horrors* (sense beasts through stone), *Whisper-Veil* (chameleon ash-static), *Maddening Murmur* (frenzy), *Unlatch* (open locks), *Beckon Hand* (telekinesis).
+- **Classic whimsical Morrowind utility:** *Icarian Vault* (absurd Tarhiel-grade jump boost; landing arrangements sold separately), *Mark* & *Recall* (pin and snap back to a tether sigil across moor and crypt), *Detect Horrors* (sense beasts through stone), *Whisper-Veil* (chameleon ash-static), *Maddening Murmur* (frenzy: a foe turns on its nearest neighbor), *Unlatch* (open locks), *Beckon Hand* (telekinesis).
 - **Spellmaking:** `craft-custom-spell` weaves 1–8 validated effects into a bespoke spell, automatically determining dominant school, widest range, balanced magicka cost, and gold value. Cast chance scales with school skill, Willpower, Luck, spell cost, and fatigue.
 
 ### Cinderfell Townsfolk & Factions
