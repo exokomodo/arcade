@@ -11,7 +11,7 @@
           creature-special creature-event hymn-radius
           creature-frenzy creature-frenzy! creature-frenzied?
           creature-dodge! creature-lean creature-push! creature-knock!
-          creature-tire! creature-down?)
+          creature-tire! creature-down? creature-frame)
   (import (scheme base) (scheme inexact) (ashmoor world) (ashmoor raycast))
   (begin
     ;; kind name hp attack defense min-dmg max-dmg speed reach cooldown scale windup drops
@@ -58,7 +58,7 @@
       (%make-creature kind stats x y hp aggro cooldown flash harvested windup stagger
                       special special-cooldown event dash dash-x dash-y
                       frenzy-timer dodge dodge-side
-                      knock-x knock-y fatigue down side flee fled)
+                      knock-x knock-y fatigue down side flee fled walked)
       creature?
       (kind creature-kind)
       (stats %stats)
@@ -91,7 +91,8 @@
       (down %down %down-set!) ; seconds left on the ground
       (side %side %side-set!) ; the way it circles: 1 or -1
       (flee %flee %flee-set!) ; seconds left of running away, done only once
-      (fled %fled? %fled-set!))
+      (fled %fled? %fled-set!)
+      (walked %walked %walked-set!)) ; tiles
 
     (define (make-creature kind x y)
       (let ((entry (assq kind creature-kinds)))
@@ -100,7 +101,7 @@
           (%make-creature kind stats x y (list-ref stats 1) #f 0.5 0.0 #f 0.0 0.0
                           #f 2.0 #f 0.0 0.0 0.0 0.0 0.0 1
                           0.0 0.0 (max-fatigue-for (list-ref stats 1)) 0.0
-                          (if (even? (exact (floor (+ x y)))) 1 -1) 0.0 #f))))
+                          (if (even? (exact (floor (+ x y)))) 1 -1) 0.0 #f 0.0))))
 
     ;; Shooters advance at half pace while the target is in their firing band.
     (define (walk-speed c dist)
@@ -250,12 +251,24 @@
             (%x-set! c (car p))
             (%y-set! c (cdr p))))))
 
+    (define step-tiles 0.3) ; walked between changes of frame
+
+    ;; The picture that shows what the creature is doing; see (ashmoor creature_art).
+    (define (creature-frame c)
+      (cond ((or (not (creature-alive? c)) (creature-down? c)) 'corpse)
+            ((or (creature-staggered? c) (> (creature-flash c) 0.0)) 'hurt)
+            ((or (creature-winding? c) (> (%dash c) 0.0)) 'attack)
+            ((even? (exact (floor (/ (%walked c) step-tiles)))) 'walk-1)
+            (else 'walk-2)))
+
     ;; Walks (dx, dy). #f if something took most of the step.
     (define (stride! c w dx dy)
       (let ((x (creature-x c)) (y (creature-y c)))
         (creature-push! c w dx dy)
-        (let ((mx (- (creature-x c) x)) (my (- (creature-y c) y)))
-          (>= (+ (* mx mx) (* my my)) (* 0.25 (+ (* dx dx) (* dy dy)))))))
+        (let* ((mx (- (creature-x c) x)) (my (- (creature-y c) y))
+               (moved (sqrt (+ (* mx mx) (* my my)))))
+          (%walked-set! c (+ (%walked c) moved))
+          (>= moved (* 0.5 (sqrt (+ (* dx dx) (* dy dy))))))))
 
     ;; A shove starts fast and dies away.
     (define (glide! c dt w)
@@ -364,7 +377,7 @@
                      #f))
                   ((> dist (* 0.8 (reach c)))
                    (let ((step (/ (* (walk-speed c dist) dt) dist)))
-                     (creature-push! c w (* step dx) (* step dy))
+                     (stride! c w (* step dx) (* step dy))
                      #f))
                   ((<= (%cooldown c) 0.0)
                    (let ((wd (creature-windup-duration c)))

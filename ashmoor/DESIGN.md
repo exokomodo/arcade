@@ -214,6 +214,7 @@ Opening a menu or conversation releases the mouse automatically. Click inside th
 | `(ashmoor weapons)` | Organ parts, living traits, directional weapon profiles, `graft-weapon`, catalog, and modular 16×24 ASCII weapon sprites |
 | `(ashmoor combat)` | Directional `chop`/`slash`/`thrust`, charge scaling, hit/damage/armor rolls, Block, and Stagger |
 | `(ashmoor creature)` | Legacy + Lovecraftian bestiary, windup telegraphs, stagger timers, organ harvest tables, and wall-sliding AI |
+| `(ashmoor creature_art)` | Walk, attack, hurt, and corpse pixel art for every creature |
 | `(ashmoor dialogue)` | Keyword topics, quest stages, journal entries, and word wrapping |
 | `(ashmoor save)` | Versioned s-expression save schema, strict validation, and staged `$HOME/.ashmoor-save.scm` I/O |
 | `(ashmoor game_crypt)` | Crypt level record, tier creature and loot scaling, and seeded lock, trap, secret, and quest site placement |
