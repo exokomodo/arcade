@@ -163,7 +163,7 @@
              max-health health max-magicka magicka max-fatigue fatigue gold))
 
     (define character-optional-keys
-      '(skill-xp level-progress increases spells traits factions blessed-at))
+      '(skill-xp level-progress increases spells traits factions blessed-at topics))
 
     (define (valid-character? ch)
       (and (alist-keys-valid? ch character-required-keys character-optional-keys)
@@ -198,6 +198,8 @@
                  (and (valid-alist? fac) (all? (lambda (e) (nonneg-int? (cdr e))) fac))))
            (or (not (alist-ref ch 'blessed-at)) ; absent, or #f when never blessed
                (nonneg-real? (alist-ref ch 'blessed-at)))
+           (or (not (alist-has? ch 'topics)) ; absent before topics were learned
+               (symbol-list? (alist-ref ch 'topics)))
            (or (not (alist-has? ch 'spells))
                (let ((sp (alist-ref ch 'spells)))
                  (and (list? sp) (all? valid-spell? sp))))))

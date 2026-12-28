@@ -145,7 +145,7 @@
             (set! recapture? #t))
           (when (eq? (game-state game) 'title) (set! recapture? #t)) ; look around at once in a new game
           (unless started-in-explore?
-            (menu-scroll! game (km/scroll-y)))
+            (menu-wheel! game screen-w screen-h (km/mouse-x) (km/mouse-y) (km/scroll-y)))
           (when (and (km/mouse-pressed? 0) (not started-in-explore?))
             (let ((action (menu-hit game screen-w screen-h (km/mouse-x) (km/mouse-y))))
               (cond ((not action))
@@ -1391,12 +1391,12 @@
     (text title (+ x (* 10 s)) (+ y (* 6 s)) (* 1.5 s) 245 225 180 255)))
 
 ;; Shows which part of a list longer than its window is on screen.
-(define (draw-scrollbar x y h)
-  (let ((n (cadr (menu-list game))) (win (menu-window game)) (s (ui-scale)))
-    (when (< (- (caddr win) (cadr win)) n)
+(define (draw-scrollbar x y h . window) ; (count first end), or the open list's
+  (let* ((win (if (pair? window) (car window) (cons (cadr (menu-list game)) (cdr (menu-window game)))))
+         (n (car win)) (shown (- (caddr win) (cadr win))) (s (ui-scale)))
+    (when (< shown n)
       (km/rect x y (* 4 s) h 60 48 36 90)
-      (km/rect x (+ y (* h (/ (cadr win) n))) (* 4 s) (* h (/ (- (caddr win) (cadr win)) n))
-               165 120 65 255))))
+      (km/rect x (+ y (* h (/ (cadr win) n))) (* 4 s) (* h (/ shown n)) 165 120 65 255))))
 
 ;; Beside the rows of a bench, shop, or inventory tab.
 (define (draw-row-scrollbar)
@@ -1484,8 +1484,13 @@
          (px (car p)) (py (cadr p)) (pw (caddr p)) (ph (cadddr p))
          (tx (+ px (* 490 s))) (tw (* 314 s)))
     (panel px py pw ph header)
-    (draw-lines (word-wrap (game-dialogue-text game) 50)
-                (+ px (* 16 s)) (+ py (* 42 s)) (* 1.45 s) 230 215 185)
+    (for-each
+      (lambda (seg)
+        (let* ((r (car seg)) (kind (caddr seg))
+               (rgb (cond ((eq? kind 'asked) '(245 200 120)) (kind '(130 190 255)) (else '(230 215 185)))))
+          (text (cadr seg) (car r) (+ (cadr r) (* 2 s)) (* 1.45 s) (car rgb) (cadr rgb) (caddr rgb) 255)))
+      (transcript-segments game screen-w screen-h))
+    (draw-scrollbar (+ px (* 480 s)) (+ py (* 38 s)) (* 336 s) (transcript-window game))
     (km/rect tx (+ py (* 32 s)) tw (* 334 s) 40 32 26 255)
     (km/rect-lines tx (+ py (* 32 s)) tw (* 334 s) 1 130 105 75 220)
     (when (> start 0)
