@@ -435,6 +435,7 @@
                     removed))))))
 
     (define (select-tab! g tab)
+      (%list-top-set! g #f)
       (if (eq? (game-state g) 'graft)
           (begin
             (%graft-tab-set! g tab)

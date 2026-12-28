@@ -186,7 +186,7 @@ Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versi
 | Mouse / `←` `→` | Look (once mouse is captured) / turn |
 | Left click / `Space` | Capture mouse; tap or hold-to-charge directional strike (`chop` / `slash` / `thrust`) |
 | Left click *(in menus)* | Choose rows, tabs, arrows, and buttons |
-| Scroll wheel / `[` `]` | Previous / next spell |
+| Scroll wheel / `[` `]` | Previous / next spell; in menus the wheel scrolls long lists |
 | Right click / `B` *(planned)* | Raise shield / Block |
 | `F` / `H` *(+ quick-slots)* | Cast spells (*Cinder Dart* / *Mend Flesh* and expanded spellbook) |
 | `E` | Talk, take, open, or harvest fallen creatures |
@@ -196,7 +196,7 @@ Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versi
 | `F5` / `F9` *(planned)* | Quick-save / quick-load via `(ashmoor save)` |
 | `Esc` | Release mouse; when free, open pause menu |
 
-Opening a menu or conversation releases the mouse automatically. Click inside the view to recapture look.
+Opening a menu or conversation releases the mouse automatically, and closing it resumes mouse look. After `Esc` releases the mouse, click inside the view to recapture look.
 
 ---
 

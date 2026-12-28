@@ -3,9 +3,11 @@
 (define-library (ashmoor menu)
   (export ui-scale-for menu-panel menu-row-rect menu-window list-window
           chargen-x chargen-width chargen-column-rect chargen-item-rect
-          menu-targets target-rect target-action target-label menu-hit scroll->key)
+          menu-list menu-scroll! journal-lines
+          menu-targets target-rect target-action target-label menu-target-at menu-hit scroll->key)
   (import (scheme base) (scheme cxr)
-          (ashmoor character) (ashmoor weapons) (ashmoor alchemy) (ashmoor game))
+          (ashmoor character) (ashmoor weapons) (ashmoor alchemy) (ashmoor magic)
+          (ashmoor dialogue) (ashmoor game))
   (begin
     (define (clamp v lo hi) (max lo (min hi v)))
 
@@ -61,18 +63,54 @@
              (start (clamp (- sel (quotient visible 2)) 0 (max 0 (- n visible)))))
         (list sel start (min n (+ start visible)))))
 
+    ;; The open list as (index count visible), or #f when the screen has none.
+    (define (menu-list g)
+      (case (game-state g)
+        ((dialogue)
+         (list (game-dialogue-index g) (length (game-current-dialogue-topics g)) 11))
+        ((journal) ; opens on the newest line
+         (let ((n (length (journal-lines g)))) (list (- n 1) n 30)))
+        ((sheet) (list (game-spell-index g) (length (game-spells g)) 12))
+        ((graft inventory)
+         (case (menu-tab g)
+           ((shop) (list (game-shop-index g) (length shop-weapons) 8))
+           ((sell) (list (game-sell-index g) (length (game-sell-entries g)) 8))
+           ((weapons) (list (game-inv-index g) (length (game-weapons g)) 8))
+           ((potions) (list (game-inv-index g) (+ 1 (length (game-brewed-potions g))) 8))
+           ((armor)
+            (if (eq? (game-state g) 'graft)
+                (list (game-armor-shop-index g) (length armor-catalog) 7)
+                (list (game-inv-index g) (length (game-armor-entries g)) 6)))
+           (else #f)))
+        (else #f)))
+
+    ;; (selected first end) of the open list: where the wheel left it, or
+    ;; around the selection.
     (define (menu-window g)
-      (if (eq? (game-state g) 'dialogue)
-          (list-window (game-dialogue-index g) (length (game-current-dialogue-topics g)) 11)
-          (case (menu-tab g)
-            ((shop) (list-window (game-shop-index g) (length shop-weapons) 8))
-            ((sell) (list-window (game-sell-index g) (length (game-sell-entries g)) 8))
-            ((weapons) (list-window (game-inv-index g) (length (game-weapons g)) 8))
-            ((potions) (list-window (game-inv-index g) (+ 1 (length (game-brewed-potions g))) 8))
-            (else
-             (if (eq? (game-state g) 'graft)
-                 (list-window (game-armor-shop-index g) (length armor-catalog) 7)
-                 (list-window (game-inv-index g) (length (game-armor-entries g)) 6))))))
+      (let* ((ls (menu-list g)) (n (cadr ls)) (visible (caddr ls))
+             (win (list-window (car ls) n visible))
+             (top (game-list-top g)))
+        (if top
+            (let ((start (clamp top 0 (max 0 (- n visible)))))
+              (list (car win) start (min n (+ start visible))))
+            win)))
+
+    ;; Scrolls the open list one row per wheel event; wheel up shows earlier rows.
+    (define (menu-scroll! g delta)
+      (let ((ls (menu-list g)))
+        (when (and ls (not (= delta 0)))
+          (game-set-list-top! g (clamp (+ (cadr (menu-window g)) (if (> delta 0) -1 1))
+                                       0 (max 0 (- (cadr ls) (caddr ls))))))))
+
+    ;; The journal as lines of (kind . text), oldest entry first; kind is date or text.
+    (define (journal-lines g)
+      (let loop ((es (game-journal g)) (acc '()))
+        (if (null? es)
+            acc
+            (loop (cdr es)
+                  (append (list (cons 'date (hours->clock (caar es))))
+                          (map (lambda (line) (cons 'text line)) (word-wrap (cdar es) 44))
+                          (if (null? acc) '() (cons (cons 'text "") acc)))))))
 
     ;; Character creation: three columns, 284 wide and 18 apart.
     (define chargen-width 888)
@@ -182,12 +220,16 @@
         ((paused) (pause-targets w h))
         (else '())))
 
-    ;; The action under the pointer, or #f.
-    (define (menu-hit g w h x y)
+    ;; The target under the pointer, or #f.
+    (define (menu-target-at g w h x y)
       (let loop ((ts (menu-targets g w h)))
         (cond ((null? ts) #f)
-              ((rect-contains? (target-rect (car ts)) x y) (target-action (car ts)))
+              ((rect-contains? (target-rect (car ts)) x y) (car ts))
               (else (loop (cdr ts))))))
+
+    (define (menu-hit g w h x y)
+      (let ((t (menu-target-at g w h x y)))
+        (and t (target-action t))))
 
     ;; Wheel up steps back a spell and wheel down steps forward, once per event.
     (define (scroll->key delta)

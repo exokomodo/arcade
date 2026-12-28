@@ -94,6 +94,7 @@
 
 (define mouse-yaw-sensitivity 0.0025) ; radians per pixel
 (define mouse-pitch-sensitivity 1.0)  ; horizon pixels per pixel
+(define recapture? #f) ; a menu took the mouse from look; give it back when it closes
 
 (define (km-update frame-dt)
   (sync-viewport!)
@@ -121,7 +122,7 @@
         (begin
           (let ((key (scroll->key (km/scroll-y))))
             (when key (game-key! game key)))
-          (when (km/mouse-pressed? 0)
+          (when (and started-in-explore? (km/mouse-pressed? 0))
             (if (km/mouse-captured?)
                 (game-begin-charge! game)
                 (km/mouse-capture! #t)))
@@ -140,12 +141,18 @@
         (begin
           (game-set-block! game #f)
           (when (km/mouse-captured?)
-            (km/mouse-capture! #f))
+            (km/mouse-capture! #f)
+            (set! recapture? #t))
+          (unless started-in-explore?
+            (menu-scroll! game (km/scroll-y)))
           (when (and (km/mouse-pressed? 0) (not started-in-explore?))
             (let ((action (menu-hit game screen-w screen-h (km/mouse-x) (km/mouse-y))))
               (cond ((not action))
                     ((eq? (car action) 'mute) (mixer-toggle-mute! audio-mixer))
                     (else (game-click! game action)))))))
+    (when (and recapture? (eq? (game-state game) 'explore))
+      (km/mouse-capture! #t)
+      (set! recapture? #f))
     (set! horizon (+ base-horizon look-pitch))
     (game-update! game dt
                   (axis (any-down? 115 131) (any-down? 119 130))
@@ -1382,6 +1389,31 @@
     (km/rect x y w (* 24 s) 70 50 34 255)
     (text title (+ x (* 10 s)) (+ y (* 6 s)) (* 1.5 s) 245 225 180 255)))
 
+;; Shows which part of a list longer than its window is on screen.
+(define (draw-scrollbar x y h)
+  (let ((n (cadr (menu-list game))) (win (menu-window game)) (s (ui-scale)))
+    (when (< (- (caddr win) (cadr win)) n)
+      (km/rect x y (* 4 s) h 60 48 36 90)
+      (km/rect x (+ y (* h (/ (cadr win) n))) (* 4 s) (* h (/ (- (caddr win) (cadr win)) n))
+               165 120 65 255))))
+
+;; Beside the rows of a bench, shop, or inventory tab.
+(define (draw-row-scrollbar)
+  (when (menu-list game)
+    (let ((r (menu-row-rect game screen-w screen-h 0))
+          (last (menu-row-rect game screen-w screen-h (- (caddr (menu-list game)) 1))))
+      (draw-scrollbar (+ (car r) (caddr r) (* 4 (ui-scale))) (cadr r)
+                      (- (+ (cadr last) (cadddr last)) (cadr r))))))
+
+;; Lights the row, tab, or button a click would act on.
+(define (hover-box r)
+  (km/rect (car r) (cadr r) (caddr r) (cadddr r) 255 225 150 36)
+  (km/rect-lines (car r) (cadr r) (caddr r) (cadddr r) (* 2 (ui-scale)) 255 225 150 255))
+
+(define (draw-hover)
+  (let ((t (menu-target-at game screen-w screen-h (km/mouse-x) (km/mouse-y))))
+    (when t (hover-box (target-rect t)))))
+
 ;; Every labeled target of the open menu; the open tab is lit.
 (define (draw-buttons)
   (let ((s (ui-scale))
@@ -1656,6 +1688,7 @@
                       (text (string-append "+" (number->string price) " marks")
                             (+ px pw (* -140 s)) (+ y (* 11 s)) (* 1.2 s) 170 235 170 255))
                     (loop (+ i 1)))))))))
+    (draw-row-scrollbar)
     (text (case tab
             ((graft) "W/S row   A/D part   ENTER graft & equip   TAB next tab   ESC close")
             ((shop)  "W/S weapon   ENTER buy & equip   TAB next tab   ESC close")
@@ -1901,6 +1934,7 @@
                             (+ px (* 18 s)) (+ py (* 254 s)) (* 1.1 s) 215 200 175)
                 (draw-lines (word-wrap (join (map organ-label os)) 50)
                             (+ px (* 18 s)) (+ py (* 254 s)) (* 1.1 s) 215 200 175))))))
+    (draw-row-scrollbar)
     (text (case tab
             ((armor)   "W/S armor   ENTER equip/unequip   TAB next tab   I/ESC close")
             ((weapons) "W/S weapon   ENTER equip   TAB next tab   I/ESC close")
@@ -1918,16 +1952,17 @@
     (km/rect-lines px py pw ph 3 120 90 50 255)
     (km/rect (- mid 2) (+ py (* 10 s)) 4 (- ph (* 20 s)) 150 125 85 255)
     (text "JOURNAL" (+ px (* 26 s)) (+ py (* 16 s)) (* 1.9 s) 90 60 30 255)
-    (let ((entries (reverse (game-journal game))))
-      (if (null? entries)
-          (text "Nothing written yet." (+ px (* 26 s)) (+ py (* 56 s)) (* 1.35 s) 90 70 50 255)
-          (let loop ((es entries) (y (+ py (* 52 s))))
-            (when (and (pair? es) (< y (+ py ph (* -36 s))))
-              (let* ((lines (word-wrap (cdar es) 44))
-                     (height (+ (* 14 s) (* 12.5 s (length lines)) (* 8 s))))
-                (text (hours->clock (caar es)) (+ px (* 26 s)) y (* 1.25 s) 140 40 30 255)
-                (draw-lines lines (+ px (* 26 s)) (+ y (* 14 s)) (* 1.15 s) 50 35 20)
-                (loop (cdr es) (+ y height)))))))
+    (if (null? (game-journal game))
+        (text "Nothing written yet." (+ px (* 26 s)) (+ py (* 56 s)) (* 1.35 s) 90 70 50 255)
+        (let* ((win (menu-window game)) (start (cadr win)))
+          (let loop ((ls (list-tail (journal-lines game) start)) (i start))
+            (when (< i (caddr win))
+              (let ((y (+ py (* 52 s) (* 12.65 s (- i start)))))
+                (if (eq? (caar ls) 'date)
+                    (text (cdar ls) (+ px (* 26 s)) y (* 1.25 s) 140 40 30 255)
+                    (text (cdar ls) (+ px (* 26 s)) y (* 1.15 s) 50 35 20 255)))
+              (loop (cdr ls) (+ i 1))))
+          (draw-scrollbar (- mid (* 14 s)) (+ py (* 52 s)) (* 380 s))))
     (text "FACTION QUESTS" (+ mid (* 18 s)) (+ py (* 16 s)) (* 1.55 s) 90 60 30 255)
     (let ((shown
             (let loop ((qs faction-quests) (acc '()))
@@ -2044,9 +2079,10 @@
         (loop (cdr fids) (+ fy (* 16 s)))))
     (text "SPELLBOOK (1-9 / 0 / [] select, F cast, H Mend Flesh)"
           (+ px (* 18 s)) (+ py (* 358 s)) (* 1.2 s) 240 200 120 255)
-    ;; Twelve at a time, scrolled by the active spell.
+    ;; Twelve at a time, scrolled by the active spell or the wheel.
     (let* ((spells (game-spells game))
-           (start (clamp (- (game-spell-index game) 11) 0 (- (length spells) 12))))
+           (start (cadr (menu-window game))))
+      (draw-scrollbar (+ px (* 804 s)) (+ py (* 376 s)) (* 88 s))
       (let loop ((sp (list-tail spells start)) (i start))
         (when (and (pair? sp) (< i (+ start 12)))
           (let* ((slot (- i start))
@@ -2297,4 +2333,5 @@
                        (- (/ screen-h 2) (* 10 s)) (* 1.5 s) 230 200 180 255)
           (text-center "Press ENTER to return to the title"
                        (+ (/ screen-h 2) (* 30 s)) (* 1.5 s) 220 180 160 255))))))
-  (draw-buttons))
+  (draw-buttons)
+  (draw-hover))
