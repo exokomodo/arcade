@@ -177,6 +177,14 @@
     (set! sway-angle (game-angle game))
     (set! turn-sway (* (clamp (- turn-sway (* 90 turned)) -36 36) (exp (* -8 dt))))))
 
+;; How far to the ground a knocked down player is: 1 when flat, 0 on their feet.
+(define (fall-amount)
+  (let ((left (game-down-time game)))
+    (clamp (min (/ (- player-down-seconds left) 0.15) (/ left 0.35)) 0 1)))
+
+;; Height of the eyes above where they are when standing.
+(define (eye-z) (- (game-vault-z game) (* 0.32 (fall-amount))))
+
 (define (publish-state!)
   (km/set-state! "screen" (game-state game))
   (when (eq? (game-state game) 'custom-class)
@@ -672,7 +680,7 @@
              (list 0 (car b) screen-w (+ 1 (cadr b))
                    (int (clamp (* n (car c)) 0 255)) (int (clamp (* n (cadr c)) 0 255))
                    (int (clamp (* n (caddr c)) 0 255)) 255)))
-         (floor-bands horizon screen-h focal (+ 0.5 (game-vault-z game)) floor-phase))))
+         (floor-bands horizon screen-h focal (+ 0.5 (eye-z)) floor-phase))))
 
 ;; Ash and packed dirt, hazing toward the pale horizon.
 (define (draw-town-floor light)
@@ -745,7 +753,7 @@
   (let* ((a (game-angle game)) (dx (cos a)) (dy (sin a))
          (plx (* (- dy) plane-len)) (ply (* dx plane-len))
          (px (game-px game)) (py (game-py game))
-         (dz (game-vault-z game))
+         (dz (eye-z))
          (w (game-world game)) (town? (in-town?))
          (stories (if town? 2 1))
          (light (if town? (daylight) 1.0))
@@ -834,6 +842,7 @@
                    (+ (creature-y cr) (* lean (cos (game-angle game))))
                    (* (creature-scale cr)
                       (cond ((not alive?) 0.28)
+                            ((creature-down? cr) 0.35)
                             ((eq? (creature-special cr) 'pounce) 0.65) ; crouched
                             (else 1.0)))
                    0 (creature-flash cr) wfrac (creature-staggered? cr)
@@ -895,7 +904,7 @@
          (plx (* (- dy) plane-len)) (ply (* dx plane-len))
          (inv (/ 1.0 (- (* plx dy) (* dx ply))))
          (px (game-px game)) (py (game-py game))
-         (dz (game-vault-z game))
+         (dz (eye-z))
          (town? (in-town?))
          (light (if town? (daylight) 1.0))
          (sense-range (if (> (game-detect-time game) 0.0) (game-detect-range game) 0))
@@ -1075,7 +1084,8 @@
          (sway (* s (- 1 pull))))
     (list (+ dx (* pull (- (/ screen-w 2) tip-x))
              (* sway (+ turn-sway (* 8 (game-pace game) stride))))
-          (+ dy (* pull (- horizon tip-y)) (* sway 6 (game-pace game) (abs stride)))
+          (+ dy (* pull (- horizon tip-y)) (* sway 6 (game-pace game) (abs stride))
+             (* 220 s (fall-amount)))
           dw dh rot)))
 
 ;; First-person weapon rendered from (weapon-sprite-rows (game-weapon game)).
@@ -1146,7 +1156,8 @@
              (pw (* 200 s))
              (x (/ (- screen-w pw) 2))
              (y (* 30 s))
-             (badges (append (if (creature-staggered? cr) '("STAGGERED") '())
+             (badges (append (if (creature-down? cr) '("DOWN") '())
+                             (if (creature-staggered? cr) '("STAGGERED") '())
                              (if (creature-frenzied? cr) '("FRENZIED") '())
                              (if (creature-winding? cr) '("WINDING") '()))))
         (km/rect x y pw (* (if (null? badges) 30 43) s) 20 16 14 200)
@@ -1162,6 +1173,7 @@
     ((dodge) '(190 215 200))
     ((block) '(150 205 255))
     ((stagger) '(255 225 90))
+    ((knockdown) '(255 170 60))
     ((leech) '(130 240 140))
     (else '(255 245 220))))
 
@@ -1289,6 +1301,8 @@
     (km/rect (- (/ screen-w 2) (* 6 s)) (- horizon 1) (* 12 s) 2 255 240 210 160)
     (let ((prompt (game-prompt game)))
       (when prompt (text-center prompt (+ horizon (* 20 s)) (* 1.5 s) 255 235 180 255))))
+  (when (game-down? game)
+    (text-center "KNOCKED DOWN" (* 0.36 screen-h) (* 3 (ui-scale)) 255 170 60 255))
   (draw-callouts)
   (draw-messages)
   (draw-nameplate)

@@ -85,6 +85,10 @@
                     (make-note 138.6 0.120 'square 0.38)
                     (make-note 69.3 0.240 'sine 0.50)
                     (make-note 160.0 0.100 'noise 0.32)))
+        (cons 'knockdown
+              (list (make-note 120.0 0.090 'noise 0.46)
+                    (make-note 82.4 0.140 'saw 0.42)
+                    (make-note 51.9 0.300 'sine 0.56)))
         (cons 'maw-chomp
               (list (make-note 360.0 0.040 'noise 0.42)
                     (make-note 146.8 0.075 'saw 0.46)

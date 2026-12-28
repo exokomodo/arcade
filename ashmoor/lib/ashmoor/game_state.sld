@@ -15,7 +15,8 @@
           %messages-set! game-callouts %callouts-set! game-hours %hours-set! game-potions
           %potions-set! game-has-reliquary? %reliquary-set! game-kills %kills-set!
           game-swing-time %swing-set! %swing-length %swing-length-set! %strike %strike-set!
-          %queued-attack %queued-attack-set! %vx %vx-set! %vy %vy-set! halt! %cooldown %cooldown-set! game-hurt-time %hurt-set!
+          %queued-attack %queued-attack-set! %vx %vx-set! %vy %vy-set! halt! %hit-pause %hit-pause-set!
+          game-down-time %down-set! game-down? %cooldown %cooldown-set! game-hurt-time %hurt-set!
           game-shake-time %shake-set! %bile-ticks %bile-ticks-set! %bile-timer
           %bile-timer-set! %walked %walked-set! game-show-map? %show-map-set!
           game-dialogue-npc %dialogue-npc-set! game-dialogue-index %dialogue-index-set!
@@ -132,6 +133,8 @@
       (strike %strike %strike-set!) ; (weapon kind . charge) still to connect, or #f
       (vx %vx %vx-set!) ; walking velocity in tiles per second
       (vy %vy %vy-set!)
+      (hit-pause %hit-pause %hit-pause-set!) ; seconds that creatures and the swing stay frozen
+      (down game-down-time %down-set!) ; seconds left on the ground
       (queued-attack %queued-attack %queued-attack-set!) ; held, tapped, or #f
       (cooldown %cooldown %cooldown-set!)
       (hurt game-hurt-time %hurt-set!)
@@ -332,7 +335,8 @@
       (%messages-set! g (cons (cons text 6.0) (game-messages g))))
 
     ;; Brief combat feedback floated by the reticle. A callout is a list
-    ;; (text kind seconds-left); kind is damage, crit, dodge, block, stagger, or leech.
+    ;; (text kind seconds-left); kind is damage, crit, dodge, block, stagger,
+    ;; knockdown, or leech.
     (define callout-duration 0.75)
     (define callout-text car)
     (define callout-kind cadr)
@@ -376,6 +380,8 @@
         ((npc-barnaby) 'barnaby)
         (else 'ilsa)))
 
+    (define (game-down? g) (> (game-down-time g) 0.0))
+
     (define (halt! g)
       (%vx-set! g 0.0)
       (%vy-set! g 0.0))
@@ -390,6 +396,8 @@
         (%angle-set! g (if stuck? (world-spawn-angle w) angle))
         (%projectiles-set! g '())
         (halt! g)
+        (%hit-pause-set! g 0.0)
+        (%down-set! g 0.0)
         (%strike-set! g #f)
         (%queued-attack-set! g #f)
         (explore! w (game-px g) (game-py g) 3)))
