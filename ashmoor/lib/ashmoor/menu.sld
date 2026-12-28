@@ -6,6 +6,7 @@
           custom-box-rect custom-item-rect spellmake-row-rect spellmake-cells
           menu-list menu-scroll! menu-wheel! dialogue-topics-rect transcript-window transcript-segments
           journal-lines
+          doll-rect doll-slot-rect drop-action item-action?
           menu-targets target-rect target-action target-label menu-target-at menu-hit scroll->key)
   (import (scheme base) (scheme cxr)
           (ashmoor character) (ashmoor weapons) (ashmoor alchemy) (ashmoor magic)
@@ -59,8 +60,18 @@
          (case (menu-tab g)
            ((graft) (row 16 78 46 390 38))
            ((alchemy) (row 16 98 54 430 44))
-           (else (row 16 (if (and (eq? (game-state g) 'inventory) (eq? (menu-tab g) 'armor)) 102 70)
-                      41 788 36))))))
+           (else (row 16 70 41 (if (eq? (game-state g) 'inventory) 560 788) 36))))))
+
+    ;; The paper doll, right of the inventory's rows.
+    (define (doll-rect g w h) (in-panel g w h 588 66 216 352))
+    (define (doll-slot-rect g w h slot)
+      (define (slot-box x y bw bh) (in-panel g w h x y bw bh))
+      (case slot
+        ((helm) (slot-box 636 92 120 58))
+        ((cuirass) (slot-box 636 158 120 66))
+        ((weapon) (slot-box 592 232 102 70))
+        ((shield) (slot-box 698 232 102 70))
+        (else (slot-box 636 310 120 66))))
 
     ;; Lists longer than the screen scroll to keep the selection near the middle.
     ;; Returns (selected first end), all zero for an empty list.
@@ -86,7 +97,7 @@
            ((armor)
             (if (eq? (game-state g) 'graft)
                 (list (game-armor-shop-index g) (length armor-catalog) 7)
-                (list (game-inv-index g) (length (game-armor-entries g)) 6)))
+                (list (game-inv-index g) (length (game-armor-entries g)) 7)))
            (else #f)))
         (else #f)))
 
@@ -323,6 +334,29 @@
                                            ((burn) "Burn") ((spare) "Spare") (else "Harvest")))))
             '())))
 
+    (define (doll-targets g w h)
+      (apply append
+             (map (lambda (slot)
+                    (if (game-worn-item g slot)
+                        (list (target (doll-slot-rect g w h slot) (list 'doll slot) #f))
+                        '()))
+                  equipment-slots)))
+
+    ;; True for actions on an inventory item, which can be double-clicked and dragged.
+    (define (item-action? g action)
+      (and (eq? (game-state g) 'inventory)
+           (not (eq? (game-inv-tab g) 'alchemy))
+           (memq (car action) '(row doll))
+           #t))
+
+    ;; What dropping an item at (x, y) does, given the action it was picked up by, or #f.
+    (define (drop-action g w h action x y)
+      (let ((on-doll? (rect-contains? (doll-rect g w h) x y)))
+        (case (car action)
+          ((row) (and on-doll? '(wear)))
+          ((doll) (and (not on-doll?) (list 'take-off (cadr action))))
+          (else #f))))
+
     (define (menu-targets g w h)
       (case (game-state g)
         ((title) (title-targets w h))
@@ -346,6 +380,7 @@
         ((inventory)
          (append (tab-targets g w h 112 '((armor . "Armor") (weapons . "Weapons")
                                           (potions . "Potions") (alchemy . "Alchemy")))
+                 (if (eq? (menu-tab g) 'alchemy) '() (doll-targets g w h))
                  (case (menu-tab g)
                    ((alchemy) (append (cycle-row-targets g w h 2) (confirm-target g w h "Brew")))
                    ((potions) (list-targets g w h "Drink"))

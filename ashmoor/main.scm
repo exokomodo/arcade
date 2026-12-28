@@ -96,6 +96,51 @@
 (define mouse-pitch-sensitivity 1.0)  ; horizon pixels per pixel
 (define recapture? #f) ; a menu took the mouse from look; give it back when it closes
 
+(define double-click-time 0.4) ; seconds
+(define click-slop 6)          ; pixels a click may wander, before ui scaling
+(define last-click #f)         ; (x y time) of a click that selected an item
+(define drag #f)               ; (action x y item) while the button holds an item
+
+(define (near? x y x2 y2)
+  (let ((slop (* click-slop (ui-scale))))
+    (and (<= (abs (- x x2)) slop) (<= (abs (- y y2)) slop))))
+
+(define (dragging?)
+  (and drag (not (near? (km/mouse-x) (km/mouse-y) (cadr drag) (caddr drag)))))
+
+;; A click acts at once. A second one in the same place presses ENTER on the item
+;; the first selected, even if the list has scrolled under the pointer.
+(define (menu-click! x y)
+  (let ((action (menu-hit game screen-w screen-h x y)))
+    (cond ((and last-click (eq? (game-state game) 'inventory)
+                (<= (- (km/time) (caddr last-click)) double-click-time)
+                (near? x y (car last-click) (cadr last-click)))
+           (set! last-click #f)
+           (game-key! game 'return))
+          (else
+           (set! last-click #f)
+           (cond ((not action))
+                 ((eq? (car action) 'mute) (mixer-toggle-mute! audio-mixer))
+                 (else
+                  (let ((item (action-item action)))
+                    (game-click! game action)
+                    (when item
+                      (set! last-click (list x y (km/time)))
+                      (set! drag (list action x y item))))))))))
+
+;; Letting go drops the item; leaving the inventory just lets go of it.
+(define (update-drag!)
+  (when drag
+    (cond ((not (eq? (game-state game) 'inventory)) (set! drag #f))
+          (else
+           (when (dragging?) (set! last-click #f))
+           (unless (km/mouse-down? 0)
+             (let ((action (and (dragging?)
+                                (drop-action game screen-w screen-h (car drag)
+                                             (km/mouse-x) (km/mouse-y)))))
+               (set! drag #f)
+               (when action (game-click! game action))))))))
+
 (define (km-update frame-dt)
   (sync-viewport!)
   (when (and (eq? (game-state game) 'title) (km/key-pressed? 27))
@@ -146,10 +191,8 @@
           (unless started-in-explore?
             (menu-wheel! game screen-w screen-h (km/mouse-x) (km/mouse-y) (km/scroll-y)))
           (when (and (km/mouse-pressed? 0) (not started-in-explore?))
-            (let ((action (menu-hit game screen-w screen-h (km/mouse-x) (km/mouse-y))))
-              (cond ((not action))
-                    ((eq? (car action) 'mute) (mixer-toggle-mute! audio-mixer))
-                    (else (game-click! game action)))))))
+            (menu-click! (km/mouse-x) (km/mouse-y)))))
+    (update-drag!)
     (when (and recapture? (eq? (game-state game) 'explore))
       (km/mouse-capture! #t)
       (set! recapture? #f))
@@ -1410,10 +1453,6 @@
   (km/rect (car r) (cadr r) (caddr r) (cadddr r) 255 225 150 36)
   (km/rect-lines (car r) (cadr r) (caddr r) (cadddr r) (* 2 (ui-scale)) 255 225 150 255))
 
-(define (draw-hover)
-  (let ((t (menu-target-at game screen-w screen-h (km/mouse-x) (km/mouse-y))))
-    (when t (hover-box (target-rect t)))))
-
 ;; Every labeled target of the open menu; the open tab is lit.
 (define (draw-buttons)
   (let ((s (ui-scale))
@@ -1774,6 +1813,96 @@
               "W/S row   TAB field   A/D change   [ ] by ten   X remove   ENTER select   ESC leave")
           (+ px (* 16 s)) (+ py ph (* -24 s)) (* 1.15 s) 170 150 120 255)))
 
+;; What the character wears, slot by slot, over a rough figure.
+(define (draw-doll)
+  (let* ((s (ui-scale)) (d (doll-rect game screen-w screen-h))
+         (x (car d)) (y (cadr d))
+         (limb (lambda (dx dy w h)
+                 (km/rect (+ x (* dx s)) (+ y (* dy s)) (* w s) (* h s) 84 66 50 255))))
+    (km/rect x y (caddr d) (cadddr d) 36 28 24 245)
+    (km/rect-lines x y (caddr d) (cadddr d) 1 200 170 120 255)
+    (text "WORN" (+ x (* 10 s)) (+ y (* 8 s)) (* 1.15 s) 240 200 120 255)
+    (km/circle (+ x (* 108 s)) (+ y (* 48 s)) (* 34 s) 84 66 50 255)
+    (limb 34 84 148 20)
+    (limb 26 88 18 82)
+    (limb 172 88 18 82)
+    (limb 44 160 128 90)
+    (limb 60 300 36 20)
+    (limb 120 300 36 20)
+    (for-each
+      (lambda (slot)
+        (let* ((r (doll-slot-rect game screen-w screen-h slot)) (item (game-worn-item game slot))
+               (sx (+ (car r) (* 6 s))) (sy (cadr r)))
+          (km/rect (car r) sy (caddr r) (cadddr r) 30 23 19 (if item 235 190))
+          (km/rect-lines (car r) sy (caddr r) (cadddr r) 1 170 140 95 255)
+          (text (title-case slot) sx (+ sy (* 6 s)) (* 0.95 s) 200 185 150 255)
+          (if item
+              (draw-lines (word-wrap (item-name item) (int (/ (- (caddr r) (* 10 s)) (* 5.7 s))))
+                          sx (+ sy (* 20 s)) (* 0.95 s) 255 225 155)
+              (text "Empty slot" sx (+ sy (* 20 s)) (* 0.95 s) 140 125 105 255))))
+      equipment-slots)
+    (draw-lines '("Drag gear here to wear it," "or off to remove it.")
+                (+ x (* 28 s)) (+ y (* 322 s)) (* 1.0 s) 170 150 120)))
+
+(define (item-name item)
+  (cond ((armor? item) (armor-name item))
+        ((weapon? item) (weapon-name item))
+        ((potion? item) (potion-name item))
+        (else "Potion of Mending")))
+
+;; Beside the pointer: the hovered item's stats against what is equipped.
+(define (draw-tooltip item)
+  (let* ((s (ui-scale))
+         (old (game-compared-item game item))
+         (rows (game-item-stats game item))
+         (note (cond ((not (or (armor? item) (weapon? item))) #f)
+                     ((not old) "Nothing worn there")
+                     ((not (caddr (car rows))) "Equipped")
+                     (else (string-append "Compared with " (item-name old)))))
+         (w (* 310 s)) (h (* s (+ 28 (if note 16 0) (* 15 (length rows)))))
+         (x (min (+ (km/mouse-x) (* 16 s)) (- screen-w w)))
+         (y (max 0 (min (+ (km/mouse-y) (* 16 s)) (- screen-h h)))))
+    (km/rect x y w h 20 15 12 250)
+    (km/rect-lines x y w h 1 245 210 135 255)
+    (text (clip-str (item-name item) 40) (+ x (* 10 s)) (+ y (* 8 s)) (* 1.2 s) 255 225 160 255)
+    (when note
+      (text (clip-str note 48) (+ x (* 10 s)) (+ y (* 23 s)) (* 1.0 s) 170 150 120 255))
+    (let loop ((rows rows) (y (+ y (* s (if note 40 24)))))
+      (when (pair? rows)
+        (let* ((row (car rows)) (delta (caddr row)) (quality (cadddr row)))
+          (text (car row) (+ x (* 10 s)) y (* 1.1 s) 200 185 150 255)
+          (text (cadr row) (+ x (* (if (or (armor? item) (weapon? item)) 80 190) s)) y (* 1.1 s) 255 240 210 255)
+          (when delta
+            (text (if (= delta 0) "same" (string-append (if (> delta 0) "+" "") (number->string delta)))
+                  (+ x (* 200 s)) y (* 1.1 s)
+                  (case quality ((1) 130) ((-1) 255) (else 150))
+                  (case quality ((1) 235) ((-1) 120) (else 140))
+                  (case quality ((1) 140) ((-1) 100) (else 125)) 255)))
+        (loop (cdr rows) (+ y (* 15 s)))))))
+
+;; The item an inventory action points at, or #f.
+(define (action-item action)
+  (and (item-action? game action)
+       (if (eq? (car action) 'doll)
+           (game-worn-item game (cadr action))
+           (game-row-item game (cadr action)))))
+
+;; The dragged item under the pointer, or else what hovering shows.
+(define (draw-pointer)
+  (if (dragging?)
+      (let* ((s (ui-scale)) (x (km/mouse-x)) (y (km/mouse-y))
+             (label (item-name (cadddr drag))) (w (* s (+ 16 (* 6.6 (string-length label))))))
+        (when (drop-action game screen-w screen-h (car drag) x y)
+          (hover-box (doll-rect game screen-w screen-h)))
+        (km/rect x y w (* 20 s) 70 50 34 235)
+        (km/rect-lines x y w (* 20 s) 1 245 210 135 255)
+        (text label (+ x (* 8 s)) (+ y (* 6 s)) (* 1.1 s) 255 230 170 255))
+      (let ((t (menu-target-at game screen-w screen-h (km/mouse-x) (km/mouse-y))))
+        (when t
+          (hover-box (target-rect t))
+          (let ((item (action-item (target-action t))))
+            (when item (draw-tooltip item)))))))
+
 (define (draw-inventory)
   (let* ((s (ui-scale))
          (c (game-character game))
@@ -1795,17 +1924,6 @@
           (+ px (* 474 s)) (+ py (* 39 s)) (* 1.05 s) 235 215 160 255)
     (case tab
       ((armor)
-        (let* ((eqs (inv-equipped inv))
-               (slot-summary
-                 (join (map (lambda (sl)
-                              (let ((hit (assq sl eqs)))
-                                (string-append (title-case sl) ": "
-                                               (if (and hit (armor? (cdr hit)))
-                                                   (armor-name (cdr hit))
-                                                   "none"))))
-                            armor-slots))))
-          (draw-lines (word-wrap slot-summary 86)
-                      (+ px (* 18 s)) (+ py (* 66 s)) (* 1.05 s) 190 220 200))
         (let* ((entries (game-armor-entries game))
                (n (length entries)))
           (if (= n 0)
@@ -1835,8 +1953,8 @@
                                                ""))
                             (+ px (* 26 s)) (+ y (* 20 s)) (* 1.0 s) 195 205 180 255))
                     (loop (+ i 1))))
-                (km/rect (+ px (* 16 s)) (+ py (* 366 s)) (- pw (* 32 s)) (* 54 s) 36 28 24 240)
-                (km/rect-lines (+ px (* 16 s)) (+ py (* 366 s)) (- pw (* 32 s)) (* 54 s) 1 160 135 95 220)
+                (km/rect (+ px (* 16 s)) (+ py (* 366 s)) (* 560 s) (* 54 s) 36 28 24 240)
+                (km/rect-lines (+ px (* 16 s)) (+ py (* 366 s)) (* 560 s) (* 54 s) 1 160 135 95 220)
                 (draw-lines (word-wrap (armor-desc cur-a) 82)
                             (+ px (* 26 s)) (+ py (* 378 s)) (* 1.1 s) 220 210 185)))))
       ((weapons)
@@ -1857,13 +1975,15 @@
                 (text (string-append (if equipped? "[E] " "[ ] ") (weapon-name w))
                       (+ px (* 26 s)) (+ y (* 5 s)) (* 1.2 s)
                       (if sel? 255 225) (if sel? 225 200) 155 255)
-                (text (string-append (title-case (weapon-skill w))
-                                     "  C:" (number->string (car ch)) "-" (number->string (cdr ch))
-                                     " S:" (number->string (car sl)) "-" (number->string (cdr sl))
-                                     " T:" (number->string (car th)) "-" (number->string (cdr th))
-                                     (if (null? (weapon-traits w))
-                                         ""
-                                         (string-append "  [" (join (map title-case (weapon-traits w))) "]")))
+                (text (clip-str
+                        (string-append (title-case (weapon-skill w))
+                                       "  C:" (number->string (car ch)) "-" (number->string (cdr ch))
+                                       " S:" (number->string (car sl)) "-" (number->string (cdr sl))
+                                       " T:" (number->string (car th)) "-" (number->string (cdr th))
+                                       (if (null? (weapon-traits w))
+                                           ""
+                                           (string-append "  [" (join (map title-case (weapon-traits w))) "]")))
+                        88)
                       (+ px (* 26 s)) (+ y (* 20 s)) (* 1.0 s) 195 205 180 255))
               (loop (+ i 1))))))
       ((potions)
@@ -1937,6 +2057,7 @@
                             (+ px (* 18 s)) (+ py (* 254 s)) (* 1.1 s) 215 200 175)
                 (draw-lines (word-wrap (join (map organ-label os)) 50)
                             (+ px (* 18 s)) (+ py (* 254 s)) (* 1.1 s) 215 200 175))))))
+    (unless (eq? tab 'alchemy) (draw-doll))
     (draw-row-scrollbar)
     (text (case tab
             ((armor)   "W/S armor   ENTER equip/unequip   TAB next tab   I/ESC close")
@@ -2333,4 +2454,4 @@
                                       "   " (hours->clock (game-hours game)))
                        (- (/ screen-h 2) (* 10 s)) (* 1.5 s) 230 200 180 255))))))
   (draw-buttons)
-  (draw-hover))
+  (draw-pointer))

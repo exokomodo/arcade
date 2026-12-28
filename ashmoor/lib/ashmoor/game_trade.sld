@@ -11,7 +11,9 @@
           game-spellmake-naming? find-known-spell open-spellmake! game-spellmake-preview
           game-spellmake-price game-craft-spell! spellmake-key! game-available-organs
           game-graft-preview game-add-organ! game-equip-weapon! cycle-weapon! game-graft!
-          game-buy-weapon! graft-key! quaff!)
+          game-buy-weapon! graft-key! quaff!
+          game-row-item game-worn-item game-compared-item game-item-stats select-worn!
+          wear-selected! take-off!)
   (import (scheme base) (ashmoor character) (ashmoor combat) (ashmoor dialogue)
           (ashmoor weapons) (ashmoor magic) (ashmoor alchemy) (ashmoor factions)
           (ashmoor game_crypt) (ashmoor game_state))
@@ -535,6 +537,108 @@
                      (when (> (length os) 1)
                        (%alchemy-idx-2-set! g (cycle (%alchemy-idx-2 g) 1 (- (length os) 1))))))
                 ((return space e) (game-brew-potion! g)))))))))
+
+    ;; The paper doll. An item is an armor, a weapon, a brewed potion, or 'mending.
+
+    (define (item-at xs i) (and (< -1 i (length xs)) (list-ref xs i)))
+
+    ;; The item on the i-th row of the open tab, or #f.
+    (define (game-row-item g i)
+      (case (game-inv-tab g)
+        ((armor) (let ((entry (item-at (game-armor-entries g) i))) (and entry (cdr entry))))
+        ((weapons) (item-at (game-weapons g) i))
+        ((potions) (if (= i 0) 'mending (item-at (game-brewed-potions g) (- i 1))))
+        (else #f)))
+
+    ;; What fills an equipment slot, or #f.
+    (define (game-worn-item g slot)
+      (if (eq? slot 'weapon)
+          (game-weapon g)
+          (let ((hit (assq slot (inv-equipped (game-inventory g))))) (and hit (cdr hit)))))
+
+    ;; What the item would replace, or #f.
+    (define (game-compared-item g item)
+      (cond ((armor? item) (game-worn-item g (armor-slot item)))
+            ((weapon? item) (game-weapon g))
+            (else #f)))
+
+    ;; Rows of (label text delta quality). delta is the change from what is
+    ;; equipped, or #f for equipped items and potions; quality is 1 for a gain, -1
+    ;; for a loss, else 0.
+    (define (game-item-stats g item)
+      (define old (game-compared-item g item))
+      (define equipped?
+        (cond ((and (armor? item) old) (eq? (armor-id item) (armor-id old)))
+              ((weapon? item) (eq? (weapon-id item) (weapon-id old)))
+              (else #f)))
+      (define (row label text value better)
+        (let ((delta (and (not equipped?) (hundredths (- (value item) (if old (value old) 0))))))
+          (list label text delta
+                (cond ((or (not delta) (= delta 0)) 0) ((> (* better delta) 0) 1) (else -1)))))
+      (define (number-row label value better) (row label (number->string (value item)) value better))
+      (define (range-row label range)
+        (let ((r (range item)))
+          (row label (string-append (number->string (car r)) "-" (number->string (cdr r)))
+               (lambda (w) (/ (+ (car (range w)) (cdr (range w))) 2)) 1)))
+      (define (effect-rows effects)
+        (map (lambda (e)
+               (list (title-words (car e))
+                     (string-append (number->string (cadr e))
+                                    (if (> (list-ref e 2) 0)
+                                        (string-append ", " (number->string (list-ref e 2)) "s")
+                                        ""))
+                     #f 0))
+             effects))
+      (cond
+        ((armor? item)
+         (append
+           (list (number-row "Armor" armor-base-rating 1))
+           (if (or (> (armor-block-bonus item) 0) (and old (> (armor-block-bonus old) 0)))
+               (list (row "Block" (string-append "+" (number->string (armor-block-bonus item)))
+                          armor-block-bonus 1))
+               '())
+           (list (number-row "Weight" armor-weight -1))))
+        ((weapon? item)
+         (append
+           (list (range-row "Chop" weapon-chop-range)
+                 (range-row "Slash" weapon-slash-range)
+                 (range-row "Thrust" weapon-thrust-range)
+                 (number-row "Reach" weapon-reach 1)
+                 (number-row "Speed" weapon-speed 1)
+                 (number-row "Weight" weapon-weight -1))
+           (map (lambda (trait) (list "Trait" (title-words trait) #f 0)) (weapon-traits item))))
+        ((potion? item)
+         (append (effect-rows (potion-effects item))
+                 (map (lambda (r) (cons (string-append "Side: " (car r)) (cdr r)))
+                      (effect-rows (potion-side-effects item)))))
+        ((eq? item 'mending) (list (list "Restores" "30 health" #f 0)))
+        (else '())))
+
+    (define (hundredths v)
+      (let ((r (/ (round (* 100 v)) 100)))
+        (if (= r (round r)) (exact (round r)) (inexact r))))
+
+    ;; Opens the tab of the item worn in a slot and selects it.
+    (define (select-worn! g slot)
+      (let ((item (game-worn-item g slot)) (tab (if (eq? slot 'weapon) 'weapons 'armor)))
+        (when item
+          (unless (eq? tab (game-inv-tab g)) (select-tab! g tab))
+          (let loop ((i 0))
+            (cond ((not (game-row-item g i)))
+                  ((eq? (game-row-item g i) item) (%inv-index-set! g i))
+                  (else (loop (+ i 1))))))))
+
+    ;; Puts the selected item on, or drinks it. Unlike ENTER, never takes it off.
+    (define (wear-selected! g)
+      (let ((item (game-row-item g (game-inv-index g))))
+        (cond ((armor? item) (game-equip-armor! g item))
+              (item (inventory-key! g 'return)))))
+
+    ;; Combat always needs a weapon, so only armor comes off.
+    (define (take-off! g slot)
+      (if (eq? slot 'weapon)
+          (say! g "You will not walk the moor empty-handed.")
+          (game-unequip-slot! g slot)))
 
     ;; Spellmaking at Brother Barnaby. The draft is a list of 1 to 4 valid effects.
     ;; Rows are the name, each effect, "add effect" while there is room, and "craft".
