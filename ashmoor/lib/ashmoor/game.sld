@@ -11,7 +11,7 @@
           game-character game-world game-town game-dungeon game-px game-py game-angle
           game-creatures game-items game-projectiles game-messages game-journal
           game-quest-stage game-hours game-potions game-has-reliquary? game-kills
-          game-swing-time game-swing-progress game-hurt-time game-shake-time game-show-map?
+          game-swing-time game-swing-progress game-pace game-stride game-hurt-time game-shake-time game-show-map?
           game-dialogue-npc game-dialogue-index game-dialogue-text
           game-levelup-index game-levelup-chosen
           game-weapon game-weapons game-organs
@@ -1695,7 +1695,8 @@
     (define (game-teleport! g x y angle)
       (%px-set! g x)
       (%py-set! g y)
-      (%angle-set! g angle))
+      (%angle-set! g angle)
+      (halt! g))
 
     ;; Replaces the current crypt level's creatures, for tests and debugging.
     (define (game-set-creatures! g creatures)
@@ -1792,29 +1793,55 @@
                 (%vault-z-set! g z)
                 (%vault-vz-set! g vz))))))
 
+    (define walk-ramp 0.12)   ; seconds from rest to full speed, and back
+    (define stride-tiles 0.85) ; between footfalls
+
+    ;; Walking speed as a fraction of the top speed.
+    (define (game-pace g)
+      (min 1.0 (/ (sqrt (+ (square (%vx g)) (square (%vy g)))) (game-walk-speed g))))
+
+    ;; How far through the current stride the player is, in [0, 1).
+    (define (game-stride g) (/ (%step-acc g) stride-tiles))
+
+    ;; Eases the velocity toward the direction asked for, in steps short enough to
+    ;; stay out of walls and to take the same path at 30 and 60 frames per second.
+    ;; A wall stops only the motion into it.
     (define (walk! g dt forward strafe)
-      (unless (and (= forward 0) (= strafe 0))
+      (unless (and (= forward 0) (= strafe 0) (= (%vx g) 0) (= (%vy g) 0))
         (let* ((speed (game-walk-speed g))
                (f (if (< forward 0) (* 0.6 forward) forward))
                (len (sqrt (+ (* f f) (* strafe strafe))))
                (a (game-angle g))
-               (step (/ (* speed dt) len))
-               (dx (* step (- (* f (cos a)) (* strafe (sin a)))))
-               (dy (* step (+ (* f (sin a)) (* strafe (cos a)))))
-               (x0 (game-px g)) (y0 (game-py g))
-               (p (move-with-collision (game-world g) x0 y0 dx dy)))
-          (%px-set! g (car p))
-          (%py-set! g (cdr p))
-          (explore! (game-world g) (car p) (cdr p) 3)
-          (let ((step-dist (sqrt (+ (square (- (car p) x0)) (square (- (cdr p) y0))))))
-            (%walked-set! g (+ (%walked g) step-dist))
-            (when (<= (game-vault-z g) 0.1)
-              (let ((next-acc (+ (%step-acc g) step-dist)))
-                (if (>= next-acc 0.85)
-                    (begin
-                      (%step-acc-set! g (- next-acc (* 0.85 (floor (/ next-acc 0.85)))))
-                      (emit-cue! g (if (in-dungeon? g) 'step-stone 'step-ash)))
-                    (%step-acc-set! g next-acc)))))
+               (k (if (= len 0) 0.0 (/ speed len)))
+               (goal-x (* k (- (* f (cos a)) (* strafe (sin a)))))
+               (goal-y (* k (+ (* f (sin a)) (* strafe (cos a)))))
+               (steps (max 1 (exact (ceiling (- (* 60 dt) 0.01)))))
+               (h (/ dt steps))
+               (gain (* h (/ speed walk-ramp)))
+               (dist 0.0))
+          (do ((i 0 (+ i 1))) ((= i steps))
+            (let* ((x (game-px g)) (y (game-py g)) (vx (%vx g)) (vy (%vy g))
+                   (off (sqrt (+ (square (- goal-x vx)) (square (- goal-y vy)))))
+                   (t (if (<= off gain) 1 (/ gain off)))
+                   (nvx (if (= t 1) goal-x (+ vx (* t (- goal-x vx)))))
+                   (nvy (if (= t 1) goal-y (+ vy (* t (- goal-y vy)))))
+                   (dx (* 0.5 h (+ vx nvx)))
+                   (dy (* 0.5 h (+ vy nvy)))
+                   (p (move-with-collision (game-world g) x y dx dy)))
+              (%px-set! g (car p))
+              (%py-set! g (cdr p))
+              (%vx-set! g (if (and (= (car p) x) (not (= dx 0))) 0.0 nvx))
+              (%vy-set! g (if (and (= (cdr p) y) (not (= dy 0))) 0.0 nvy))
+              (set! dist (+ dist (sqrt (+ (square (- (car p) x)) (square (- (cdr p) y))))))))
+          (explore! (game-world g) (game-px g) (game-py g) 3)
+          (%walked-set! g (+ (%walked g) dist))
+          (when (<= (game-vault-z g) 0.1)
+            (let ((next-acc (+ (%step-acc g) dist)))
+              (if (>= next-acc stride-tiles)
+                  (begin
+                    (%step-acc-set! g (- next-acc (* stride-tiles (floor (/ next-acc stride-tiles)))))
+                    (emit-cue! g (if (in-dungeon? g) 'step-stone 'step-ash)))
+                  (%step-acc-set! g next-acc))))
           (when (>= (%walked g) 1)
             (%walked-set! g (- (%walked g) 1))
             (exercise-and-tell! g 'athletics 1)))))

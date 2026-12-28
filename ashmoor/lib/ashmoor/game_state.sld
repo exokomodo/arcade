@@ -15,7 +15,7 @@
           %messages-set! game-callouts %callouts-set! game-hours %hours-set! game-potions
           %potions-set! game-has-reliquary? %reliquary-set! game-kills %kills-set!
           game-swing-time %swing-set! %swing-length %swing-length-set! %strike %strike-set!
-          %queued-attack %queued-attack-set! %cooldown %cooldown-set! game-hurt-time %hurt-set!
+          %queued-attack %queued-attack-set! %vx %vx-set! %vy %vy-set! halt! %cooldown %cooldown-set! game-hurt-time %hurt-set!
           game-shake-time %shake-set! %bile-ticks %bile-ticks-set! %bile-timer
           %bile-timer-set! %walked %walked-set! game-show-map? %show-map-set!
           game-dialogue-npc %dialogue-npc-set! game-dialogue-index %dialogue-index-set!
@@ -134,6 +134,8 @@
       (swing game-swing-time %swing-set!) ; seconds left of the swing being drawn
       (swing-length %swing-length %swing-length-set!)
       (strike %strike %strike-set!) ; (weapon kind . charge) still to connect, or #f
+      (vx %vx %vx-set!) ; walking velocity in tiles per second
+      (vy %vy %vy-set!)
       (queued-attack %queued-attack %queued-attack-set!) ; held, tapped, or #f
       (cooldown %cooldown %cooldown-set!)
       (hurt game-hurt-time %hurt-set!)
@@ -385,6 +387,10 @@
         ((npc-barnaby) 'barnaby)
         (else 'ilsa)))
 
+    (define (halt! g)
+      (%vx-set! g 0.0)
+      (%vy-set! g 0.0))
+
     ;; A saved or marked spot can be wall if the crypt's layout has changed since;
     ;; the player lands at the stairs instead.
     (define (enter-world! g w x y angle)
@@ -394,6 +400,7 @@
         (%py-set! g (if stuck? (world-spawn-y w) y))
         (%angle-set! g (if stuck? (world-spawn-angle w) angle))
         (%projectiles-set! g '())
+        (halt! g)
         (%strike-set! g #f)
         (%queued-attack-set! g #f)
         (explore! w (game-px g) (game-py g) 3)))

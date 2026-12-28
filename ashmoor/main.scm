@@ -204,13 +204,29 @@
     ;; A hymn rattles the view.
     (when (eq? (game-state game) 'explore)
       (let ((shake (game-shake-time game)))
-        (set! horizon (+ horizon (int (* 24 shake (sin (* 60 shake))))))))
+        (set! horizon (+ horizon (int (* 24 shake (sin (* 60 shake)))) (int (round (view-bob))))))
+      (update-sway! dt))
     (for-each play-audio-cue! (game-drain-audio-cues! game))
     (when (and (eq? (game-state game) 'explore) (> (game-crypt-depth game) 0))
       (let ((dc (drone-step! crypt-drone dt)))
         (when dc (play-audio-cue! dc))))
     (for-each (lambda (s) (ash-update! s dt)) ash)
     (publish-state!)))
+
+;; Pixels the horizon rocks by, once per stride. The crosshair moves with it, so
+;; aim is unaffected.
+(define (view-bob)
+  (if (> (game-vault-z game) 0.1)
+      0
+      (* 4 (ui-scale) (game-pace game) (cos (* 2 pi (game-stride game))))))
+
+;; Pixels, before scaling, that the weapon trails a turn by.
+(define turn-sway 0.0)
+(define sway-angle 0.0)
+(define (update-sway! dt)
+  (let ((turned (wrap-angle (- (game-angle game) sway-angle))))
+    (set! sway-angle (game-angle game))
+    (set! turn-sway (* (clamp (- turn-sway (* 90 turned)) -36 36) (exp (* -8 dt))))))
 
 (define (publish-state!)
   (km/set-state! "screen" (game-state game))
@@ -1102,9 +1118,12 @@
          (pull (if (and swinging? (not blocking?) (not (eq? kind 'draw))) arc 0))
          (tip (* dh (if (eq? (weapon-skill w) 'short-blade) 1/3 1/2)))
          (tip-x (+ dx (/ dw 2) (* tip (sin rot))))
-         (tip-y (- (+ dy (/ dh 2)) (* tip (cos rot)))))
-    (list (+ dx (* pull (- (/ screen-w 2) tip-x)))
-          (+ dy (* pull (- horizon tip-y)))
+         (tip-y (- (+ dy (/ dh 2)) (* tip (cos rot))))
+         (stride (sin (* 2 pi (game-stride game))))
+         (sway (* s (- 1 pull))))
+    (list (+ dx (* pull (- (/ screen-w 2) tip-x))
+             (* sway (+ turn-sway (* 8 (game-pace game) stride))))
+          (+ dy (* pull (- horizon tip-y)) (* sway 6 (game-pace game) (abs stride)))
           dw dh rot)))
 
 ;; First-person weapon rendered from (weapon-sprite-rows (game-weapon game)).
