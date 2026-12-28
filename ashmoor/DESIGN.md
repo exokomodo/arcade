@@ -186,6 +186,7 @@ Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versi
 | Mouse / `←` `→` | Look (once mouse is captured) / turn |
 | Left click / `Space` | Capture mouse; tap or hold-to-charge directional strike (`chop` / `slash` / `thrust`) |
 | Left click *(in menus)* | Choose rows, tabs, arrows, and buttons, or a colored keyword in a reply |
+| Hover / double-click / drag *(in inventory)* | Compare an item with what is worn / equip, unequip, or drink it / move it onto or off the paper doll |
 | Scroll wheel / `[` `]` | Previous / next spell; in menus the wheel scrolls long lists |
 | Right click / `B` *(planned)* | Raise shield / Block |
 | `F` / `H` *(+ quick-slots)* | Cast spells (*Cinder Dart* / *Mend Flesh* and expanded spellbook) |

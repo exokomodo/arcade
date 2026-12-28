@@ -60,6 +60,7 @@
           game-callouts callout-text callout-kind callout-time callout-duration
           item-kind item-x item-y item-amount projectile-x projectile-y projectile-kind
           game-prompt game-key! game-click! game-list-top game-set-list-top!
+          game-row-item game-worn-item game-compared-item game-item-stats
           game-topics game-transcript game-transcript-top game-set-transcript-top! game-turn! game-teleport! game-set-creatures! game-update! hours->clock)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor world) (ashmoor raycast)
           (ashmoor character) (ashmoor combat) (ashmoor creature) (ashmoor dialogue)
@@ -258,7 +259,8 @@
 
     ;; Mouse actions from (ashmoor menu): (key k), (tab name), (chargen column index),
     ;; (custom section [index]), which picks in the class creator, (field row field) in
-    ;; spellmaking, or (row index key ...), which selects a row and then presses the keys.
+    ;; spellmaking, (doll slot), (wear), or (take-off slot) in the inventory,
+    ;; or (row index key ...), which selects a row and then presses the keys.
     (define (game-click! g action)
       (case (car action)
         ((key) (game-key! g (cadr action)))
@@ -270,6 +272,9 @@
             ((1) %race-index-set!)
             (else %birthsign-index-set!))
           g (caddr action)))
+        ((doll) (select-worn! g (cadr action)))
+        ((wear) (wear-selected! g))
+        ((take-off) (take-off! g (cadr action)))
         ((custom) (apply pick-custom! g (cdr action)))
         ((field)
          (select-row! g (cadr action))

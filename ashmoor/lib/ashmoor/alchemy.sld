@@ -3,7 +3,7 @@
 (define-library (ashmoor alchemy)
   (export
     ;; Armor catalog & formulas
-    armor-classes armor-slots armor-catalog
+    armor-classes armor-slots equipment-slots armor-catalog
     armor? find-armor
     armor-id armor-name armor-class armor-slot
     armor-base-rating armor-weight armor-value armor-block-bonus armor-desc
