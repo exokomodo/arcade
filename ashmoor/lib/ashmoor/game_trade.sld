@@ -10,7 +10,7 @@
           game-drink-brewed-potion! inventory-key! select-tab! select-row! game-spellmake-row-kind
           game-spellmake-naming? find-known-spell open-spellmake! game-spellmake-preview
           game-spellmake-price game-craft-spell! spellmake-key! game-available-organs
-          game-graft-preview game-add-organ! game-equip-weapon! cycle-weapon! game-graft!
+          game-graft-preview game-graft-comparison game-add-organ! game-equip-weapon! cycle-weapon! game-graft!
           game-buy-weapon! graft-key! quaff!
           game-row-item game-worn-item game-compared-item game-item-stats select-worn!
           wear-selected! take-off!)
@@ -566,16 +566,18 @@
     ;; equipped, or #f for equipped items and potions; quality is 1 for a gain, -1
     ;; for a loss, else 0.
     (define (game-item-stats g item)
-      (define old (game-compared-item g item))
-      (define equipped?
-        (cond ((and (armor? item) old) (eq? (armor-id item) (armor-id old)))
-              ((weapon? item) (eq? (weapon-id item) (weapon-id old)))
-              (else #f)))
+      (let ((old (game-compared-item g item)))
+        (item-stats item old
+                    (cond ((and (armor? item) old) (eq? (armor-id item) (armor-id old)))
+                          ((weapon? item) (eq? (weapon-id item) (weapon-id old)))
+                          (else #f)))))
+
+    (define (item-stats item old equipped?)
       (define (row label text value better)
         (let ((delta (and (not equipped?) (hundredths (- (value item) (if old (value old) 0))))))
           (list label text delta
                 (cond ((or (not delta) (= delta 0)) 0) ((> (* better delta) 0) 1) (else -1)))))
-      (define (number-row label value better) (row label (number->string (value item)) value better))
+      (define (number-row label value better) (row label (number->string (hundredths (value item))) value better))
       (define (range-row label range)
         (let ((r (range item)))
           (row label (string-append (number->string (car r)) "-" (number->string (cdr r)))
@@ -844,6 +846,26 @@
             (edge (safe-list-ref (game-available-organs g 'edge) (game-graft-edge-index g)))
             (cat  (safe-list-ref (game-available-organs g 'catalyst) (game-graft-catalyst-index g))))
         (graft-weapon base hilt edge cat)))
+
+    ;; Rows of (label graft-text delta quality equipped-text) for the graft being
+    ;; built: its numbers, then its skill with the character's level in it. Always
+    ;; compares the numbers, even when both weapons share an ID.
+    (define (game-graft-comparison g)
+      (let* ((new (game-graft-preview g)) (old (game-weapon g))
+             (level (lambda (w) (character-skill (game-character g) (weapon-skill w))))
+             (skill-text (lambda (w)
+                           (string-append (title-words (weapon-skill w)) " "
+                                          (number->string (level w)))))
+             (delta (- (level new) (level old))))
+        (append
+          (let loop ((news (item-stats new old #f)) (olds (item-stats old old #t)))
+            (if (or (null? news) (not (list-ref (car news) 2))) ; traits have no delta
+                '()
+                (cons (append (car news) (list (cadr (car olds))))
+                      (loop (cdr news) (cdr olds)))))
+          (list (list "Skill" (skill-text new) delta
+                      (cond ((> delta 0) 1) ((< delta 0) -1) (else 0))
+                      (skill-text old))))))
 
     (define (game-add-organ! g organ-id)
       (when (or (find-organ-part organ-id) (memq organ-id alchemical-organs))
