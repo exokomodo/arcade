@@ -1,7 +1,7 @@
 ;; Menu layout and mouse targets, in pixels for a w by h window. The cartridge
 ;; draws from these same rects, so clicks stay aligned at any size.
 (define-library (ashmoor menu)
-  (export ui-scale-for menu-panel menu-row-rect menu-window list-window
+  (export graft-compare-rect ui-scale-for menu-panel menu-row-rect menu-window list-window
           chargen-x chargen-width chargen-column-rect chargen-item-rect
           custom-box-rect custom-item-rect spellmake-row-rect spellmake-cells
           menu-list menu-scroll! menu-wheel! dialogue-topics-rect transcript-window transcript-segments
@@ -61,6 +61,9 @@
            ((graft) (row 16 78 46 390 38))
            ((alchemy) (row 16 98 54 430 44))
            (else (row 16 70 41 (if (eq? (game-state g) 'inventory) 560 788) 36))))))
+
+    ;; The graft being built against the equipped weapon, right of the bench's rows.
+    (define (graft-compare-rect g w h) (in-panel g w h 428 74 374 324))
 
     ;; The paper doll, right of the inventory's rows.
     (define (doll-rect g w h) (in-panel g w h 588 66 216 352))

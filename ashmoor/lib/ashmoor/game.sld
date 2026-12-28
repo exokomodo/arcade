@@ -40,7 +40,7 @@
           game-graft-tab game-graft-row game-graft-base-index
           game-graft-hilt-index game-graft-edge-index game-graft-catalyst-index
           game-shop-index game-graft-bases game-available-organs
-          game-graft-preview game-graft! game-buy-weapon!
+          game-graft-preview game-graft-comparison game-graft! game-buy-weapon!
           game-spells game-spell-index game-active-spell game-select-spell! game-cast-spell!
           game-spellmake-name game-spellmake-effects game-spellmake-row game-spellmake-field
           game-spellmake-note game-spellmake-row-kind game-spellmake-naming?
