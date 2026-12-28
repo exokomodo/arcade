@@ -37,7 +37,7 @@
               (real? v) (finite? v) (<= 0.0 v 1.0)))))
 
 (define expected-cues
-  '(chop slash thrust hit miss block stagger maw-chomp
+  '(chop slash thrust hit miss dodge block stagger maw-chomp
     harvest graft cast fizzle recall icarian
     step-stone step-ash crypt-drone))
 
@@ -45,7 +45,7 @@
 (check-equal "audio-waves matches Komodo waves"
              '(sine square saw triangle noise)
              audio-waves)
-(check-equal "exact 17 cue symbols in order" expected-cues audio-cues)
+(check-equal "exact 18 cue symbols in order" expected-cues audio-cues)
 (check-true "no duplicate cue symbols" (unique-syms? audio-cues))
 
 ;; Validate every cue's bounds, determinism, and defensive copying
@@ -65,7 +65,7 @@
                     (note-freq (car (cue-notes cue)))))))
   audio-cues)
 
-;; All 17 cues are pairwise distinct
+;; All 18 cues are pairwise distinct
 (check-true "all cues are pairwise distinct"
             (let outer ((cs audio-cues))
               (or (null? cs)

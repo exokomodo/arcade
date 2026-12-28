@@ -159,8 +159,8 @@
       (game-swing! g 0.0)
       (fly! g 1/60)
       (let ((cues (game-drain-audio-cues! g)))
-        (if (or (memq 'miss cues) (>= n 40))
-            (check-true "an arrow can miss" (memq 'miss cues))
+        (if (or (memq 'dodge cues) (>= n 40))
+            (check-true "an arrow can miss" (memq 'dodge cues))
             (begin (game-update! g 1.0 0 0 0) (loop (+ n 1))))))
     (check-equal "missed arrow is spent" '() (game-projectiles g))))
 

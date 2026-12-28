@@ -153,10 +153,11 @@
         (%custom-spells-set! g '())
         (%spell-index-set! g 0)
         (%mark-set! g #f)
-        (%inventory-set! g (make-starter-inventory))
+        (let ((weapon (plain-weapon (best-weapon-skill (game-character g)))))
+          (%inventory-set! g (make-starter-inventory weapon))
+          (%weapon-set! g weapon)
+          (%weapons-set! g (list weapon)))
         (%factions-set! g (make-faction-state))
-        (%weapon-set! g starting-weapon)
-        (%weapons-set! g (list starting-weapon))
         (%last-forward-set! g 0)
         (%last-strafe-set! g 0)
         (%graft-tab-set! g 'graft)
@@ -892,9 +893,10 @@
                 (say! g (string-append "The " (creature-name target) " staggers!")))
               (apply-weapon-traits! g w target damage))
             (begin
-              (emit-cue! g 'miss)
-              (callout! g 'miss "MISS")
-              (say! g (string-append "You miss the " (creature-name target) "."))))))
+              (creature-dodge! target)
+              (emit-cue! g 'dodge)
+              (callout! g 'dodge "DODGE")
+              (say! g (string-append "The " (creature-name target) " dodges your blow."))))))
 
     ;; Sends a projectile along the player's facing.
     (define (launch! g kind speed cargo charge)

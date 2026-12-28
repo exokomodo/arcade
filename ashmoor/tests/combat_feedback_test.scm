@@ -104,7 +104,7 @@
     (game-creatures g))
   (check-true "some creatures were behind walls" (> blocked 0)))
 
-;; Callouts for hits, misses, crits, and staggers
+;; Callouts for hits, dodges, crits, and staggers
 (let ((g (crypt-game starting-weapon)))
   (train! g 'blade)
   (let ((hit (swing-until! g 1.0 0.0 'damage)))
@@ -124,7 +124,7 @@
   (check-equal "a new run clears callouts" '() (game-callouts g)))
 
 (let ((g (crypt-game starting-weapon)))
-  (check-equal "miss text" "MISS" (callout-text (swing-until! g 1.0 0.0 'miss)))
+  (check-equal "miss text" "DODGE" (callout-text (swing-until! g 1.0 0.0 'dodge)))
   (check-false "a miss deals no damage" (callout g 'damage)))
 
 (let ((g (crypt-game (graft-weapon 'mace 'rib-knuckle 'chitin-shard 'whispering-tendril))))

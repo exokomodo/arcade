@@ -5,8 +5,8 @@
 (define emberwright (make-character (cadr classes)))
 (define cinder-dart (car spells))
 
-;; (15 + 30 + 8 + 4) * 1.25 - 5
-(check-equal "rested swing" 66 (melee-chance ashguard 5))
+;; (22 + 30 + 8 + 4) * 1.25 - 5
+(check-equal "rested swing" 75 (melee-chance ashguard 5))
 (check-equal "chance floors at 5" 5 (melee-chance ashguard 500))
 (check-equal "chance caps at 95" 95 (melee-chance ashguard -500))
 
