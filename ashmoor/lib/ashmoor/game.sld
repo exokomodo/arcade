@@ -59,7 +59,8 @@
           game-target game-weapon-frames
           game-callouts callout-text callout-kind callout-time callout-duration
           item-kind item-x item-y item-amount projectile-x projectile-y projectile-kind
-          game-prompt game-key! game-click! game-list-top game-set-list-top! game-turn! game-teleport! game-set-creatures! game-update! hours->clock)
+          game-prompt game-key! game-click! game-list-top game-set-list-top!
+          game-topics game-transcript game-transcript-top game-set-transcript-top! game-turn! game-teleport! game-set-creatures! game-update! hours->clock)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor world) (ashmoor raycast)
           (ashmoor character) (ashmoor combat) (ashmoor creature) (ashmoor dialogue)
           (ashmoor weapons) (ashmoor magic) (ashmoor alchemy) (ashmoor factions)
@@ -180,6 +181,7 @@
         (%side-effect-time-set! g 0.0)
         (%active-side-effect-set! g #f)
         (%blessed-at-set! g #f)
+        (%topics-set! g '())
         (%regen-acc-set! g 0.0)
         (enter-world! g town (world-spawn-x town) (world-spawn-y town) (world-spawn-angle town))
         (say! g "You arrive in Cinderfell as the ash falls.")
@@ -252,6 +254,7 @@
          (when (memq key '(return escape)) (set-state! g 'title)))))
 
     (define (game-set-list-top! g top) (%list-top-set! g top))
+    (define (game-set-transcript-top! g top) (%transcript-top-set! g top))
 
     ;; Mouse actions from (ashmoor menu): (key k), (tab name), (chargen column index),
     ;; (custom section [index]), which picks in the class creator, (field row field) in
@@ -549,10 +552,29 @@
                  entry))
            base-topics))
 
+    ;; Adds a reply to the transcript, under the topic asked if any, and learns the
+    ;; topics it names.
+    (define (hear! g asked text)
+      (let ((lines (link-lines text transcript-width)))
+        (%transcript-set! g (append (game-transcript g)
+                                    (if asked (list '() (list (list 0 asked 'asked))) '())
+                                    lines))
+        (%transcript-top-set! g #f)
+        (for-each (lambda (line) (for-each (lambda (run) (learn-topic! g (caddr run))) line)) lines)))
+
+    (define (learn-topic! g topic)
+      (when (and topic (not (memq topic (game-topics g))))
+        (%topics-set! g (cons topic (game-topics g)))))
+
+    ;; What the current person can be asked: services and quest actions always,
+    ;; the rest once heard of. A faction tells its own members what it knows.
     (define (game-current-dialogue-topics g)
       (let* ((npc (game-dialogue-npc g))
              (stage (game-quest-stage g))
-             (base (let ((ts (npc-topics npc stage)))
+             (base (let ((ts (filter (lambda (t)
+                                       (or (memq (car t) (game-topics g))
+                                           (npc-topic-action npc (car t) stage)))
+                                     (npc-topics npc stage))))
                      (if (eq? npc 'mirella)
                          (rewrite-mirella-topics g ts)
                          ts)))
@@ -593,17 +615,22 @@
                        (if (null? ts)
                            (reverse acc)
                            (let ((tid (caar ts)) (title (cdar ts)))
-                             (if (memq tid '(join advancement))
+                             (if (or (memq tid '(join advancement))
+                                     (and (memq tid (list fid 'rumors))
+                                          (not (memq tid (game-topics g)))))
                                  (loop (cdr ts) acc)
                                  (loop (cdr ts)
                                        (cons (cons (list 'faction-topic fid tid) title) acc))))))))
               (append base actions lore)))))
 
-    (define (clamp-dialogue-index! g)
-      (let ((n (length (game-current-dialogue-topics g))))
-        (if (<= n 0)
-            (%dialogue-index-set! g 0)
-            (%dialogue-index-set! g (clamp (game-dialogue-index g) 0 (- n 1))))))
+    ;; Keeps the topic just asked selected as the list grows around it.
+    (define (select-topic! g id)
+      (let ((ts (game-current-dialogue-topics g)))
+        (let loop ((rest ts) (i 0))
+          (cond ((null? rest)
+                 (%dialogue-index-set! g (clamp (game-dialogue-index g) 0 (max 0 (- (length ts) 1)))))
+                ((equal? (caar rest) id) (%dialogue-index-set! g i))
+                (else (loop (cdr rest) (+ i 1)))))))
 
     ;; Where an active quest leads next, for the journal; "" otherwise.
     (define (game-quest-objective g qid)
@@ -726,7 +753,9 @@
                                                       " marks for a potion of mending.")))
                               (%dialogue-text-set! g msg)
                               (say! g msg))))))))
-             (clamp-dialogue-index! g)))
+             (learn-topic! g (topic-key id))
+             (hear! g (cdr (list-ref ts idx)) (game-dialogue-text g))
+             (select-topic! g id)))
           ((escape tab) (set-state! g 'explore)))))
 
     (define (levelup-key! g key)
@@ -1539,6 +1568,8 @@
                (%dialogue-npc-set! g npc)
                (%dialogue-index-set! g 0)
                (%dialogue-text-set! g (npc-greeting npc (game-quest-stage g)))
+               (%transcript-set! g '())
+               (hear! g #f (game-dialogue-text g))
                (set-state! g 'dialogue)))
             ((site)
              (%site-quest-set! g (quest-site-quest (cdr target)))

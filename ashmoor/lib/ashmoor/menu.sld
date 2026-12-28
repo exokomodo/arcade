@@ -4,7 +4,8 @@
   (export ui-scale-for menu-panel menu-row-rect menu-window list-window
           chargen-x chargen-width chargen-column-rect chargen-item-rect
           custom-box-rect custom-item-rect spellmake-row-rect spellmake-cells
-          menu-list menu-scroll! journal-lines
+          menu-list menu-scroll! menu-wheel! dialogue-topics-rect transcript-window transcript-segments
+          journal-lines
           menu-targets target-rect target-action target-label menu-target-at menu-hit scroll->key)
   (import (scheme base) (scheme cxr)
           (ashmoor character) (ashmoor weapons) (ashmoor alchemy) (ashmoor magic)
@@ -106,6 +107,48 @@
         (when (and ls (not (= delta 0)))
           (game-set-list-top! g (clamp (+ (cadr (menu-window g)) (if (> delta 0) -1 1))
                                        0 (max 0 (- (cadr ls) (caddr ls))))))))
+
+    ;; Turns the wheel over (x, y): a conversation scrolls apart from its topics.
+    (define (menu-wheel! g w h x y delta)
+      (cond ((not (and (eq? (game-state g) 'dialogue)
+                       (not (rect-contains? (dialogue-topics-rect g w h) x y))))
+             (menu-scroll! g delta))
+            ((not (= delta 0))
+             (game-set-transcript-top! g (+ (cadr (transcript-window g)) (if (> delta 0) -1 1))))))
+
+    (define (dialogue-topics-rect g w h) (in-panel g w h 490 32 314 334))
+
+    (define transcript-visible 21)
+
+    ;; (count first end) of the conversation's lines, at the newest unless scrolled back.
+    (define (transcript-window g)
+      (let* ((n (length (game-transcript g)))
+             (last (max 0 (- n transcript-visible)))
+             (start (clamp (or (game-transcript-top g) last) 0 last)))
+        (list n start (min n (+ start transcript-visible)))))
+
+    ;; Runs of text on screen as (rect text kind): kind is asked, #f, or, for a
+    ;; keyword this person can be asked about, the action that asks.
+    (define (transcript-segments g w h)
+      (define topics (game-current-dialogue-topics g))
+      (define (ask topic)
+        (let loop ((ts topics) (i 0))
+          (cond ((null? ts) #f)
+                ((eq? (topic-key (caar ts)) topic) (list 'row i 'return))
+                (else (loop (cdr ts) (+ i 1))))))
+      (let* ((win (transcript-window g)) (start (cadr win)) (end (caddr win)))
+        (let loop ((ls (list-tail (game-transcript g) start)) (i 0))
+          (if (= i (- end start))
+              '()
+              (append
+                (map (lambda (run)
+                       (let ((topic (caddr run)))
+                         (list (in-panel g w h (+ 16 (* 8.7 (car run))) (+ 38 (* 16 i))
+                                         (* 8.7 (string-length (cadr run))) 15)
+                               (cadr run)
+                               (if (eq? topic 'asked) topic (and topic (ask topic))))))
+                     (car ls))
+                (loop (cdr ls) (+ i 1)))))))
 
     ;; The journal as lines of (kind . text), oldest entry first; kind is date or text.
     (define (journal-lines g)
@@ -287,6 +330,11 @@
         ((dialogue)
          (let ((win (menu-window g)))
            (append (row-targets g w h (cadr win) (caddr win) 'return)
+                   (let loop ((segs (transcript-segments g w h)))
+                     (cond ((null? segs) '())
+                           ((pair? (caddr (car segs)))
+                            (cons (target (caar segs) (caddr (car segs)) #f) (loop (cdr segs))))
+                           (else (loop (cdr segs)))))
                    (list (target (in-panel g w h 704 386 100 24) '(key escape) "Close")))))
         ((graft)
          (append (tab-targets g w h 136 '((graft . "Graft Bench") (shop . "Weapon Shop")
