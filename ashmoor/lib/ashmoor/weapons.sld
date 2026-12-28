@@ -2,7 +2,7 @@
 ;; modular organ parts, grafting rules, and 16x24 ASCII pixel-art sprites.
 (define-library (ashmoor weapons)
   (export weapon-skills living-traits
-          organ-parts shop-weapons starting-weapon weapon-palette
+          organ-parts shop-weapons starting-weapon plain-weapon weapon-palette
           make-organ-part organ-part?
           organ-part-id organ-part-name organ-part-category organ-part-title organ-part-desc
           organ-part-chop-mod organ-part-slash-mod organ-part-thrust-mod
@@ -208,6 +208,12 @@
                    '(4 . 11) '(3 . 9) '(2 . 7)
                    1.5 1.0 8.0 35 '()
                    'brass-shrine 'ash-iron 'none))
+
+    ;; An untreated weapon of the given skill, to start out with.
+    (define (plain-weapon skill)
+      (if (eq? skill 'blade)
+          starting-weapon
+          (graft-weapon (skill->base-key skill) #f #f #f)))
 
     (define shop-weapons
       (list

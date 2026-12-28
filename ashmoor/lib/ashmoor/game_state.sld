@@ -217,11 +217,11 @@
       (transcript game-transcript %transcript-set!) ; this conversation's lines, oldest first; see link-lines
       (transcript-top game-transcript-top %transcript-top-set!)) ; first line the wheel left on screen, or #f for the newest
 
-    (define (make-starter-inventory)
+    (define (make-starter-inventory weapon)
       (let ((inv (make-inventory))
             (cuirass (find-armor 'moor-hide-cuirass)))
-        (inv-add-weapon! inv starting-weapon)
-        (inv-equip! inv 'weapon starting-weapon)
+        (inv-add-weapon! inv weapon)
+        (inv-equip! inv 'weapon weapon)
         (inv-add-item! inv cuirass)
         (inv-equip! inv cuirass)
         inv))
@@ -230,7 +230,7 @@
       (%make-game 'title "" 0 0 0 0
                   'ilsa #f 0.0 #f 0.0 'chop
                   0.0 0.0 0.0 0.0 0.0 0.0
-                  0 #f (make-starter-inventory) (make-faction-state)
+                  0 #f (make-starter-inventory starting-weapon) (make-faction-state)
                   starting-weapon (list starting-weapon) '()
                   0 0
                   'graft 0 0 0 0 0 0
@@ -343,7 +343,7 @@
       (%messages-set! g (cons (cons text 6.0) (game-messages g))))
 
     ;; Brief combat feedback floated by the reticle. A callout is a list
-    ;; (text kind seconds-left); kind is damage, crit, miss, block, stagger, or leech.
+    ;; (text kind seconds-left); kind is damage, crit, dodge, block, stagger, or leech.
     (define callout-duration 0.75)
     (define callout-text car)
     (define callout-kind cadr)

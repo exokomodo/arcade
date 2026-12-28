@@ -1,0 +1,101 @@
+;; Starting weapons by class, level 1 hit chances, and misses shown as dodges.
+(import (scheme base) (scheme inexact) (check))
+(include "ashmoor/main.scm")
+
+(define skeleton-defense (creature-defense (make-creature 'skeleton 0 0)))
+(define (start! class . origin) (apply start-run! game 42 class origin))
+(define (any? pred xs) (and (pair? xs) (or (pred (car xs)) (any? pred (cdr xs)))))
+
+(define (starting-skill class . origin)
+  (apply start! class origin)
+  (weapon-skill (game-weapon game)))
+(check-equal "each preset starts with a weapon it trains"
+             '(blade blade blade short-blade blunt spear) (map starting-skill classes))
+(for-each
+  (lambda (class)
+    (start! class)
+    (let ((w (game-weapon game)))
+      (check-true "plain" (null? (weapon-traits w)))
+      (check-equal "the only weapon owned" (list w) (game-weapons game))
+      (check-equal "and in hand" w (cdr (assq 'weapon (inv-equipped (game-inventory game)))))
+      (check-true "reaches a save and back"
+                  (let ((path (string-append (get-environment-variable "TEST_TMPDIR") "/class.scm")))
+                    (and (game-save! game path) (game-load! game path)
+                         (eq? (weapon-id w) (weapon-id (game-weapon game))))))))
+  classes)
+
+(define (custom majors minors . origin)
+  (apply starting-skill (make-custom-class "Test" "" majors minors '(strength luck)) origin))
+(check-equal "a major beats a minor" 'marksman (custom '(marksman alchemy block) '(blade spear)))
+(check-equal "a minor beats nothing" 'spear (custom '(alchemy block illusion) '(armor spear)))
+(check-equal "the first of equals" 'blunt (custom '(block blunt blade) '(armor spear)))
+(check-equal "no weapon skill at all" 'blade (custom '(alchemy block illusion) '(armor athletics)))
+(check-equal "soft hands favor the better skill" 'spear
+             (custom '(blunt spear alchemy) '(armor blade) 'ashlander 'the-whisperer))
+
+(for-each
+  (lambda (class)
+    (for-each
+      (lambda (race)
+        (start! class race)
+        (let ((c (game-character game)) (w (game-weapon game)))
+          (check-true "rested, a skeleton is hit 65-75% of the time"
+                      (<= 65 (weapon-hit-chance c w skeleton-defense) 75))
+          (character-fatigue-set! c (/ (max-fatigue c) 2))
+          (check-true "weary, much less often" (<= (weapon-hit-chance c w skeleton-defense) 58))))
+      races))
+  classes)
+
+;; Misses.
+(define (face-off! weapon)
+  (start! (car classes))
+  (game-equip-weapon! game weapon)
+  (game-teleport! game 11.5 14.5 (* 0.5 pi))
+  (game-key! game 'e)
+  (let* ((a (game-angle game)) (x (game-px game)) (y (game-py game))
+         (cr (make-creature 'skeleton (+ x (cos a)) (+ y (sin a)))))
+    (creature-stagger! cr 1000)
+    (game-set-creatures! game (list cr))
+    cr))
+(define (kinds) (map callout-kind (game-callouts game)))
+
+(define (swing-until-missed! weapon)
+  (let ((cr (face-off! weapon)))
+    (let loop ((n 0))
+      (character-fatigue-set! (game-character game) 0)
+      (creature-heal! cr 100)
+      (game-drain-audio-cues! game)
+      (game-swing! game 0.0)
+      (do ((i 0 (+ i 1))) ((or (= i 40) (pair? (game-callouts game)))) (game-update! game 1/60 0 0 0))
+      (cond ((equal? (kinds) '(dodge)) cr)
+            ((= n 60) (error "never missed"))
+            (else (game-update! game 1.0 0 0 0) (loop (+ n 1)))))))
+
+(for-each
+  (lambda (weapon)
+    (let* ((cr (swing-until-missed! weapon)) (x (creature-x cr)) (y (creature-y cr)))
+      (check-equal "its own callout" "DODGE" (callout-text (car (game-callouts game))))
+      (check-true "its own sound" (memq 'dodge (game-drain-audio-cues! game)))
+      (check-equal "no harm done" (creature-max-hp cr) (creature-hp cr))
+      (let ((shown (lambda ()
+                     (let ((b (car (filter (lambda (b) (eq? (car b) 'skeleton)) (billboards)))))
+                       (list (cadr b) (caddr b))))))
+        (game-update! game 1/10 0 0 0)
+        (check-equal "stands where it stood" (list x y) (list (creature-x cr) (creature-y cr)))
+        (check-true "but is drawn leaping aside"
+                    (let ((at (shown)))
+                      (< 0.2 (+ (abs (- (car at) x)) (abs (- (cadr at) y))) 0.6)))
+        (game-update! game 1.0 0 0 0)
+        (check-equal "then back in place" (list x y)
+                     (shown)))
+      (creature-dodge! cr)
+      (creature-update! cr 1/10 (game-world game) 0 0)
+      (let ((first (creature-lean cr)))
+        (creature-dodge! cr)
+        (creature-update! cr 1/10 (game-world game) 0 0)
+        (check-true "dodges alternate sides" (< (* first (creature-lean cr)) 0)))
+      (creature-hurt! cr 1000)
+      (check-equal "corpses do not dodge" 0.0 (inexact (creature-lean cr)))))
+  (list starting-weapon (graft-weapon 'bow #f #f #f)))
+
+(check-done)

@@ -5,7 +5,7 @@
           fatigue-term melee-chance melee-damage armor-rating absorb-damage resist-damage
           defense-chance cast-chance roll! swing-fatigue cast-fatigue fatigue-regen
           strike-kind weapon-damage weapon-hit-chance charge-fatigue
-          block-chance stagger-hit?)
+          block-chance stagger-hit? best-weapon-skill)
   (import (scheme base) (ashmoor rng) (ashmoor character) (ashmoor weapons))
   (begin
     (define-record-type <spell>
@@ -37,9 +37,13 @@
             ((memq fallback skills) (character-skill c fallback))
             (else 15)))
 
+    ;; What every fighter knows of landing a blow. A rested level 1 character with
+    ;; a major weapon skill hits a skeleton about two times in three.
+    (define hit-base 22)
+
     ;; Chance to land a blade swing on a foe with the given defense.
     (define (melee-chance c defense)
-      (clamp (exact (round (- (* (+ 15 (character-skill c 'blade) (attr/ c 'agility 5) (attr/ c 'luck 10))
+      (clamp (exact (round (- (* (+ hit-base (character-skill c 'blade) (attr/ c 'agility 5) (attr/ c 'luck 10))
                                  (fatigue-term c))
                               defense)))
              5 95))
@@ -70,10 +74,21 @@
     (define (weapon-hit-chance c weapon defense)
       (let ((skill (safe-skill c (weapon-skill weapon) 'blade))
             (sight-bonus (if (weapon-has-trait? weapon 'true-sight) 8 0)))
-        (clamp (exact (round (- (* (+ 15 skill sight-bonus (attr/ c 'agility 5) (attr/ c 'luck 10))
+        (clamp (exact (round (- (* (+ hit-base skill sight-bonus (attr/ c 'agility 5) (attr/ c 'luck 10))
                                    (fatigue-term c))
                                 defense)))
                5 95)))
+
+    ;; The highest weapon skill; among equals, the earliest the class names.
+    (define (best-weapon-skill c)
+      (let* ((cls (character-class c))
+             (rank (lambda (s) (character-skill c s))))
+        (let loop ((ss (append (class-majors cls) (class-minors cls) weapon-skills)) (best #f))
+          (cond ((null? ss) best)
+                ((and (memq (car ss) weapon-skills)
+                      (or (not best) (> (rank (car ss)) (rank best))))
+                 (loop (cdr ss) (car ss)))
+                (else (loop (cdr ss) best))))))
 
     ;; Fatigue cost for releasing a directional weapon swing at the given charge.
     (define (charge-fatigue weapon charge)

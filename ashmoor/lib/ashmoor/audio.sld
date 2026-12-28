@@ -71,6 +71,10 @@
         (cons 'miss
               (list (make-note 520.0 0.045 'noise 0.18)
                     (make-note 290.0 0.065 'noise 0.12)))
+        (cons 'dodge
+              (list (make-note 440.0 0.060 'noise 0.24)
+                    (make-note 660.0 0.050 'triangle 0.16)
+                    (make-note 880.0 0.040 'triangle 0.12)))
         (cons 'block
               (list (make-note 622.0 0.055 'square 0.34)
                     (make-note 932.0 0.095 'triangle 0.28)

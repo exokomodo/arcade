@@ -9,7 +9,8 @@
           creature-windup creature-windup-duration creature-winding?
           creature-stagger creature-stagger! creature-staggered?
           creature-special creature-event hymn-radius
-          creature-frenzy creature-frenzy! creature-frenzied?)
+          creature-frenzy creature-frenzy! creature-frenzied?
+          creature-dodge! creature-lean)
   (import (scheme base) (scheme inexact) (ashmoor world) (ashmoor raycast))
   (begin
     ;; kind name hp attack defense min-dmg max-dmg speed reach cooldown scale windup drops
@@ -45,7 +46,7 @@
     (define-record-type <creature>
       (%make-creature kind stats x y hp aggro cooldown flash harvested windup stagger
                       special special-cooldown event dash dash-x dash-y
-                      frenzy-timer)
+                      frenzy-timer dodge dodge-side)
       creature?
       (kind creature-kind)
       (stats %stats)
@@ -67,14 +68,17 @@
       (dash %dash %dash-set!)
       (dash-x %dash-x %dash-x-set!)
       (dash-y %dash-y %dash-y-set!)
-      (frenzy-timer creature-frenzy %frenzy-set!))
+      (frenzy-timer creature-frenzy %frenzy-set!)
+      ;; Seconds left of a dodge, and the way it goes: 1 or -1.
+      (dodge %dodge %dodge-set!)
+      (dodge-side %dodge-side %dodge-side-set!))
 
     (define (make-creature kind x y)
       (let ((entry (assq kind creature-kinds)))
         (unless entry (error "unknown creature kind" kind))
         (let ((stats (cdr entry)))
           (%make-creature kind stats x y (list-ref stats 1) #f 0.5 0.0 #f 0.0 0.0
-                          #f 2.0 #f 0.0 0.0 0.0 0.0))))
+                          #f 2.0 #f 0.0 0.0 0.0 0.0 0.0 1))))
 
     ;; Shooters advance at half pace while the target is in their firing band.
     (define (walk-speed c dist)
@@ -161,6 +165,19 @@
         (%frenzy-set! c (max (creature-frenzy c) duration))
         (%aggro-set! c #t)))
 
+    ;; Shows a living creature slipping a blow. The creature does not really move.
+    (define dodge-seconds 0.35)
+    (define (creature-dodge! c)
+      (when (creature-alive? c)
+        (%dodge-side-set! c (- (%dodge-side c)))
+        (%dodge-set! c dodge-seconds)))
+
+    ;; How far aside the creature is leaning, from -1 to 1.
+    (define (creature-lean c)
+      (if (creature-alive? c)
+          (* (%dodge-side c) (sin (* 3.14159 (/ (%dodge c) dodge-seconds))))
+          0.0))
+
     (define radius 0.25)
 
     (define (clear? w x y)
@@ -225,6 +242,7 @@
     (define (creature-update! c dt w px py)
       (%event-set! c #f)
       (%flash-set! c (max 0.0 (- (creature-flash c) dt)))
+      (%dodge-set! c (max 0.0 (- (%dodge c) dt)))
       (%cooldown-set! c (max 0.0 (- (%cooldown c) dt)))
       (%special-cooldown-set! c (max 0.0 (- (%special-cooldown c) dt)))
       (%stagger-set! c (max 0.0 (- (creature-stagger c) dt)))
