@@ -40,6 +40,7 @@
 (check-drawn "Begin")
 (click! "Begin")
 (check-equal "in the world" 'explore (game-state game))
+(check-true "a new game starts with mouse look" (km/mouse-captured?))
 
 (set! wheel 1.0)
 (km-update 1/60)
@@ -105,6 +106,7 @@
   (set! clicked? #f))
 (start-run! game 42 (car classes))
 (set! mouse '(0 . 0))
+(step! 27) ; frees the mouse the new game above took
 (step! 105)
 (step! 27)
 (check-equal "closed" 'explore (game-state game))
