@@ -10,7 +10,8 @@
           creature-stagger creature-stagger! creature-staggered?
           creature-special creature-event hymn-radius
           creature-frenzy creature-frenzy! creature-frenzied?
-          creature-dodge! creature-lean)
+          creature-dodge! creature-lean creature-push! creature-knock!
+          creature-tire! creature-down?)
   (import (scheme base) (scheme inexact) (ashmoor world) (ashmoor raycast))
   (begin
     ;; kind name hp attack defense min-dmg max-dmg speed reach cooldown scale windup drops
@@ -43,10 +44,21 @@
     (define pounce-speed 9.0)
     (define pounce-time 0.4)
 
+    ;; Landed blows wear a creature out; at zero fatigue it falls.
+    (define (max-fatigue-for hp) (* 0.7 hp))
+    (define fatigue-regen 3.0) ; per second
+    (define down-seconds 1.6)
+
+    (define circle-pace 0.35) ; of walking speed, while waiting to attack
+    ;; These run, once, on dropping to a third of their health.
+    (define skittish '(rat gulp-hound sunken-thrall pale-choirist))
+    (define flee-seconds 3.5)
+
     (define-record-type <creature>
       (%make-creature kind stats x y hp aggro cooldown flash harvested windup stagger
                       special special-cooldown event dash dash-x dash-y
-                      frenzy-timer dodge dodge-side)
+                      frenzy-timer dodge dodge-side
+                      knock-x knock-y fatigue down side flee fled)
       creature?
       (kind creature-kind)
       (stats %stats)
@@ -71,14 +83,24 @@
       (frenzy-timer creature-frenzy %frenzy-set!)
       ;; Seconds left of a dodge, and the way it goes: 1 or -1.
       (dodge %dodge %dodge-set!)
-      (dodge-side %dodge-side %dodge-side-set!))
+      (dodge-side %dodge-side %dodge-side-set!)
+      ;; What is left of a shove, in tiles.
+      (knock-x %knock-x %knock-x-set!)
+      (knock-y %knock-y %knock-y-set!)
+      (fatigue %fatigue %fatigue-set!)
+      (down %down %down-set!) ; seconds left on the ground
+      (side %side %side-set!) ; the way it circles: 1 or -1
+      (flee %flee %flee-set!) ; seconds left of running away, done only once
+      (fled %fled? %fled-set!))
 
     (define (make-creature kind x y)
       (let ((entry (assq kind creature-kinds)))
         (unless entry (error "unknown creature kind" kind))
         (let ((stats (cdr entry)))
           (%make-creature kind stats x y (list-ref stats 1) #f 0.5 0.0 #f 0.0 0.0
-                          #f 2.0 #f 0.0 0.0 0.0 0.0 0.0 1))))
+                          #f 2.0 #f 0.0 0.0 0.0 0.0 0.0 1
+                          0.0 0.0 (max-fatigue-for (list-ref stats 1)) 0.0
+                          (if (even? (exact (floor (+ x y)))) 1 -1) 0.0 #f))))
 
     ;; Shooters advance at half pace while the target is in their firing band.
     (define (walk-speed c dist)
@@ -123,14 +145,23 @@
     (define (creature-alive? c) (> (creature-hp c) 0))
     (define (creature-winding? c) (> (creature-windup c) 0.0))
     (define (creature-staggered? c) (> (creature-stagger c) 0.0))
+    (define (creature-down? c) (> (%down c) 0.0))
     (define (creature-frenzied? c) (> (creature-frenzy c) 0.0))
 
     (define (creature-hurt! c amount)
       (%hp-set! c (max 0 (- (creature-hp c) amount)))
       (%aggro-set! c #t)
       (%flash-set! c 0.2)
+      (when (and (creature-alive? c)
+                 (not (%fled? c))
+                 (memq (creature-kind c) skittish)
+                 (<= (* 3 (creature-hp c)) (creature-max-hp c)))
+        (%fled-set! c #t)
+        (%flee-set! c flee-seconds)
+        (interrupt! c))
       (when (= (creature-hp c) 0)
         (interrupt! c)
+        (%down-set! c 0.0)
         (%stagger-set! c 0.0)
         (%frenzy-set! c 0.0)))
 
@@ -158,6 +189,25 @@
       (when (and (creature-alive? c) (> duration 0))
         (%stagger-set! c (max (creature-stagger c) duration))
         (interrupt! c)))
+
+    ;; Drains a standing creature's fatigue. #t if that knocks it down.
+    (define (creature-tire! c amount)
+      (and (creature-alive? c)
+           (not (creature-down? c))
+           (begin
+             (%fatigue-set! c (- (%fatigue c) amount))
+             (<= (%fatigue c) 0))
+           (begin
+             (%fatigue-set! c (max-fatigue-for (creature-max-hp c)))
+             (%down-set! c down-seconds)
+             (interrupt! c)
+             #t)))
+
+    ;; Shoves a living creature by (dx, dy) tiles over the next moments.
+    (define (creature-knock! c dx dy)
+      (when (creature-alive? c)
+        (%knock-x-set! c (+ (%knock-x c) dx))
+        (%knock-y-set! c (+ (%knock-y c) dy))))
 
     ;; Maddens a living creature for duration seconds. The caller picks its target.
     (define (creature-frenzy! c duration)
@@ -190,6 +240,31 @@
       (let* ((nx (if (clear? w (+ x dx) y) (+ x dx) x))
              (ny (if (clear? w nx (+ y dy)) (+ y dy) y)))
         (cons nx ny)))
+
+    ;; Moves a creature in steps too short to cross a wall.
+    (define (creature-push! c w dx dy)
+      (let* ((n (max 1 (exact (ceiling (/ (sqrt (+ (* dx dx) (* dy dy))) 0.1)))))
+             (sx (/ dx n)) (sy (/ dy n)))
+        (do ((i 0 (+ i 1))) ((= i n))
+          (let ((p (move-with-collision w (creature-x c) (creature-y c) sx sy)))
+            (%x-set! c (car p))
+            (%y-set! c (cdr p))))))
+
+    ;; Walks (dx, dy). #f if something took most of the step.
+    (define (stride! c w dx dy)
+      (let ((x (creature-x c)) (y (creature-y c)))
+        (creature-push! c w dx dy)
+        (let ((mx (- (creature-x c) x)) (my (- (creature-y c) y)))
+          (>= (+ (* mx mx) (* my my)) (* 0.25 (+ (* dx dx) (* dy dy)))))))
+
+    ;; A shove starts fast and dies away.
+    (define (glide! c dt w)
+      (let ((kx (%knock-x c)) (ky (%knock-y c)))
+        (unless (and (= kx 0) (= ky 0))
+          (let ((left (if (< (+ (abs kx) (abs ky)) 0.005) 0.0 (exp (* -14 dt)))))
+            (creature-push! c w (* (- 1 left) kx) (* (- 1 left) ky))
+            (%knock-x-set! c (* left kx))
+            (%knock-y-set! c (* left ky))))))
 
     ;; True when the creature's special is ready and the target is in its band.
     (define (special-ready? c w px py dist)
@@ -236,7 +311,8 @@
              #f))
           (else (%event-set! c special) #f))))
 
-    ;; Steps the creature toward (px, py) with telegraphed windups and stagger.
+    ;; Steps the creature toward (px, py) with telegraphed windups and stagger. It
+    ;; circles between attacks, and may run when badly hurt.
     ;; Returns #t when a melee strike or pounce lands; see creature-event for
     ;; the other specials.
     (define (creature-update! c dt w px py)
@@ -247,8 +323,12 @@
       (%special-cooldown-set! c (max 0.0 (- (%special-cooldown c) dt)))
       (%stagger-set! c (max 0.0 (- (creature-stagger c) dt)))
       (%frenzy-set! c (max 0.0 (- (creature-frenzy c) dt)))
+      (%down-set! c (max 0.0 (- (%down c) dt)))
+      (%flee-set! c (max 0.0 (- (%flee c) dt)))
+      (%fatigue-set! c (min (max-fatigue-for (creature-max-hp c)) (+ (%fatigue c) (* fatigue-regen dt))))
+      (when (creature-alive? c) (glide! c dt w))
       (cond
-        ((or (not (creature-alive? c)) (creature-staggered? c))
+        ((or (not (creature-alive? c)) (creature-staggered? c) (creature-down? c))
          (interrupt! c)
          #f)
         (else
@@ -262,6 +342,12 @@
              (interrupt! c))
            (and (creature-aggro? c)
                 (cond
+                  ((and (> (%flee c) 0.0) (> dist 0.001) (not (creature-frenzied? c)))
+                   (let ((step (/ (* (speed c) dt) dist)))
+                     ;; Cornered, it turns to fight.
+                     (unless (stride! c w (- (* step dx)) (- (* step dy)))
+                       (%flee-set! c 0.0)))
+                   #f)
                   ((> (%dash c) 0.0) (dash! c dt w px py))
                   ((creature-winding? c)
                    (let ((remaining (- (creature-windup c) dt)))
@@ -277,15 +363,16 @@
                      (%special-cooldown-set! c (list-ref sp 5))
                      #f))
                   ((> dist (* 0.8 (reach c)))
-                   (let* ((step (* (walk-speed c dist) dt))
-                          (p (move-with-collision w (creature-x c) (creature-y c)
-                                                  (* step (/ dx dist)) (* step (/ dy dist)))))
-                     (%x-set! c (car p))
-                     (%y-set! c (cdr p))
+                   (let ((step (/ (* (walk-speed c dist) dt) dist)))
+                     (creature-push! c w (* step dx) (* step dy))
                      #f))
                   ((<= (%cooldown c) 0.0)
                    (let ((wd (creature-windup-duration c)))
                      (if (<= wd 0.0)
                          (begin (%cooldown-set! c (attack-cooldown c)) #t)
                          (begin (%windup-set! c wd) #f))))
-                  (else #f)))))))))
+                  (else
+                   (let ((step (/ (* circle-pace (speed c) (%side c) dt) (max dist 0.001))))
+                     (unless (stride! c w (- (* step dy)) (* step dx))
+                       (%side-set! c (- (%side c)))))
+                   #f)))))))))

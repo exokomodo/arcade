@@ -11,7 +11,8 @@
           game-character game-world game-town game-dungeon game-px game-py game-angle
           game-creatures game-items game-projectiles game-messages game-journal
           game-quest-stage game-hours game-potions game-has-reliquary? game-kills
-          game-swing-time game-swing-progress game-pace game-stride game-hurt-time game-shake-time game-show-map?
+          game-swing-time game-swing-progress game-pace game-stride
+          game-down? game-down-time player-down-seconds game-hurt-time game-shake-time game-show-map?
           game-dialogue-npc game-dialogue-index game-dialogue-text
           game-levelup-index game-levelup-chosen
           game-weapon game-weapons game-organs
@@ -437,7 +438,7 @@
            ((next-spell) (%spell-index-set! g (cycle (game-spell-index g) 1 (length (game-spells g)))))
            ((f) (game-cast-spell! g (game-active-spell g)))
            ((h) (game-cast-spell! g (find-magic-spell "Mend Flesh")))
-           ((e) (activate! g))
+           ((e) (unless (game-down? g) (activate! g)))
            ((q) (quaff! g))
            ((r) (rest! g))
            ((m) (%show-map-set! g (not (game-show-map? g))))
@@ -844,10 +845,10 @@
           (- 1.0 (/ (game-swing-time g) (%swing-length g)))
           1.0))
 
-    ;; Starts charging, or during recovery remembers the press.
+    ;; Starts charging, or while recovering or knocked down remembers the press.
     (define (game-begin-charge! g)
       (when (and (eq? (game-state g) 'explore) (not (game-charging? g)))
-        (if (> (%cooldown g) 0.0)
+        (if (or (> (%cooldown g) 0.0) (game-down? g))
             (%queued-attack-set! g 'held)
             (begin
               (%charging-set! g #t)
@@ -863,15 +864,16 @@
             ((eq? (%queued-attack g) 'held) (%queued-attack-set! g 'tapped))))
 
     ;; Lands a swing that has reached its contact time, and starts the attack
-    ;; remembered from recovery.
-    (define (update-swing! g dt)
-      (%swing-set! g (max 0.0 (- (game-swing-time g) dt)))
+    ;; remembered from recovery. live is the part of dt that no hit pause froze;
+    ;; the cooldown runs on, so pauses do not slow the attack rate.
+    (define (update-swing! g dt live)
+      (%swing-set! g (max 0.0 (- (game-swing-time g) live)))
       (when (and (%strike g) (>= (game-swing-progress g) 0.5))
         (let ((strike (%strike g)))
           (%strike-set! g #f)
           (connect-swing! g (car strike) (cadr strike) (cddr strike))))
       (%cooldown-set! g (max 0.0 (- (%cooldown g) dt)))
-      (when (<= (%cooldown g) 0.0)
+      (when (and (<= (%cooldown g) 0.0) (not (game-down? g)))
         (let ((queued (%queued-attack g)))
           (%queued-attack-set! g #f)
           (case queued
@@ -879,7 +881,7 @@
             ((tapped) (game-swing! g 0.0))))))
 
     (define (game-set-block! g flag)
-      (%blocking-set! g (and (eq? (game-state g) 'explore) flag #t)))
+      (%blocking-set! g (and (eq? (game-state g) 'explore) (not (game-down? g)) flag #t)))
 
     (define (add-dot! g cr ticks interval damage label)
       (%dots-set! g (cons (vector cr ticks interval interval damage label) (%dots g))))
@@ -893,7 +895,7 @@
     (define (ranged? w) (eq? (weapon-skill w) 'marksman))
 
     (define (game-swing! g charge)
-      (when (and (eq? (game-state g) 'explore) (<= (%cooldown g) 0.0))
+      (when (and (eq? (game-state g) 'explore) (<= (%cooldown g) 0.0) (not (game-down? g)))
         (let* ((c (game-character g))
                (w (game-weapon g))
                (ch (clamp charge 0.0 1.0))
@@ -921,6 +923,21 @@
                               gap)))
         (when target (resolve-weapon-strike! g w target kind ch))))
 
+    (define hit-pause-seconds 0.06)
+    (define knock-tiles 0.02) ; per point of force
+    (define max-knock 0.9)
+
+    ;; How hard a landed blow shoves and tires: damage, more so from a heavy weapon.
+    (define (blow-force w damage)
+      (* damage (+ 0.5 (/ (weapon-weight w) 10))))
+
+    (define (shove-creature! g cr force)
+      (let ((d (distance g (creature-x cr) (creature-y cr)))
+            (push (min max-knock (* knock-tiles force))))
+        (when (> d 0.001)
+          (creature-knock! cr (* push (/ (- (creature-x cr) (game-px g)) d))
+                           (* push (/ (- (creature-y cr) (game-py g)) d))))))
+
     ;; Rolls a blade or arrow that has reached its target.
     (define (resolve-weapon-strike! g w target kind ch)
       (let ((c (game-character g)))
@@ -931,6 +948,8 @@
                                   (max 1 (quotient (game-fortify-bonus g) 4))
                                   0))))
               (strike! g target damage)
+              (%hit-pause-set! g hit-pause-seconds)
+              (shove-creature! g target (blow-force w damage))
               ;; A full charge lands the top of the weapon's range.
               (when (>= ch 1.0) (callout! g 'crit "CRIT"))
               (emit-cue! g 'hit)
@@ -938,12 +957,17 @@
                         (weapon-has-trait? w 'leech))
                 (emit-cue! g 'maw-chomp))
               (exercise-and-tell! g (weapon-skill w) 6)
-              (when (and (creature-alive? target)
-                         (stagger-hit? damage (game-creature-effective-max-hp g target)))
-                (creature-stagger! target 1.0)
-                (callout! g 'stagger "STAGGER!")
-                (emit-cue! g 'stagger)
-                (say! g (string-append "The " (creature-name target) " staggers!")))
+              (cond
+                ((not (creature-alive? target)))
+                ((creature-tire! target (effective-tier-damage g (blow-force w damage)))
+                 (callout! g 'knockdown "DOWN!")
+                 (emit-cue! g 'knockdown)
+                 (say! g (string-append "The " (creature-name target) " is knocked off its feet!")))
+                ((stagger-hit? damage (game-creature-effective-max-hp g target))
+                 (creature-stagger! target 1.0)
+                 (callout! g 'stagger "STAGGER!")
+                 (emit-cue! g 'stagger)
+                 (say! g (string-append "The " (creature-name target) " staggers!"))))
               (apply-weapon-traits! g w target damage))
             (begin
               (creature-dodge! target)
@@ -1127,7 +1151,7 @@
              (effects (magic-spell-effects spell)))
         (cond
           ((not (eq? (game-state g) 'explore)) #f)
-          ((> (%cooldown g) 0.0) #f)
+          ((or (> (%cooldown g) 0.0) (game-down? g)) #f)
           ((lacks-mark? g effects)
            (say! g "You have no Mark to Recall to.")
            #f)
@@ -1709,7 +1733,13 @@
 
     (define (game-update! g dt forward strafe turn)
       (when (eq? (game-state g) 'explore)
-        (let ((c (game-character g)))
+        (let* ((c (game-character g))
+               ;; A landed hit holds creatures and the swing still, but not the player.
+               (frozen (min dt (%hit-pause g)))
+               (live (- dt frozen))
+               (up (if (game-down? g) 0 1)))
+          (%hit-pause-set! g (- (%hit-pause g) frozen))
+          (update-down! g dt)
           (%last-forward-set! g forward)
           (%last-strafe-set! g strafe)
           (%hours-set! g (+ (game-hours g) (/ (* dt timescale) 3600)))
@@ -1763,8 +1793,8 @@
                     (%regen-acc-set! g (- acc whole)))
                   (%regen-acc-set! g acc))))
           (game-turn! g (* turn 2.4 dt))
-          (walk! g dt forward strafe)
-          (update-swing! g dt)
+          (walk! g dt (* up forward) (* up strafe))
+          (update-swing! g dt live)
           (when (in-dungeon? g)
             (when (> (game-detect-time g) 0.0)
               (scan-detect-horrors! g))
@@ -1775,7 +1805,9 @@
           (update-projectiles! g dt)
           (update-dots! g dt)
           (update-bile-burn! g dt)
-          (update-creatures! g dt)
+          (when (> live 0)
+            (update-creatures! g live)
+            (space-creatures! g live))
           (unless (alive? c)
             (say! g "You have died.")
             (set-state! g 'dead)))))
@@ -1892,7 +1924,7 @@
         ((gaze-orb) ; arcane and searing, so armor does not help
          (when (take-blow! g (vector-ref p 6) (rng-int! (%rng g) 4 8)
                            '(magic fire) "'s gaze" "'s gaze sears you for ")
-           (spend-fatigue! (game-character g) 25)))
+           (tire-player! g 25)))
         (else
          (emit-cue! g 'hit)
          (for-each (lambda (eff) (damage-with-effect! g victim eff)) (vector-ref p 6)))))
@@ -1955,7 +1987,32 @@
            (say! g (string-append "The " (creature-name cr) landed
                                   (number->string damage) "."))
            (exercise-and-tell! g 'armor 4)
+           (tire-player! g damage)
            #t))))
+
+    (define player-down-seconds 1.2)
+
+    ;; Tires the player with a blow, which fells them if it leaves them no fatigue.
+    (define (tire-player! g amount)
+      (let ((c (game-character g)))
+        (spend-fatigue! c amount)
+        (when (and (<= (character-fatigue c) 0) (alive? c) (not (game-down? g)))
+          (%down-set! g player-down-seconds)
+          (%charging-set! g #f)
+          (%charge-set! g 0.0)
+          (%strike-set! g #f)
+          (%queued-attack-set! g #f)
+          (game-set-block! g #f)
+          (emit-cue! g 'knockdown)
+          (say! g "You are knocked off your feet!"))))
+
+    ;; The player gets up with a little wind back, so one fall does not lead to another.
+    (define (update-down! g dt)
+      (when (game-down? g)
+        (%down-set! g (max 0.0 (- (game-down-time g) dt)))
+        (unless (game-down? g)
+          (let ((c (game-character g)))
+            (character-fatigue-set! c (max (character-fatigue c) (* 1/4 (max-fatigue c))))))))
 
     (define (update-bile-burn! g dt)
       (when (> (%bile-ticks g) 0)
@@ -2040,6 +2097,39 @@
                                                            (creature-x o) (creature-y o)))))))
                          (game-creatures g))
                  gap)))
+
+    (define creature-gap 0.6)
+    (define player-gap 0.5)
+
+    ;; Eases waking creatures apart from one another, and off the player.
+    ;; ponytail: checks every waking pair; use a grid if packs reach dozens.
+    (define (space-creatures! g dt)
+      (define w (game-world g))
+      (define step (* 3.0 dt))
+      ;; Slides cr away from (x, y) by up to amount.
+      (define (part! cr x y amount)
+        (let* ((dx (- (creature-x cr) x)) (dy (- (creature-y cr) y))
+               (d (sqrt (+ (* dx dx) (* dy dy)))))
+          (if (< d 0.001)
+              (creature-push! cr w amount 0)
+              (creature-push! cr w (* amount (/ dx d)) (* amount (/ dy d))))))
+      (let loop ((cs (filter (lambda (cr) (and (creature-alive? cr) (creature-aggro? cr)))
+                             (game-creatures g))))
+        (when (pair? cs)
+          (let* ((a (car cs))
+                 (near (- player-gap (distance g (creature-x a) (creature-y a)))))
+            (for-each
+              (lambda (b)
+                (let* ((ax (creature-x a)) (ay (creature-y a))
+                       (bx (creature-x b)) (by (creature-y b))
+                       (short (- creature-gap (sqrt (+ (square (- ax bx)) (square (- ay by)))))))
+                  (when (> short 0)
+                    (part! a bx by (min step (/ short 2)))
+                    (part! b (creature-x a) (creature-y a) (min step (/ short 2))))))
+              (cdr cs))
+            (when (> near 0)
+              (part! a (game-px g) (game-py g) (min (* 2 step) near))))
+          (loop (cdr cs)))))
 
     (define (update-creatures! g dt)
       (let* ((c (game-character g))
