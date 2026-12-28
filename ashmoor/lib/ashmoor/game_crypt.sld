@@ -109,7 +109,7 @@
                                              (else k))))
                                   (loop (cdr rs) (+ nw-idx 1) (cons nk acc))))))))
              (kinds-vec (list->vector kinds)))
-        ;; Ensure at least one gulp-hound if >= 2 non-wight spawns, and one hollow-choir if >= 5.
+        ;; Ensure at least one gulp-hound if >= 2 non-wight spawns.
         (let ((nw-indices (let loop ((i 0) (acc '()))
                             (cond ((= i (vector-length kinds-vec)) (reverse acc))
                                   ((eq? (vector-ref kinds-vec i) 'wight) (loop (+ i 1) acc))
@@ -119,18 +119,7 @@
                             (and (pair? is)
                                  (or (eq? (vector-ref kinds-vec (car is)) 'gulp-hound)
                                      (loop (cdr is)))))))
-            (vector-set! kinds-vec (car nw-indices) 'gulp-hound))
-          (when (and (>= (length nw-indices) 5)
-                     (not (let loop ((is nw-indices))
-                            (and (pair? is)
-                                 (or (eq? (vector-ref kinds-vec (car is)) 'hollow-choir)
-                                     (loop (cdr is)))))))
-            ;; Promote an early non-wight slot (never the last non-wight slot).
-            (let ((slot (if (and (eq? (vector-ref kinds-vec (car nw-indices)) 'gulp-hound)
-                                 (pair? (cdr nw-indices)))
-                            (cadr nw-indices)
-                            (car nw-indices))))
-              (vector-set! kinds-vec slot 'hollow-choir))))
+            (vector-set! kinds-vec (car nw-indices) 'gulp-hound)))
         (let loop ((rs raw) (i 0) (acc '()))
           (if (null? rs)
               (reverse acc)

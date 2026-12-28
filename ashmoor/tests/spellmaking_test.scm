@@ -102,9 +102,12 @@
 
 ;; ---- Ranges ----
 
+;; Foes stand within 0.96 tiles, where Aruun strikes; from farther off, ready!'s one
+;; long step would carry him past the player.
+
 (let ((g (new-caster)))
   (enter-crypt! g)
-  (let* ((foe (face-foe! g 1.0)) (hp0 (creature-hp foe)))
+  (let* ((foe (face-foe! g 0.9)) (hp0 (creature-hp foe)))
     (check-true "cast touch fire and frenzy"
                 (cast! g "Spite" '(fire-damage 5 1 touch) '(frenzy 7 9 touch)))
     (check-equal "touch needs no projectile" '() (game-projectiles g))

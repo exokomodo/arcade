@@ -1,7 +1,7 @@
 ;; Covers the libraries behind (ashmoor game) directly: seeded crypt decoration, trade, and
 ;; the save bridge. (ashmoor game) must re-export their public names unchanged.
-(import (scheme base) (check) (ashmoor rng) (ashmoor character) (ashmoor weapons)
-        (ashmoor alchemy) (ashmoor factions)
+(import (scheme base) (scheme inexact) (check) (ashmoor rng) (ashmoor character) (ashmoor weapons)
+        (ashmoor alchemy) (ashmoor factions) (ashmoor creature)
         (prefix (ashmoor game_crypt) crypt:)
         (prefix (ashmoor game_trade) trade:)
         (prefix (ashmoor game_save) save:)
@@ -72,5 +72,23 @@
 (check-true "trade binding" (eq? trade:game-buy-weapon! game-buy-weapon!))
 (check-true "save binding" (eq? save:game-load! game-load!))
 (check-true "crypt binding" (eq? crypt:game-site-choices game-site-choices))
+
+
+;; The Hollow Choir guards only the deepest level; Aruun is the first level's boss.
+(define (count kind creatures)
+  (let loop ((cs creatures) (n 0))
+    (cond ((null? cs) n)
+          ((eq? (creature-kind (car cs)) kind) (loop (cdr cs) (+ n 1)))
+          (else (loop (cdr cs) n)))))
+(define g (make-game))
+(do ((seed 1 (+ seed 1))) ((> seed 40))
+  (start-run! g seed (car classes))
+  (game-teleport! g 11.5 14.3 (* 2 (atan 1)))
+  (game-key! g 'e)
+  (check-equal (list "in the barrow" seed) 1 (game-crypt-depth g))
+  (check-equal (list "no Choir on level 1" seed) 0 (count 'hollow-choir (game-creatures g)))
+  (check-equal (list "Aruun on level 1" seed) 1 (count 'wight (game-creatures g))))
+(check-true "the Choir guards level 3"
+            (> (count 'hollow-choir (crypt:level-creatures (crypt:build-crypt-level 42 3))) 0))
 
 (check-done)
