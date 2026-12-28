@@ -143,6 +143,7 @@
           (when (km/mouse-captured?)
             (km/mouse-capture! #f)
             (set! recapture? #t))
+          (when (eq? (game-state game) 'title) (set! recapture? #t)) ; look around at once in a new game
           (unless started-in-explore?
             (menu-scroll! game (km/scroll-y)))
           (when (and (km/mouse-pressed? 0) (not started-in-explore?))
