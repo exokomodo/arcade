@@ -59,7 +59,7 @@
           game-target game-weapon-frames
           game-callouts callout-text callout-kind callout-time callout-duration
           item-kind item-x item-y item-amount projectile-x projectile-y projectile-kind
-          game-prompt game-key! game-click! game-turn! game-teleport! game-set-creatures! game-update! hours->clock)
+          game-prompt game-key! game-click! game-list-top game-set-list-top! game-turn! game-teleport! game-set-creatures! game-update! hours->clock)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor world) (ashmoor raycast)
           (ashmoor character) (ashmoor combat) (ashmoor creature) (ashmoor dialogue)
           (ashmoor weapons) (ashmoor magic) (ashmoor alchemy) (ashmoor factions)
@@ -228,6 +228,7 @@
     ;; Input. Keys are symbols, or characters for digits.
 
     (define (game-key! g key)
+      (when (memq key '(up down w s)) (%list-top-set! g #f)) ; lists follow the selection again
       (case (game-state g)
         ((title) (title-key! g key))
         ((chargen) (chargen-key! g key))
@@ -249,6 +250,8 @@
            ((q) (set-state! g 'title))))
         ((dead)
          (when (memq key '(return escape)) (set-state! g 'title)))))
+
+    (define (game-set-list-top! g top) (%list-top-set! g top))
 
     ;; Mouse actions from (ashmoor menu): (key k), (tab name), (chargen column index),
     ;; or (row index key ...), which selects a row and then presses the keys.
