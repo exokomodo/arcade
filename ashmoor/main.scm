@@ -2,7 +2,7 @@
 ;; Game rules live in lib/ashmoor/.
 (import (scheme base) (scheme cxr) (scheme inexact) (scheme process-context)
         (ashmoor world) (ashmoor raycast) (ashmoor lighting) (ashmoor character) (ashmoor combat)
-        (ashmoor creature) (ashmoor dialogue) (ashmoor weapons) (ashmoor magic)
+        (ashmoor creature) (ashmoor creature_art) (ashmoor dialogue) (ashmoor weapons) (ashmoor magic)
         (ashmoor alchemy) (ashmoor factions) (ashmoor dungeon_interact)
         (ashmoor save) (ashmoor audio) (ashmoor game) (ashmoor menu))
 
@@ -291,86 +291,6 @@
     "..VVyVVVVVVyVV.." ".VVVVVVyyVVVVV.." ".VVyVVVVVVVVyV.." ".vvvvvyyyyvvvv.."
     ".vvvvvvvvvvvvv.." "..vvv......vvv.." "..kkk......kkk.." "..kkk......kkk.."))
 
-(define art-skeleton
-  '("......wwww......" ".....wwwwww....." ".....wkwwkw....." ".....wewwew....."
-    ".....wwkkww....." "......wkkw......" ".......ww......." "....wwwwwwww...."
-    "...w..wggw..w..." "...w.wwggww.w..." "..w...wggw...w.." "..w..wwggww..w.."
-    "..m...wggw...m.." "..m...wwww...w.." "..m....ww....w.." "..m...wwww......"
-    "..m..ww..ww....." ".....w....w....." ".....w....w....." ".....w....w....."
-    ".....g....g....." ".....w....w....." "....ww....ww...." "....gg....gg...."))
-
-(define art-wight
-  '("....y.y..y.y...." "....yyyyyyyy...." "....vvvvvvvv...." "...vvkkkkkkvv..."
-    "...vvkGkkGkvv..." "...vvkkkkkkvv..." "...vvvkwwkvvv..." "..vvvvvvvvvvvv.."
-    ".vvVVvvvvvvVVvv." ".vVVvvvyyvvvVVv." "mvVVvvvvvvvvVVv." "mvVVvvvvvvvvVVv."
-    "mwVVvvvvvvvvVVw." "m.VVvvvvvvvvVV.." "m.VVvvvvvvvvVV.." "m.VVvvvvvvvvVV.."
-    "m.VvvvvvvvvvvV.." "..VvvvvvvvvvvV.." "..vvvvvvvvvvvv.." "..vvvvvvvvvvvv.."
-    ".vvvvvvvvvvvvvv." ".vVvvVvvvVvvVvv." "vvVvvVvvvVvvVvvv" "v.v.v.v..v.v.v.v"))
-
-(define art-rat
-  '("................" "...........bb..." "....BBBBB.bbbb.." "..BBbbbbbBbbeb.."
-    ".Bbbbbbbbbbbbbbp" "pBbbbbbbbbbbbbb." "p.Bbbbbbbbbbbb.." ".p.BBBBBBBBBB..."
-    "..p.p..p..p....." "................"))
-
-(define art-gulp-hound
-  '("....rr....rr...." "...rRrrrrrrRr..." "..rRwkwkwkwkRr.." "..RkpkkkkkkpkR.."
-    ".RRkpkkppkkpkRR." ".rRkwkwkwkwkwRr." ".rrRRReeeReRRrr." "..BBbRRRRRRbBB.."
-    ".BbbbbpbbpbbbbB." ".bbBbbbbbbbbBbb." "..Bbb..bb..bbB.." "..bb...bb...bb.."
-    "..kk...kk...kk.." "................"))
-
-(define art-chitin-stalker
-  '("..w.vv....vv.w.." "..wwvVvvvvVvww.." "...vVkekkekVv..." "...VvkwkkwkVv..."
-    "..GVvvvvvvvvVG.." "..G.vVccccVv.G.." "...vvVvvvvVvv..." "..c.vVVVVVVv.c.."
-    "..c.vvGccGvv.c.." ".c..vVvvvvVv..c." ".v..vVVVVVVv..v." ".v...vv..vv...v."
-    ".V...vv..vv...V." ".....vV..Vv....." ".....vV..Vv....." "....vV....Vv...."
-    "....vv....vv...." "...vv......vv..." "...kk......kk..." "................"))
-
-(define art-lantern-maw
-  '(".......OO......." "......oOOo......" ".......yy......." "......vVVv......"
-    ".....vv..vv....." "....rRRRRRRr...." "...rRwkwkwkRr..." "..RRkpkkkkpkRR.."
-    "..RkpkkppkkpkR.." "..RkpkkkkkkpkR.." "..rRkwkwkwkwRr.." "...rRRcGGcRRr..."
-    "....vVccccVv...." "...vvVcGGcVvv..." "...vVvv..vvVv..." "..vvV.c..c.Vvv.."
-    "..vv..G..G..vv.." "..v...c..c...v.." "..v..........v.." "...v..G..G..v..."
-    "................" "................"))
-
-(define art-mire-shoggoth
-  '("......vVVv......" "....vVVccVVv...." "...VVwkVVkwVV..." "..vVcCGvvGecVv.."
-    ".vVVVvvVVvvVVVv." ".vVcVVekkeVVcVv." "vVVvVwkVVkwVvVVv" "vVccVVVVVVVVccVv"
-    "vVVvVcGvvGcVvVVv" "vVVVVwkVVkwVVVVv" "vvVvcVVVVVVcvVvv" "vvVVVVccGccVVVvv"
-    ".vvVvcVvvVcVvvv." ".vvvvVVccVVvvvv." ".v.vvVVVVVVvv.v." "v..vVVv..vVVv..v"
-    "v..vvv.vv.vvv..v" "...vv..vv..vv..." "...c...vv...c..." "................"))
-
-(define art-sunken-thrall
-  '("......mMMm......" ".....mCggCm....." "....mgkGkgkm...." "....mggppggm...."
-    ".....mggggm....." "....vvMMMMvv...." "...vVmcCCcmVv..." "..vVmmCCCCmmVv.."
-    "..mVmmgMMgmmVm.." "..m.mmcCCcmm.m.." "..c.mmMggMmm.c.." "..v.mmMMMMmm.v.."
-    "....mVmmmmVm...." "....vVmmmmVv...." "....mmM..Mmm...." "....mmM..Mmm...."
-    "....cMM..MMc...." "....mmM..Mmm...." "....vMM..MMv...." "....mMM..MMm...."
-    "....MMM..MMM...." "...mMM....MMm..." "...vvv....vvv..." "................"))
-
-(define art-pale-choirist
-  '("......wwww......" ".....wwggww....." "....wwkwwkww...." "....wwkkkkww...."
-    "....wwkppkww...." ".....wwkkww....." "......wggw......" "....wVVggVVw...."
-    "...wwVgCCgVww..." "..CwwVggggVwwC.." "..yYwVgwwgVwYy.." "..yYwVggggVwYy.."
-    "...wwVggggVww..." "...wwVVggVVww..." "...wVggggggVw..." "...wVggggggVw..."
-    "..wwVggwwggVww.." "..wwVggggggVww.." "..wwVggwwggVww.." ".wwwVVggggVVwww."
-    ".wwwVVVVVVVVwww." ".gwwVVggggVVwwg." ".C.wV.g..g.Vw.C." "................"))
-
-(define art-ocular-sentinel
-  '("...v..vVVv..v..." "..vV.vCCCCv.Vv.." "..VvCCCCCCCCvV.." ".vvCCwwwwwwCCvv."
-    ".vCCwwrrrrwwCCv." "vVCwwrRyyRrwCCVv" "vVCwwrRkkRrwCCVv" "vVCwwrRGGRrwCCVv"
-    "vVCwwrRkkRrwCCVv" ".vCCwwrRrrwwCCv." ".vvCCwwwwwwCCvv." "..VvCCrrrrCCvV.."
-    "..vV.vCCCCv.Vv.." "...v..vvvv..v..." "..vV.v.vv.v.Vv.." ".vV.v..vv..v.Vv."
-    ".v..V..vV..V..v." "v...v..vV..v...v" "....p......p...." "................"))
-
-(define art-hollow-choir
-  '("..yY..vVVv..Yy.." "..YywVwkkwVwYy.." "...vVwkGkwVv...." "..vVVrRRRRrVVv.."
-    ".vVVrRwkwkwRrVV." ".vVVRkpkkkpkRVv." ".vVVrRkwkwRrVVv." ".wVVvvCCCCvvVVw."
-    "wwVVvCwkkwCvVVww" "ggVVvCGGGGCvVVgg" "yYVVvVwkkwVvVVYy" "YywVvVVrrVVvVwYy"
-    ".wwVVvRkkRvVVww." ".ggVVvVwwVvVVgg." ".wwVVVVyyVVVVww." "wwVVvvCCCCvvVVww"
-    "ggVVvVwwwwVvVVgg" "vVVVVvVggVvVVVVv" "vVVvVVVyyVVVvVVv" "vVvvVvvvvvvVvvVv"
-    "vVv.VvVVVVvV.vVv" "vv..vVVvvVVv..vv" "C...vv.CC.vv...C" "................"))
-
 (define art-reliquary
   '("....oOOo...." "....oOOo...." "...yyyyyy..." "....YyyY...." "...yyyyyy..."
     "..yyYooYyy.." "..yyoOOoyy.." "..yyYooYyy.." "...yyyyyy..." "....YyyY...."
@@ -583,6 +503,16 @@
     (paint-rows! graft-preview-tex (weapon-sprite-rows w) weapon-palette)
     (set! cached-preview-id (weapon-id w))))
 
+;; Creature art, painted on first use: ((kind . frame) . art), where art is
+;; #(texture width height).
+(define creature-arts '())
+(define (creature-art! kind frame)
+  (let ((key (cons kind frame)))
+    (cdr (or (assoc key creature-arts)
+             (let ((entry (cons key (art->texture (creature-art kind frame)))))
+               (set! creature-arts (cons entry creature-arts))
+               entry)))))
+
 (define (km-init)
   (sync-viewport!)
   (set! wall-textures
@@ -600,17 +530,6 @@
           (cons 'npc-orlo (art->texture art-npc-orlo))
           (cons 'npc-mirella (art->texture art-npc-mirella))
           (cons 'npc-barnaby (art->texture art-npc-barnaby))
-          (cons 'skeleton (art->texture art-skeleton))
-          (cons 'wight (art->texture art-wight))
-          (cons 'rat (art->texture art-rat))
-          (cons 'gulp-hound (art->texture art-gulp-hound))
-          (cons 'chitin-stalker (art->texture art-chitin-stalker))
-          (cons 'lantern-maw (art->texture art-lantern-maw))
-          (cons 'mire-shoggoth (art->texture art-mire-shoggoth))
-          (cons 'sunken-thrall (art->texture art-sunken-thrall))
-          (cons 'pale-choirist (art->texture art-pale-choirist))
-          (cons 'ocular-sentinel (art->texture art-ocular-sentinel))
-          (cons 'hollow-choir (art->texture art-hollow-choir))
           (cons 'reliquary (art->texture art-reliquary))
           (cons 'gold (art->texture art-gold))
           (cons 'crypt-key (art->texture art-key))
@@ -854,7 +773,8 @@
                                   fog-rects)
                             fog-rects))))))))))
 
-;; Billboards: (kind x y height elevation flash windup-frac staggered? alive? harvested? frenzied?)
+;; Billboards: (kind x y height elevation flash windup-frac staggered? alive? harvested? frenzied?),
+;; and for creatures a frame as well.
 
 (define (npc-kind? k)
   (and (memq k '(npc npc-orlo npc-mirella npc-barnaby)) #t))
@@ -883,6 +803,7 @@
     (map (lambda (cr)
            (let* ((alive? (creature-alive? cr))
                   (lean (* 0.35 (creature-lean cr)))
+                  (frame (creature-frame cr))
                   (wfrac (if (creature-winding? cr)
                              (clamp (- 1.0 (/ (creature-windup cr)
                                               (max 0.05 (creature-windup-duration cr))))
@@ -892,12 +813,14 @@
                    (- (creature-x cr) (* lean (sin (game-angle game))))
                    (+ (creature-y cr) (* lean (cos (game-angle game))))
                    (* (creature-scale cr)
-                      (cond ((not alive?) 0.28)
-                            ((creature-down? cr) 0.35)
+                      ;; Corpses lie as low as their art, at the scale of the living.
+                      (cond ((eq? frame 'corpse)
+                             (/ (vector-ref (creature-art! (creature-kind cr) frame) 2)
+                                (vector-ref (creature-art! (creature-kind cr) 'walk-1) 2)))
                             ((eq? (creature-special cr) 'pounce) 0.65) ; crouched
                             (else 1.0)))
                    0 (creature-flash cr) wfrac (creature-staggered? cr)
-                   alive? (creature-harvested? cr) (creature-frenzied? cr))))
+                   alive? (creature-harvested? cr) (creature-frenzied? cr) frame)))
          (game-creatures game))
     (map (lambda (p) (list (projectile-kind p) (projectile-x p) (projectile-y p)
                            (if (eq? (projectile-kind p) 'gaze-orb) 0.32 0.2)
@@ -970,25 +893,22 @@
       (lambda (p)
         (let ((depth (car p)) (tx (cadr p)) (b (cddr p)))
           (when (> depth 0.2)
-            (let* ((entry (assq (car b) sprites))
-                   (art (if entry (cdr entry) (cdr (assq 'rat sprites))))
+            (let* ((creature? (> (length b) 11))
+                   (art (if creature?
+                            (creature-art! (car b) (list-ref b 11))
+                            (cdr (assq (car b) sprites))))
                    (tex (vector-ref art 0)) (aw (vector-ref art 1)) (ah (vector-ref art 2))
                    (wfrac (list-ref b 6))
                    (winding? (> wfrac 0.0))
                    (staggered? (list-ref b 7))
                    (alive? (list-ref b 8))
                    (harvested? (list-ref b 9))
-                   (creature? (not (or (npc-kind? (car b))
-                                       (memq (car b) '(reliquary gold crypt-key potion dart bile quest-site
-                                                       arrow enemy-bile gaze-orb sconce
-                                                       chest-locked chest-open
-                                                       trap-maw-snare trap-ichor-vent trap-whisper-eye)))))
                    (sense-glow? (and creature? alive?
                                      (or (< depth sense-range) (and true-sight? (< depth 6.0)))))
                    (wobble (if staggered? (* 6 (sin (* 45 (km/time)))) 0))
                    (hscale (if winding? (+ 1.0 (* 0.12 wfrac)) 1.0))
                    (hpx (/ (* focal (list-ref b 3) hscale) depth))
-                   (wpx (* hpx (/ aw ah) (if alive? 1.0 1.45)))
+                   (wpx (* hpx (/ aw ah)))
                    (cx (+ (* (/ screen-w 2) (+ 1 (/ tx depth))) wobble))
                    (floor-y (+ horizon (* focal (+ 0.5 dz) (/ 1.0 depth))))
                    (lift (if winding? (* 0.06 hpx) 0))
