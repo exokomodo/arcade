@@ -127,8 +127,7 @@
                 (km/mouse-capture! #t)))
           (when (and started-in-explore? (km/key-pressed? 32))
             (game-begin-charge! game))
-          (when (and (game-charging? game)
-                     (not (km/key-down? 32))
+          (when (and (not (km/key-down? 32))
                      (not (and (km/mouse-captured?) (km/mouse-down? 0))))
             (game-release-charge! game))
           (game-set-block! game (or (km/key-down? 98) (km/mouse-down? 2)))
@@ -987,11 +986,12 @@
                   (km/rect-lines bx by bw 5 1 255 210 140 230)))))))
       (sort-by car placed))))
 
-;; First-person weapon rendered from (weapon-sprite-rows (game-weapon game)).
-(define (draw-weapon)
+;; Where the weapon is drawn: (x y w h rotation), turning about its center.
+(define (weapon-pose)
   (let* ((w (game-weapon game))
          (s (ui-scale))
-         (t (/ (game-swing-time game) 0.3))
+         (p (game-swing-progress game))
+         (t (- 1.0 p))
          (swinging? (> t 0.0))
          (charging? (game-charging? game))
          (blocking? (game-blocking? game))
@@ -999,7 +999,6 @@
          (ch (game-charge game))
          ;; A bow is drawn up toward the crosshair and kicks on release.
          (kind (if (eq? (weapon-skill w) 'marksman) 'draw (game-strike-kind game)))
-         (p (- 1.0 t))
          (arc (sin (* pi p)))
          (bob (* 5 s (sin (* 4 (km/time)))))
          (base-w (* 180 s))
@@ -1048,12 +1047,30 @@
                        ((draw) (lerp 0.0 -0.14 p))
                        (else -0.32)))
                     (else -0.14)))
+         ;; A melee swing is drawn aside so that its tip meets the crosshair at contact.
+         (pull (if (and swinging? (not blocking?) (not (eq? kind 'draw))) arc 0))
+         (tip (* dh (if (eq? (weapon-skill w) 'short-blade) 1/3 1/2)))
+         (tip-x (+ dx (/ dw 2) (* tip (sin rot))))
+         (tip-y (- (+ dy (/ dh 2)) (* tip (cos rot)))))
+    (list (+ dx (* pull (- (/ screen-w 2) tip-x)))
+          (+ dy (* pull (- horizon tip-y)))
+          dw dh rot)))
+
+;; First-person weapon rendered from (weapon-sprite-rows (game-weapon game)).
+(define (draw-weapon)
+  (let* ((w (game-weapon game))
+         (s (ui-scale))
+         (pose (weapon-pose))
+         (charging? (game-charging? game))
+         (ch (game-charge game))
+         (block-flash? (> (game-block-time game) 0.0))
          (alpha (if (> (game-veil-time game) 0.0) 145 255))
          (tint-r (if block-flash? 255 255))
          (tint-g (if block-flash? 245 255))
          (tint-b (if block-flash? 150 255)))
     (km/sprite (weapon-tex! w (game-weapon-frames game (km/time)))
-               0 0 16 24 dx dy dw dh rot #f #f tint-r tint-g tint-b alpha)
+               0 0 16 24 (list-ref pose 0) (list-ref pose 1) (list-ref pose 2) (list-ref pose 3)
+               (list-ref pose 4) #f #f tint-r tint-g tint-b alpha)
     ;; Charge gauge below the crosshair while holding attack.
     (when charging?
       (let* ((gw (* 120 s)) (gh (* 7 s))

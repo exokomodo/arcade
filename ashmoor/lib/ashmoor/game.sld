@@ -11,7 +11,7 @@
           game-character game-world game-town game-dungeon game-px game-py game-angle
           game-creatures game-items game-projectiles game-messages game-journal
           game-quest-stage game-hours game-potions game-has-reliquary? game-kills
-          game-swing-time game-hurt-time game-shake-time game-show-map?
+          game-swing-time game-swing-progress game-hurt-time game-shake-time game-show-map?
           game-dialogue-npc game-dialogue-index game-dialogue-text
           game-levelup-index game-levelup-chosen
           game-weapon game-weapons game-organs
@@ -779,20 +779,50 @@
 
     ;; Combat: directional attacks, hold-to-charge, blocking, living weapon traits.
 
+    ;; A swing connects halfway through its animation, then recovers until the
+    ;; cooldown ends. Seconds are for a weapon of speed 1.
+    (define swing-seconds 0.3)
+    (define attack-seconds 0.7)
+
+    ;; 0 at release, 1/2 when the blow connects, and 1 when no swing is under way.
+    (define (game-swing-progress g)
+      (if (> (game-swing-time g) 0.0)
+          (- 1.0 (/ (game-swing-time g) (%swing-length g)))
+          1.0))
+
+    ;; Starts charging, or during recovery remembers the press.
     (define (game-begin-charge! g)
-      (when (and (eq? (game-state g) 'explore)
-                 (<= (%cooldown g) 0.0)
-                 (not (game-charging? g)))
-        (%charging-set! g #t)
-        (%charge-set! g 0.0)
-        (%strike-kind-set! g (weapon-strike-kind g))))
+      (when (and (eq? (game-state g) 'explore) (not (game-charging? g)))
+        (if (> (%cooldown g) 0.0)
+            (%queued-attack-set! g 'held)
+            (begin
+              (%charging-set! g #t)
+              (%charge-set! g 0.0)
+              (%strike-kind-set! g (weapon-strike-kind g))))))
 
     (define (game-release-charge! g)
-      (when (game-charging? g)
-        (let ((ch (game-charge g)))
-          (%charging-set! g #f)
-          (%charge-set! g 0.0)
-          (game-swing! g ch))))
+      (cond ((game-charging? g)
+             (let ((ch (game-charge g)))
+               (%charging-set! g #f)
+               (%charge-set! g 0.0)
+               (game-swing! g ch)))
+            ((eq? (%queued-attack g) 'held) (%queued-attack-set! g 'tapped))))
+
+    ;; Lands a swing that has reached its contact time, and starts the attack
+    ;; remembered from recovery.
+    (define (update-swing! g dt)
+      (%swing-set! g (max 0.0 (- (game-swing-time g) dt)))
+      (when (and (%strike g) (>= (game-swing-progress g) 0.5))
+        (let ((strike (%strike g)))
+          (%strike-set! g #f)
+          (connect-swing! g (car strike) (cadr strike) (cddr strike))))
+      (%cooldown-set! g (max 0.0 (- (%cooldown g) dt)))
+      (when (<= (%cooldown g) 0.0)
+        (let ((queued (%queued-attack g)))
+          (%queued-attack-set! g #f)
+          (case queued
+            ((held) (game-begin-charge! g))
+            ((tapped) (game-swing! g 0.0))))))
 
     (define (game-set-block! g flag)
       (%blocking-set! g (and (eq? (game-state g) 'explore) flag #t)))
@@ -814,23 +844,28 @@
                (w (game-weapon g))
                (ch (clamp charge 0.0 1.0))
                (kind (weapon-strike-kind g))
-               (cone (case kind ((slash) 0.6) ((thrust) 0.45) (else 0.5)))
-               (speed-mult (if (character-has-trait? c 'fast-attacks) 0.85 1.0)))
+               (pace (/ (if (character-has-trait? c 'fast-attacks) 0.85 1.0) (weapon-speed w))))
           (%strike-kind-set! g kind)
-          (%cooldown-set! g (* (/ 0.7 (weapon-speed w)) speed-mult))
-          (%swing-set! g 0.3)
+          (%cooldown-set! g (* attack-seconds pace))
+          (%swing-length-set! g (* swing-seconds pace))
+          (%swing-set! g (%swing-length g))
           (emit-cue! g kind)
           (if (ranged? w)
               (launch! g 'arrow (+ 11.0 (* 7.0 ch)) w ch)
-              (let ((target (nearest (filter (lambda (cr)
-                                               (and (creature-alive? cr)
-                                                    (in-front? g (creature-x cr) (creature-y cr)
-                                                               (weapon-reach w) cone)))
-                                             (game-creatures g))
-                                     (lambda (cr) (distance g (creature-x cr) (creature-y cr))))))
-                (when target
-                  (resolve-weapon-strike! g w target kind ch))))
+              (%strike-set! g (cons w (cons kind ch))))
           (spend-fatigue! c (charge-fatigue w ch)))))
+
+    ;; Strikes the nearest creature now within the swing, if any.
+    (define (connect-swing! g w kind ch)
+      (let* ((cone (case kind ((slash) 0.6) ((thrust) 0.45) (else 0.5)))
+             (gap (lambda (cr) (distance g (creature-x cr) (creature-y cr))))
+             (target (nearest (filter (lambda (cr)
+                                        (and (creature-alive? cr)
+                                             (in-front? g (creature-x cr) (creature-y cr)
+                                                        (weapon-reach w) cone)))
+                                      (game-creatures g))
+                              gap)))
+        (when target (resolve-weapon-strike! g w target kind ch))))
 
     ;; Rolls a blade or arrow that has reached its target.
     (define (resolve-weapon-strike! g w target kind ch)
@@ -1619,8 +1654,6 @@
           (%last-forward-set! g forward)
           (%last-strafe-set! g strafe)
           (%hours-set! g (+ (game-hours g) (/ (* dt timescale) 3600)))
-          (%cooldown-set! g (max 0.0 (- (%cooldown g) dt)))
-          (%swing-set! g (max 0.0 (- (game-swing-time g) dt)))
           (%hurt-set! g (max 0.0 (- (game-hurt-time g) dt)))
           (%shake-set! g (max 0.0 (- (game-shake-time g) dt)))
           (%block-time-set! g (max 0.0 (- (game-block-time g) dt)))
@@ -1672,6 +1705,7 @@
                   (%regen-acc-set! g acc))))
           (game-turn! g (* turn 2.4 dt))
           (walk! g dt forward strafe)
+          (update-swing! g dt)
           (when (in-dungeon? g)
             (when (> (game-detect-time g) 0.0)
               (scan-detect-horrors! g))

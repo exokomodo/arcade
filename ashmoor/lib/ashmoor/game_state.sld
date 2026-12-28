@@ -14,7 +14,8 @@
           game-quest-stage %stage-set! game-journal %journal-set! game-messages
           %messages-set! game-callouts %callouts-set! game-hours %hours-set! game-potions
           %potions-set! game-has-reliquary? %reliquary-set! game-kills %kills-set!
-          game-swing-time %swing-set! %cooldown %cooldown-set! game-hurt-time %hurt-set!
+          game-swing-time %swing-set! %swing-length %swing-length-set! %strike %strike-set!
+          %queued-attack %queued-attack-set! %cooldown %cooldown-set! game-hurt-time %hurt-set!
           game-shake-time %shake-set! %bile-ticks %bile-ticks-set! %bile-timer
           %bile-timer-set! %walked %walked-set! game-show-map? %show-map-set!
           game-dialogue-npc %dialogue-npc-set! game-dialogue-index %dialogue-index-set!
@@ -126,7 +127,10 @@
       (potions game-potions %potions-set!)
       (reliquary game-has-reliquary? %reliquary-set!)
       (kills game-kills %kills-set!)
-      (swing game-swing-time %swing-set!)
+      (swing game-swing-time %swing-set!) ; seconds left of the swing being drawn
+      (swing-length %swing-length %swing-length-set!)
+      (strike %strike %strike-set!) ; (weapon kind . charge) still to connect, or #f
+      (queued-attack %queued-attack %queued-attack-set!) ; held, tapped, or #f
       (cooldown %cooldown %cooldown-set!)
       (hurt game-hurt-time %hurt-set!)
       (shake game-shake-time %shake-set!) ; seconds left of a hymn rattling the view
@@ -314,6 +318,7 @@
     (define (clear-combat-holds! g)
       (%charging-set! g #f)
       (%charge-set! g 0.0)
+      (%queued-attack-set! g #f)
       (%blocking-set! g #f))
 
     (define (set-state! g new-state)
@@ -378,6 +383,8 @@
         (%py-set! g (if stuck? (world-spawn-y w) y))
         (%angle-set! g (if stuck? (world-spawn-angle w) angle))
         (%projectiles-set! g '())
+        (%strike-set! g #f)
+        (%queued-attack-set! g #f)
         (explore! w (game-px g) (game-py g) 3)))
 
     (define (add-journal! g text)
