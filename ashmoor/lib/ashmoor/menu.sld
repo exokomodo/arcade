@@ -3,6 +3,7 @@
 (define-library (ashmoor menu)
   (export ui-scale-for menu-panel menu-row-rect menu-window list-window
           chargen-x chargen-width chargen-column-rect chargen-item-rect
+          custom-box-rect custom-item-rect spellmake-row-rect spellmake-cells
           menu-list menu-scroll! journal-lines
           menu-targets target-rect target-action target-label menu-target-at menu-hit scroll->key)
   (import (scheme base) (scheme cxr)
@@ -26,6 +27,9 @@
       (case (game-state g)
         ((dialogue) '(820 . 420))
         ((levelup) '(440 . 420))
+        ((quest-site) '(700 . 330))
+        ((journal) '(780 . 470))
+        ((sheet) '(820 . 500))
         (else '(820 . 460))))
 
     (define (menu-panel g w h)
@@ -49,6 +53,7 @@
       (case (game-state g)
         ((dialogue) (row 494 48 26 306 22))
         ((levelup) (row 16 86 24 408 20))
+        ((quest-site) (row 16 184 30 668 26))
         (else
          (case (menu-tab g)
            ((graft) (row 16 78 46 390 38))
@@ -119,6 +124,36 @@
       (rect (ui-scale-for w h) (chargen-x w h) 0 (* col 302) 66 284 316))
     (define (chargen-item-rect w h col i)
       (rect (ui-scale-for w h) (chargen-x w h) 0 (+ 8 (* col 302)) (+ 102 (* 39 i)) 268 34))
+
+    ;; Custom class: the name and specialization above three columns of picks, on
+    ;; the same columns as character creation.
+    (define (custom-column section)
+      (case section ((name favored) 0) ((specialization majors) 302) (else 604)))
+    (define (custom-box-rect w h section)
+      (define (box y bw bh)
+        (rect (ui-scale-for w h) (chargen-x w h) 0 (custom-column section) y bw bh))
+      (case section
+        ((name) (box 56 284 50))
+        ((specialization) (box 56 586 50))
+        ((status) (rect (ui-scale-for w h) (chargen-x w h) 0 0 446 chargen-width 56))
+        (else (box 118 284 318))))
+    (define (custom-item-rect w h section i)
+      (let ((b (custom-box-rect w h section)) (s (ui-scale-for w h)))
+        (if (eq? section 'specialization)
+            (rect s (car b) (cadr b) (+ 6 (* 190 i)) 24 184 22)
+            (rect s (car b) (cadr b) 6 (+ 23 (* 17 i)) 272 16))))
+
+    ;; Spellmaking: the name, each effect, "add effect" while there is room, and craft.
+    (define (spellmake-row-rect g w h i)
+      (define (row y rh) (in-panel g w h 16 y 500 rh))
+      (let ((n (length (game-spellmake-effects g))))
+        (cond ((= i 0) (row 36 32))
+              ((<= i n) (row (+ 76 (* 58 (- i 1))) 50))
+              ((and (= i (+ n 1)) (< n 4)) (row (+ 76 (* 58 n)) 28))
+              (else (row 316 34)))))
+    ;; Fields of an effect row as (field x width), x from the panel's edge.
+    (define spellmake-cells
+      '((effect 18 182) (magnitude 202 98) (duration 302 98) (range 402 112)))
 
     ;; A target is a rect, an action for game-click! (or (mute), which the
     ;; cartridge handles), and the label of its button, or #f for a plain row.
@@ -193,6 +228,58 @@
             (append (row-targets g w h (cadr win) (caddr win))
                     (confirm-target g w h label)))))
 
+    (define (custom-class-targets w h)
+      (define (picks section options)
+        (map-range (lambda (i) (target (custom-item-rect w h section i) (list 'custom section i) #f))
+                   0 (length options)))
+      (let ((b (custom-box-rect w h 'status)) (s (ui-scale-for w h)))
+        (append (list (target (custom-box-rect w h 'name) '(custom name) #f))
+                (picks 'specialization specializations)
+                (picks 'favored attributes)
+                (picks 'majors skills)
+                (picks 'minors skills)
+                (list (target (rect s (car b) (cadr b) 626 16 120 24) '(key escape) "Back")
+                      (target (rect s (car b) (cadr b) 754 16 120 24) '(key return) "Begin")))))
+
+    (define (spellmake-targets g w h)
+      (define n (length (game-spellmake-effects g)))
+      (define (cells i)
+        (let ((r (spellmake-row-rect g w h i)))
+          (map (lambda (c)
+                 (let ((c-rect (in-panel g w h (cadr c) 0 (caddr c) 0)))
+                   (target (list (car c-rect) (cadr r) (caddr c-rect) (cadddr r))
+                           (list 'field i (car c)) #f)))
+               spellmake-cells)))
+      (define (button x bw key label)
+        (target (in-panel g w h x 405 bw 24) (list 'key key) label))
+      (append
+        (list (target (spellmake-row-rect g w h 0) '(row 0) #f))
+        (apply append (map-range cells 1 (+ n 1)))
+        (map-range (lambda (i) (target (spellmake-row-rect g w h i) (list 'row i 'return) #f))
+                   (+ n 1) (+ n (if (< n 4) 3 2)))
+        ;; These act on the selected field.
+        (if (eq? (game-spellmake-row-kind g) 'effect)
+            (append
+              (list (button 72 50 'left "<") (button 128 50 'right ">")
+                    (button 240 130 'x "Remove Effect"))
+              (if (memq (game-spellmake-field g) '(magnitude duration))
+                  (list (button 16 50 'prev-spell "< 10") (button 184 50 'next-spell "10 >"))
+                  '()))
+            '())
+        (list (button 704 100 'escape "Leave"))))
+
+    ;; Choices are final: a row only marks one, and its button appears once marked.
+    (define (quest-site-targets g w h)
+      (append
+        (row-targets g w h 0 (length game-site-choices))
+        (list (target (in-panel g w h 424 298 110 24) '(key escape) "Leave It Be"))
+        (if (game-site-picked? g)
+            (list (target (in-panel g w h 544 298 140 24) '(key return)
+                          (string-append "Decide: "
+                                         (case (list-ref game-site-choices (game-site-index g))
+                                           ((burn) "Burn") ((spare) "Spare") (else "Harvest")))))
+            '())))
+
     (define (menu-targets g w h)
       (case (game-state g)
         ((title) (title-targets w h))
@@ -218,6 +305,16 @@
                    (else (list-targets g w h "Equip")))))
         ((levelup) (row-targets g w h 0 (length attributes) 'return))
         ((paused) (pause-targets w h))
+        ((custom-class) (custom-class-targets w h))
+        ((spellmake) (spellmake-targets g w h))
+        ((quest-site) (quest-site-targets g w h))
+        ((journal)
+         (list (target (in-panel g w h 654 438 110 22) '(key escape) "Close")))
+        ((sheet)
+         (list (target (in-panel g w h 694 472 110 22) '(key escape) "Close")))
+        ((dead)
+         (list (target (rect (ui-scale-for w h) (/ w 2) (/ h 2) -120 26 240 26)
+                       '(key return) "ENTER: Return to Title")))
         (else '())))
 
     ;; The target under the pointer, or #f.

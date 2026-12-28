@@ -29,7 +29,7 @@
           game-join-faction! game-advance-rank!
           game-accept-faction-quest! game-resolve-faction-quest!
           game-quest-sites quest-site-quest quest-site-x quest-site-y
-          game-site-choices game-site-quest game-site-index game-quest-objective
+          game-site-choices game-site-quest game-site-index game-site-picked? game-quest-objective
           game-potion-price game-weapon-price game-armor-price
           game-organ-sell-price game-weapon-sell-price
           game-strike-kind game-charge game-charging? game-blocking? game-block-time
@@ -254,7 +254,8 @@
     (define (game-set-list-top! g top) (%list-top-set! g top))
 
     ;; Mouse actions from (ashmoor menu): (key k), (tab name), (chargen column index),
-    ;; or (row index key ...), which selects a row and then presses the keys.
+    ;; (custom section [index]), which picks in the class creator, (field row field) in
+    ;; spellmaking, or (row index key ...), which selects a row and then presses the keys.
     (define (game-click! g action)
       (case (car action)
         ((key) (game-key! g (cadr action)))
@@ -266,6 +267,10 @@
             ((1) %race-index-set!)
             (else %birthsign-index-set!))
           g (caddr action)))
+        ((custom) (apply pick-custom! g (cdr action)))
+        ((field)
+         (select-row! g (cadr action))
+         (%spellmake-field-set! g (list-ref action 2)))
         ((row)
          (select-row! g (cadr action))
          (for-each (lambda (key) (game-key! g key)) (cddr action)))))
@@ -349,6 +354,17 @@
 
     (define (type-custom-name! d ch)
       (%draft-name-set! d (type-name (draft-name d) ch custom-name-max)))
+
+    ;; Opens a section and toggles its option there; a specialization is just chosen.
+    (define (pick-custom! g section . index)
+      (let ((d (%class-draft g)))
+        (%draft-section-set! d section)
+        (when (pair? index)
+          (if (eq? section 'specialization)
+              (%draft-specialization-set! d (list-ref specializations (car index)))
+              (begin
+                (%draft-index-set! d (car index))
+                (custom-class-key! g 'space))))))
 
     (define (custom-class-key! g key)
       (let* ((d (%class-draft g))
@@ -607,8 +623,8 @@
     (define (quest-site-key! g key)
       (let ((n (length game-site-choices)))
         (case key
-          ((up w) (%site-index-set! g (cycle (game-site-index g) -1 n)))
-          ((down s) (%site-index-set! g (cycle (game-site-index g) 1 n)))
+          ((up w) (select-row! g (cycle (game-site-index g) -1 n)))
+          ((down s) (select-row! g (cycle (game-site-index g) 1 n)))
           ((return space)
            (let ((qid (game-site-quest g))
                  (choice (list-ref game-site-choices (game-site-index g))))
@@ -1527,6 +1543,7 @@
             ((site)
              (%site-quest-set! g (quest-site-quest (cdr target)))
              (%site-index-set! g 0)
+             (%site-picked-set! g #f)
              (set-state! g 'quest-site))
             ((take) (take! g (cdr target)))
             ((harvest)

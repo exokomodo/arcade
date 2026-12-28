@@ -48,7 +48,7 @@
           %spellmake-name-set! game-spellmake-effects %spellmake-effects-set!
           game-spellmake-row %spellmake-row-set! game-spellmake-field %spellmake-field-set!
           game-spellmake-note %spellmake-note-set! %class-draft %blessed-at %blessed-at-set!
-          game-list-top %list-top-set! make-starter-inventory
+          game-list-top %list-top-set! game-site-picked? %site-picked-set! make-starter-inventory
           make-game emit-cue! game-drain-audio-cues! game-organs game-brewed-potions
           game-spells game-active-spell game-select-spell! in-dungeon? current-crypt-level
           game-crypt-tier game-crypt-tier-name game-tier-hp-scale
@@ -99,7 +99,7 @@
                   trap-status trap-status-time trap-scan-cd
                   step-acc audio-cues
                   custom-spells swift-time buff-mags class-draft blessed-at
-                  list-top)
+                  list-top site-picked)
       game?
       (state game-state %state-set!)
       (seed-input game-seed-input %seed-input-set!)
@@ -203,7 +203,8 @@
       (spellmake-note game-spellmake-note %spellmake-note-set!)
       (class-draft %class-draft)
       (blessed-at %blessed-at %blessed-at-set!) ; hours at the last Hearth's Warmth, or #f
-      (list-top game-list-top %list-top-set!)) ; first row the wheel left on screen, or #f to follow the selection
+      (list-top game-list-top %list-top-set!) ; first row the wheel left on screen, or #f to follow the selection
+      (site-picked game-site-picked? %site-picked-set!)) ; a shrine choice was marked, so it can be confirmed
 
     (define (make-starter-inventory)
       (let ((inv (make-inventory))
@@ -233,7 +234,7 @@
                   0.0 '()
                   '() 0.0 '()
                   (make-class-draft "Oath-Stitcher" 'combat '() '() '() 'name 0) #f
-                  #f))
+                  #f #f))
 
     (define (emit-cue! g cue)
       (%audio-cues-set! g (cons cue (%audio-cues g))))
