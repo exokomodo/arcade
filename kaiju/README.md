@@ -1,6 +1,6 @@
 # Kaiju (prototype)
 
-A small prototype for the kaiju game described in [#4](https://github.com/exokomodo/arcade/issues/4). Walk around small round planets seen from a tilted overhead camera, eat and grow through six stages, customize your kaiju, pick Molt Perks, explore landmarks on a globe minimap, and launch across a five-body solar system to confront cosmic rivals.
+A small prototype for the kaiju game that is being remade as described in [`DESIGN.md`](DESIGN.md). Walk around small round planets seen from a tilted overhead camera, eat and grow through six stages, customize your kaiju, pick Molt Perks, explore landmarks on a globe minimap, and launch across a five-body solar system to confront cosmic rivals.
 
 ```bash
 bazel run -c opt //kaiju

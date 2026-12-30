@@ -31,8 +31,9 @@ A first-person RPG on a volcanic moor and a spiritual successor to *Daggerfall* 
 
 ### [`kaiju`](kaiju/) (prototype)
 
-Hatch two stories tall, eat a town, and grow until you can jump off the planet. An early prototype of the game planned in [#4](https://github.com/exokomodo/arcade/issues/4): a small round planet you can walk all the way around, seen from a tilted overhead camera.
+Hatch two stories tall, eat a town, and grow until you can jump off the planet. An early prototype of the game that is being remade in [#208](https://github.com/exokomodo/arcade/issues/208): a small round planet you can walk all the way around, seen from a tilted overhead camera.
 
+- **Design document:** [`kaiju/DESIGN.md`](kaiju/DESIGN.md)
 - **Cartridge:** [`kaiju/main.scm`](kaiju/main.scm), with the planet and movement math in [`kaiju/lib/kaiju/`](kaiju/lib/kaiju/)
 - **Tests:** [`kaiju/tests/`](kaiju/tests/)
 - **Guide:** [`kaiju/README.md`](kaiju/README.md)
