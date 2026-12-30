@@ -19,6 +19,7 @@ bazel run //rogue-type
 | Digits / Backspace | Edit the seed on the menu         |
 | Enter / Space      | Start a run                       |
 | D                  | Start the daily challenge (UTC)   |
+| ~                  | Open or close the [Scheme console](../README.md#the--console) |
 
 The top 50 scores are kept in `~/.rogue-type-scores.scm`.
 

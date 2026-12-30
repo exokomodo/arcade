@@ -20,3 +20,19 @@ komodo_smoke_test(
     seed = 7,
     width = 800,
 )
+
+komodo_smoke_test(
+    name = "console_smoke_test",
+    size = "small",
+    entry = "main.scm",
+    expected_dron_substrings = [
+        ":console 42",
+        ":frame 4", # the game was paused while the console was open
+        ":paused #f",
+    ],
+    frames = 8,
+    height = 600,
+    replay = "//tests:console.dron",
+    seed = 7,
+    width = 800,
+)

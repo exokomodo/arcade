@@ -11,6 +11,7 @@ _ATTRS = {
         executable = True,
         cfg = "target",
     ),
+    "_komodo_lib": attr.label(default = "@summa//komodo:lib", doc = "(komodo world) and (komodo editor)."),
 }
 
 _TEST_ATTRS = _ATTRS | {
@@ -27,6 +28,8 @@ def _script(ctx, body, files = []):
         ' --lib-path "$ROOT/{}/{}"'.format(ctx.label.package, path)
         for path in ctx.attr.lib_paths
     ])
+    komodo_lib = ctx.files._komodo_lib
+    lib_paths += ' --lib-path "$ROOT/{}"'.format(komodo_lib[0].short_path.rpartition("/komodo/")[0])
     out = ctx.actions.declare_file(ctx.label.name + ".sh")
     ctx.actions.write(
         output = out,
@@ -48,7 +51,7 @@ run_cartridge() {{
             body = body,
         ),
     )
-    runfiles = ctx.runfiles(files = [ctx.executable._komodo, ctx.file.entry] + ctx.files.srcs + files)
+    runfiles = ctx.runfiles(files = [ctx.executable._komodo, ctx.file.entry] + komodo_lib + ctx.files.srcs + files)
     return [DefaultInfo(
         executable = out,
         runfiles = runfiles.merge(ctx.attr._komodo[DefaultInfo].default_runfiles),

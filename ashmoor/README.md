@@ -53,6 +53,7 @@ In Cinderfell, seek out **Ilsa Marrow** (north, *The Ember Reliquary*), **Orlo t
 | `V` | Toggle audio mute (`[MUTED]` badge on HUD) |
 | `Tab` | Switch tabs in Orlo's Bench & Shop or Inventory (or close menus) |
 | `Esc` | Release mouse; pause / close panel |
+| `~` | Open or close the [Scheme console](../README.md#the--console); the game pauses while it is open |
 
 ## Test
 

@@ -1,0 +1,2 @@
+# Opens the ~ console, runs a line of Scheme in the game, and closes it again.
+exports_files(["console.dron"])

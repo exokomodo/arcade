@@ -18,6 +18,12 @@ bazel run //komodo-demo
 bazel test //...
 ```
 
+## The ~ console
+
+Press `~` in any game to pause it and open a Scheme console. What you type runs inside the game, so it can read and change anything in the game's `main.scm`: in `ashmoor`, `(character-gold-set! (game-character game) 500)` makes you rich. `(help)` lists the rest, and `~` or `Esc` closes it.
+
+Games can also import `(komodo world)` and `(komodo editor)`, the engine's map file and in-game map editor. `(editor)` opens a game's editor once it has one. The engine's [`DOCS.md`](third_party/summa/komodo/DOCS.md) covers both.
+
 ## Games
 
 ### [`ashmoor`](ashmoor/)

@@ -1,0 +1,13 @@
+{
+  :seed 7
+  :frames (
+    {:mx 0.0 :my 0.0 :mb () :keys (96) :text "`"}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text "(km/set-state! \"console\" (* 6 7))"}
+    {:mx 0.0 :my 0.0 :mb () :keys (13) :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys (96) :text "`"}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text ""}
+  )
+}

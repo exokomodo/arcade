@@ -23,4 +23,4 @@ bazel run //komodo-demo -- \
 bazel test //komodo-demo/...
 ```
 
-Controls: `W`/`A`/`S`/`D`, arrow keys, or left-click drag on the playfield.
+Controls: `W`/`A`/`S`/`D`, arrow keys, or left-click drag on the playfield. `~` opens the [Scheme console](../README.md#the--console).
