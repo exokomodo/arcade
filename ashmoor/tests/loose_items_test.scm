@@ -201,6 +201,7 @@
     (check-true "a little" (<= 1 price 5))
     (check-equal "paid" (+ gold price) (character-gold c)))
   (check-equal "one candle sold" 2 (length (game-sell-entries g)))
+  (check-equal "at the price haggled for" 9 (game-sell-item! g candle 9))
   (check-false "worthless things are refused" (game-sell-item! g key))
   (check-false "so are things not carried" (game-sell-item! g (find-clutter 'plate))))
 (for-each (lambda (cl)

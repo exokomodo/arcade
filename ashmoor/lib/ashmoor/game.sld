@@ -32,7 +32,7 @@
           game-accept-faction-quest! game-resolve-faction-quest!
           game-quest-sites quest-site-quest quest-site-x quest-site-y
           game-site-choices game-site-quest game-site-index game-site-picked? game-quest-objective
-          game-potion-price game-weapon-price game-armor-price
+          game-potion-price game-weapon-price game-armor-price game-offer game-disposition
           game-organ-sell-price game-weapon-sell-price
           game-strike-kind game-charge game-charging? game-blocking? game-block-time
           game-begin-charge! game-release-charge! game-swing! game-set-block!
@@ -69,7 +69,7 @@
           (ashmoor character) (ashmoor combat) (ashmoor creature) (ashmoor dialogue)
           (ashmoor weapons) (ashmoor magic) (ashmoor alchemy) (ashmoor factions)
           (ashmoor dungeon_interact) (ashmoor place) (ashmoor items) (ashmoor game_crypt) (ashmoor game_state)
-          (ashmoor game_trade) (ashmoor game_save))
+          (ashmoor game_trade) (ashmoor game_social) (ashmoor game_save))
   (begin
     (define pi (* 4 (atan 1)))
     (define timescale 30) ; game seconds per real second
@@ -190,6 +190,7 @@
         (%active-side-effect-set! g #f)
         (%blessed-at-set! g #f)
         (%topics-set! g '())
+        (%likings-set! g '())
         (%regen-acc-set! g 0.0)
         (go-to! g '(cinderfell . 0))
         (say! g "You arrive in Cinderfell as the ash falls.")
@@ -553,7 +554,7 @@
              (if (eq? (car entry) 'buy-potion)
                  (cons 'buy-potion
                        (string-append "Buy Mending Potion ("
-                                      (number->string (game-potion-price g))
+                                      (number->string (or (game-offer g) (game-potion-price g)))
                                       " marks)"))
                  entry))
            base-topics))
@@ -574,7 +575,11 @@
 
     ;; What the current person can be asked: services and quest actions always,
     ;; the rest once heard of. A faction tells its own members what it knows.
+    ;; Persuasion and training come last.
     (define (game-current-dialogue-topics g)
+      (append (known-topics g) (social-topics g (game-dialogue-npc g))))
+
+    (define (known-topics g)
       (let* ((npc (game-dialogue-npc g))
              (stage (game-quest-stage g))
              (base (let ((ts (filter (lambda (t)
@@ -668,6 +673,21 @@
              (set-state! g 'explore)))
           ((escape tab) (set-state! g 'explore)))))
 
+    (define (buy-potion! g price)
+      (let ((c (game-character g)))
+        (if (>= (character-gold c) price)
+            (begin
+              (character-gold-set! c (- (character-gold c) price))
+              (%potions-set! g (+ (game-potions g) 1))
+              (exercise-and-tell! g 'mercantile 8)
+              (say! g (string-append "Bought a potion of mending for "
+                                     (number->string price) " marks."))
+              #t)
+            (begin
+              (say! g (string-append "You need " (number->string price)
+                                     " marks for a potion of mending."))
+              #f))))
+
     (define (dialogue-key! g key)
       (let* ((npc (game-dialogue-npc g))
              (stage (game-quest-stage g))
@@ -676,11 +696,15 @@
         (case key
           ((up w) (%dialogue-index-set! g (cycle (game-dialogue-index g) -1 n)))
           ((down s) (%dialogue-index-set! g (cycle (game-dialogue-index g) 1 n)))
+          ((left a) (haggle! g -1))
+          ((right d) (haggle! g 1))
           ((return space e)
            (let* ((idx (modulo (game-dialogue-index g) n))
                   (id (car (list-ref ts idx))))
              (if (pair? id)
                  (case (car id)
+                   ((persuade) (%dialogue-text-set! g (persuade! g npc (cadr id))))
+                   ((train) (%dialogue-text-set! g (train! g npc (cadr id))))
                    ((faction-join)
                     (let* ((fid (cadr id))
                            (fst (game-factions g)))
@@ -720,7 +744,7 @@
                            (tid (list-ref id 2))
                            (fst (game-factions g)))
                       (%dialogue-text-set! g
-                        (faction-topic-response fst (game-character g) fid tid)))))
+                        (faction-topic-response fst (game-character g) fid tid (game-liking g npc))))))
                  (let ((action (npc-topic-action npc id stage)))
                    (%dialogue-text-set! g (npc-topic-response npc id stage))
                    (cond
@@ -746,19 +770,8 @@
                       (%alchemy-row-set! g 0)
                       (set-state! g 'inventory))
                      ((eq? action 'buy-potion)
-                      (let* ((c (game-character g))
-                             (price (game-potion-price g)))
-                        (if (>= (character-gold c) price)
-                            (begin
-                              (character-gold-set! c (- (character-gold c) price))
-                              (%potions-set! g (+ (game-potions g) 1))
-                              (exercise-and-tell! g 'mercantile 8)
-                              (say! g (string-append "Bought a potion of mending for "
-                                                     (number->string price) " marks.")))
-                            (let ((msg (string-append "You need " (number->string price)
-                                                      " marks for a potion of mending.")))
-                              (%dialogue-text-set! g msg)
-                              (say! g msg))))))))
+                      (unless (close-deal! g (lambda (offer) (buy-potion! g offer)))
+                        (%dialogue-text-set! g (caar (game-messages g))))))))
              (learn-topic! g (topic-key id))
              (hear! g (cdr (list-ref ts idx)) (game-dialogue-text g))
              (select-topic! g id)))

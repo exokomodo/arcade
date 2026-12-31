@@ -1,7 +1,7 @@
 ;; Menu layout and mouse targets, in pixels for a w by h window. The cartridge
 ;; draws from these same rects, so clicks stay aligned at any size.
 (define-library (ashmoor menu)
-  (export graft-compare-rect ui-scale-for menu-panel menu-row-rect menu-window list-window
+  (export offer-text-rect graft-compare-rect ui-scale-for menu-panel menu-row-rect menu-window list-window
           chargen-x chargen-width chargen-column-rect chargen-item-rect
           custom-box-rect custom-item-rect spellmake-row-rect spellmake-cells
           menu-list menu-scroll! menu-wheel! dialogue-topics-rect transcript-window transcript-segments
@@ -285,6 +285,15 @@
           (list (target (in-panel g w h 432 430 90 24) '(key x) "X: Drop")
                 (target (in-panel g w h 530 430 126 24) '(key r) "R: Drop All"))))
 
+    ;; < and > lower and raise the offer; the cartridge writes it between them.
+    (define (offer-text-rect g w h) (in-panel g w h 558 (offer-y g) 72 24))
+    (define (offer-y g) (if (eq? (game-state g) 'dialogue) 386 430))
+    (define (offer-targets g w h)
+      (if (game-offer g)
+          (list (target (in-panel g w h 528 (offer-y g) 28 24) '(key left) "<")
+                (target (in-panel g w h 632 (offer-y g) 28 24) '(key right) ">"))
+          '()))
+
     ;; Selecting is a click on the row; the button acts on the selection.
     (define (list-targets g w h label)
       (let ((win (menu-window g)))
@@ -380,14 +389,15 @@
                            ((pair? (caddr (car segs)))
                             (cons (target (caar segs) (caddr (car segs)) #f) (loop (cdr segs))))
                            (else (loop (cdr segs)))))
+                   (offer-targets g w h)
                    (list (target (in-panel g w h 704 386 100 24) '(key escape) "Close")))))
         ((graft)
          (append (tab-targets g w h 136 '((graft . "Graft Bench") (shop . "Weapon Shop")
                                           (armor . "Armor Shop") (sell . "Sell Loot")))
                  (case (menu-tab g)
                    ((graft) (append (cycle-row-targets g w h 4) (confirm-target g w h "Graft")))
-                   ((sell) (list-targets g w h "Sell"))
-                   (else (list-targets g w h "Buy")))))
+                   ((sell) (append (list-targets g w h "Sell") (offer-targets g w h)))
+                   (else (append (list-targets g w h "Buy") (offer-targets g w h))))))
         ((inventory)
          (append (tab-targets g w h 90 '((armor . "Armor") (weapons . "Weapons")
                                          (potions . "Potions") (misc . "Misc") (alchemy . "Alchemy")))

@@ -1,30 +1,25 @@
-;; Five-body solar system catalog, equal-density escape checks, and star-map routing.
+;; Five-body solar system catalog, escape checks, and star-map routing.
 ;; Pure library: never mutates (kaiju sphere)'s active planet radius.
 (define-library (kaiju solar)
   (export solar-bodies solar-body-count solar-body-ref
-          body? body-name body-radius body-gravity-pull body-leave-height
+          body? body-name body-radius body-leave-height body-nutrition
           body-look body-atmosphere body-theme body-orbit-radius body-orbit-speed body-ring-color
           can-leave-body? reachable-destinations route-trip-length route-seed
           star-map-positions next-destination)
-  (import (scheme base) (scheme inexact) (only (kaiju world) home-look))
+  (import (scheme base) (scheme inexact) (only (kaiju sphere) leave-height) (only (kaiju world) home-look))
   (begin
-    (define home-radius 2000.0)
-
     (define-record-type <solar-body>
-      (make-body name radius look atmosphere theme orbit-radius orbit-speed orbit-phase)
+      (make-body name radius nutrition look atmosphere theme orbit-radius orbit-speed orbit-phase)
       body?
       (name body-name)
       (radius body-radius)
+      (nutrition body-nutrition) ; how much food there is worth, which paces growth
       (look body-look)
       (atmosphere body-atmosphere)
       (theme body-theme)
       (orbit-radius body-orbit-radius)
       (orbit-speed body-orbit-speed)
       (orbit-phase body-orbit-phase))
-
-    ;; Equal-density planet physics, matching (kaiju sphere)'s pull and height-to-leave.
-    (define (body-gravity-pull b)
-      (/ (body-radius b) home-radius))
 
     ;; What the rings around a body are made of, or #f if it has none.
     (define (body-ring-color b)
@@ -34,7 +29,7 @@
         (else #f)))
 
     (define (body-leave-height b)
-      (/ (* (body-radius b) (body-radius b)) (* 8.0 home-radius)))
+      (leave-height (body-radius b)))
 
     ;; 15-color look palettes: indices 0..7 ground, 8..14 trees/rocks (see kaiju/lib/kaiju/world.sld).
     (define moon-look
@@ -55,11 +50,11 @@
 
     (define solar-bodies
       (vector
-       (make-body "MOON"    1000.0 moon-look    '#(146 154 172) 'moon      0.22 0.42 0.35)
-       (make-body "HOME"    2000.0 home-look    '#(60 110 190)  'temperate 0.38 0.28 1.65)
-       (make-body "PELAGIA" 4000.0 pelagia-look '#(64 178 196)  'ocean     0.56 0.19 3.10)
-       (make-body "EMBER"   4000.0 ember-look   '#(200 110 70)  'volcanic  0.73 0.13 4.45)
-       (make-body "FROST"   6000.0 frost-look   '#(110 170 210) 'glacial   0.90 0.08 5.65)))
+       (make-body "MOON"     4000.0 1.15 moon-look    '#(146 154 172) 'moon      0.22 0.42 0.35)
+       (make-body "HOME"    10000.0 1.0  home-look    '#(60 110 190)  'temperate 0.38 0.28 1.65)
+       (make-body "PELAGIA"  4000.0 0.82 pelagia-look '#(64 178 196)  'ocean     0.56 0.19 3.10)
+       (make-body "EMBER"    4000.0 0.82 ember-look   '#(200 110 70)  'volcanic  0.73 0.13 4.45)
+       (make-body "FROST"    6000.0 0.62 frost-look   '#(110 170 210) 'glacial   0.90 0.08 5.65)))
 
     (define (solar-body-count) (vector-length solar-bodies))
 

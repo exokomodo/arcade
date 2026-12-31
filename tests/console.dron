@@ -1,0 +1,52 @@
+{
+  :seed 7
+  :frames (
+    {:mx 0.0 :my 0.0 :mb () :keys () :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys (96) :text "`"}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text "(import (only (komodo wo"}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text "rld) make-world) (only ("}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text "komodo editor) make-edit"}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text "or))"}
+    {:mx 0.0 :my 0.0 :mb () :keys (13) :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text "(km/set-state! \"console-"}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text "libraries\" (and (procedu"}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text "re? make-world) (procedu"}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text "re? make-editor)))"}
+    {:mx 0.0 :my 0.0 :mb () :keys (13) :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text "(define console-port (op"}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text "en-output-string))"}
+    {:mx 0.0 :my 0.0 :mb () :keys (13) :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text "(parameterize ((current-"}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text "output-port console-port"}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text ")) (editor))"}
+    {:mx 0.0 :my 0.0 :mb () :keys (13) :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text "(km/set-state! \"console-"}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text "editor\" (get-output-stri"}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text "ng console-port))"}
+    {:mx 0.0 :my 0.0 :mb () :keys (13) :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text "(km/set-state! \"console-"}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text "opened-at\" (km/frame))"}
+    {:mx 0.0 :my 0.0 :mb () :keys (13) :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text "(define game-update km-u"}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text "pdate)"}
+    {:mx 0.0 :my 0.0 :mb () :keys (13) :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text "(define (km-update dt) ("}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text "game-update dt) (km/set-"}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text "state! \"console-updated-"}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text "at\" (km/frame)))"}
+    {:mx 0.0 :my 0.0 :mb () :keys (13) :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys (96) :text "`"}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text ""}
+  )
+}
