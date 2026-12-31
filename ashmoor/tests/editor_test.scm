@@ -141,7 +141,7 @@
 (editor)
 (world-cell-set! ed-draft 'tiles 105 113 35)
 (world-put-entity! ed-draft (entity-with mirella 'x 114.5 'y 112.5))
-(define cup (world-add-entity! ed-draft 'clutter 103.5 113.5 0.0 0.0 '((id . cup))))
+(define cup (world-add-entity! ed-draft 'clutter 103.5 113.5 0.0 0.0 '((id . cup) (owner . none))))
 (define cupless (length (game-items game)))
 (world-add-entity! ed-draft 'signpost 112.5 112.5 0.0 0.0 '((text . "Mind the ash")))
 (world-add-entity! ed-draft 'landmark 120.5 113.5 0.0 0.0 '((name . "The Old Tooth") (radius . 3)))

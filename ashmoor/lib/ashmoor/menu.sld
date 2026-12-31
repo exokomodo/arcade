@@ -199,7 +199,7 @@
       (let ((b (custom-box-rect w h section)) (s (ui-scale-for w h)))
         (if (eq? section 'specialization)
             (rect s (car b) (cadr b) (+ 6 (* 190 i)) 24 184 22)
-            (rect s (car b) (cadr b) 6 (+ 23 (* 17 i)) 272 16))))
+            (rect s (car b) (cadr b) 6 (+ 23 (* 16 i)) 272 15))))
 
     ;; Spellmaking: the name, each effect, "add effect" while there is room, and craft.
     (define (spellmake-row-rect g w h i)
