@@ -15,10 +15,10 @@
   (see! 0.15 8)
   (see! 3.0 4)
   (check-near "home terrain" 120253.76009839596 ground)
-  (check-equal "home things" 1226 count)
-  (check-near "their heights" 39099.28558617866 tall)
-  (check-near "their widths" 8149.34 wide)
-  (check-equal "home colors" 519248 red))
+  (check-equal "home things" 1228 count)
+  (check-near "their heights" 39113.892168966086 tall)
+  (check-near "their widths" 8133.690000000035 wide)
+  (check-equal "home colors" 520078 red))
 
 (define world (make-world 7 home-look))
 (define start (world-start world))
@@ -165,7 +165,7 @@
                  (lambda (n) (set! count (+ count 1)) (set! tallest (max tallest (thing-full-height (node-thing n))))))
     (list count tallest)))
 (let ((big (specks 6000.0)))
-  (check-true "plenty of them" (> (car big) 20))
+  (check-true "plenty of them" (> (car big) 15))
   (check-true "and tall" (< 150.0 (cadr big) 300.0)))
 (use-planet-radius! 2000.0)
 

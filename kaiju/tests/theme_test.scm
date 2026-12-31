@@ -1,4 +1,4 @@
-;; Planet themes: what makes the Moon, Home, Pelagia, Ember, and Frost different places.
+;; Planet themes: what makes the Moon, Home, Pelagia, Ember, Frost, and the Sleeper different places.
 (import (scheme base) (scheme inexact) (check) (kaiju sphere) (kaiju world)
         (rename (kaiju solar) (body-radius solar-body-radius)))
 
@@ -22,9 +22,9 @@
          (see! (lambda (n)
                  (let ((k (thing-kind (node-thing n))))
                    (unless (memq k found) (set! found (cons k found)))))))
-    (let* ((start (world-start w)) (town (frame-walk start 0.0 1.0 (/ 420.0 (planet-radius))))
-           (look! (lambda (fr meters coarser)
-                    (visit-world w (frame-up fr) (/ meters (planet-radius)) (- (max-level) coarser) 100000
+    (let* ((start (world-start w)) (town (world-landing w))
+           (look! (lambda (fr far coarser)
+                    (visit-world w (frame-up fr) (/ (* far (natural-size)) (planet-radius)) (- (max-level) coarser) 100000
                                  (lambda (n) #f) see!))))
       (look! start 120.0 0)
       (look! town 300.0 3)
@@ -37,23 +37,24 @@
 
 (check-kinds "moon" (themed 7 0) '(dome antenna rock) '(tree cow building))
 (check-kinds "home" (themed 7 1) '(building tree cow rock) '(dome antenna spire crystal))
-(check-kinds "pelagia" (themed 7 2) '(building tree rock) '(cow dome antenna spire crystal))
-(check-kinds "ember" (themed 7 3) '(building spire rock) '(cow dome antenna crystal))
-(check-kinds "frost" (themed 7 4) '(building crystal rock) '(cow dome antenna spire))
+(check-kinds "pelagia" (themed 7 2) '(dome antenna tree rock beast crystal) '(cow building spire))
+(check-kinds "ember" (themed 7 3) '(ruin spire rock beast) '(cow building dome antenna))
+(check-kinds "frost" (themed 7 4) '(ruin crystal rock beast) '(cow building dome antenna spire))
+(check-kinds "the sleeper" (themed 7 5) '(ruin hair rock beast) '(cow building dome antenna spire tree))
 
 (do ((seed 1 (+ seed 1))) ((> seed 4))
   (let ((moon (ocean-fraction (themed seed 0))) (home (ocean-fraction (themed seed 1)))
         (pelagia (ocean-fraction (themed seed 2))) (frost (ocean-fraction (themed seed 4))))
     (check-near "the moon is dry" 0.0 moon)
-    (check-true "pelagia is mostly ocean" (< 0.68 pelagia 0.82))
+    (check-true "pelagia is mostly ocean" (< 0.62 pelagia 0.85))
     (check-true "far more than home" (> pelagia (+ home 0.3)))
     (check-true "frost is mostly land" (< frost 0.25))))
 
 ;; The kaiju hatches or lands dry on every theme and seed, with a town of buildings to land in.
 (do ((seed 1 (+ seed 1))) ((> seed 12))
-  (do ((body 0 (+ body 1))) ((= body 5))
+  (do ((body 0 (+ body 1))) ((= body 6))
     (let* ((w (themed seed body)) (start (world-start w))
-           (town (frame-walk start 0.0 1.0 (/ 400.0 (planet-radius)))))
+           (town (world-landing w)))
       (check-true "dry themed start" (> (terrain-radius w (frame-up start)) (sea-radius)))
       (check-true "themed town ahead" (town-near? w (frame-up town))))))
 

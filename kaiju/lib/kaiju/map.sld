@@ -34,7 +34,7 @@
       (* (inexact radius) (surface-angle a b)))
 
     (define (normalize-planet idx)
-      (modulo (exact (round idx)) 5))
+      (modulo (exact (round idx)) 6))
 
     ;; -- Orthographic globe projection -------------------------------------------------------
 
@@ -106,6 +106,13 @@
            (salt-basin "Salt Basin" basin)
            (beacon-atoll "Beacon Atoll" beacon)
            (pelagic-vault "Pelagic Vault" vault)))
+        ((5)
+         '((first-lid "First Lid" ridge)
+           (second-lid "Second Lid" ridge)
+           (slow-pulse "Slow Pulse" basin)
+           (long-tooth "Long Tooth" monolith)
+           (open-pore "Open Pore" volcano)
+           (empty-shells "Empty Shells" nest)))
         (else
          '((hatching-nest "Hatching Nest" nest)
            (grand-spire "Grand Spire" spire)
@@ -202,10 +209,10 @@
            (* 0.15 (sin (+ (* 6.1 x) (* -3.1 y) (* -5.3 z) 2.9))))))
 
     ;; Classifies the biome at direction `up` on `world` for `planet-idx` (0 Home, 1 Ember, 2 Frost,
-    ;; 3 Moon, 4 Pelagia). The Moon has no sea, so its low ground is crater floor.
+    ;; 3 Moon, 4 Pelagia, 5 the Sleeper). The Moon has no sea, so its low ground is crater floor.
     (define (biome-at world up planet-idx)
       (let* ((u (or (safe-normalize up) #(0.0 1.0 0.0)))
-             (elev (- (terrain-radius world u) (sea-radius)))
+             (elev (/ (- (terrain-radius world u) (sea-radius)) (natural-size)))
              (lat (abs (vector-ref u 1)))
              (moist (moisture-at u))
              (p (normalize-planet planet-idx)))
@@ -224,6 +231,10 @@
               ((= p 2)
                (cond ((>= elev 34.0) 'highland)
                      ((or (> lat 0.55) (< moist 0.35)) 'glacier)
+                     (else 'plains)))
+              ((= p 5)
+               (cond ((>= elev 34.0) 'highland)
+                     ((< moist 0.1) 'forest)
                      (else 'plains)))
               ((= p 4)
                (cond ((> lat 0.9) 'glacier)
@@ -283,6 +294,17 @@
            ((peak)     #(218 238 246))
            ((ashfield) #(96 118 128))
            ((glacier)  #(196 226 238))
+           (else       #(128 128 128))))
+        ((5)
+         (case biome
+           ((ocean)    #(70 26 52))
+           ((coast)    #(190 138 124))
+           ((plains)   #(176 112 108))
+           ((forest)   #(142 80 92))
+           ((highland) #(116 74 84))
+           ((peak)     #(226 204 190))
+           ((ashfield) #(104 58 76))
+           ((glacier)  #(210 190 186))
            (else       #(128 128 128))))
         (else
          (case biome

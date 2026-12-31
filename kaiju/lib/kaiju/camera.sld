@@ -88,8 +88,8 @@
       (let ((x (max 0.0 (min 1.0 (/ (- (/ altitude (planet-radius)) 0.4) 1.4))))) (* x x (- 3.0 (* 2.0 x)))))
     ;; Haze is complete this far away, which is past the horizon and the tops of what stands there. It
     ;; recedes as the air thins, and is #f in space.
-    (define tallest 170.0)
+    (define tallest 170.0) ; times (natural-size)
     (define (horizon altitude) (sqrt (* altitude (+ altitude (* 2.0 (planet-radius))))))
     (define (haze-end altitude)
       (let ((clear (- 1.0 (sky-darkness altitude))))
-        (and (> clear 0.02) (/ (+ (horizon (max 0.0 altitude)) (horizon tallest)) (square clear)))))))
+        (and (> clear 0.02) (/ (+ (horizon (max 0.0 altitude)) (horizon (* tallest (natural-size)))) (square clear)))))))

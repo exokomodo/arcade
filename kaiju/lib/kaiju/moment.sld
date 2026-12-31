@@ -10,7 +10,7 @@
     (define (from low high) (lambda (x) (and (number? x) (<= low x high))))
     (define positive? (lambda (x) (and (number? x) (> x 0.0))))
     (define (whole high) (lambda (x) (and (exact-integer? x) (<= 0 x high))))
-    (define planet? (whole 4))
+    (define planet? (whole 5))
     (define (one-of . xs) (lambda (x) (and (memq x xs) #t)))
     (define (maybe ok?) (lambda (x) (or (not x) (ok? x))))
     (define (every? ok? xs) (or (null? xs) (and (ok? (car xs)) (every? ok? (cdr xs)))))

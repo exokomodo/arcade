@@ -33,7 +33,8 @@
       (list (unit-kind u) (unit-up u) (unit-heading u) (unit-reload u) (unit-roll u) (unit-size u) (unit-hp u) (unit-attack u) (unit-wound u)))
     (define (list->unit fields) (apply %make-unit fields))
 
-    ;; #(size speed range reload damage reference-height hp). Sizes in meters. Against a big kaiju,
+    ;; #(size speed range reload damage reference-height hp). Sizes, ranges, and heights are in meters, times
+    ;; (natural-size), so the forces of a bigger world match what stands on it. Against a big kaiju,
     ;; range and speed stretch so units stay in the fight.
     (define (stats kind)
       (case kind
@@ -55,14 +56,14 @@
     (define (stomp-radius unit) (* 1.8 (unit-size unit)))
     (define (unit-ground? unit) (and (memq (unit-kind unit) '(tank destroyer mech)) #t))
     (define (range unit height)
-      (max (stat unit 2) (* (case (unit-kind unit) ((destroyer) 3.5) ((mech) 2.5) (else 1.7)) height)))
+      (max (* (natural-size) (stat unit 2)) (* (case (unit-kind unit) ((destroyer) 3.5) ((mech) 2.5) (else 1.7)) height)))
     (define (speed unit height)
       (max (stat unit 1) (* (case (unit-kind unit) ((tank) 0.2) ((destroyer mech) 0.15) ((helicopter) 0.6) (else 0.9)) height)))
     (define (unit-altitude unit height)
       (case (unit-kind unit)
         ((tank destroyer mech) 0.0)
-        ((helicopter) (max 22.0 (* (+ 0.7 (* 0.3 (unit-roll unit))) height)))
-        (else (max 60.0 (* (+ 1.3 (* 0.4 (unit-roll unit))) height)))))
+        ((helicopter) (max (* 22.0 (natural-size)) (* (+ 0.7 (* 0.3 (unit-roll unit))) height)))
+        (else (max (* 60.0 (natural-size)) (* (+ 1.3 (* 0.4 (unit-roll unit))) height)))))
 
     (define (toward from to) ; unit tangent at `from` pointing at `to`
       (let ((d (add to (scale from (- (dot to from))))))
@@ -70,7 +71,7 @@
 
     (define (make-unit kind up height roll)
       (%make-unit kind up (frame-ahead (make-frame up #(0.31 0.42 0.85))) (+ 0.5 (* 2.0 roll)) roll
-                  (if (eq? kind 'mech) (* mech-bodies height) (vector-ref (stats kind) 0))
+                  (if (eq? kind 'mech) (* mech-bodies height) (* (natural-size) (vector-ref (stats kind) 0)))
                   (vector-ref (stats kind) 6) #f 0.0))
 
     (define (ahead-of up heading meters) (frame-walk (make-frame up heading) 0.0 1.0 (/ meters (planet-radius))))
@@ -142,8 +143,9 @@
 
     ;; Alert runs from 0 to 5.
     (define (wanted-units alert) (exact (floor (* 1.7 alert))))
-    (define (pick-kind height roll)
-      (let ((kinds (cond ((< height 25.0) '(tank)) ((< height 80.0) '(tank helicopter))
+    (define (pick-kind kaiju-height roll)
+      (let* ((height (/ kaiju-height (natural-size)))
+             (kinds (cond ((< height 25.0) '(tank)) ((< height 80.0) '(tank helicopter))
                          ((< height 200.0) '(tank helicopter jet)) (else '(helicopter jet)))))
         (list-ref kinds (exact (floor (* roll (length kinds)))))))
     ;; What to send to a spot, or #f if nothing suits it. A stage 4 kaiju in enough trouble gets a
@@ -156,10 +158,10 @@
                       (and (not (and water? (eq? kind 'tank))) kind))))))
     ;; Out of 100.
     (define (hit-damage kind height)
-      (let ((s (stats kind))) (* (vector-ref s 4) (min 1.0 (sqrt (/ (vector-ref s 5) height))))))
+      (let ((s (stats kind))) (* (vector-ref s 4) (min 1.0 (sqrt (/ (* (natural-size) (vector-ref s 5)) height))))))
 
     (define (height-after-defeat height)
-      (let loop ((floor-height min-height) (stages '(25.0 80.0 250.0 800.0 2500.0)))
+      (let loop ((floor-height min-height) (stages '(25.0 80.0 250.0 800.0 2500.0 12500.0 125000.0 1.25e6 12.5e6)))
         (if (and (pair? stages) (>= height (car stages)))
             (loop (car stages) (cdr stages))
             (max floor-height (* 0.8 height)))))))

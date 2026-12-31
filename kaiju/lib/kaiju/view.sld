@@ -7,7 +7,7 @@
   (begin
     (define chunk-squares 8)
     (define row (+ chunk-squares 1))
-    (define (deepest-chunk) (- (max-level) 1)) ; squares about 1 m across
+    (define (deepest-chunk) (- (max-level) 1)) ; squares about an eighth as wide as a kaiju is tall when it arrives
     (define split-ratio 2.0) ; a chunk nearer than this many times its width gives way to four
 
     ;; The grid's edge, once around, as (column . row).
@@ -88,10 +88,10 @@
     ;; horizon. A chunk splits once the four inside it are (ready? node), so there is never a gap.
     ;; Calls (on-chunk node grown) for each, where `grown` rises from 0 to 1 as it nears after replacing
     ;; a bigger one, and (on-split node) for each cell around them.
-    (define tallest 250.0) ; of hills and what stands on them, above the sea
+    (define tallest 250.0) ; of hills and what stands on them, above the sea, times (natural-size)
     (define (visit-view world eye reach ready? on-chunk on-split)
       (let* ((out (sqrt (dot eye eye))) (eye-up (scale eye (/ 1.0 out))) (sea (sea-radius)) (deepest (deepest-chunk))
-             (over (+ (acos (min 1.0 (/ sea out))) (acos (/ sea (+ sea tallest)))))
+             (over (+ (acos (min 1.0 (/ sea out))) (acos (/ sea (+ sea (* tallest (natural-size)))))))
              (gap (lambda (node)
                     (let ((d (add eye (scale (node-center node) (- (node-radius node)))))) (sqrt (dot d d)))))
              (near? (lambda (node)

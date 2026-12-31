@@ -43,21 +43,24 @@
 ;; -- State -----------------------------------------------------------------------------------
 ;; #(name colors atmosphere radius world frame landing). The last three are filled in on the first
 ;; visit, and kept, so a planet is as it was left. Indices 0..2 stay HOME/EMBER/FROST for
-;; save/test/map compatibility; 3 and 4 add MOON and PELAGIA from (kaiju solar).
+;; save/test/map compatibility; the rest come after them in the order they were added.
 (define (planet-entry solar-idx)
   (let ((b (solar-body-ref solar-idx)))
     (vector (body-name b) (body-look b) (body-atmosphere b) (solar-body-radius b) #f #f #f)))
 (define planets
   (vector (planet-entry 1)  ; 0: HOME    (10 km, leave 1,250 m)
-          (planet-entry 3)  ; 1: EMBER   (4 km, leave 500 m)
-          (planet-entry 4)  ; 2: FROST   (6 km, leave 750 m)
+          (planet-entry 3)  ; 1: EMBER   (1,000 km, leave 125 km)
+          (planet-entry 4)  ; 2: FROST   (10,000 km, leave 1,250 km)
           (planet-entry 0)  ; 3: MOON    (4 km, leave 500 m)
-          (planet-entry 2))); 4: PELAGIA (4 km, leave 500 m)
+          (planet-entry 2)  ; 4: PELAGIA (100 km, leave 12.5 km)
+          (planet-entry 5))); 5: SLEEPER (100,000 km, leave 12,500 km)
 (define (planet->solar-idx p)
-  (case p ((0) 1) ((1) 3) ((2) 4) ((3) 0) ((4) 2) (else 1)))
+  (case p ((0) 1) ((1) 3) ((2) 4) ((3) 0) ((4) 2) ((5) 5) (else 1)))
 (define (solar->planet-idx s)
-  (case s ((0) 3) ((1) 0) ((2) 4) ((3) 1) ((4) 2) (else 0)))
+  (case s ((0) 3) ((1) 0) ((2) 4) ((3) 1) ((4) 2) ((5) 5) (else 0)))
 (define (planet i part) (vector-ref (vector-ref planets i) part))
+;; What the Sleeper is comes out when the Prime Progenitor falls.
+(define (planet-name i) (if (and (= i 5) (not (campaign-ref campaign 'won))) "UNNAMED WORLD" (planet i 0)))
 (define here 0)                ; which planet is underneath
 (define world-seed-base (km/seed))
 (define eaten-log '())
@@ -70,7 +73,7 @@
 (define victory-age 0.0)       ; seconds the overlay has been up
 (define molt-stage 2)
 (define breath-use-acc 0.0)
-(define planet-lms (make-vector 5 #f))
+(define planet-lms (make-vector 6 #f))
 (define woken '())             ; (landmark . when it woke), for the last few seconds
 (define minimap-open? #t)
 (define minimap-cache-up #f)
@@ -116,9 +119,8 @@
     (unless (vector-ref p 4)
       (let* ((w (make-world (+ world-seed-base (* 7919 i)) (vector-ref p 1)
                             (body-theme (solar-body-ref (planet->solar-idx i)))))
-             (start (world-start w))
              ;; Everywhere but home, come down in the biggest town.
-             (fr (if (= i 0) start (frame-walk start 0.0 1.0 (/ 400.0 (planet-radius))))))
+             (fr (if (= i 0) (world-start w) (world-landing w))))
         (vector-set! p 4 w) (vector-set! p 5 fr) (vector-set! p 6 (frame-up fr))))
     (set! here i)
     (set! world (vector-ref p 4))
@@ -277,7 +279,7 @@
 ;; What the kaiju would stand on here. Roofs up to a small step above `from` count. Food doesn't
 ;; hold it up; it gets crushed.
 (define (floor-below from)
-  (floor-radius world things (frame-up frame) (+ from (* step-up height)) (* 0.15 height)
+  (floor-radius world (close-things) (frame-up frame) (+ from (* step-up height)) (* 0.15 height)
                 (lambda (t) (not (food? t)))))
 (define (hang) (max 0.0 (- feet footing)))
 (define (mix a b) (+ a (* spaciness (- b a))))
@@ -299,7 +301,7 @@
   (let* ((fr (vector-ref free-view 0))
          (r (+ (if flight feet (terrain-radius world (frame-up fr))) (vector-ref free-view 3)))
          (focus (scale (frame-up fr) r)) (spot (orbit-eye fr r (vector-ref free-view 1) (vector-ref free-view 2))))
-    (look-at focus spot (if flight spot (rest-eye focus spot (lambda (up) (terrain-radius world up)) '() 0.5)) fr)))
+    (look-at focus spot (if flight spot (rest-eye focus spot (lambda (up) (terrain-radius world up)) '() (* 0.5 (natural-size)))) fr)))
 (define (follow-camera)
   (let* ((focus (camera-focus)) (focus (if flight focus (lift-out focus camera-solids (camera-clearance))))
          (spot (camera-spot focus (min (camera-distance) (* boom camera-h)))) (eye (if flight spot (resting-eye focus spot))))
@@ -332,7 +334,7 @@
     (let* ((d (scale (add spot (scale up -1.0)) (planet-radius))) (along (dot d back)) (reach (+ radius margin)))
       (and (< (- reach) along (+ out reach)) (< (- (dot d d) (square along)) (square reach)))))
   (define others
-    (let ((big (apply append (map monument-solids (filter-list (lambda (lm) (near? (landmark-up lm) (* 2.0 monument-height))) (current-landmarks))))))
+    (let ((big (apply append (map monument-solids (filter-list (lambda (lm) (near? (landmark-up lm) (* 2.0 (monument-height)))) (current-landmarks))))))
       (if (and rival (near? (rival-up rival) (rival-height rival)))
           (cons (ball (scale (rival-up rival) (+ rival-feet (* 0.45 (rival-height rival)))) (* 0.35 (rival-height rival))) big)
           big)))
@@ -340,7 +342,7 @@
     (if (null? ns) out
         (let* ((n (car ns)) (t (node-thing n)))
           (loop (cdr ns)
-                (cond ((or (< (thing-height t) margin) (eq? (thing-kind t) 'cow)
+                (cond ((or (< (thing-height t) margin) (memq (thing-kind t) '(cow beast))
                            (not (near? (node-center n) (if (eq? (thing-kind t) 'tree) (thing-width t) (* 1.5 (collision-radius n)))))) out)
                       ((eq? (thing-kind t) 'tree)
                        (append (map (lambda (leaves) (ball (car leaves) (cdr leaves))) (thing-canopy n)) out))
@@ -506,7 +508,7 @@
     (when (and completed? q)
       (let ((stance (bonus-ref (planet-affinity prog p) 'stance)))
         (say! (string-append "QUEST COMPLETE: " (quest-title q)
-                             " (" (planet p 0) " " (stance-display-name stance) ")!")
+                             " (" (planet-name p) " " (stance-display-name stance) ")!")
               5.0)))
     completed?))
 
@@ -548,14 +550,29 @@
 (define (meters-from a b)
   (let ((d (add a (scale b -1.0)))) (* (planet-radius) (sqrt (dot d d)))))
 (define (touching? node spot reach) (< (distance-from spot node) (+ reach (collision-radius node))))
+;; The things around its feet: any that it could touch, stand on, walk into, or slam. There can be hundreds in view, so
+;; this goes through them once, and again only when `things` has changed.
+(define close '())
+(define close-of #f) ; the `things` that `close` comes from
+(define (close-things)
+  (unless (eq? close-of things)
+    (let ((up (frame-up frame))
+          ;; By level: the squared distance, in radians, at which even something as wide as its cell is out of reach.
+          (limits (make-vector (+ (max-level) 1) 0.0)))
+      (do ((l 0 (+ l 1))) ((> l (max-level)))
+        (vector-set! limits l (square (/ (+ (* 4.0 height) (cell-size l)) (planet-radius)))))
+      (set! close (filter-list (lambda (n) (< (* 2.0 (- 1.0 (dot (node-center n) up))) (vector-ref limits (node-level n)))) things))
+      (set! close-of things)))
+  close)
 ;; The spot `meters` in front of the kaiju.
 (define (ahead meters) (frame-up (frame-walk frame (sin facing) (cos facing) (/ meters feet))))
 
-;; Asked for every thing in view, so this looks at the one slot that can hold the perk instead of
-;; adding up all bonuses.
+;; Asked often, so this looks at the one slot that can hold the perk instead of adding up all bonuses.
 (define (world-eater?)
   (let ((p (stage-perk prog 6))) (and p (bonus-ref (perk-effects p) 'world-eater))))
-(define (food? t) (<= (thing-height t) (* (if (world-eater?) eater-crush crush-ratio) height)))
+;; The tallest thing it can eat.
+(define (tallest-food) (* (if (world-eater?) eater-crush crush-ratio) height))
+(define (food? t) (<= (thing-height t) (tallest-food)))
 (define (swallow-reach) (* 0.28 (stats-eat-reach player-stats) (if (world-eater?) eater-reach 1.0) height))
 
 ;; Something too tall to eat is in the way, unless the kaiju is above it. Returns the unit direction
@@ -564,7 +581,7 @@
 (define (blocked? from)
   (define up (frame-up frame))
   (define margin (* 0.25 height))
-  (let loop ((ns things))
+  (let loop ((ns (close-things)))
     (if (null? ns)
         (rival-blocks? from)
         (let ((n (car ns)))
@@ -585,7 +602,7 @@
 (define (volume node)
   (let* ((t (node-thing node)) (h (thing-full-height t)) (w (thing-width t)))
     (case (thing-kind t)
-      ((tree) (* 2.5 w w h))
+      ((tree beast) (* 2.5 w w h))
       ((cow) (* 20.0 w w h))
       (else (* (if (memq (thing-kind t) '(building car)) 1.0 0.35) h (square (* w (cell-size (node-level node)))))))))
 
@@ -638,9 +655,10 @@
     (feed! (* share (volume node)))))
 
 (define (feed! amount)
-  (let* ((scale (* (mastery-bonus prog 'feast) (prog-mult 'growth) (body-nutrition (solar-body-ref (planet->solar-idx here)))))
-         (gain (/ (* nutrition scale (expt (/ height nutrition-height) late-nutrition)
-                     (expt (max 1.0 (/ height 80.0)) giant-nutrition) amount)
+  (let* ((size (/ height (natural-size))) ; meals are worth as much on every world
+         (scale (* (mastery-bonus prog 'feast) (prog-mult 'growth) (body-nutrition (solar-body-ref (planet->solar-idx here)))))
+         (gain (/ (* nutrition scale (expt (/ size nutrition-height) late-nutrition)
+                     (expt (max 1.0 (/ size 80.0)) giant-nutrition) amount)
                   (* 3.0 height height height))))
     (swallow-meal! gain)
     (unless down-until (set! health (min 100.0 (+ health (min 3.0 (* 150.0 gain))))))))
@@ -650,15 +668,18 @@
   (set! alert (min 5.0 (+ alert (* amount (stats-alert-rate player-stats) (prog-mult 'alert-rate))))))
 
 (define (eat-within! spot reach)
+  (define tallest (tallest-food))
+  (define ate? #f)
   (for-each
    (lambda (node)
      (let ((t (node-thing node)))
-       (when (and (food? t) (> (roof-radius node) (- feet (* 0.5 height)))
-                  (touching? node spot reach))
+       (when (and (<= (thing-height t) tallest) (touching? node spot reach)
+                  (> (roof-radius node) (- feet (* 0.5 height))))
          (set! bite-until (+ now 0.2))
+         (set! ate? #t)
          (swallow! node 1.0))))
-   things)
-  (set! things (remove-eaten things)))
+   (close-things))
+  (when ate? (set! things (remove-eaten things))))
 (define (remove-eaten ns)
   (let loop ((ns ns) (out '()))
     (cond ((null? ns) out)
@@ -890,11 +911,11 @@
 ;; A spot out of view. On ocean worlds, look around for a stretch of water.
 (define (landing-spot tries)
   (let* ((a (km/rand-range 0.0 (* 2.0 pi)))
-         (up (frame-up (frame-walk frame (sin a) (cos a) (min 2.5 (/ (+ 50.0 (* 5.0 height)) (planet-radius)))))))
+         (up (frame-up (frame-walk frame (sin a) (cos a) (min 2.5 (/ (+ (* 50.0 (natural-size)) (* 5.0 height)) (planet-radius)))))))
     (if (or (= tries 1) (sea-at? up)) up (landing-spot (- tries 1)))))
 
 ;; Meters away at which units give up and go home.
-(define (army-reach) (min (* 3.0 (planet-radius)) (+ 900.0 (* 14.0 height))))
+(define (army-reach) (min (* 3.0 (planet-radius)) (+ (* 900.0 (natural-size)) (* 14.0 height))))
 (define (update-army! dt)
   (when (> (- now trouble-at) calm-seconds) (set! alert (max 0.0 (- alert (* 0.12 dt)))))
   (when (> (- now hurt-at) calm-seconds) (set! health (min 100.0 (+ health (* 3.0 (stats-regen player-stats) (prog-mult 'regen) dt)))))
@@ -993,7 +1014,7 @@
         (set! gliding? #f)
         (play! land-sound 0.8 0.7)
         (say! (if flight
-                  (string-append "You drift back to " (planet trip-from 0) " and lose some growth.")
+                  (string-append "You drift back to " (planet-name trip-from) " and lose some growth.")
                   "You collapse, burrow away, and lose some growth.")
               4.5)))))
 
@@ -1025,10 +1046,10 @@
     (play-sfx! 'roar roar-sound 0.8 0.7 "[ROAR]")
     (say! (string-append (rival-title "Your rival") " falls! Walk over it to devour it.") 5.0)))
 
-;; The Prime Progenitor waits on Frost for a kaiju at Stage 6, which is 2,500 m.
+;; The Prime Progenitor waits on Frost, behind its warden, for a kaiju at Stage 6. Anything that can get there is.
 (define frost 2)
 (define (progenitor-due?)
-  (and (= here frost) (= (stage-of height) 6) (not (campaign-ref campaign 'won))))
+  (and (= here frost) (= (stage-of height) 6) (campaign-marked? campaign 'rulers frost) (not (campaign-ref campaign 'won))))
 ;; A planet's ruler turns up until it has fallen once. After that, strays move in.
 (define (next-apex)
   (cond ((progenitor-due?) prime-progenitor)
@@ -1244,7 +1265,8 @@
   (let ((v (jump-speed height (* (jump-bodies charge) (effective-jump-mult)))))
     (set! rise v)
     (set! airborne? #t)
-    (set! escaping? (>= v (escape-speed feet)))
+    ;; Hills and seas don't count, or the height it takes would change from place to place on worlds with tall ones.
+    (set! escaping? (>= v (escape-speed (planet-radius))))
     ;; Jumps turn back at the flight radius, a quarter short of the energy to escape.
     (set! air-rate (air-rate-for feet (min v (* (sqrt 0.75) (escape-speed feet))) feet
                                  (+ hop-seconds (* charge (- leap-seconds hop-seconds)))))
@@ -1330,33 +1352,24 @@
 ;; underneath. Halfway there, with both planets out of sight, the other one takes its place.
 
 (define (default-destination from)
-  (case from ((0) 1) ((1) 2) ((2) 0) ((3) 0) ((4) 2) (else 0)))
+  (case from ((0) 4) ((4) 1) ((1) 2) ((2) 5) ((5) 2) (else 0))) ; the next one out, or the last one back
 
 (define (destination)
-  (let ((from (if flight trip-from here)))
-    (if (and (exact-integer? selected-dest)
-             (>= selected-dest 0)
-             (< selected-dest (vector-length planets))
-             (not (= selected-dest from)))
-        selected-dest
-        (default-destination from))))
+  (if (destination? selected-dest) selected-dest (default-destination (if flight trip-from here))))
+;; Can a trip go there? The next world out needs a kaiju big enough to find food on it. Once under way, it is settled.
+(define (destination? idx)
+  (and (exact-integer? idx) (< -1 idx (vector-length planets)) (not (= idx (if flight trip-from here)))
+       (or flight (can-visit-body? (planet->solar-idx here) (planet->solar-idx idx) height (effective-jump-mult)))))
 
 (define (select-destination! idx)
-  (let ((from (if flight trip-from here)))
-    (if (and (exact-integer? idx)
-             (>= idx 0)
-             (< idx (vector-length planets))
-             (not (= idx from)))
-        (begin (set! selected-dest idx) #t)
-        #f)))
+  (and (destination? idx) (begin (set! selected-dest idx) #t)))
 
 (define (cycle-destination! . opt-delta)
   (let* ((delta (if (pair? opt-delta) (car opt-delta) 1))
-         (from (if flight trip-from here))
-         (next-s (next-destination (planet->solar-idx from)
-                                   (planet->solar-idx (destination))
-                                   delta))
-         (next-p (solar->planet-idx next-s)))
+         (from (planet->solar-idx (if flight trip-from here)))
+         (next-p (let loop ((s (planet->solar-idx (destination))))
+                   (let* ((s (next-destination from s delta)) (p (solar->planet-idx s)))
+                     (if (or (destination? p) (= p (destination))) p (loop s))))))
     (set! selected-dest next-p)
     next-p))
 
@@ -1481,7 +1494,7 @@
   (set! air-rate (air-rate-for feet rise (planet-radius) descent-seconds))
   (set! move-time 1.0)         ; far enough to land with full force
   (advance-world-quest! 'orbital-signal)
-  (say! (string-append "Falling to " (planet here 0) ". Steer to pick a landing spot.") 5.0)
+  (say! (string-append "Falling to " (planet-name here) ". Steer to pick a landing spot.") 5.0)
   (autosave!))
 
 ;; Flight-plane coordinate helpers (in body heights relative to the player).
@@ -1793,7 +1806,7 @@
            (loop (cdr lms)
                  (let ((up (landmark-up (car lms))))
                    (filter-list (lambda (n) ; nothing is as much as eight degrees across, so most need no closer look
-                                  (not (and (> (dot (node-center n) up) 0.99) (touching? n up (* 0.5 monument-height)))))
+                                  (not (and (> (dot (node-center n) up) 0.99) (touching? n up (* 0.5 (monument-height))))))
                                 ns))))
           (else (loop (cdr lms) ns)))))
 
@@ -1916,7 +1929,7 @@
                         (else 1)))
   (let ((data (read-save-file (slot-file save-slot))))
     (say! (string-append "Save slot " (slot-name save-slot)
-                         (cond (data (string-append ": " (planet (save-data-planet data) 0) ", " (meters-text (save-data-height data)) "."))
+                         (cond (data (string-append ": " (planet-name (save-data-planet data)) ", " (meters-text (save-data-height data)) "."))
                                ((read-old-build (slot-file save-slot)) ": an old save. L starts over with its body.")
                                (else " (no valid save).")))
           3.0)))
@@ -1983,7 +1996,9 @@
   (set! eaten-log (save-data-eaten data))
   (set! eaten-log-len (length eaten-log))
   (set! pending-eaten (save-data-eaten data))
-  (set-foot-on! (save-data-planet data))
+  ;; A save can be from before the other planets grew. Where nothing is small enough to eat, start over from Home.
+  (set-foot-on! (let ((p (save-data-planet data)))
+                  (if (< (save-data-height data) (* 2.0 (natural-size-on (planet p 3)))) 0 p)))
   (set! campaign (campaign-mark (save-data-campaign data) 'visited here))
   (set! height (save-data-height data))
   (set! body-h height)
@@ -2024,7 +2039,7 @@
   (set! message-until now)
   (hatch!))
 
-;; Hatches at a later stage, under the same stars. Space starts on the way from Home to the next planet.
+;; Hatches at a later stage, under the same stars. Space starts on the way back from the last planet.
 (define (begin-start! id)
   (begin-run! (start-save id world-seed-base comfort))
   (hatch!)
@@ -2048,7 +2063,7 @@
 (define old-save-offer "This old save can't continue. Press L again for a new run with its body.")
 (define (load-game!)
   (if (load-state!)
-      (say! (string-append "Loaded slot " (slot-name save-slot) ": " (planet here 0) " (" (meters-text height) ").") 3.0)
+      (say! (string-append "Loaded slot " (slot-name save-slot) ": " (planet-name here) " (" (meters-text height) ").") 3.0)
       (let ((body (read-old-build (slot-file save-slot))))
         (cond ((not body) (say! (string-append "No valid save in slot " (slot-name save-slot) ".") 2.5))
               ((and (> message-until now) (string=? message old-save-offer))
@@ -2109,7 +2124,7 @@
   (km/set-state! "dev-run" dev-marked?)
   (km/set-state! "height" height)
   (km/set-state! "perched" perched?)
-  (km/set-state! "place" (if flight "space" (planet here 0)))
+  (km/set-state! "place" (if flight "space" (planet-name here)))
   (km/set-state! "fire" (gauge-level fire))
   (km/set-state! "health" health)
   (km/set-state! "stage" (stage-of height))

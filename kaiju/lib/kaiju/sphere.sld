@@ -1,7 +1,7 @@
 ;; Math for living on a ball: how big things get, tangent frames, speeds, jumps, and cameras.
 ;; Vectors are #(x y z) in meters from the planet's center.
 (define-library (kaiju sphere)
-  (export min-height max-height planet-radius use-planet-radius! leave-height height-to-leave pi dot cross scale add normalize
+  (export min-height max-height planet-radius use-planet-radius! natural-size natural-size-on arrive-height leave-height height-to-leave pi dot cross scale add normalize
           make-frame frame-up frame-ahead frame-right frame-walk frame-turn
           sprint-speed walk-speed stride-rate jump-speed escape-speed fall-step fall-seconds air-rate-for stage-of
           aim-camera orbit-eye make-camera jolt-camera
@@ -17,7 +17,15 @@
     ;; ponytail: one at a time. Pass the radius around if two are ever live at once.
     (define radius 10000.0)
     (define (planet-radius) radius)
-    (define (use-planet-radius! r) (set! radius r))
+    (define (use-planet-radius! r) (set! radius r) (set! natural (natural-size-on r)))
+    ;; What a meter is on Home, on the world underneath: trees, beasts, ruins, hills, and cells are all this
+    ;; many times as big. Worlds past Home are all 1,000 of these in radius, so each has as much on it
+    ;; as the last, and looking after it takes as long.
+    (define natural 1.0)
+    (define (natural-size) natural)
+    (define (natural-size-on r) (if (<= r 10000.0) 1.0 (/ r 1000.0)))
+    ;; How tall a kaiju is when it gets to a world of radius `r`, which is when it leaves the one before.
+    (define (arrive-height r) (if (<= r 10000.0) min-height (/ r 80.0)))
     ;; The size at which a full jump of 8 bodies gets away from a world of radius `r`.
     (define (leave-height r) (/ r 8.0))
     (define (height-to-leave) (leave-height radius))

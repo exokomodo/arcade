@@ -2,6 +2,7 @@
 
 ;; The layout for the window as it is now.
 (define (starmap-layout) (starmap-layout-in (inexact (km/width)) (inexact (km/height))))
+(define (starmap-name s) (planet-name (solar->planet-idx s)))
 (define (starmap-body-rect solar-idx) (starmap-body-rect-in (starmap-layout) now solar-idx))
 
 (define (update-starmap! dt)
@@ -9,15 +10,15 @@
   (define mx (km/mouse-x))
   (define my (km/mouse-y))
   (define click? (km/mouse-pressed? 0))
-  ;; 1-5 quick select matching solar body order.
-  (do ((s 0 (+ s 1))) ((= s 5))
+  ;; 1-6 quick select matching solar body order.
+  (do ((s 0 (+ s 1))) ((= s (solar-body-count)))
     (when (km/key-pressed? (+ 49 s))
       (select-destination! (solar->planet-idx s))))
   (when (km/key-pressed? 9) ; Tab
     (cycle-destination!))
   (when click?
     (let ((best-s #f) (best-d2 1e18))
-      (do ((s 0 (+ s 1))) ((= s 5))
+      (do ((s 0 (+ s 1))) ((= s (solar-body-count)))
         (let* ((rc (starmap-body-rect s))
                (rx (vector-ref rc 0)) (ry (vector-ref rc 1))
                (rw (vector-ref rc 2)) (rh (vector-ref rc 3)))
@@ -29,7 +30,7 @@
                 (set! best-d2 d2))))))
       (if best-s
           (select-destination! (solar->planet-idx best-s))
-          (do ((s 0 (+ s 1))) ((= s 5))
+          (do ((s 0 (+ s 1))) ((= s (solar-body-count)))
             (let ((rc (starmap-list-rect lay s)))
               (when (in-rect? mx my (vector-ref rc 0) (vector-ref rc 1)
                               (vector-ref rc 2) (vector-ref rc 3))
@@ -55,7 +56,7 @@
                (modulo (* i i 311) (exact (round (max 1.0 h))))
                2 2 190 202 232 (+ 55 bright))))
   ;; Concentric orbit rings.
-  (do ((s 0 (+ s 1))) ((= s 5))
+  (do ((s 0 (+ s 1))) ((= s (solar-body-count)))
     (let ((orad (* sr (body-orbit-radius (solar-body-ref s)))))
       (km/circle-lines cx cy orad 1.2
                        (if (= s tgt-s) 130 48)
@@ -73,7 +74,7 @@
   (km/circle cx cy 24.0 255 210 100 120)
   (km/circle cx cy 16.0 255 244 196 255)
   ;; Orbiting bodies.
-  (do ((s 0 (+ s 1))) ((= s 5))
+  (do ((s 0 (+ s 1))) ((= s (solar-body-count)))
     (let* ((b (solar-body-ref s))
            (atmo (body-atmosphere b))
            (pos (starmap-body-pos lay now s))
@@ -90,7 +91,7 @@
         (km/circle-lines bx by (+ rad 6.0) 2.2 120 242 186 240))
       (when tgt?
         (km/circle-lines bx by (+ rad 9.0) 2.4 255 214 90 250))
-      (ed-text-cx (string-append "[" (number->string (+ s 1)) "] " (body-name b))
+      (ed-text-cx (string-append "[" (number->string (+ s 1)) "] " (starmap-name s))
                   bx (+ by rad 18.0) 1.2
                   (cond (tgt? 255) (here? 160) (else 216))
                   (cond (tgt? 220) (here? 246) (else 224))
@@ -110,7 +111,7 @@
                               " TO ESCAPE"))
            (+ map-w 16.0) 48.0 1.2
            (if can-go? 140 240) (if can-go? 236 164) (if can-go? 176 120))
-  (do ((s 0 (+ s 1))) ((= s 5))
+  (do ((s 0 (+ s 1))) ((= s (solar-body-count)))
     (let* ((b (solar-body-ref s))
            (atmo (body-atmosphere b))
            (rc (starmap-list-rect lay s))
@@ -130,15 +131,18 @@
                      255)
       (km/circle (+ rx 20.0) (+ ry (* 0.5 rh)) 10.0
                  (tint atmo 0 1.1) (tint atmo 1 1.1) (tint atmo 2 1.1) 255)
-      (km/text (string-append "[" (number->string (+ s 1)) "] " (body-name b))
+      (km/text (string-append "[" (number->string (+ s 1)) "] " (starmap-name s))
                (+ rx 38.0) (+ ry 12.0) 1.4 240 240 246)
-      (km/text (string-append "r " (meters-text (solar-body-radius b)) "  leave " (meters-text (body-leave-height b)))
-               (+ rx 38.0) (+ ry 34.0) 1.0 176 192 214)
+      (if (or here? (destination? (solar->planet-idx s)))
+          (km/text (string-append "r " (meters-text (solar-body-radius b)) "  leave " (meters-text (body-leave-height b)))
+                   (+ rx 38.0) (+ ry 34.0) 1.0 176 192 214)
+          (km/text (string-append "TOO BIG YET: COME BACK AT " (meters-text (/ (body-arrive-height b) (effective-jump-mult))))
+                   (+ rx 38.0) (+ ry 34.0) 1.0 240 164 120))
       (when here?
         (km/text "HERE" (- (+ rx rw) 48.0) (+ ry 12.0) 1.0 130 246 190))
       (when tgt?
         (km/text "TARGET" (- (+ rx rw) 62.0) (+ ry 12.0) 1.0 255 214 90))))
   ;; Footer hint.
   (km/rect 0 (- h 30) w 30 8 12 22 190)
-  (km/text "Click body or press 1-5 to set target  TAB cycle  N/ESC/ENTER close"
+  (km/text "Click body or press 1-6 to set target  TAB cycle  N/ESC/ENTER close"
            16 (- h 21) 1.5 200 208 222))
