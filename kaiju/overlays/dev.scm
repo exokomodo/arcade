@@ -496,8 +496,8 @@
   (when show-hits?
     (let* ((fr (frame-turn frame facing)) (at (ground-at fr feet height))
            (ring! (lambda (at y radius r g b) (draw-outline! (ring-outline at y radius 24) r g b))))
-      (ring! at (claw-ahead) (* (claw-reach) (stats-claw-reach player-stats)) 255 220 90)
-      (ring! at 0.0 (* (tail-reach) (stats-tail-reach player-stats)) 255 220 90)
+      (let-values (((ahead-of reach) (strike-spot (style) 'right (foe-gap)))) (ring! at ahead-of (* reach (stats-claw-reach player-stats)) 255 220 90))
+      (ring! at 0.0 (* (spin-reach (style)) (stats-tail-reach player-stats)) 255 220 90)
       (draw-outline! (flame-outline at (stats-breath-length player-stats) (stats-breath-width player-stats)) 255 160 60)
       (unless flight
         (ring! at 0.0 (* (tuned 'slam-range) (stats-slam-reach player-stats)) 255 220 90)
@@ -505,8 +505,8 @@
         (ring! at 0.65 (/ (swallow-reach) height) 90 230 120)))
     (when (and rival (rival-standing?))
       (let ((at (ground-at (rival-frame rival) rival-feet (rival-height rival))))
-        (for-each (lambda (y radius) (draw-outline! (ring-outline at y radius 24) 255 80 70))
-                  (list (claw-ahead) 0.0) (list (claw-reach) (tail-reach)))
+        (let-values (((ahead-of reach) (rival-spot 'claw)))
+          (for-each (lambda (y radius) (draw-outline! (ring-outline at y radius 24) 255 80 70)) (list ahead-of 0.0) (list reach (tail-reach))))
         (when (rival-boss? rival) (draw-outline! (ring-outline at 0.0 stomp-reach 24) 255 80 70))
         (draw-outline! (flame-outline at (stats-breath-length rival-stats) (stats-breath-width rival-stats)) 255 80 70)))
     (for-each (lambda (u) (when (mech? u) (draw-ground-ring! (unit-up u) (terrain-radius world (unit-up u)) (stomp-radius u) 255 80 70))) units)))

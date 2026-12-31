@@ -158,7 +158,7 @@
          (let ((slot (car slots)))
            (let cloop ((ps (parts-for-slot slot)) (col 0))
              (when (pair? ps)
-               (let* ((pt (car ps)) (id (part-id pt)) (rc (ed-part-rect lay row col)))
+               (let* ((pt (car ps)) (id (part-id pt)) (rc (ed-part-rect lay row col (length (parts-for-slot slot)))))
                  (when (in-rect? mx my (vector-ref rc 0) (vector-ref rc 1) (vector-ref rc 2) (vector-ref rc 3))
                    (set! editor-hover-info
                          (string-append (part-label pt) " (" (number->string (part-cost pt)) " pt, S"
@@ -314,7 +314,7 @@
            (let cloop ((ps (parts-for-slot slot)) (col 0))
              (when (pair? ps)
                (let* ((pt (car ps)) (id (part-id pt)) (cost (part-cost pt)) (st (part-stage pt))
-                      (rc (ed-part-rect lay row col))
+                      (rc (ed-part-rect lay row col (length (parts-for-slot slot))))
                       (x (vector-ref rc 0)) (y (vector-ref rc 1)) (bw (vector-ref rc 2)) (bht (vector-ref rc 3))
                       (sel? (eq? id cur-id))
                       (locked? (> st cur-stage))

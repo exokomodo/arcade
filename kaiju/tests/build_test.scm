@@ -62,7 +62,7 @@
 (check-true "four-arms allowed at stage 3" (can-equip? default-build 'claws 'four-arms 3))
 (let* ((b1 (build-with-part
             (build-with-part
-             (build-with-part default-build 'claws 'scythe) ; 2
+             (build-with-part default-build 'tail-tip 'club) ; 2
              'back 'shell)                                  ; 2
             'stance 'sprinter)))                            ; 2 -> total 6 (at stage 1 cap)
   (check-equal "at stage 1 cap" 6 (build-cost b1))

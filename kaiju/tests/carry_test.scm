@@ -31,7 +31,7 @@
   (look-around!)
   (rest-camera!))
 (define (fresh! h)
-  (clear-rubble!) (set! units '()) (set! alert 0.0) (set! next-unit 1e9) (set! rival #f) (set! health 100.0) (set! shells '()) (set! reaching-until -100.0) (set! last-move #f)
+  (clear-rubble!) (set! units '()) (set! alert 0.0) (set! next-unit 1e9) (set! rival #f) (set! health 100.0) (set! shells '()) (set! reaching-until -100.0) (set! chain 0)
   (set! height h) (set! body-h h) (set! camera-h h) (set! last-stage (stage-of h))
   (let ((b (block-box green))) (stand-at! (+ (* 0.75 (box-x0 b)) (* 0.25 (box-x1 b))) (+ (* 0.7 (box-y0 b)) (* 0.3 (box-y1 b)))))
   (set! crowd-town #f)

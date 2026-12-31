@@ -69,7 +69,8 @@
 
 ;; Clicking runs through the combo: claw, claw, tail.
 (define clicked #f)
-(set! km/mouse-pressed? (lambda (b) (and clicked (= b 0))))
+(set! km/mouse-pressed? (lambda (b) (and clicked (= b button))))
+(define button 0)
 (define (click-and-wait! seconds)
   (set! clicked #t) (run! 0.016 '()) (set! clicked #f)
   (let ((kind move)) (run! seconds '()) kind))
@@ -78,11 +79,13 @@
   (check-equal "combo" '(right left tail right) (list a b c d)))
 (check-false "and stops" move)
 
-;; Clicking in the air slams down.
+;; A heavy attack in the air slams down.
 (place! 80.0 10.0 0.8)
 (set! airborne? #t)
 (set! feet (+ feet 200.0))
+(set! button 2)
 (check-equal "slam" 'slam (click-and-wait! 2.5))
+(set! button 0)
 (check-false "lands" airborne?)
 (check-true "and crushes what's nearby" (thing-eaten? (node-thing low)))
 

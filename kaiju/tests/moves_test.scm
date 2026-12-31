@@ -135,7 +135,7 @@
       (tap! 120)
       (check-near (note "only one dash") 0.0 dash-left)
       ;; Slam, and roll out of it.
-      (tap! 102)
+      (tap! 121)
       (check-equal (note "dives") 'slam move)
       (check-true (note "fast") (< rise (* -0.9 (jump-speed height (tuned 'slam-speed)))))
       (until! landed? '(119))
@@ -225,7 +225,8 @@
 (check-false "not in midair" (off-edge! 0.3))
 (put! 0.0 0.0)
 (tap! 120)
-(check-near "no dash on the ground" 0.0 dash-left)
+(check-true "on the ground a dash is a dodge" (and (> safe-until now) (not dashed?)))
+(run! 1.0 '())
 
 ;; In the city, a parked car too big to eat goes flying, and doesn't slow the sprint.
 (go! 'start)
