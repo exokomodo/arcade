@@ -188,7 +188,8 @@
   (lambda (p)
     (do ((depth 1 (+ depth 1))) ((> depth (place-depth-count p)))
       (check-map (cons (place-id p) depth))))
-  (filter (lambda (p) (eq? (place-kind p) 'dungeon)) places)) ; buildings_test has the rest
+  ;; buildings_test and dungeon_editor_test have the rest
+  (filter (lambda (p) (and (eq? (place-kind p) 'dungeon) (not (place-door p)))) (places)))
 (let ((first (load-level maps-dir '(vel-aruun . 1))) (count (lambda (kind xs kind-of)
                                                              (length (filter (lambda (x) (eq? (kind-of x) kind)) xs)))))
   (check-equal "Aruun waits on the first level" 1 (count 'wight (level-creatures first) creature-kind))

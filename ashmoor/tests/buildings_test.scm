@@ -45,7 +45,7 @@
   (let ((left (- hour (- (game-hours g) (* 24 (floor (/ (game-hours g) 24)))))))
     (game-update! g (* 120.0 (if (< left 0) (+ left 24) left)) 0 0 0)))
 
-(define interiors (filter (lambda (p) (eq? (place-kind p) 'interior)) places))
+(define interiors (filter (lambda (p) (and (eq? (place-kind p) 'interior) (not (place-door p)))) (places))) ; not those of the editor
 (define (from-town p)
   (filter (lambda (w) (equal? town (entrance-location (passage-outer w)))) (place-passages p)))
 (define (passage id n) (list-ref (place-passages (find-place id)) n))

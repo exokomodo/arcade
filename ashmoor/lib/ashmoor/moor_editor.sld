@@ -1,7 +1,7 @@
 ;; What the world editor needs to know about the moor: its tiles and kinds of entity, what is
 ;; wrong with it, and where to save it. main.scm draws it.
 (define-library (ashmoor moor_editor)
-  (export moor-draft adopt-draft! ground-byte? editor-layers editor-kinds marker-colors moor-check save-moor! moor-source how-to-save)
+  (export moor-draft adopt-draft! ground-byte? editor-layers editor-kinds marker-colors moor-check placement-problems save-moor! moor-source how-to-save)
   (import (scheme base) (scheme file) (scheme inexact) (scheme process-context) (ashmoor world) (ashmoor moor) (only (ashmoor creature) creature-kinds)
           (only (komodo world) make-world world-assign! world-save world-width world-height world-layer world-cell
                 world-entities entity-id entity-kind entity-x entity-y entity-angle))
@@ -25,13 +25,13 @@
     ;; Is this byte of the tiles layer ground, rather than something that stands on it?
     (define ground-bytes
       (let ((v (make-vector 256 #f)))
-        (do ((i 0 (+ i 1))) ((= i 256) v)
-          (let ((tile (char->tile (integer->char i)))) (vector-set! v i (and tile (ground-tile? tile)))))))
+        (do ((i 0 (+ i 1))) ((= i 256) v) (vector-set! v i (open-ground? i)))))
     (define (ground-byte? byte) (vector-ref ground-bytes byte))
 
     (define marker-colors
       (append
        '((spawn 90 230 120) (person 235 190 120) (townsfolk 220 160 160) (house-door 170 110 60) (dungeon-entrance 190 80 220)
+         (dungeon 190 80 220) (building 170 110 60)
          (shelf 140 100 70) (table 160 120 80) (clutter 200 200 210) (signpost 240 220 90) (landmark 120 190 240)
          (settlement 120 230 220))
        (map (lambda (k) (list (car k) 230 70 60)) creature-kinds)))
@@ -39,7 +39,7 @@
     (define labels
       (append
        '((spawn . "Game start") (person . "Person") (townsfolk . "Townsfolk") (house-door . "House door")
-         (dungeon-entrance . "Dungeon") (shelf . "Shelf") (table . "Table") (clutter . "Item")
+         (dungeon-entrance . "Named dungeon") (dungeon . "Dungeon") (building . "Building") (shelf . "Shelf") (table . "Table") (clutter . "Item")
          (signpost . "Signpost") (landmark . "Landmark") (settlement . "Settlement"))
        (map (lambda (k) (cons (car k) (cadr k))) creature-kinds)))
 
@@ -52,7 +52,7 @@
                                       (let ((known (cdr p)))
                                         (cond ((eq? known 'text) (list (car p) 'text "Unnamed"))
                                               ((vector? known)
-                                               (list (car p) 'number (min 5 (vector-ref known 1))
+                                               (list (car p) 'number (vector-ref known 2)
                                                      (vector-ref known 0) (vector-ref known 1)))
                                               (else (cons (car p) (cons 'choice known))))))
                                     (cdr kind))))))
@@ -67,7 +67,9 @@
 
     (define (cell v) (exact (floor v)))
     (define door-tiles (list (cons 'house-door (char->integer #\D)) (cons 'dungeon-entrance (char->integer #\B))))
+    (define wall-kinds '(dungeon building stairs-down)) ; which face out of a wall of any kind
 
+    ;; What is out of place, on the moor or in the map of a dungeon or building.
     (define (placement-problems w)
       (let* ((width (world-width w)) (cells (world-layer w 'tiles)) (all (vector->list (world-entities w)))
              (seen (make-bytevector (bytevector-length cells) 0)))
@@ -76,6 +78,7 @@
                 (cons (entity-x e) (cons (entity-y e) (entity-id e)))))
         (define (open? x y) (let ((byte (world-cell w 'tiles (cell x) (cell y)))) (and byte (ground-byte? byte))))
         (define (reached? x y) (= 1 (bytevector-u8-ref seen (+ (cell x) (* width (cell y))))))
+        (define (near? x y) (and (open? x y) (reached? x y)))
         (define (flood-from! e)
           (when (and (eq? (entity-kind e) 'spawn) (open? (entity-x e) (entity-y e)))
             (flood! cells seen width (list (+ (cell (entity-x e)) (* width (cell (entity-y e))))) 0)))
@@ -86,6 +89,14 @@
                   (door
                    (let ((x1 (+ x (cos a))) (y1 (+ y (sin a))))
                      (cond ((not (eqv? (cdr door) (world-cell w 'tiles (cell x) (cell y)))) (list (problem e " is not on a door tile")))
+                           ((not (open? x1 y1)) (list (problem e " faces a wall")))
+                           ((not (reached? x1 y1)) (list (problem e " cannot be reached")))
+                           (else '()))))
+                  ((memq (entity-kind e) '(locked-door secret)) ; seen from any side
+                   (if (or (near? (+ x 1) y) (near? (- x 1) y) (near? x (+ y 1)) (near? x (- y 1))) '() (list (problem e " cannot be reached"))))
+                  ((memq (entity-kind e) wall-kinds)
+                   (let ((x1 (+ x (cos a))) (y1 (+ y (sin a))))
+                     (cond ((open? x y) (list (problem e " is not in a wall")))
                            ((not (open? x1 y1)) (list (problem e " faces a wall")))
                            ((not (reached? x1 y1)) (list (problem e " cannot be reached")))
                            (else '()))))
@@ -110,11 +121,14 @@
                                acc))))
                 (else (loop (+ i 1) acc))))))
 
+    ;; Locked doors and secret walls, which only the maps behind doors have, open in the end.
+    (define (way? byte) (or (ground-byte? byte) (eq? byte 43) (eq? byte 63)))
+
     ;; Marks the ground joined to the cells on the stack, and returns how many cells that is.
     (define (flood! cells seen width stack count)
       (define n (bytevector-length cells))
       (define (visit j stack)
-        (if (and (<= 0 j) (< j n) (eq? 0 (bytevector-u8-ref seen j)) (ground-byte? (bytevector-u8-ref cells j)))
+        (if (and (<= 0 j) (< j n) (eq? 0 (bytevector-u8-ref seen j)) (way? (bytevector-u8-ref cells j)))
             (begin (bytevector-u8-set! seen j 1) (cons j stack))
             stack))
       (let loop ((stack (visit (car stack) '())) (count count))

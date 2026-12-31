@@ -9,8 +9,8 @@
     (if hit (cdr hit) (build-crypt-level 42 location))))
 
 ;; ---- 1. The table ----
-(check-equal "ids are unique" (length places)
-             (let loop ((ps places) (seen '()))
+(check-equal "ids are unique" (length (places))
+             (let loop ((ps (places)) (seen '()))
                (cond ((null? ps) (length seen))
                      ((memq (place-id (car ps)) seen) (loop (cdr ps) seen))
                      (else (loop (cdr ps) (cons (place-id (car ps)) seen))))))
@@ -44,7 +44,7 @@
       (place-entrances p))
     (check-equal "only dungeons have entrances" (eq? (place-kind p) 'dungeon)
                  (pair? (place-entrances p))))
-  places)
+  (places))
 (check-false "no dungeon behind the shrine" (dungeon-at '(cinderfell . 0) 110 106))
 
 ;; ---- 2. Every quest names an anchor its level has, and no two share one ----

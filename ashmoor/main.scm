@@ -1,13 +1,13 @@
 ;; Ashmoor cartridge: input, the first-person view, and menus.
 ;; Game rules live in lib/ashmoor/.
-(import (scheme base) (scheme cxr) (scheme inexact) (scheme process-context)
+(import (scheme base) (scheme cxr) (scheme file) (scheme inexact) (scheme process-context)
         (ashmoor world) (ashmoor raycast) (ashmoor lighting) (ashmoor character) (ashmoor combat)
         (ashmoor creature) (ashmoor creature_art) (ashmoor people) (ashmoor items) (ashmoor item_art) (ashmoor dialogue) (ashmoor weapons) (ashmoor magic)
         (ashmoor alchemy) (ashmoor factions) (ashmoor dungeon_interact)
-        (ashmoor save) (ashmoor audio) (ashmoor game) (ashmoor menu) (ashmoor moor_editor) (ashmoor editor)
+        (ashmoor save) (ashmoor audio) (ashmoor game) (ashmoor menu) (ashmoor moor_editor) (ashmoor map_editor) (ashmoor game_map) (ashmoor place) (ashmoor editor)
         (only (ashmoor moor) moor-problems)
-        (only (komodo world) world-width world-height world-layer world-entities world-revision world-entity
-              entity-id entity-kind entity-x entity-y entity-z entity-angle entity-prop))
+        (only (komodo world) world-save world-width world-height world-layer world-entities world-revision world-entity
+              entity-id entity-kind entity-x entity-y entity-z entity-angle entity-prop entity-with entity-with-prop))
 
 (define game (make-game))
 (define audio-mixer (make-audio-mixer))

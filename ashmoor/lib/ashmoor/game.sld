@@ -2036,7 +2036,9 @@
     (define (game-change-moor! g change!)
       (let* ((here '(cinderfell . 0)) (old (assoc here (%levels g))) (outside? (equal? (game-location g) here))
              (delta (and old (apply encode-level (cdr old) (if outside? (flying-arrows g) '()))))
-             (rows (map person->row (filter person-changed? (or (game-everyone g) '())))))
+             (rows (map person->row (filter person-changed? (or (game-everyone g) '()))))
+             (indoors (filter (lambda (e) (not (equal? (car e) here))) (%levels g)))
+             (sources (map (lambda (e) (level-source (car e))) indoors)))
         (change!)
         (sync-townsfolk!)
         (when old
@@ -2052,11 +2054,32 @@
               (%dialogue-npc-set! g 'ilsa)
               (when (eq? (game-state g) 'dialogue) (set-state! g 'explore)))
             (when outside?
-              (enter-world! g (level-world lvl) (game-px g) (game-py g) (game-angle g)))))))
+              (enter-world! g (level-world lvl) (game-px g) (game-py g) (game-angle g)))))
+        (renew-levels! g indoors sources)))
 
-    ;; Puts the player outdoors, to look around where the editor's camera is.
-    (define (game-visit! g x y angle)
-      (go-to! g '(cinderfell . 0) x y angle)
+    ;; Makes afresh the levels below ground and in buildings that are no longer made from the same
+    ;; thing, and forgets those that are gone. Anyone in one of them starts over at its way in, or
+    ;; at the start of the game.
+    (define (renew-levels! g levels sources)
+      (define (stale? location)
+        (let loop ((ls levels) (ss sources))
+          (cond ((null? ls) #f)
+                ((equal? (car (car ls)) location) (or (not (location? location)) (not (equal? (car ss) (level-source location)))))
+                (else (loop (cdr ls) (cdr ss))))))
+      (let ((lost (filter stale? (map car levels))))
+        (when (pair? lost)
+          (%levels-set! g (filter (lambda (e) (not (member (car e) lost))) (%levels g)))
+          (when (and (game-mark g) (member (vector-ref (game-mark g) 0) lost)) (%mark-set! g #f))
+          (let ((first (and (member '(vel-aruun . 1) lost) (ensure-level! g '(vel-aruun . 1)))))
+            (when (and first (game-has-reliquary? g))
+              (%level-items-set! first (filter (lambda (it) (not (eq? (item-kind it) 'reliquary))) (level-items first)))))
+          (when (member (game-location g) lost)
+            (%projectiles-set! g '())
+            (go-to! g (if (location? (game-location g)) (game-location g) '(cinderfell . 0)))))))
+
+    ;; Puts the player somewhere, to look around where the editor's camera is.
+    (define (game-visit! g location x y angle)
+      (go-to! g location x y angle)
       (set-state! g 'explore))
 
     ;; Replaces the current crypt level's creatures, for tests and debugging.

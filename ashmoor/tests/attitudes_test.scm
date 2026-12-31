@@ -181,7 +181,7 @@
   (check-true "good work is remembered by their people" (> (game-standing g 'hollow-kin) 0)))
 
 ;; ---- What anyone can see: quarters, talk, and history ----
-(define settlements (filter (lambda (p) (eq? (place-kind p) 'town)) places))
+(define settlements (filter (lambda (p) (eq? (place-kind p) 'town)) (places)))
 (define (residents p) (filter (lambda (id) (equal? (car (person-home id)) (cons (place-id p) 0))) (people-ids)))
 (for-each
   (lambda (p)

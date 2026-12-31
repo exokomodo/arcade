@@ -13,7 +13,7 @@
           save-path write-save-file! read-save-file
           flags->runs runs->flags!)
   (import (scheme base) (scheme file) (scheme inexact) (scheme process-context)
-          (scheme read) (scheme write) (ashmoor place))
+          (scheme read) (scheme write) (ashmoor place) (only (ashmoor moor) moor-entities) (only (komodo world) entity-x entity-y))
   (begin
     (define save-version 6)
     (define save-tag 'ashmoor-save)
@@ -598,6 +598,30 @@
         ((5) (map (lambda (f) (if (eq? (car f) 'version) (cons 'version 6) f)) (move-outdoors fields)))
         (else fields)))
 
+    ;; A dungeon or building made in the editor can be gone by the time a save is loaded. The save
+    ;; then forgets what happened there, and anyone in it is back at the start of the game.
+    (define (forget-lost-places fields)
+      (define (lost? location)
+        (and (pair? location) (symbol? (car location)) (not (location? location))
+             (let ((name (symbol->string (car location))))
+               (or (starts-with? name "dungeon-") (starts-with? name "building-")))))
+      (let ((start (car (moor-entities 'spawn))) (out? (lost? (alist-ref fields 'location))))
+        (map (lambda (f)
+               (let ((v (cdr f)))
+                 (cons (car f)
+                       (case (car f)
+                         ((location) (if out? '(cinderfell . 0) v))
+                         ((x) (if out? (entity-x start) v))
+                         ((y) (if out? (entity-y start) v))
+                         ((mark) (if (and (pair? v) (pair? (car v)) (alist-has? v 'location) (lost? (alist-ref v 'location))) #f v))
+                         ((crypts) (if (list? v) (filter (lambda (level) (not (and (pair? level) (lost? (car level))))) v) v))
+                         (else v)))))
+             fields)))
+    (define (starts-with? s part)
+      (and (>= (string-length s) (string-length part)) (string=? part (substring s 0 (string-length part)))))
+    (define (filter keep? xs)
+      (cond ((null? xs) '()) ((keep? (car xs)) (cons (car xs) (filter keep? (cdr xs)))) (else (filter keep? (cdr xs)))))
+
     ;; Moves on to a version that added a field. A file that already has it is not of the
     ;; version it claims, and stays as it is, to be refused.
     (define (upgrade fields version key value)
@@ -611,7 +635,7 @@
       (guard (e (#t #f))
         (if (and (list? sexp) (pair? sexp) (eq? (car sexp) save-tag))
             (let* ((parsed (parse-envelope-fields (cdr sexp)))
-                   (fields (and parsed (migrate-fields parsed))))
+                   (fields (and parsed (forget-lost-places (migrate-fields parsed)))))
               (if (and fields
                        (all? (lambda (k) (alist-has? fields k)) expected-envelope-keys))
                   (let ((data (%make-save-data

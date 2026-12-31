@@ -8,7 +8,7 @@
 ;;   stairs-down  on its tile, its angle pointing out of the wall
 ;;   anchor       a spot that quests know by name
 ;;   chest, barrel, locked-door    level is the lock's, or a chest or barrel without one is not
-;;                locked; key-id is that of the key that fits, which in a dungeon's doors is the
+;;                locked, nor is one of level 0; key-id is that of the key that fits, which in a dungeon's doors is the
 ;;                level's own unless given; the rest is the loot
 ;;   weapon, armor, organ, clutter, key    a loose thing, named by its id; z is the height it lies at
 ;;   arrow        amount of them lying loose, named by their id
@@ -17,8 +17,9 @@
 ;; A locked door, a secret, and a dungeon's stairs down need both the tile and the entity.
 ;; An interior's doors and stairs are tiles alone: (ashmoor place) says where they lead.
 (define-library (ashmoor game_map)
-  (export level->world world->level maps-dir map-path load-level run-levels run-level)
-  (import (scheme base) (scheme cxr) (scheme inexact) (prefix (komodo world) km:)
+  (export level->world world->level maps-dir map-path load-level run-levels run-level
+          map-char->tile tile-chars item-kinds furniture-kinds find-thing plain-weapons generate-map use-maps! level-source)
+  (import (scheme base) (scheme cxr) (scheme file) (scheme inexact) (prefix (komodo world) km:)
           (ashmoor world) (only (ashmoor moor) maps-dir) (ashmoor place) (ashmoor creature) (ashmoor dungeon_interact) (ashmoor weapons)
           (ashmoor alchemy) (ashmoor items) (ashmoor game_crypt))
   (begin
@@ -31,6 +32,8 @@
             (cons #\> tile:stairs-down) (cons #\+ tile:locked-door) (cons #\? tile:secret)
             (cons #\h tile:house) (cons #\D tile:house-door) (cons #\^ tile:cliff)
             (cons #\~ tile:water) (cons #\, tile:marsh)))
+
+    (define (map-char->tile c) (let ((known (assv c tile-chars))) (and known (cdr known))))
 
     ;; The kinds whose tile and entity go together.
     (define (paired-tiles w)
@@ -154,10 +157,12 @@
             (when (and kind (not (member (list kind x y) spots)))
               (error "the map has this tile without its entity" kind x y))))))
 
-    (define (world->level location m)
+    ;; The editor gives the place, since the game does not know of its changes yet.
+    (define (world->level location m . opt-place)
       (let* ((depth (cdr location))
-             (kind (place-kind (find-place (car location))))
-             (owner (place-owner (find-place (car location))))
+             (place (if (pair? opt-place) (car opt-place) (find-place (car location))))
+             (kind (place-kind place))
+             (owner (place-owner place))
              (entities (vector->list (km:world-entities m)))
              (of-kind (lambda (kinds) (filter (lambda (e) (memq (km:entity-kind e) kinds)) entities)))
              (need (lambda (e key)
@@ -195,12 +200,13 @@
                  (of-kind (map car creature-kinds)))
             (map (lambda (e)
                    (let* ((door? (eq? (km:entity-kind e) 'locked-door))
-                          (level (if door? (need e 'level) (km:entity-prop e 'level))))
+                          (level (if door? (need e 'level) (km:entity-prop e 'level)))
+                          (level (and (not (eqv? level 0)) level)))
                      (make-lock-entry (make-lock (if door? 'door (km:entity-kind e)) (or level 1)
                                                  (or (km:entity-prop e 'key-id)
                                                      (and door? (eq? kind 'dungeon) (crypt-key-id location))))
                                       (km:entity-x e) (km:entity-y e)
-                                      (filter (lambda (p) (memq (car p) loot-kinds)) (km:entity-props e))
+                                      (filter (lambda (p) (and (memq (car p) loot-kinds) (not (memv (cdr p) '(0 none))))) (km:entity-props e))
                                       (if level 'always 'never))))
                  (of-kind '(chest barrel locked-door)))
             (map (lambda (e)
@@ -224,13 +230,53 @@
     (define (load-level dir location)
       (world->level location (km:world-load (map-path dir location))))
 
+    ;; Where levels come from in the running game. The editor may have changed some since the
+    ;; files were read, as ((location map . version) ...), with #f for a map that is gone.
+    (define source-dir maps-dir)
+    (define changed '())
+    (define (use-maps! dir maps)
+      (set! source-dir dir)
+      (set! changed maps))
+
+    ;; A level's map, or #f if it is to be generated.
+    (define (level-map location)
+      (let ((path (map-path source-dir location)) (new (assoc location changed)))
+        (cond (new (cadr new))
+              ((file-exists? path) (km:world-load path))
+              ((place-door (find-place (car location))) #f)
+              (else (km:world-load (map-path maps-dir location))))))
+
+    ;; What a level is made from. A level is as it was unless this changes.
+    (define (level-source location)
+      (let ((p (find-place (car location))) (new (assoc location changed)))
+        (list (place-depth-count p) (place-seed p) (place-theme p) (place-danger p) (place-plan p) (place-owner p)
+              (if new (cddr new) source-dir))))
+
+    ;; The map of a level that nobody has baked, of a place that the world file made.
+    (define (generate-map place location)
+      (if (place-plan place)
+          (copy-plan place (km:world-load (map-path maps-dir (cons (place-plan place) (cdr location)))))
+          (level->world location (build-crypt-level (place-seed place) location place))))
+
+    ;; An interior's map under another name. It has none of the keys, which fit one door each.
+    (define (copy-plan place m)
+      (for-each (lambda (e)
+                  (case (km:entity-kind e)
+                    ((spawn) (km:world-put-entity! m (km:entity-with-prop e 'name (place-name place))))
+                    ((key) (km:world-remove-entity! m (km:entity-id e)))
+                    ((chest barrel locked-door)
+                     (km:world-put-entity!
+                       m (km:entity-with e 'props (filter (lambda (p) (not (memq (car p) '(key key-id)))) (km:entity-props e)))))))
+                (vector->list (km:world-entities m)))
+      m)
+
     ;; Runs
 
     ;; A level of a run on its first visit. In a shifting run a dungeon's is generated from the seed.
     (define (run-level seed location shifting?)
       (if (and shifting? (eq? (place-kind (find-place (car location))) 'dungeon))
           (build-crypt-level seed location)
-          (let ((level (load-level maps-dir location)))
+          (let ((level (world->level location (or (level-map location) (generate-map (find-place (car location)) location)))))
             (%level-locks-set! level (append (level-locks level) (passage-locks location)))
             level)))
 

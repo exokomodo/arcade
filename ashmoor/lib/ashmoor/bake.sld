@@ -4,7 +4,7 @@
   (import (scheme base) (scheme file) (prefix (komodo world) km:)
           (ashmoor place) (ashmoor game_crypt) (ashmoor game_map))
   (begin
-    (define (dungeons) (filter (lambda (p) (eq? (place-kind p) 'dungeon)) places))
+    (define (dungeons) (filter (lambda (p) (eq? (place-kind p) 'dungeon)) (places)))
 
     (define (usage)
       (apply string-append

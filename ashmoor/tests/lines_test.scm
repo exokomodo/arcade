@@ -14,7 +14,7 @@
   (cond ((null? xs) '())
         ((keep? (car xs)) (cons (car xs) (filter keep? (cdr xs))))
         (else (filter keep? (cdr xs)))))
-(define (names-place? text) (any? (lambda (p) (contains? text (place-name p))) places))
+(define (names-place? text) (any? (lambda (p) (contains? text (place-name p))) (places)))
 (define (refused? row) (guard (e (#t #t)) (add-line! row) #f))
 (define (ask npc topic . feelings) (apply npc-topic-response npc topic 0 feelings))
 
