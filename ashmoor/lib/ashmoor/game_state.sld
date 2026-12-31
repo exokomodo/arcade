@@ -56,7 +56,8 @@
           make-game emit-cue! game-drain-audio-cues! game-organs game-brewed-potions
           game-spells game-active-spell game-select-spell! in-dungeon? current-level
           game-crypt-tier game-crypt-tier-name game-tier-hp-scale
-          game-creature-effective-max-hp game-creatures game-items set-items! game-locks
+          game-creature-effective-max-hp game-creatures game-items set-items! game-furniture
+          game-locks
           game-traps game-secrets game-quest-sites set-state! say! callout-duration
           callout-text callout-kind callout-time callout! callout-damage! tick-callouts!
           clamp hours->clock npc-item? item->npc-id enter-world! add-journal! set-stage!
@@ -304,6 +305,10 @@
 
     (define (set-items! g items)
       (%level-items-set! (current-level g) items))
+
+    (define (game-furniture g)
+      (let ((lvl (current-level g)))
+        (if lvl (level-furniture lvl) '())))
 
     (define (game-locks g)
       (let ((lvl (current-level g)))

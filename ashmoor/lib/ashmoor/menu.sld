@@ -97,6 +97,7 @@
            ((sell) (list (game-sell-index g) (length (game-sell-entries g)) 8))
            ((weapons) (list (game-inv-index g) (length (game-weapons g)) 8))
            ((potions) (list (game-inv-index g) (+ 1 (length (game-brewed-potions g))) 8))
+           ((misc) (list (game-inv-index g) (length (game-misc-stacks g)) 8))
            ((armor)
             (if (eq? (game-state g) 'graft)
                 (list (game-armor-shop-index g) (length armor-catalog) 7)
@@ -277,6 +278,13 @@
     (define (confirm-target g w h label)
       (list (target (in-panel g w h 664 430 140 24) '(key return) label)))
 
+    ;; Buttons that drop the selected item, on tabs that have one.
+    (define (drop-targets g w h)
+      (if (or (eq? (menu-tab g) 'alchemy) (= (cadr (menu-list g)) 0))
+          '()
+          (list (target (in-panel g w h 432 430 90 24) '(key x) "X: Drop")
+                (target (in-panel g w h 530 430 126 24) '(key r) "R: Drop All"))))
+
     ;; Selecting is a click on the row; the button acts on the selection.
     (define (list-targets g w h label)
       (let ((win (menu-window g)))
@@ -356,7 +364,7 @@
     (define (drop-action g w h action x y)
       (let ((on-doll? (rect-contains? (doll-rect g w h) x y)))
         (case (car action)
-          ((row) (and on-doll? '(wear)))
+          ((row) (and on-doll? (not (eq? (game-inv-tab g) 'misc)) '(wear)))
           ((doll) (and (not on-doll?) (list 'take-off (cadr action))))
           (else #f))))
 
@@ -381,12 +389,14 @@
                    ((sell) (list-targets g w h "Sell"))
                    (else (list-targets g w h "Buy")))))
         ((inventory)
-         (append (tab-targets g w h 112 '((armor . "Armor") (weapons . "Weapons")
-                                          (potions . "Potions") (alchemy . "Alchemy")))
+         (append (tab-targets g w h 90 '((armor . "Armor") (weapons . "Weapons")
+                                         (potions . "Potions") (misc . "Misc") (alchemy . "Alchemy")))
+                 (drop-targets g w h)
                  (if (eq? (menu-tab g) 'alchemy) '() (doll-targets g w h))
                  (case (menu-tab g)
                    ((alchemy) (append (cycle-row-targets g w h 2) (confirm-target g w h "Brew")))
                    ((potions) (list-targets g w h "Drink"))
+                   ((misc) (let ((win (menu-window g))) (row-targets g w h (cadr win) (caddr win))))
                    ((armor) (list-targets g w h "Equip / Unequip"))
                    (else (list-targets g w h "Equip")))))
         ((levelup) (row-targets g w h 0 (length attributes) 'return))

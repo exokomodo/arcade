@@ -1,0 +1,115 @@
+;; Things that can be carried or lie loose in the world, and the tables and shelves that
+;; hold them. A thing is a weapon, an armor, a brewed potion, 'mending (the plain potion),
+;; an organ's symbol, or an alist with an id, name, kind, and weight: a key, a keepsake,
+;; or clutter, which also has a value.
+(define-library (ashmoor items)
+  (export clutter-catalog find-clutter
+          thing-kind thing-name thing-weight thing-value same-thing?
+          organ->alchemical-id
+          make-furnishing furnishing? furnishing-kind furnishing-x furnishing-y
+          furnishing-heights surface-height)
+  (import (scheme base) (ashmoor weapons) (ashmoor alchemy))
+  (begin
+    (define (clutter id name weight value)
+      (list (cons 'id id) (cons 'name name) (cons 'kind 'clutter)
+            (cons 'weight weight) (cons 'value value)))
+
+    (define clutter-catalog
+      (list (clutter 'plate "Pewter Plate" 0.8 3)
+            (clutter 'cup "Clay Cup" 0.4 2)
+            (clutter 'candle "Tallow Candle" 0.2 2)
+            (clutter 'bottle "Empty Bottle" 0.5 2)
+            (clutter 'hammer "Iron Hammer" 3.0 8)
+            (clutter 'tongs "Smith's Tongs" 2.0 6)))
+
+    (define (field thing key)
+      (let ((p (assq key thing))) (and p (cdr p))))
+
+    (define (find-clutter id)
+      (let loop ((cs clutter-catalog))
+        (cond ((null? cs) (error "unknown clutter" id))
+              ((eq? (field (car cs) 'id) id) (car cs))
+              (else (loop (cdr cs))))))
+
+    ;; The kind of world item (see make-item) that a thing becomes when dropped.
+    (define (thing-kind thing)
+      (cond ((weapon? thing) 'weapon)
+            ((armor? thing) 'armor)
+            ((potion? thing) 'brew)
+            ((eq? thing 'mending) 'potion)
+            ((symbol? thing) 'organ)
+            (else 'misc)))
+
+    (define (organ->alchemical-id id)
+      (cond ((memq id alchemical-organs) id)
+            ((eq? id 'chitin-shard) 'pale-chitin)
+            (else #f)))
+
+    (define (organ-prop id key)
+      (let ((alc (organ->alchemical-id id)))
+        (and alc (cdr (assq key (organ-alchemical-props alc))))))
+
+    (define (thing-name thing)
+      (case (thing-kind thing)
+        ((weapon) (weapon-name thing))
+        ((armor) (armor-name thing))
+        ((brew) (potion-name thing))
+        ((potion) "Potion of Mending")
+        ((organ)
+         (let ((part (find-organ-part thing)))
+           (if part (organ-part-name part) (or (organ-prop thing 'name) (symbol->string thing)))))
+        (else (or (field thing 'name) "Keepsake"))))
+
+    ;; Mending potions are carried free of weight.
+    (define (thing-weight thing)
+      (if (eq? thing 'mending) 0 (entry-weight thing 0.5)))
+
+    ;; In marks. 0 for what no one will buy.
+    (define (thing-value thing)
+      (case (thing-kind thing)
+        ((weapon) (weapon-value thing))
+        ((armor) (armor-value thing))
+        ((brew) (potion-value thing))
+        ((potion) 16)
+        ((organ)
+         (or (organ-prop thing 'value)
+             (let ((part (find-organ-part thing))) (if part (organ-part-value part) 25))))
+        (else (or (field thing 'value) 0))))
+
+    ;; Whether two things are alike in every way, and so can share a stack.
+    (define (same-thing? a b)
+      (or (eq? a b)
+          (and (eq? (thing-kind a) (thing-kind b))
+               (case (thing-kind a)
+                 ((weapon) (eq? (weapon-id a) (weapon-id b)))
+                 ((armor) (eq? (armor-id a) (armor-id b)))
+                 ((brew) (equal? (potion->list a) (potion->list b)))
+                 (else (equal? a b))))))
+
+    (define (potion->list p)
+      (list (potion-name p) (potion-effects p) (potion-side-effects p) (potion-potency p)
+            (potion-value p) (potion-weight p) (potion-ingredients p)))
+
+    ;; Furniture is part of a level's layout: it never moves, and is not saved.
+    (define-record-type <furnishing>
+      (make-furnishing kind x y)
+      furnishing?
+      (kind furnishing-kind) ; table or shelf
+      (x furnishing-x)
+      (y furnishing-y))
+
+    ;; How high, in tiles, each surface is that things can lie on, highest first.
+    (define (furnishing-heights kind)
+      (case kind
+        ((table) '(0.35))
+        ((shelf) '(0.45 0.2))
+        (else (error "unknown furniture" kind))))
+
+    ;; Height of what a thing set down at (x, y) comes to rest on; 0 is the floor.
+    (define (surface-height furniture x y)
+      (let loop ((fs furniture))
+        (cond ((null? fs) 0)
+              ((< (+ (square (- x (furnishing-x (car fs)))) (square (- y (furnishing-y (car fs)))))
+                  (square 0.32))
+               (car (furnishing-heights (furnishing-kind (car fs)))))
+              (else (loop (cdr fs))))))))
