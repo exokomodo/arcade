@@ -21,9 +21,9 @@
                          (or (string=? part (substring text i (+ i (string-length part)))) (loop (+ i 1))))))
 (define (find ok?)
   (let loop ((ns things)) (cond ((null? ns) #f) ((ok? (car ns)) (car ns)) (else (loop (cdr ns))))))
-(define (go-to! up) (set! frame (make-frame up (frame-ahead frame))) (look-around!))
+(define (go-to! up) (set! frame (make-frame up (frame-ahead frame))) (look-around!) (rest-camera!))
 (define (grow-to! h) (set! height h) (set! body-h h) (set! camera-h h) (set! feet (ground-here))
-  (set! split-budget 100000) (look-around!))
+  (set! split-budget 100000) (look-around!) (rest-camera!))
 (define (building? n) (eq? 'building (thing-kind (node-thing n))))
 
 (km-init)

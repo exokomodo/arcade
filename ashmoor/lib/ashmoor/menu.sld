@@ -9,7 +9,7 @@
           doll-rect doll-slot-rect drop-action item-action?
           menu-targets target-rect target-action target-label menu-target-at menu-hit scroll->key)
   (import (scheme base) (scheme cxr)
-          (ashmoor character) (ashmoor weapons) (ashmoor alchemy) (ashmoor magic)
+          (ashmoor character) (ashmoor weapons) (ashmoor alchemy) (ashmoor items) (ashmoor magic)
           (ashmoor dialogue) (ashmoor game))
   (begin
     (define (clamp v lo hi) (max lo (min hi v)))
@@ -93,7 +93,7 @@
         ((sheet) (list (game-spell-index g) (length (game-spells g)) 12))
         ((graft inventory)
          (case (menu-tab g)
-           ((shop) (list (game-shop-index g) (length shop-weapons) 8))
+           ((shop) (list (game-shop-index g) (length shop-stock) 8))
            ((sell) (list (game-sell-index g) (length (game-sell-entries g)) 8))
            ((weapons) (list (game-inv-index g) (length (game-weapons g)) 8))
            ((potions) (list (game-inv-index g) (+ 1 (length (game-brewed-potions g))) 8))
@@ -181,7 +181,7 @@
     (define (chargen-column-rect w h col)
       (rect (ui-scale-for w h) (chargen-x w h) 0 (* col 302) 66 284 316))
     (define (chargen-item-rect w h col i)
-      (rect (ui-scale-for w h) (chargen-x w h) 0 (+ 8 (* col 302)) (+ 102 (* 39 i)) 268 34))
+      (rect (ui-scale-for w h) (chargen-x w h) 0 (+ 8 (* col 302)) (+ 98 (* 28 i)) 268 25))
 
     ;; Custom class: the name and specialization above three columns of picks, on
     ;; the same columns as character creation.
@@ -406,7 +406,10 @@
                  (case (menu-tab g)
                    ((alchemy) (append (cycle-row-targets g w h 2) (confirm-target g w h "Brew")))
                    ((potions) (list-targets g w h "Drink"))
-                   ((misc) (let ((win (menu-window g))) (row-targets g w h (cadr win) (caddr win))))
+                   ((misc)
+                    (let ((win (menu-window g)))
+                      (append (row-targets g w h (cadr win) (caddr win))
+                              (if (arrow? (game-row-item g (car win))) (confirm-target g w h "Ready") '()))))
                    ((armor) (list-targets g w h "Equip / Unequip"))
                    (else (list-targets g w h "Equip")))))
         ((levelup) (row-targets g w h 0 (length attributes) 'return))

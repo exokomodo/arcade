@@ -38,7 +38,7 @@
       (let ((id (string->symbol (string-append "crowd-" (number->string n)))))
         (add-person! `(,id (name . ,(string-append "Neighbor " (number->string n))) (species . ,species)
                            (guild . ,guild) (rank . ,rank) (home ,home 5.5 13.5 0.0) (services) (lessons)
-                           (level . 1) (disposition . 50) (response . flee) (carries) (look . orlo)))
+                           (level . 1) (disposition . 50) (response . flee) (carries)))
         id))
     (append
       (let loop ((rs races) (acc '()))

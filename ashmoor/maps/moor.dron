@@ -1,0 +1,168 @@
+^World {
+  :width 24
+  :height 18
+  :layers {:tiles (
+      "########################"
+      "#......................#"
+      "#..hhhh.......hhhhh....#"
+      "#..hhhh.......hhhhh....#"
+      "#..hhhh.......hhhhh....#"
+      "#......................#"
+      "#.........ww...........#"
+      "#.........ww.......hhh.#"
+      "#..................hhh.#"
+      "#...hhhhh..........hhh.#"
+      "#...hhhhh..............#"
+      "#...hhhhh..............#"
+      "#......................#"
+      "#......................#"
+      "#......................#"
+      "#........SSBSS.........#"
+      "#........SSSSS.........#"
+      "########################"
+    )}
+  :entities (
+    {
+      :id 1
+      :kind spawn
+      :x 11.5
+      :y 13.5
+      :z 0.0
+      :angle -90.0
+      :props {:name "Cinderfell"}
+    }
+    {
+      :id 2
+      :kind person
+      :x 9.5
+      :y 4.5
+      :z 0.0
+      :angle 90.0
+      :props {:id ilsa}
+    }
+    {
+      :id 3
+      :kind person
+      :x 9.5
+      :y 10.5
+      :z 0.0
+      :angle 90.0
+      :props {:id orlo}
+    }
+    {
+      :id 4
+      :kind person
+      :x 16.5
+      :y 8.5
+      :z 0.0
+      :angle 90.0
+      :props {:id mirella}
+    }
+    {
+      :id 5
+      :kind person
+      :x 14.5
+      :y 6.5
+      :z 0.0
+      :angle 90.0
+      :props {:id barnaby}
+    }
+    {
+      :id 6
+      :kind dungeon-entrance
+      :x 11.5
+      :y 15.5
+      :z 0.0
+      :angle -90.0
+      :props {:to vel-aruun}
+    }
+    {
+      :id 7
+      :kind shelf
+      :x 9.15
+      :y 9.3
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 8
+      :kind table
+      :x 17.6
+      :y 10.4
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 9
+      :kind clutter
+      :x 9.25
+      :y 9.03
+      :z 0.45
+      :angle 0.0
+      :props {:id hammer}
+    }
+    {
+      :id 10
+      :kind clutter
+      :x 9.25
+      :y 9.21
+      :z 0.2
+      :angle 0.0
+      :props {:id bottle}
+    }
+    {
+      :id 11
+      :kind clutter
+      :x 9.25
+      :y 9.39
+      :z 0.45
+      :angle 0.0
+      :props {:id tongs}
+    }
+    {
+      :id 12
+      :kind clutter
+      :x 9.25
+      :y 9.57
+      :z 0.2
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 13
+      :kind clutter
+      :x 17.4
+      :y 10.3
+      :z 0.35
+      :angle 0.0
+      :props {:id plate}
+    }
+    {
+      :id 14
+      :kind clutter
+      :x 17.8
+      :y 10.32
+      :z 0.35
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 15
+      :kind clutter
+      :x 17.6
+      :y 10.52
+      :z 0.35
+      :angle 0.0
+      :props {:id cup}
+    }
+    {
+      :id 16
+      :kind clutter
+      :x 18.4
+      :y 10.8
+      :z 0.0
+      :angle 0.0
+      :props {:id bottle}
+    }
+  )
+}

@@ -24,17 +24,17 @@
 
 ;; Counts what a frame draws in a color.
 (define (count-in-color which color thunk)
-  (let* ((n 0) (old-line km/line) (old-triangle km/triangle)
+  (let* ((n 0) (old-line km/line) (old-mesh km/draw-mesh)
          (count! (lambda (args) (let ((tail (list-tail args (- (length args) 4))))
                                   (when (equal? color (list (car tail) (cadr tail) (list-ref tail 2))) (set! n (+ n 1)))))))
     (set! km/line (lambda args (when (eq? which 'line) (count! args)) (apply old-line args)))
-    (set! km/triangle (lambda args (when (eq? which 'triangle) (count! args)) (apply old-triangle args)))
+    (set! km/draw-mesh (lambda args (when (and (eq? which 'mesh) (> (length args) 5)) (count! args)) (apply old-mesh args)))
     (thunk)
     (set! km/line old-line)
-    (set! km/triangle old-triangle)
+    (set! km/draw-mesh old-mesh)
     n))
 (define (lines color) (count-in-color 'line color km-draw))
-(define (triangles color) (count-in-color 'triangle color km-draw))
+(define (meshes color) (count-in-color 'mesh color km-draw))
 
 ;; -- Routes ---------------------------------------------------------------------------------
 ;; Boosts all the way, and returns the seconds it took. Planets must swap out of sight, halfway.
@@ -73,7 +73,7 @@
 (define (ring-ahead! x)
   (set! flight (make-flight (route 0 1) (list (make-ring x 1.0)))))
 (ring-ahead! 0.0)
-(check-true "draws rings" (> (lines (vector->list ring-gold)) 8))
+(check-true "draws rings" (> (meshes (vector->list ring-gold)) 8))
 (set! pressed '(32)) (run! 0.016 '()) (set! pressed '())
 (check-false "dodge spent" (dodge-ready? flight))
 (ring-ahead! 0.0)
@@ -101,11 +101,11 @@
 (toggle-reduced-motion! comfort)
 (set! shift 0)
 
-(check-equal "no afterimages yet" 0 (triangles (vector->list ghost-color)))
+(check-equal "no afterimages yet" 0 (meshes (vector->list ghost-color)))
 (set! pressed '(32)) (run! 0.016 '(100)) (set! pressed '())
 (run! 0.15 '(100))
 (check-true "a dodge leaves afterimages" (> (length ghosts) 1))
-(check-true "and draws them" (> (triangles (vector->list ghost-color)) 1))
+(check-true "and draws them" (> (meshes (vector->list ghost-color)) 1))
 (check-true "trailing behind it" (< (vector-ref (car (reverse ghosts)) 0) (flight-x flight)))
 (run! 1.0 '())
 (check-equal "they fade" '() ghosts)
@@ -116,7 +116,7 @@
   (set! feet (flight-radius))
   (set! spaciness 1.0)
   (let ((color (body-ring-color (solar-body-ref (planet->solar-idx i)))))
-    (if color (triangles (vector->list color)) 0)))
+    (if color (meshes (vector->list color)) 0)))
 (check-true "Ember has rings" (> (planet-rings-from-space 1) 20))
 (check-true "Frost has rings" (> (planet-rings-from-space 2) 20))
 (for-each (lambda (i) (check-equal "the others don't" 0 (planet-rings-from-space i))) '(0 3 4))
@@ -125,6 +125,6 @@
 (set! spaciness 0.0)
 (grow-to! 100.0)
 (check-equal "nor does Frost from the ground" 0
-             (triangles (vector->list (body-ring-color (solar-body-ref (planet->solar-idx 2))))))
+             (meshes (vector->list (body-ring-color (solar-body-ref (planet->solar-idx 2))))))
 
 (check-done)

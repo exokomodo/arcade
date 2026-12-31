@@ -5,7 +5,7 @@
         (ashmoor game) (ashmoor world) (ashmoor magic)
         (only (ashmoor game_state) add-journal! set-state!) (ashmoor menu))
 
-(define sizes '((960 540) (1920 1080) (1280 1024) (800 600)))
+(define sizes '((960 540) (1920 1080) (1280 1024) (800 600) (720 405))) ; the scale stops shrinking at 720x405
 
 (define (press! g . keys) (for-each (lambda (k) (game-key! g k)) keys))
 

@@ -6,12 +6,13 @@
           creature-min-damage creature-max-damage creature-scale creature-height creature-flash
           creature-alive? creature-aggro? creature-hurt! creature-heal! creature-wake! creature-scare! creature-update! move-with-collision
           creature-drops creature-harvested? creature-harvest! creature-restore! creature-restore-slain!
+          creature-arrows creature-lodge! creature-pull-arrows!
           creature-windup creature-windup-duration creature-winding?
           creature-stagger creature-stagger! creature-staggered?
           creature-special creature-event hymn-radius
           creature-frenzy creature-frenzy! creature-frenzied?
           creature-dodge! creature-lean creature-push! creature-knock!
-          creature-tire! creature-down? creature-frame)
+          creature-tire! creature-rest! creature-breath creature-down? creature-frame)
   (import (scheme base) (scheme inexact) (ashmoor world) (ashmoor raycast))
   (begin
     ;; kind name hp attack defense min-dmg max-dmg speed reach cooldown scale windup drops
@@ -46,7 +47,7 @@
 
     ;; Landed blows wear a creature out; at zero fatigue it falls.
     (define (max-fatigue-for hp) (* 0.7 hp))
-    (define fatigue-regen 3.0) ; per second
+    (define creature-breath 3.0) ; fatigue regained per second
     (define down-seconds 1.6)
 
     (define circle-pace 0.35) ; of walking speed, while waiting to attack
@@ -58,7 +59,7 @@
       (%make-creature kind stats x y hp aggro cooldown flash harvested windup stagger
                       special special-cooldown event dash dash-x dash-y
                       frenzy-timer dodge dodge-side
-                      knock-x knock-y fatigue down side flee fled walked)
+                      knock-x knock-y fatigue down side flee fled walked arrows)
       creature?
       (kind creature-kind)
       (stats %stats)
@@ -92,7 +93,8 @@
       (side %side %side-set!) ; the way it circles: 1 or -1
       (flee %flee %flee-set!) ; seconds left of running away, done only once
       (fled %fled? %fled-set!)
-      (walked %walked %walked-set!)) ; tiles
+      (walked %walked %walked-set!) ; tiles
+      (arrows creature-arrows %arrows-set!)) ; whole ones stuck in it, newest first
 
     (define (make-creature kind x y)
       (let ((entry (assq kind creature-kinds)))
@@ -104,7 +106,7 @@
       (%make-creature kind stats x y (list-ref stats 1) #f 0.5 0.0 #f 0.0 0.0
                       #f 2.0 #f 0.0 0.0 0.0 0.0 0.0 1
                       0.0 0.0 (max-fatigue-for (list-ref stats 1)) 0.0
-                      (if (even? (exact (floor (+ x y)))) 1 -1) 0.0 #f 0.0))
+                      (if (even? (exact (floor (+ x y)))) 1 -1) 0.0 #f 0.0 '()))
 
     ;; Shooters advance at half pace while the target is in their firing band.
     (define (walk-speed c dist)
@@ -204,6 +206,15 @@
       (%hp-set! c (min hp (creature-max-hp c)))
       (%aggro-set! c aggro?))
 
+    (define (creature-lodge! c arrow)
+      (%arrows-set! c (cons arrow (creature-arrows c))))
+
+    ;; Takes back every arrow stuck in a creature.
+    (define (creature-pull-arrows! c)
+      (let ((arrows (creature-arrows c)))
+        (%arrows-set! c '())
+        arrows))
+
     ;; Lays a creature dead where a save left its corpse.
     (define (creature-restore-slain! c x y harvested?)
       (%x-set! c x)
@@ -229,6 +240,11 @@
              (%down-set! c down-seconds)
              (interrupt! c)
              #t)))
+
+    ;; Gives back fatigue beyond what creature-update! does, or takes it if negative,
+    ;; without knocking the creature down.
+    (define (creature-rest! c amount)
+      (%fatigue-set! c (max 0.1 (min (max-fatigue-for (creature-max-hp c)) (+ (%fatigue c) amount)))))
 
     ;; Shoves a living creature by (dx, dy) tiles over the next moments.
     (define (creature-knock! c dx dy)
@@ -364,7 +380,7 @@
       (%frenzy-set! c (max 0.0 (- (creature-frenzy c) dt)))
       (%down-set! c (max 0.0 (- (%down c) dt)))
       (%flee-set! c (max 0.0 (- (%flee c) dt)))
-      (%fatigue-set! c (min (max-fatigue-for (creature-max-hp c)) (+ (%fatigue c) (* fatigue-regen dt))))
+      (%fatigue-set! c (min (max-fatigue-for (creature-max-hp c)) (+ (%fatigue c) (* creature-breath dt))))
       (when (creature-alive? c) (glide! c dt w))
       (cond
         ((or (not (creature-alive? c)) (creature-staggered? c) (creature-down? c))
