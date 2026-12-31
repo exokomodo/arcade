@@ -8,7 +8,7 @@ A first-person, whimsical Lovecraftian RPG set on a volcanic moor. You are an ou
 
 Ashmoor is strange, tactile, and slightly dry-humored rather than grimdark. It keeps the systems that made old-school first-person RPGs feel like lived-in places, and swaps sterile loot tables for wet anatomy you can bolt onto a hilt.
 
-Ashmoor should feel and play like *Morrowind*. Today it is three settlements, nine dungeons, and six regions as far as the sea, with sites marked for what is still to be built. What fills the [open moor](#the-open-moor), and anything else marked *planned*, is not built yet, and the [roadmap](#roadmap) lists the issues that add them.
+Ashmoor should feel and play like *Morrowind*. Today it is 26 settlements, 110 dungeons, and more than 500 people in ten regions as far as the sea. Anything marked *planned* is not built yet, and the [roadmap](#roadmap) lists the issues that add it.
 
 ---
 
@@ -35,10 +35,11 @@ Ashmoor should feel and play like *Morrowind*. Today it is three settlements, ni
 
 The moor is one continuous map of 2,560×2,560 tiles at 2 m each, about 26 square kilometers, with the sea around it. It is all one location, `(cinderfell . 0)`. The first region, 256×256 tiles with Cinderfell, seven landmarks, sixteen small places, and the doors to nine dungeons, was laid out by hand. The rest was generated, and is the same for every player.
 
-- **Regions:** six, listed in [`maps/regions.dron`](maps/regions.dron), each with its own ground, stone, cliffs, landmarks, creatures, and danger. They mix in patches where they meet. Names are placeholders.
-- **Generator:** `bazel run -c opt //ashmoor:generate -- <seed>` makes the land from that list. It leaves room for settlements, dungeons, and small places, and marks each with a `site` entity that only the editor shows. Roads join every settlement to Cinderfell and go around cliffs and lava. Everything can be walked to.
+- **Regions:** ten, listed in [`maps/regions.dron`](maps/regions.dron), each with its own ground, stone, cliffs, landmarks, creatures, and danger. Four of them are parts of a larger one (`:within`), and take their land from it alone. They mix in patches where they meet. Names are placeholders.
+- **Generator:** `bazel run -c opt //ashmoor:generate -- <seed>` makes the land from that list. Then it builds what the list says is there: settlements, the ways into dungeons, and small places. What fills the land is picked with random numbers of its own, so changing it never moves a road or a cliff. A number in place of a list of settlements or dungeons only leaves room, and marks it with a `site` entity that only the editor shows. Roads join every settlement to Cinderfell and go around cliffs and lava. Everything can be walked to.
 - **Stops:** no road goes on for 64 tiles without a landmark, a settlement, a dungeon door, or a stop: a small place that is a camp, shrine, well, cairn, hut, or forge, with a name and a few things to take. The list gives their pictures and what they hold.
-- **Lairs:** 60 in each region, away from roads, landmarks, and settlements, with up to `:pack` creatures in each.
+- **Finds:** from any dry ground, something worth finding is within a minute's walk, or 180 tiles: a settlement, a landmark, a dungeon, a stop, or a find. Those are 14 more kinds of small place, such as a grave, a garden, or a door with no house, and are put wherever there would be nothing else.
+- **Lairs:** 60 in each of the six larger regions, away from roads, landmarks, and settlements, with up to `:pack` creatures in each.
 - **Edits stay:** the generator records what it made in `maps/moor-generated.dronb`. On the next run, whatever differs from that was changed by hand and is left alone, as are the hand-made areas in the list.
 - **Lava:** it burns whoever stands in it, and for a moment after. Fire resistance helps. Creatures and people do not mind it yet.
 - **Landmarks:** each differs from the others in height and stone, and shows from the road at least 12 tiles off. The screen names the settlement, landmark, or small place one stands at, and otherwise the region.
@@ -50,14 +51,38 @@ The moor is one continuous map of 2,560×2,560 tiles at 2 m each, about 26 squar
 - **Signposts:** they stand by the road, and `E` reads the places they name and the direction of each. Nothing is added to the map.
 - **Wild creatures:** each has a post in the world file. It gives up a chase 16 tiles from there (`roam` in `(ashmoor creature)`) and walks home. None live near town or a landmark, and none appear out of nowhere.
 - **Danger by region:** danger depends on the place and never on the player's level. A region's `:danger`, from 1 to 3, follows from what lives there. Anyone can be asked about dangerous places, and names the regions at 3 and the nearest dungeon whose bottom is as bad as Vel Aruun's. Signs warn on every road into those regions and at the doors of those dungeons.
-- **Settlements:** Cinderfell, and two built by hand on generated sites. Each has a guard, and teaches three skills that nobody in Cinderfell does.
+- **Settlements:** 26, from hamlets of a dozen people to three cities. Cinderfell, Hushwick, and Brinehook are built by hand. A row for each of the others says who lives there, who rules and from which house, which guilds have halls, what is sold and taught, which weapons its graft bench has, and what people say of it. Every building can be entered, somebody lives in it, and what is inside is theirs. All have a guard and a signpost.
 - **Finding the way:** quests are given as spoken directions using roads and landmarks, and the journal records those words. Nothing marks the destination on the map. `directions_test` checks every turn against the map, so moving a landmark or road can fail it.
-- **Paid travel:** anyone with the `travel` service takes the player to each other settlement where someone else has it, so a new settlement joins by getting one such person. A trip takes an hour for every 150 tiles in a straight line, rounded up, and costs a mark for every 20 before bargaining. They refuse whom they would not trade with.
+- **Paid travel:** anyone with the `travel` service takes the player to each other settlement where someone else has it, so a new settlement joins by getting one such person. Ten have one, among them every city. A trip takes an hour for every 150 tiles in a straight line, rounded up, and costs a mark for every 20 before bargaining. They refuse whom they would not trade with.
 
-| Settlement | Region | People | Services | Lessons |
-|---|---|---|---|---|
-| Hushwick | Heatherback | Mostly harkeners, who want quiet: no doors and no roofs | Potions, brewing, spellmaking, travel | Sneak, Armor, Acrobatics |
-| Brinehook | The Salt Strand | Mostly tide-born, living among the ribs of whales | Potions, brewing, graft bench, travel | Spear, Marksman, Athletics |
+| Settlement | Size | Region | Mostly | Ruler | Guild halls | Services |
+|---|---|---|---|---|---|---|
+| Cinderfell | town | The Cinder Moor | one of every people | nobody, on paper | all three | all |
+| Gatherash | town | The Cinder Moor | ashlanders | Reeve Halda Stook | Hearth-Keepers | potions, graft bench |
+| Kettle Cross | hamlet | The Cinder Moor | ashlanders | Old Mother Kettle | none | potions |
+| Brickwarden | town | The Cinder Moor | kiln-born | Overseer Sill Hardfire | Graft-Guild | graft bench, brewing, travel |
+| Low Tarn | hamlet | The Cinder Moor | spore-folk | Elder Capwell | none | brewing |
+| Last Kettle | town | The Burn | kiln-born | Warden Ember Joss | Deep-Watchers | graft bench, potions, travel |
+| Glassford | hamlet | The Glass Flats | lantern-children | Glazier Lune Wickward | none | spellmaking |
+| Farrowmere | hamlet | The Grey Acres | harkeners | Deacon Hush | none | potions |
+| Tithe End | hamlet | The Grey Acres | hollow-kin | Bailiff Corm Rattle | none | graft bench |
+| Candlewick | town | The Grey Acres | lantern-children | Mother Tallow Bright | Hearth-Keepers | spellmaking, potions |
+| Pallor | city | The Grey Acres | hollow-kin | Archdeacon Vane Hollowell | Deep-Watchers, Hearth-Keepers | graft bench, potions, brewing, spellmaking, travel |
+| Crookwell | hamlet | The High Stones | marsh-lopers | Headman Lorn Halfacre | none | travel |
+| High Cairn | city | Heatherback | quarry-kin | The Standing King | Hearth-Keepers, Graft-Guild | graft bench, potions, brewing, spellmaking, travel |
+| Thistledown | hamlet | The High Stones | thornbacks | Goodwife Bramble Teasel | none | brewing |
+| Fallow Drum | town | Heatherback | harkeners | The Drummer | Deep-Watchers | potions, spellmaking |
+| Hushwick | hamlet | Heatherback | harkeners | whoever is quietest | Hearth-Keepers, Deep-Watchers | potions, brewing, spellmaking, travel |
+| Stiltmarket | town | Loper's Mire | marsh-lopers | Bargemaster Long Edrik | Graft-Guild | graft bench, brewing, travel |
+| Sump | hamlet | Loper's Mire | spore-folk | Granny Mildew | none | potions |
+| Eelmother | hamlet | The Lantern Fen | tide-born | Netreeve Ottoline Sedge | none | brewing |
+| Wick and Reed | town | Loper's Mire | lantern-children | Lampreeve Pim Glimmer | Deep-Watchers, Hearth-Keepers | spellmaking, potions |
+| Toadstep | hamlet | The Bone Orchard | quarry-kin | Dame Boulder Plum | none | graft bench |
+| Saltmouth | city | The Salt Strand | tide-born | Harbormaster Isolde Brack | Graft-Guild, Deep-Watchers | graft bench, potions, brewing, spellmaking, travel |
+| Brinehook | hamlet | The Salt Strand | tide-born | the best harpoon | Graft-Guild | potions, brewing, graft bench, travel |
+| Gullcote | hamlet | The Bone Orchard | tide-born | Aldwyn Gull-Tax | none | potions |
+| Clay Landing | hamlet | The Salt Strand | kiln-born | Forewoman Terra Glaze | none | graft bench |
+| Ribhaven | town | The Bone Orchard | hollow-kin | Orchardman Tobias Spare | Graft-Guild | graft bench, brewing |
 
 | Region | Creatures | Most in a lair | Danger |
 |---|---|---|---|
@@ -67,10 +92,13 @@ The moor is one continuous map of 2,560×2,560 tiles at 2 m each, about 26 squar
 | The Salt Strand | Chitin-stalkers, sunken thralls | 2 | 2 |
 | Loper's Mire | Mire-shoggoths, sunken thralls, lantern-maws | 2 | 3 |
 | The Burn | Ocular sentinels, lantern-maws, chitin-stalkers, hollow choirs | 3 | 3 |
+| The High Stones, in Heatherback | Rats, gulp-hounds | 1 | 1 |
+| The Glass Flats, in the Burn | Chitin-stalkers, ocular sentinels | 2 | 2 |
+| The Bone Orchard, in the Salt Strand | Skeletons, sunken thralls | 3 | 2 |
+| The Lantern Fen, in Loper's Mire | Lantern-maws, pale choirists | 2 | 2 |
 
 The rest is planned:
 
-- **Filling it in:** settlements and dungeons are built by hand on the marked sites, in the in-game editor.
 - **Performance:** only creatures near the player update, and a frame stays under 8 ms of script time in an optimized build on an M2 Pro, anywhere on the map.
 - **Flat ground:** see [Limits and Non-Goals](#limits-and-non-goals).
 
@@ -78,8 +106,8 @@ The rest is planned:
 
 The crypt generator below is an authoring tool as well as a runtime system.
 
-- **Baked dungeons:** in the standard game, each dungeon is generated once from a chosen seed, written to a map file, and edited by hand. It is then the same for every player, and unique items have fixed locations. All [nine dungeons](#the-nine-dungeons), 19 levels in total, are baked and then reworked by hand. A dungeon's keys fit only its own doors. Next come about 90 smaller ones (planned).
-- **Map files:** `bazel run //ashmoor:bake -- <dungeon> <seed> <depth>` writes one level to `ashmoor/maps/<dungeon>-<depth>.dron`, a `(komodo world)` file. Its `tiles` layer is drawn in characters, and its entities are the spawn, stairs down, anchors, creatures, items, furniture, locks, traps, and secrets. `(ashmoor game_map)` lists the characters and entity kinds, and refuses a map with an unknown one, or with a door, secret, or stairs whose tile and entity disagree.
+- **Baked dungeons:** in the standard game, each dungeon is generated once from a chosen seed, written to a map file, and edited by hand. It is then the same for every player, and unique items have fixed locations. All [nine dungeons](#the-nine-dungeons), 19 levels in total, are baked and then reworked by hand. A dungeon's keys fit only its own doors. The other 101, of one to three levels, are baked from the seeds the generator gave them, and each then got something by hand in its last room: a ring of candles, a laid table, a crowd, or something worth the walk.
+- **Map files:** `bazel run //ashmoor:bake -- <dungeon> <seed> <depth>` writes one level to `ashmoor/maps/<dungeon>-<depth>.dron`, a `(komodo world)` file, and `-- all` every level that has no map yet. Its `tiles` layer is drawn in characters, and its entities are the spawn, stairs down, anchors, creatures, items, furniture, locks, traps, and secrets. `(ashmoor game_map)` lists the characters and entity kinds, and refuses a map with an unknown one, or with a door, secret, or stairs whose tile and entity disagree.
 - **Made in the editor:** a `dungeon` or `building` entity on the moor is both the door and the place behind it, with the ID `dungeon-<entity ID>` or `building-<entity ID>`. Until it is baked it has no map, and its levels are generated from the entity's seed, theme, and danger, or copied from its plan, the same for every player.
 - **Shifting Barrows:** a New Game option, chosen on the title screen, that generates every dungeon interior from the run's seed instead. The moor, the entrances, and the quests stay the same. The save stores the choice, and older saves keep their generated barrow.
 - **Named anchors:** quests refer to places such as `boss-room` or `shrine`, never to coordinates, so every quest can be finished in either mode.
@@ -116,9 +144,9 @@ An `into-the-crypt`-style modular room assembler makes a dungeon level from a se
 - **Interiors are places:** each building is a row in the place table, with floors counted from 1, where 1 is the one behind its front door. Each floor is a map file, `ashmoor/maps/<place>-<floor>.dron`, in the same format as a dungeon's. All four of Cinderfell's houses have one, in every kind of run.
 - **Passages:** the table pairs the two ends of every door and staircase, so a building can have any number of doors and floors, and leaving always comes out where one went in. Doors onto the street are `house-door` entities in the outdoor world file.
 - **Locks:** a front door is never locked, or locked by day (06:00 to 20:00) or by night. It takes the same keys, lockpicking, and *Unlatch* as a dungeon's doors, always opens from inside, and stays unlocked once opened. Orlo locks up by night and Mirella by day; each leaves a spare key with a neighbor.
-- **Plans:** a building made in the editor copies the maps of its plan. `guild-hall` is a plan alone, with three floors. The locks between them name a rank in place of hours, and stand open to anyone who holds it in the guild that owns the building.
+- **Plans:** a building made in the editor copies the maps of its plan. `cottage`, `longhouse`, `shop`, `tavern`, and `manor` are plans alone, and what lies about in each house made from one is picked by its ID. `guild-hall` is a plan alone, with three floors. The locks between them name a rank in place of hours, and stand open to anyone who holds it in the guild that owns the building.
 - **Furniture:** things lie on tables, shelves, and beds. Barrels and chests hold things, and only some are locked.
-- **People:** a person's home can be any floor of a building. The four townsfolk still stand outside at all hours, until they keep a schedule (#172).
+- **People:** a person's home can be any floor of a building. A `resident` in the world file stands on a building's doorstep there, and in the game lives inside. The building is theirs if its owner is `resident`. The four townsfolk still stand outside at all hours, until they keep a schedule (#172).
 
 ### Large Outdoor Maps (`(ashmoor world)`, `(ashmoor grid)`, `(ashmoor raycast)`)
 
@@ -285,14 +313,14 @@ The village beneath the volcano expands beyond a single shrine-keeper into a sma
   - **Graft-Guild** — barrow-barbers and organ-forgers pushing weapon anatomy past polite limits.
   - **Deep-Watchers** — watchers of the sunken bell, eyes, and creeping choir beneath the moor.
 
-Everyone in Cinderfell is a row in the `(ashmoor people)` table: ID, name, species, guild and rank, home and facing, services, lessons, level, disposition, response to an attack, what they carry, and, for a guard, their duty. Their species decides their size, traits, and picture. Adding a person takes a row and nothing else. People of other settlements are `townsfolk` in the world file, with a name, species, guild, level, and at most one service and one lesson. Guards everywhere are `guard`s there. Someone with no lines of their own uses shared ones (below), sells what their services name, and speaks for their guild.
+Everyone in Cinderfell is a row in the `(ashmoor people)` table: ID, name, species, guild and rank, home and facing, services, lessons, level, disposition, response to an attack, what they carry, and, for a guard, their duty. Their species decides their size, traits, and picture. Adding a person takes a row and nothing else. People of other settlements are `townsfolk` or, indoors, `resident`s in the world file, with a name, species, guild, level, and at most one service and one lesson. Guards everywhere are `guard`s there. Someone with no lines of their own uses shared ones (below), sells what their services name, and speaks for their guild.
 
 - **Bodies:** each person has a creature's body, with health and fighting skill set by level, so weapons, arrows, spells, staggers, and falls work on people too. They ignore the player until attacked. Then their liking (below) drops by 30, they stop talking, and they fight back or run, until the player is out of sight.
 - **Facing:** a person faces the way their row says, turns to whoever talks to them, and is drawn from behind when seen from there.
 - **Sight:** a person makes out the player from 14 tiles in daylight and 5 in the dark (`game-notice-range`). `dark-sight` keeps the 14 at night, `day-blind` halves it by day, and `keen-ears` hears from 9 whatever the light. An angry person who can no longer make out the player gives up. Eyewitnesses (below) see as far.
 - **Death:** the dead stay dead and offer nothing. `E` searches the body once for what they carried. Killing someone an unfinished quest needs, the reliquary's giver or the last of a guild with quests left, shows a warning, and the game goes on. A faction quest can be reported to any living member of the guild.
 
-**Guild halls and rank (`(ashmoor factions)`, `(ashmoor game_guild)`).** Each guild has a hall in Cinderfell and in one other settlement, with a head of rank 4, a storekeeper of rank 2, and a newcomer of rank 1 (`hall-staff` in `(ashmoor people)`). They are there only while the world file has the building.
+**Guild halls and rank (`(ashmoor factions)`, `(ashmoor game_guild)`).** Each guild has halls in Cinderfell and several other settlements, with a head of rank 4, a storekeeper of rank 2, and a newcomer of rank 1. Those of Cinderfell, Hushwick, and Brinehook are `hall-staff` in `(ashmoor people)`, and there only while the world file has the building. The others are residents.
 
 | Rank | Opens |
 |---|---|
@@ -328,7 +356,7 @@ Everyone in Cinderfell is a row in the `(ashmoor people)` table: ID, name, speci
 
 Dialogue stays keyword-topic based with Personality/reputation-gated lines, and quest stages append dated entries to the journal. A conversation is a scrolling transcript. Hearing a keyword teaches its topic, which is saved and then offered by everyone who knows it; services and quest actions are always listed.
 
-**Shared lines (`(ashmoor lines)`).** Anyone can be asked their name, their trade, their settlement, nearby places, the other peoples, who lives where, and the latest rumor, without having heard of them first. Other topics are offered by whoever has a line on them. A line is a row of a topic, conditions, and text:
+**Shared lines (`(ashmoor lines)`).** Anyone can be asked their name, their trade, their settlement, nearby places, who rules there, the other peoples, who lives where, and the latest rumor, without having heard of them first. Other topics are offered by whoever has a line on them. A line is a row of a topic, conditions, and text:
 
 | Condition | The speaker |
 |---|---|
@@ -490,7 +518,7 @@ Opening a menu or conversation releases the mouse automatically, and closing it 
 | `(ashmoor bake)` | The bake command |
 | `(ashmoor moor_editor)` | What the world editor can paint and place on the moor, its check, and saving |
 | `(ashmoor map_editor)` | The same for dungeons and buildings: fitting doors, baking, their maps, and saving all of it |
-| `(ashmoor generate)` | The generate command: land, roads, sites, stops, and lairs from a seed and `maps/regions.dron`, laid around what people made |
+| `(ashmoor generate)` | The generate command: land, roads, stops, lairs, settlements, and the ways into dungeons from a seed and `maps/regions.dron`, laid around what people made |
 | `(ashmoor game_state)` | Mutable session record, its accessors, and helpers shared by the `game` libraries |
 | `(ashmoor game_trade)` | Prices, shops, inventory, organ alchemy, spellmaking, grafting, and their menu keys |
 | `(ashmoor game_law)` | What each crime costs, and the bounty in each settlement |
@@ -514,7 +542,7 @@ Epic #56 built the systems described above: modular crypts, directional combat, 
 3. **Movement and bows:** Jump (#199), sprint (#200), Skyrim-style bows (#201), and arrows as items (#202) are complete.
 4. **Places and dungeons:** Place IDs (#161), the baked Vel Aruun (#165), Shifting Barrows (#166), and nine dungeons in all (#167) are done.
 5. **World files and editor:** The console in every game (#242), the outdoor world file (#243, complete), editing the moor in place (#244, complete), and editing its dungeons (#245, complete).
-6. **The open moor:** Large outdoor maps (#162), support for the full-size map (#203), the first region with two dungeons (#163), the full-size map's generator (#204), reasons to wander (#188), and the first pass over all six regions with three settlements (#164) are done. Next comes the full set of settlements and dungeons (#205).
+6. **The open moor:** Large outdoor maps (#162), support for the full-size map (#203), the first region with two dungeons (#163), the full-size map's generator (#204), reasons to wander (#188), the first pass over all six regions with three settlements (#164), and the full set of settlements and dungeons (#205) are done.
 7. **People, buildings, and crime:** Townsfolk as people (#190, done), species (#191, done) and their attitudes (#193, done), shared dialogue (#192, done), guild halls and rank (#197, done), more guilds (#198), interiors (#194, done), loose items (#195, done), theft (#170, done), and bounties (#196, done).
 8. **Morrowind systems:** Spoken directions and paid travel (#168), and danger by region and fixed unique loot (#169), are done. Next come persuasion and trainers (#171), and books, enchanting, wear, and routines (#172).
 9. **Leaping across the moor:** Seeing over and standing on walls, roofs, and cliffs (#206) and the charged jump (#207) are complete.

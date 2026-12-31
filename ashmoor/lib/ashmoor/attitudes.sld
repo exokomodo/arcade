@@ -9,14 +9,6 @@
     (define fix "Restore it with `git checkout -- ashmoor/maps/species.dron`.")
     (define sections '(toward regions people refuses-at guilds quarters history lines))
 
-    ;; Maps become alists by symbol, all the way down.
-    (define (plain x)
-      (cond ((dron-map? x)
-             (map (lambda (e) (cons (dron-keyword-name (car e)) (plain (cdr e)))) (dron-map-entries x)))
-            ((dron-tagged? x) (plain (dron-tagged-value x)))
-            ((pair? x) (map plain x))
-            (else x)))
-
     (define (field row key)
       (cdr (or (and (list? row) (assq key row)) (error "missing field" key))))
 

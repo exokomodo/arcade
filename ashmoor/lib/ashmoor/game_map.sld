@@ -22,7 +22,7 @@
           map-char->tile tile-chars item-kinds furniture-kinds find-thing plain-weapons generate-map use-maps! level-source)
   (import (scheme base) (scheme cxr) (scheme file) (scheme inexact) (prefix (komodo world) km:)
           (ashmoor world) (only (ashmoor moor) maps-dir) (ashmoor place) (ashmoor creature) (ashmoor dungeon_interact) (ashmoor weapons)
-          (ashmoor alchemy) (ashmoor items) (ashmoor game_crypt))
+          (ashmoor alchemy) (ashmoor items) (ashmoor rng) (ashmoor game_crypt))
   (begin
     (define pi (* 4 (atan 1)))
     (define (cell v) (exact (floor v)))
@@ -259,6 +259,20 @@
           (copy-plan place (km:world-load (map-path maps-dir (cons (place-plan place) (cdr location)))))
           (level->world location (build-crypt-level (place-seed place) location place))))
 
+    ;; Plans that many people live in. What lies about in each house is its own.
+    (define common-plans '(cottage longhouse shop tavern manor))
+    (define (own-things! m seed)
+      (define rng (make-rng seed))
+      (define (put! e key value) (km:world-put-entity! m (km:entity-with-prop e key value)))
+      (for-each (lambda (e)
+                  (case (km:entity-kind e)
+                    ((clutter) (case (rng-int! rng 0 5)
+                                 ((0) (km:world-remove-entity! m (km:entity-id e)))
+                                 ((1 2) (put! e 'id (cdr (assq 'id (rng-pick! rng clutter-catalog)))))
+                                 (else #f)))
+                    ((gold) (put! e 'amount (rng-int! rng 3 20)))))
+                (vector->list (km:world-entities m))))
+
     ;; An interior's map under another name. It has none of the keys, which fit one door each.
     (define (copy-plan place m)
       (for-each (lambda (e)
@@ -269,6 +283,7 @@
                      (km:world-put-entity!
                        m (km:entity-with e 'props (filter (lambda (p) (not (memq (car p) '(key key-id)))) (km:entity-props e)))))))
                 (vector->list (km:world-entities m)))
+      (when (memq (place-plan place) common-plans) (own-things! m (km:entity-id (place-door place))))
       m)
 
     ;; Runs

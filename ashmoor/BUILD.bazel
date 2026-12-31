@@ -30,6 +30,7 @@ CINDERFELL = {"ASHMOOR_AREA": "1088 1216 256"}
 # These play on the whole moor instead.
 WHOLE_MOOR_TESTS = [
     "tests/danger_test.scm",
+    "tests/filled_moor_test.scm",
     "tests/generate_test.scm",
     "tests/guild_halls_test.scm",
     "tests/save_v3_test.scm",
@@ -64,6 +65,7 @@ komodo_command(
 
 # These take half a minute, and longer than a small test may on a busy machine.
 LONG_TESTS = [
+    "tests/lines_test.scm",
     "tests/menu_draw_test.scm",
     "tests/moor_test.scm",
     "tests/species_test.scm",
