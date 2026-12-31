@@ -2,13 +2,17 @@
 ;; add one.
 (define-library (ashmoor lines)
   (export add-line! line-topics line-text everyday-topic?)
-  (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor character) (ashmoor factions) (ashmoor people)
+  (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor attitudes) (ashmoor character) (ashmoor factions) (ashmoor people)
           (ashmoor place))
   (begin
     ;; Each topic is (id title line ...). A title of #f is never listed. The settlement topic
     ;; goes by the ID and name of the speaker's own.
     (define table
-      '((greeting #f)
+      (append
+       '((greeting #f)
+        (aside #f)   ; said before a greeting
+        (refusal #f) ; said instead of trading or teaching
+        (mutter #f)  ; overheard in passing
         (barrow "Vel Aruun barrow")
         (aruun "Aruun")
         (hollow-choir "the Hollow Choir")
@@ -17,15 +21,18 @@
         (trade "your trade")
         (settlement "")
         (nearby "nearby places")
-        (latest-rumor "the latest rumor")))
+        (peoples "the other peoples")
+        (quarters "who lives where")
+        (latest-rumor "the latest rumor"))
+       (map (lambda (event) (list (car event) (cdr event))) history)))
 
     ;; What everyone can be asked without having heard of it first.
-    (define everyday '(my-name trade settlement nearby latest-rumor))
+    (define everyday '(my-name trade settlement nearby peoples quarters latest-rumor))
 
     ;; What a line can require of its speaker, each with how much it narrows things down.
     ;; More conditions always beat fewer, and a person beats everything.
     (define weights
-      '((person . 100000) (bounty . 1064) (disposition . 1032) (settlement . 1016)
+      '((person . 100000) (bounty . 1256) (disposition . 1128) (player . 1064) (attitude . 1032) (settlement . 1016)
         (rank . 1008) (guild . 1004) (species . 1002) (region . 1001)))
 
     (define (weight conditions)
@@ -37,7 +44,8 @@
       (let ((v (cdr c)))
         (case (car c)
           ((person) (memq v (people-ids)))
-          ((species) (find-race v))
+          ((species player) (find-race v))
+          ((attitude) (and (list? v) (= (length v) 2) (<= (car v) (cadr v))))
           ((guild) (find-faction v))
           ((rank) (memv v '(1 2 3 4 5))) ; at least
           ((settlement) (find-place v))
@@ -49,11 +57,13 @@
     ;; A line is a list of strings and words to fill in:
     ;;   name, rank, settlement, region   the speaker's own
     ;;   directions                       the way to each place near their home
+    ;;   player                           the player's species, if a condition is about it
     ;;   (place id)                       the name of a place
     (define (valid-part? part conditions)
       (or (string? part)
           (memq part '(name settlement region directions))
           (and (eq? part 'rank) (assq 'guild conditions))
+          (and (eq? part 'player) (or (assq 'player conditions) (assq 'attitude conditions)))
           (and (list? part) (= (length part) 2) (eq? (car part) 'place) (find-place (cadr part)))))
 
     ;; Adds a row (topic ((condition . value) ...) part ...), raising an error on a bad one.
@@ -77,8 +87,9 @@
           (cons line lines)
           (cons (car lines) (insert line (cdr lines)))))
 
-    ;; Whether someone meets every condition, given their disposition and the player's bounty.
-    (define (meets? id disposition bounty conditions)
+    ;; Whether someone meets every condition, given their disposition and the player's bounty and
+    ;; species. The species is #f if unknown, and then no line about it fits.
+    (define (meets? id disposition bounty player conditions)
       (or (null? conditions)
           (let ((v (cdr (car conditions))))
             (and (case (car (car conditions))
@@ -89,21 +100,23 @@
                    ((settlement) (eq? (place-id (home-place id)) v))
                    ((region) (eq? (place-region (home-place id)) v))
                    ((disposition) (<= (car v) disposition (cadr v)))
+                   ((player) (eq? player v))
+                   ((attitude) (and player (<= (car v) (person-attitude id player) (cadr v))))
                    (else (>= bounty v)))
-                 (meets? id disposition bounty (cdr conditions))))))
+                 (meets? id disposition bounty player (cdr conditions))))))
 
     ;; The most specific line someone has on a topic of the table, or #f.
-    (define (best-line id topic disposition bounty)
+    (define (best-line id topic disposition bounty player)
       (let loop ((lines (cddr topic)))
         (cond ((null? lines) #f)
-              ((meets? id disposition bounty (car (car lines))) (car lines))
+              ((meets? id disposition bounty player (car (car lines))) (car lines))
               (else (loop (cdr lines))))))
 
     ;; What someone has a line on, as (id . title).
-    (define (line-topics id disposition bounty)
+    (define (line-topics id disposition bounty player)
       (let loop ((ts table))
         (cond ((null? ts) '())
-              ((and (cadr (car ts)) (best-line id (car ts) disposition bounty))
+              ((and (cadr (car ts)) (best-line id (car ts) disposition bounty player))
                (cons (if (eq? (car (car ts)) 'settlement)
                          (cons (place-id (home-place id)) (place-name (home-place id)))
                          (cons (car (car ts)) (cadr (car ts))))
@@ -118,17 +131,18 @@
       (and (memq (table-id id topic) everyday) #t))
 
     ;; What someone says on a topic, or #f.
-    (define (line-text id topic disposition bounty)
+    (define (line-text id topic disposition bounty player)
       (let* ((topic (assq (table-id id topic) table))
-             (line (and topic (best-line id topic disposition bounty))))
-        (and line (apply string-append (map (lambda (part) (fill-in id part)) (cdr line))))))
+             (line (and topic (best-line id topic disposition bounty player))))
+        (and line (apply string-append (map (lambda (part) (fill-in id player part)) (cdr line))))))
 
-    (define (fill-in id part)
+    (define (fill-in id player part)
       (cond ((string? part) part)
             ((pair? part) (place-name (find-place (cadr part))))
             (else
              (case part
                ((name) (person-name id))
+               ((player) (race-name (find-race player)))
                ((rank) (list-ref (faction-ranks (find-faction (person-guild id))) (- (person-rank id) 1)))
                ((settlement) (place-name (home-place id)))
                ((region) (region-name (place-region (home-place id))))
@@ -163,6 +177,7 @@
       (vector-ref #("east" "southeast" "south" "southwest" "west" "northwest" "north" "northeast")
                   (modulo (exact (round (/ (atan dy dx) (atan 1)))) 8)))
 
+    (for-each add-line! species-lines)
     (for-each add-line!
       '((greeting () "Ash on your boots, outlander. What do you want?")
         (greeting ((disposition 0 25)) "You again. Say it quickly, and from over there.")

@@ -108,6 +108,7 @@
       (case (game-state g)
         ((dialogue)
          (and (memq 'buy-potion (person-services (game-dialogue-npc g)))
+              (not (refuses-service? g (game-dialogue-npc g)))
               (list (game-dialogue-npc g) #t potion-value (game-potion-price g))))
         ((graft)
          (case (game-graft-tab g)

@@ -5,8 +5,8 @@
   (export npc-name greeting topics topic-response topic-effect journal-text quest-reward word-wrap
           topic-key transcript-width link-lines
           quest-giver npc-title npc-greeting npc-topics npc-topic-response npc-topic-action
-          own-topic? everyday-topic? npc-faction npc-faction-topics npc-faction-response)
-  (import (scheme base) (scheme char) (scheme cxr) (ashmoor factions) (ashmoor lines)
+          own-topic? everyday-topic? npc-faction npc-faction-topics npc-faction-response shared-line)
+  (import (scheme base) (scheme char) (scheme cxr) (ashmoor attitudes) (ashmoor factions) (ashmoor lines)
           (ashmoor people) (ashmoor place))
   (begin
     (define quest-giver 'ilsa) ; of the Ember Reliquary
@@ -23,18 +23,25 @@
         (else "The hearth burns again, thanks to you. Cinderfell remembers its friends.")))
 
     ;; Here and below, what someone says can depend on feelings: their disposition toward the
-    ;; player and then the player's bounty. Left out, they are as at first, and none.
+    ;; player, the player's bounty, and the player's species. Left out, they are as at first,
+    ;; none, and unknown.
     (define (call-with-feelings npc-id feelings proc)
       (proc (if (pair? feelings) (car feelings) (person-disposition npc-id))
-            (if (and (pair? feelings) (pair? (cdr feelings))) (cadr feelings) 0)))
+            (if (and (pair? feelings) (pair? (cdr feelings))) (cadr feelings) 0)
+            (and (= (length feelings) 3) (caddr feelings))))
 
     ;; The line for whoever is most like this person, or "".
     (define (shared-line npc-id topic feelings)
       (or (call-with-feelings npc-id feelings
-            (lambda (disposition bounty) (line-text npc-id topic disposition bounty)))
+            (lambda (disposition bounty player) (line-text npc-id topic disposition bounty player)))
           ""))
 
+    ;; Begins with what they make of the player's species, if they make anything of it.
     (define (npc-greeting npc-id stage . feelings)
+      (let ((aside (shared-line npc-id 'aside feelings)))
+        (string-append aside (if (string=? aside "") "" " ") (own-greeting npc-id stage feelings))))
+
+    (define (own-greeting npc-id stage feelings)
       (case npc-id
         ((ilsa) (greeting stage))
         ((orlo) "Mind the bone-saw, outlander. Bring me fresh barrow organs and I'll stitch a living blade that drinks back. Short on gristle? I still keep honest steel on the rack.")
@@ -120,7 +127,7 @@
       (let ((own (services-and-own-topics npc-id stage)))
         (append own
                 (let loop ((ts (call-with-feelings npc-id feelings
-                                 (lambda (disposition bounty) (line-topics npc-id disposition bounty)))))
+                                 (lambda (disposition bounty player) (line-topics npc-id disposition bounty player)))))
                   (cond ((null? ts) '())
                         ((assq (caar ts) own) (loop (cdr ts)))
                         (else (cons (car ts) (loop (cdr ts)))))))))
@@ -299,7 +306,7 @@
                (loop (+ i 1) (+ i 1) (if (> i start) (cons (substring text start i) acc) acc)))
               (else (loop (+ i 1) start acc)))))
 
-    ;; Every place that people live in is a topic of its own, by name.
+    ;; Every place that people live in is a topic of its own, by name, and so is every past event.
     (define all-keywords
       (append (apply append
                      (map (lambda (p)
@@ -307,4 +314,8 @@
                                 '()
                                 (list (cons (place-id p) (map bare-word (split-words (place-name p)))))))
                           places))
+              (map (lambda (event)
+                     (let ((words (map bare-word (split-words (cdr event)))))
+                       (cons (car event) (if (string=? (car words) "the") (cdr words) words))))
+                   history)
               topic-keywords))))

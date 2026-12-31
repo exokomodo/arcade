@@ -53,7 +53,8 @@
           game-spellmake-note %spellmake-note-set! %class-draft %blessed-at %blessed-at-set!
           game-list-top %list-top-set! game-site-picked? %site-picked-set!
           game-shifting? %shifting-set! game-topics %topics-set! game-transcript %transcript-set!
-          game-transcript-top %transcript-top-set! %likings %likings-set! %offer %offer-set! make-starter-inventory
+          game-transcript-top %transcript-top-set! %likings %likings-set! %standings %standings-set! %muttered %muttered-set!
+          %mutter-wait %mutter-wait-set! %offer %offer-set! make-starter-inventory
           make-game emit-cue! game-drain-audio-cues! game-organs game-brewed-potions
           game-spells game-active-spell game-select-spell! in-dungeon? current-level
           game-crypt-tier game-crypt-tier-name game-tier-hp-scale
@@ -109,7 +110,7 @@
                   step-acc audio-cues
                   custom-spells swift-time buff-mags class-draft blessed-at
                   list-top site-picked topics transcript transcript-top likings offer
-                  arrow-choice pitch everyone people-index)
+                  arrow-choice pitch everyone people-index standings muttered mutter-wait)
       game?
       (state game-state %state-set!)
       (seed-input game-seed-input %seed-input-set!)
@@ -227,7 +228,10 @@
       (likings %likings %likings-set!) ; what persuasion added to dispositions, as (npc . points)
       (offer %offer %offer-set!) ; marks offered for the item being traded, or #f for the asking price
       (everyone game-everyone %everyone-set!) ; people everywhere, dead or alive
-      (people-index %people-index %people-index-set!)) ; see people-grid
+      (people-index %people-index %people-index-set!) ; see people-grid
+      (standings %standings %standings-set!) ; what each species makes of the player's deeds, as (species . points)
+      (muttered %muttered %muttered-set!) ; IDs of people already overheard
+      (mutter-wait %mutter-wait %mutter-wait-set!)) ; seconds until someone else is
 
     (define (make-starter-inventory weapon)
       (let ((inv (make-inventory))
@@ -258,7 +262,7 @@
                   '() 0.0 '()
                   (make-class-draft "Oath-Stitcher" 'combat '() '() '() 'name 0) #f
                   #f #f '() '() #f '() #f
-                  #f 0.0 '() #f))
+                  #f 0.0 '() #f '() '() 0.0))
 
     (define (emit-cue! g cue)
       (%audio-cues-set! g (cons cue (%audio-cues g))))
