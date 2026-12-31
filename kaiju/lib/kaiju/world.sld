@@ -4,7 +4,7 @@
 ;; size, everything on them keeps its real size, so bigger planets have more of it. Past that, everything
 ;; is (natural-size) times as big. Lengths in this file are in those units unless they say meters.
 (define-library (kaiju world)
-  (export sea-radius node? hash home-look make-world world-start town-count town-frame terrain-radius town-near? thing-taper thing-round?
+  (export sea-radius node? hash home-look make-world world-start town-count town-frame terrain-radius water-depth town-near? thing-taper thing-round?
           ground-level cell-size max-level visit-world world-roots
           node-level node-center node-corners node-radius node-thing node-full? node-key
           node-children node-children! node-drop-children! node-direction node-grid node-path ground-kind ground-color world-theme
@@ -14,10 +14,10 @@
           collision-radius thing-hull thing-canopy barrier barrier-up
           roof-radius roof-at floor-radius
           make-thing-of stand-thing thing-fixed? thing-flimsy?
-          bare-radius town-middle town-plan town-plan! town-around town-level town-spot town-direction town-east town-north district-frame
+          bare-radius town-numbered town-middle town-plan town-plan! town-around town-level town-spot town-direction town-east town-north district-frame road-near
           node-world node-plot plot-lot plot-block node-axes node-size node-area node-standing? node-eat! node-revive! node-props
           node-large? node-breakable? node-wreck node-wreck! node-parts node-broke! rebuild-seconds rebuild-some! world-damage damage-world!
-          block-level detail-level city-cell? city-cell-things block-node box-axes town-things wall-near lot-standing?)
+          block-level detail-level city-cell? city-cell-things block-node box-axes town-things wall-near sight-clear? lot-standing?)
   (import (scheme base) (scheme inexact) (kaiju sphere) (kaiju math_util) (kaiju city) (kaiju wreck))
   (begin
     ;; How many times wider this planet is than the 2 km one that cells and things were tuned on.
@@ -128,16 +128,18 @@
                         (call-with-values (lambda () (town-spot town d))
                           (lambda (x y) (town-height world town d x y)))
                         (land-height world d)))))))
-    ;; The ground as it is walked on.
-    (define (terrain-radius world d)
+    ;; The ground as it is walked on, and the surface of the sea. And how many meters of water are there.
+    (define (terrain-radius world d) (max (sea-radius) (bed-radius world d)))
+    (define (water-depth world d) (max 0.0 (- (sea-radius) (bed-radius world d))))
+    (define (bed-radius world d)
       (let ((town (town-around world d)))
         (if town
             (call-with-values (lambda () (town-spot town d))
               (lambda (x y)
                 (if (plan-block-at (town-plan! town) x y)
                     (+ (planet-radius) (town-level town) kerb)
-                    (+ (planet-radius) (max sea (town-height world town d x y))))))
-            (+ (planet-radius) (* (natural-size) (max sea (land-height world d)))))))
+                    (+ (planet-radius) (town-height world town d x y)))))
+            (+ (planet-radius) (* (natural-size) (land-height world d))))))
 
     ;; -- Towns ---------------------------------------------------------------------------------------
     ;; Each has a middle and a circle around it. Those that people live in are also laid out by a plan from
@@ -375,22 +377,28 @@
     ;; Standing at (x y) on the town's plan, looking along (east north).
     (define (plan-frame town x y east north)
       (make-frame (town-direction town x y) (add (scale (town-east town) east) (scale (town-north town) north))))
+    ;; In the middle of the nearest road that runs north, looking along it.
+    (define (road-frame town x y)
+      (let nearest ((rs (plan-roads (town-plan! town))) (best #f) (gap 1e30))
+        (if (null? rs)
+            (plan-frame town (car best) (cdr best) 0.0 1.0)
+            (let* ((r (road-box (car rs))) (rx (max (box-x0 r) (min x (box-x1 r)))) (ry (max (box-y0 r) (min y (box-y1 r))))
+                   (tall? (> (- (box-y1 r) (box-y0 r)) (- (box-x1 r) (box-x0 r))))
+                   (g (+ (abs (- rx x)) (abs (- ry y)))))
+              (if (and tall? (< g gap))
+                  (nearest (cdr rs) (cons (* 0.5 (+ (box-x0 r) (box-x1 r))) ry) g)
+                  (nearest (cdr rs) best gap))))))
+    ;; The same for a spot in a town, or #f out of town and where there are no roads.
+    (define (road-near world up)
+      (let ((town (town-around world up)))
+        (and town (planned? town) (call-with-values (lambda () (town-spot town up)) (lambda (x y) (road-frame town x y))))))
     ;; A street in the middle of one of the capital's districts, by its ID, or #f.
     (define (district-frame world id)
       (let* ((town (car (world-towns world))) (plan (and (planned? town) (town-plan! town))))
         (let loop ((ds (if plan (plan-districts plan) '())))
           (cond ((null? ds) #f)
                 ((eq? id (district-id (car ds)))
-                 (let* ((b (district-box (car ds))) (x (* 0.5 (+ (box-x0 b) (box-x1 b)))) (y (* 0.5 (+ (box-y0 b) (box-y1 b)))))
-                   (let nearest ((rs (plan-roads plan)) (best #f) (gap 1e30))
-                     (if (null? rs)
-                         (plan-frame town (car best) (cdr best) 0.0 1.0)
-                         (let* ((r (road-box (car rs))) (rx (max (box-x0 r) (min x (box-x1 r)))) (ry (max (box-y0 r) (min y (box-y1 r))))
-                                (tall? (> (- (box-y1 r) (box-y0 r)) (- (box-x1 r) (box-x0 r))))
-                                (g (+ (abs (- rx x)) (abs (- ry y)))))
-                           (if (and tall? (< g gap))
-                               (nearest (cdr rs) (cons (* 0.5 (+ (box-x0 r) (box-x1 r))) ry) g)
-                               (nearest (cdr rs) best gap)))))))
+                 (let ((b (district-box (car ds)))) (road-frame town (* 0.5 (+ (box-x0 b) (box-x1 b))) (* 0.5 (+ (box-y0 b) (box-y1 b))))))
                 (else (loop (cdr ds)))))))
 
     ;; -- Quadtree nodes ----------------------------------------------------------------------
@@ -769,10 +777,11 @@
                  (foot (case kind
                          ((pier ship) (- (sea-radius) 1.0))
                          ((crossing dash) (+ road 0.03))
-                         ((car) (if (plan-block-at (town-plan! town) (* 0.5 (+ (box-x0 b) (box-x1 b))) (* 0.5 (+ (box-y0 b) (box-y1 b)))) (+ road kerb) road))
+                         ((car manhole)
+                          (+ (if (plan-block-at (town-plan! town) (* 0.5 (+ (box-x0 b) (box-x1 b))) (* 0.5 (+ (box-y0 b) (box-y1 b)))) (+ road kerb) road) (if (eq? kind 'car) 0.0 0.03)))
                          (else (+ road kerb (lot-base lot)))))
                  (tall (case kind ((pier) (- (+ road kerb) foot)) (else (lot-height lot))))
-                 (small? (or small? (memq kind '(crossing dash)))) (mass (block-node world town block))
+                 (small? (or small? (memq kind '(crossing dash manhole)))) (mass (block-node world town block))
                  ;; A building is drawn with its block, even if its own middle is in the next cell.
                  (node (plot-node world town block lot b (if small? (detail-level) (block-level))
                                   (and (not small?) (vector (node-face mass) (node-i mass) (node-j mass))) foot
@@ -1047,6 +1056,23 @@
                                (way (add (scale (town-east town) (vector-ref w 1)) (scale (town-north town) (vector-ref w 2)))))
                           (vector (vector-ref w 0) (normalize (add way (scale up (- (dot way up)))))
                                   (if (lot-wreck lot) (+ (node-radius node) (- (vector-ref w 3) (lot-base lot))) (roof-radius node)) node)))))))))
+    ;; Whether nothing stands between two points that aren't far apart. In a town that is its buildings, holes and all,
+    ;; and elsewhere the ground.
+    (define (sight-clear? world from to)
+      (let* ((town (and (plans? world) (town-around world (normalize to)))) (foot (if town (+ (planet-radius) (town-level town) kerb) 0.0)) (high (lambda (p) (- (sqrt (dot p p)) foot))))
+        (if town
+            (let-values (((x0 y0) (town-spot town (normalize from))) ((x1 y1) (town-spot town (normalize to))))
+              (plan-sight? (town-plan! town) x0 y0 (high from) x1 y1 (high to) lot-solids))
+            (let loop ((i 1))
+              (or (= i 6)
+                  (let ((p (add (scale from (- 1.0 (/ i 6.0))) (scale to (/ i 6.0)))))
+                    (and (> (sqrt (dot p p)) (terrain-radius world (normalize p))) (loop (+ i 1)))))))))
+    ;; What is left of a lot, as (box low . high) in meters above the pavement.
+    (define (lot-solids lot)
+      (let ((n (lot-view lot)) (w (lot-wreck lot)))
+        (cond ((and n (thing-eaten? (node-thing n))) '())
+              ((and w (> (wreck-broken w) 0)) (map (lambda (p) (cons (part-box w p) (cons (part-low w p) (+ (part-low w p) (part-tall w p))))) (wreck-parts w)))
+              (else (list (cons (lot-box lot) (cons 0.0 (if n (thing-height (node-thing n)) (lot-height lot)))))))))
     (define (wall-parts node z)
       (let ((w (node-wreck node)))
         (let loop ((ps (wreck-parts w)) (out '()))

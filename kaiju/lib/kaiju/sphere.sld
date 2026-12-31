@@ -69,18 +69,7 @@
       (make-frame (car fr)
                   (add (scale (cdr fr) (cos angle)) (scale (frame-right fr) (sin angle)))))
 
-    ;; Sprinting speed: (height . body heights a second). Even on a log scale in between, and flat
-    ;; past either end.
-    (define sprint-curve '((1.8 . 12.2) (6.0 . 6.6) (40.0 . 2.5) (250.0 . 1.0)))
-    (define (sprint-bodies height)
-      (let loop ((low (car sprint-curve)) (rest sprint-curve))
-        (cond ((null? rest) (cdr low))
-              ((>= height (caar rest)) (loop (car rest) (cdr rest)))
-              ((eq? low (car rest)) (cdr low))
-              (else (let ((high (car rest)))
-                      (* (cdr low) (expt (/ (cdr high) (cdr low))
-                                         (/ (log (/ height (car low))) (log (/ (car high) (car low)))))))))))
-    (define (sprint-speed height) (* height (tuned 'sprint-scale) (sprint-bodies height)))
+    (define (sprint-speed height) (* height (tuned 'sprint-scale) (by-height 'sprint height)))
     (define (walk-speed height) (* (tuned 'walk-share) (sprint-speed height)))
     ;; Radians a second its legs swing through at `pace` body heights a second. Fast runners take
     ;; longer strides, or small kaiju would be a blur.

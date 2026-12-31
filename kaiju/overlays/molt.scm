@@ -214,7 +214,7 @@
            (sec-h (- (+ py ph -40.0) sec-y)))
       (km/rect (+ px 20.0) sec-y half-w sec-h 14 18 30 235)
       (km/rect-lines (+ px 20.0) sec-y half-w sec-h 1.0 64 84 116 255)
-      (km/text "SKILL MASTERY" (+ px 32.0) (+ sec-y 12.0) 1.2 255 224 162)
+      (km/text (string-append "SKILL MASTERY   " (string-upcase (count-text (points-now) "move point"))) (+ px 32.0) (+ sec-y 12.0) 1.2 255 224 162)
       (let loop ((sks skill-list) (idx 0))
         (when (pair? sks)
           (let* ((sk (car sks))

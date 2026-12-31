@@ -54,15 +54,15 @@
         ((memq id planet-ids) (put-down! (- (length planet-ids) (length (memq id planet-ids))) #f))
         (else (put-down! (landmark-planet id) (lambda () (landmark-frame id))))))
 ;; A little short of a landmark, facing it.
-(define (landmark-frame id)
-  (let ((up (let loop ((lms (current-landmarks))) (if (eq? id (landmark-id (car lms))) (landmark-up (car lms)) (loop (cdr lms))))))
-    (frame-walk (frame-at up) 0.0 -1.0 (/ (+ (* 60.0 (natural-size)) height) (planet-radius)))))
+(define (landmark-frame id) (short-of (landmark-place id)))
+(define (landmark-place id) (let loop ((lms (current-landmarks))) (if (eq? id (landmark-id (car lms))) (landmark-up (car lms)) (loop (cdr lms)))))
+(define (short-of up) (frame-walk (frame-at up) 0.0 -1.0 (/ (+ (* 60.0 (natural-size)) height) (planet-radius))))
 (define (go-to-town! n)
   (set! last-town (exact n))
   (put-down! here (lambda () (town-frame world (- last-town 1)))))
 
 (define (spawn-kinds)
-  (if flight encounter-species-list '(tank helicopter jet destroyer mech rival ruler progenitor)))
+  (if flight encounter-species-list '(police armed soldier armored hunter tank helicopter jet destroyer mech rival ruler progenitor)))
 (define (spawn-reach) (floor (* 0.95 (army-reach))))
 (define (spawn-enemy! kind meters)
   (cond (flight
@@ -74,7 +74,7 @@
 ;; Straight ahead, or the nearest direction to it with water for a ship or land for a tank.
 (define (spawn-spot kind meters)
   (define (spot turn) (frame-up (frame-walk frame (sin (+ facing turn)) (cos (+ facing turn)) (/ meters (planet-radius)))))
-  (define (suits? up) (case kind ((destroyer) (sea-at? up)) ((tank) (not (sea-at? up))) (else #t)))
+  (define (suits? up) (case kind ((destroyer) (sea-at? up)) ((police armed soldier armored hunter tank) (not (sea-at? up))) (else #t)))
   (let loop ((i 0))
     (cond ((= i 16) (spot 0.0))
           ((suits? (spot (* i (/ pi 16.0)))) (spot (* i (/ pi 16.0))))
@@ -158,6 +158,27 @@
   (unless (load-state! (dev-save-path)) (error "There is no dev save yet. O makes one, once the menu has changed a run"))
   (set! save-slot 'dev))
 
+;; -- Missions ----------------------------------------------------------------------------------
+
+(define (mission-ids) (map mission-id (missions)))
+(define (mission-buttons) (map (lambda (m) (list (string-upcase (mission-title m)) (mission-id m))) (missions)))
+;; At the place where it starts, and tall enough for it.
+(define (go-to-mission! m)
+  (let ((least (stage-start (mission-stage m))))
+    (when mission (leave-mission!))
+    (when (< (stage-of height) (stage-of least)) (resize! least))
+    (put-down! (mission-planet m) (lambda () (place-frame (mission-place m))))))
+(define (start-mission-at! id)
+  (let ((m (find-mission id)))
+    (go-to-mission! m)
+    (start-mission! m)))
+(define (skip-mission-step!)
+  (unless mission (error "No mission is under way. Start one first, with (mission! 'first-night)"))
+  (next-step!))
+(define (finish-mission-named! id)
+  (when (and mission (not (eq? id (mission-id (task-mission mission))))) (leave-mission!))
+  (finish-mission-now! (find-mission id)))
+
 ;; -- The list ----------------------------------------------------------------------------------
 ;; Each entry makes a command, its line in `(help)`, and its place in the menu:
 ;;   (dev-entry command example section label help arguments get do)
@@ -205,6 +226,13 @@
 (dev-entry town! "(town! 3)" "PLACE" "Town" "go to a town on this planet, by number"
            (list (number-arg 1 (lambda () (town-count (planet here 4))) 'whole)) (lambda () (min last-town (town-count (planet here 4)))) go-to-town!)
 
+(dev-entry mission! "(mission! 'first-night)" "START" "Start a mission" "start a mission at its place, whether or not it is open yet"
+           (list (choice-arg mission-ids)) #f start-mission-at! mission-buttons)
+(dev-entry skip-step! "(skip-step!)" "START" "Step under way" "finish the step of the mission that is under way"
+           '() #f skip-mission-step! (lambda () (if mission '(("SKIP STEP")) '())))
+(dev-entry finish-mission! "(finish-mission! 'first-night)" "START" "Finish a mission" "finish a mission, whether or not it is under way"
+           (list (choice-arg mission-ids)) #f finish-mission-named! mission-buttons)
+
 (dev-entry god! "(god! #t)" "KAIJU" "Take no damage" "take no damage"
            '(flag) (lambda () god?) (lambda (on?) (set! god? on?)))
 (dev-entry breath! "(breath! #t)" "KAIJU" "Endless breath" "never run out of breath"
@@ -225,8 +253,8 @@
 
 (dev-entry freeze-enemies! "(freeze-enemies! #t)" "WORLD" "Freeze enemies" "stop enemies, and send no more"
            '(flag) (lambda () enemies-frozen?) (lambda (on?) (set! enemies-frozen? on?)))
-(dev-entry alert! "(alert! 5)" "WORLD" "Alert" "set the alert level, from 0 to 5"
-           (list (number-arg 0 5 'linear)) (lambda () alert) (lambda (x) (set! alert (inexact x)) (set! trouble-at now)))
+(dev-entry alert! "(alert! 5)" "WORLD" "Alert" "set the alert level, from 0 to 5, and tell the hunters where the kaiju is"
+           (list (number-arg 0 5 'linear)) (lambda () alert) (lambda (x) (set! alert (inexact x)) (set! trouble-at now) (when (> x 0) (hunt-report! hunt (frame-up frame)))))
 (dev-entry people! "(people! 150)" "WORLD" "People around" "keep at least this many people around the kaiju in the capital, and a third of that in towns"
            (list (number-arg 0 400 'whole 150)) (lambda () people-wanted) (lambda (n) (set! people-wanted n)))
 (dev-entry vehicles! "(vehicles! 60)" "WORLD" "Vehicles around" "keep at least this many vehicles around the kaiju in the capital, and a third of that in towns"
@@ -541,7 +569,7 @@
              (if flight
                  (string-append "SPACE, " (planet-name trip-from) " TO " (planet-name (destination)))
                  (string-append (if yard "TEST YARD" (planet-name here)) ", " (meters-text (altitude)) " UP"))
-             (string-append "ALERT " (value-text alert) "  UNITS " (whole (length units))
+             (string-append "ALERT " (value-text alert) "  UNITS " (whole (length units)) "  " (string-upcase (symbol->string (hunt-mood hunt)))
                             (if rival (string-append "  RIVAL " (whole (rival-health rival)) "%") ""))
              (string-append "SPEED " (value-text (km/speed)) "x  GROWTH " (value-text growth-rate) "x"))
        '())

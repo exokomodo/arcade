@@ -322,7 +322,7 @@
      (string! "LL")
      (check-true (note "and is hit there") (< (rival-health rival) before)))
    (km-draw)
-   (check-near (note "drawn up there") (+ (terrain-radius world (rival-up rival)) (rival-lift rival)) rival-feet)
+   (check-near (note "drawn up there") (+ (footing-at (rival-up rival) (rival-height rival)) (rival-lift rival)) rival-feet)
    ;; Its own launch throws the player up.
    (fight-at! h)
    (set! enemies-frozen? #f)

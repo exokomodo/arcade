@@ -89,7 +89,9 @@
                                                                                                               (let ((a (lot-box l)) (b (lot-box (lot-owner l)))) (* (- (min (box-x1 a) (box-x1 b)) (max (box-x0 a) (box-x0 b))) (- (min (box-y1 a) (box-y1 b)) (max (box-y0 a) (box-y0 b)))))))))) details))
     (check-true (note "crossings") (pair? (keep (lambda (m) (eq? 'crossing (lot-kind m))) marks)))
     (check-equal (note "painted on roads, not pavement") '()
-                 (keep (lambda (m) (let ((b (lot-box m))) (eqv? kerb (plan-ground plan (* 0.5 (+ (box-x0 b) (box-x1 b))) (* 0.5 (+ (box-y0 b) (box-y1 b))))))) marks)))
+                 (keep (lambda (m) (let ((b (lot-box m))) (and (not (eq? 'manhole (lot-kind m))) (eqv? kerb (plan-ground plan (* 0.5 (+ (box-x0 b) (box-x1 b))) (* 0.5 (+ (box-y0 b) (box-y1 b)))))))) marks))
+    (check-equal (note "manholes lead into the sewers") '()
+                 (keep (lambda (m) (let ((b (lot-box m))) (and (eq? 'manhole (lot-kind m)) (not (sewer-at? plan (* 0.5 (+ (box-x0 b) (box-x1 b))) (* 0.5 (+ (box-y0 b) (box-y1 b)))))))) marks)))
   (check-true (note "starts outdoors") (let ((w (nearest-wall plan (vector-ref (plan-start plan) 0) (vector-ref (plan-start plan) 1) 50.0))) (or (not w) (> (vector-ref w 0) 1.0)))))
 
 ;; -- The capital ---------------------------------------------------------------------------------------

@@ -1577,6 +1577,7 @@
     ((stagger) '(255 225 90))
     ((knockdown) '(255 170 60))
     ((leech) '(130 240 140))
+    ((unseen) '(200 160 255))
     (else '(255 245 220))))
 
 ;; Callouts drift up from the reticle as they fade, the newest lowest.

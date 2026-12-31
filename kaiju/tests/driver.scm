@@ -40,6 +40,6 @@
 (km-init)
 ;; The moves that most tests use. learning_test is about not having them yet, and about the rest.
 (define (teach!)
-  (for-each (lambda (id) (set! campaign (campaign-mark campaign 'moves id))) '(air-dash glide crusher ride breath scythe wall-dash whip four-arms)))
+  (for-each (lambda (id) (set! campaign (campaign-mark campaign 'moves id))) '(air-dash glide crusher ride breath scythe wall-dash whip four-arms shoulder-charge)))
 (teach!)
 (define town (frame-up (town-middle world 0)))

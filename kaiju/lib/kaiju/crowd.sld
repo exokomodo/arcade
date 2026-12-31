@@ -4,6 +4,7 @@
 ;; to the next, and wears off. Those left far behind are forgotten, and others turn up out of sight.
 (define-library (kaiju crowd)
   (export make-crowd crowd-plan crowd-people crowd-cars crowd-out crowd-fill! crowd-step! crowd-reach crowd-form
+          crowd-aim! crowd-way crowd-wander crowd-road
           crowd-scare! crowd-grab! crowd-release! crowd-remove! people-near cars-near
           light-open? light-wait
           person? person-x person-y person-mood person-panic person-tall person-outfit person-stride person-hx person-hy person-on-road? person-held person-age
@@ -31,12 +32,14 @@
 
     ;; -- Roads and junctions ------------------------------------------------------------------------
     (define-record-type <street>
-      (%make-street ew? mid half junctions)
+      (%make-street ew? mid half low high junctions depth)
       street?
       (ew? street-ew?)       ; does it run east and west?
       (mid street-mid)       ; where its middle is, across
       (half street-half)     ; from there to the kerb
-      (junctions street-junctions street-junctions-set!)) ; a vector of joins, from west to east or south to north
+      (junctions street-junctions street-junctions-set!) ; a vector of joins, from west to east or south to north
+      (low street-low) (high street-high)    ; where it begins and ends, along it
+      (depth street-depth street-depth-set!)) ; how many turns it is from where the hunters want to go, or #f
     ;; Another street meets this one. Cars only stop where there is room to since the last join.
     (define-record-type <join>
       (%make-join at other index up? down?)
@@ -51,7 +54,7 @@
     (define (make-streets plan)
       (let* ((streets (map (lambda (r)
                              (let* ((b (road-box r)) (w (- (box-x1 b) (box-x0 b))) (d (- (box-y1 b) (box-y0 b))) (ew? (> w d)))
-                               (cons (%make-street ew? (* 0.5 (if ew? (+ (box-y0 b) (box-y1 b)) (+ (box-x0 b) (box-x1 b)))) (* 0.5 (if ew? d w)) '()) b)))
+                               (cons (%make-street ew? (* 0.5 (if ew? (+ (box-y0 b) (box-y1 b)) (+ (box-x0 b) (box-x1 b)))) (* 0.5 (if ew? d w)) (if ew? (box-x0 b) (box-y0 b)) (if ew? (box-x1 b) (box-y1 b)) '() #f) b)))
                            (plan-roads plan))))
         (for-each
          (lambda (a)
@@ -140,7 +143,7 @@
     (define models '#(#(car 4.4 1.85 1.5) #(van 5.4 2.0 2.3) #(bus 11.0 2.5 3.1) #(tram 14.0 2.5 3.4)))
 
     (define-record-type <crowd>
-      (%make-crowd plan seed streets standing? people cars clock rolls turn near near-x near-y near-reach)
+      (%make-crowd plan seed streets standing? people cars clock rolls turn near near-x near-y near-reach aim)
       crowd?
       (plan crowd-plan) (seed crowd-seed) (streets crowd-streets)
       (standing? crowd-standing?)              ; is a building still there to hide in?
@@ -149,8 +152,9 @@
       (rolls crowd-rolls crowd-rolls-set!)     ; dice thrown so far
       (turn crowd-turn crowd-turn-set!)        ; whose turn it is to catch fright from others
       (near crowd-near crowd-near-set!)        ; streets around the kaiju, as of when it was at
-      (near-x crowd-near-x crowd-near-x-set!) (near-y crowd-near-y crowd-near-y-set!) (near-reach crowd-near-reach crowd-near-reach-set!))
-    (define (make-crowd plan seed standing?) (%make-crowd plan seed (make-streets plan) standing? '() '() 0.0 0 0 '#() 1e9 1e9 0.0))
+      (near-x crowd-near-x crowd-near-x-set!) (near-y crowd-near-y crowd-near-y-set!) (near-reach crowd-near-reach crowd-near-reach-set!)
+      (aim crowd-aim crowd-aim-set!))          ; where the hunters want to go, as (x . y)
+    (define (make-crowd plan seed standing?) (%make-crowd plan seed (make-streets plan) standing? '() '() 0.0 0 0 '#() 1e9 1e9 0.0 #f))
     (define (roll! c) (crowd-rolls-set! c (+ 1 (crowd-rolls c))) (hash (crowd-seed c) (crowd-rolls c)))
     (define (roll-from! c lo hi) (+ lo (* (roll! c) (- hi lo))))
     (define (pick! c v) (vector-ref v (exact (floor (* (roll! c) (vector-length v))))))
@@ -452,6 +456,63 @@
             (when (pair? cs)
               (when (= turn (modulo i turns)) (catch! (car-x (car cs)) (car-y (car cs)) (car-panic (car cs)) (lambda (x y a) (frighten-car! crowd (car cs) x y a))))
               (loop (cdr cs) (+ i 1)))))))
+
+    ;; -- Hunters on the road ------------------------------------------------------------------------
+    ;; Every street knows how many turns away from the goal it is, so finding a way for one more unit is quick.
+    (define (street-along s x y) (clamp (if (street-ew? s) x y) (street-low s) (street-high s)))
+    (define (street-spot s along) (if (street-ew? s) (cons along (street-mid s)) (cons (street-mid s) along)))
+    (define (street-gap s x y)
+      (let ((side (max 0.0 (- (abs (- (if (street-ew? s) y x) (street-mid s))) (street-half s)))) (end (- (if (street-ew? s) x y) (street-along s x y))))
+        (sqrt (+ (square side) (square end)))))
+    (define (nearest-street crowd x y)
+      (let loop ((ss (crowd-streets crowd)) (best #f) (gap 1e30))
+        (if (null? ss) best (let ((g (street-gap (car ss) x y))) (if (< g gap) (loop (cdr ss) (car ss) g) (loop (cdr ss) best gap))))))
+    ;; The middle of the road nearest to (x y).
+    (define (crowd-road crowd x y) (let ((s (nearest-street crowd x y))) (street-spot s (street-along s x y))))
+    (define (crowd-aim! crowd x y)
+      (for-each (lambda (s) (street-depth-set! s #f)) (crowd-streets crowd))
+      (crowd-aim-set! crowd (cons x y))
+      (let ((goal (nearest-street crowd x y)))
+        (street-depth-set! goal 0)
+        (let loop ((ring (list goal)) (depth 1))
+          (when (pair? ring)
+            (let ((next '()))
+              (for-each (lambda (s)
+                          (vector-for-each (lambda (j) (unless (street-depth (join-other j)) (street-depth-set! (join-other j) depth) (set! next (cons (join-other j) next)))) (street-junctions s)))
+                        ring)
+              (loop next (+ depth 1)))))))
+    ;; Where to drive from (x y) to get to the goal: the next turn, or the end of the way.
+    (define (crowd-way crowd x y)
+      (define verge 6.0) ; meters beside a road that still count as on it, for those who took a corner too wide
+      (define (street-within reach)
+                 (let loop ((ss (crowd-streets crowd)) (best #f))
+                   (cond ((null? ss) best)
+                         ((and (street-depth (car ss)) (<= (street-gap (car ss) x y) reach) (or (not best) (< (street-depth (car ss)) (street-depth best)))) (loop (cdr ss) (car ss)))
+                         (else (loop (cdr ss) best)))))
+      (let* ((on (or (street-within 0.0) (street-within verge) (nearest-street crowd x y)))
+             (from (street-along on x y)) (goal (street-along on (car (crowd-aim crowd)) (cdr (crowd-aim crowd)))) (depth (street-depth on)) (js (street-junctions on)))
+        (if (or (not depth) (= depth 0) (> (street-gap on x y) verge)) (street-spot on (if (eqv? depth 0) goal from))
+            (let loop ((i 0) (best #f) (meters 1e30))
+              (if (= i (vector-length js))
+                  ;; At the turn, on into the next street. It may only begin at this one's edge.
+                  (cond ((not best) (street-spot on from))
+                        ((> (abs (- (join-at best) from)) 1.0) (street-spot on (join-at best)))
+                        (else (street-spot (join-other best) (street-along (join-other best) x y))))
+                  (let* ((j (vector-ref js i)) (at (join-at j)) (m (+ (abs (- at from)) (abs (- goal at)))))
+                    (if (and (eqv? (street-depth (join-other j)) (- depth 1)) (< m meters)) (loop (+ i 1) j m) (loop (+ i 1) best meters))))))))
+    ;; Any junction within `reach` meters of (gx gy) on the streets at (x y), or the near end of a street beside them, or #f.
+    ;; `roll` picks one.
+    (define (crowd-wander crowd x y gx gy reach roll)
+      (let ((spots (let loop ((ss (crowd-streets crowd)) (out '()))
+                     (if (null? ss) out
+                         (loop (cdr ss)
+                               (if (> (street-gap (car ss) x y) 0.0)
+                                   (let ((p (street-spot (car ss) (street-along (car ss) x y)))) (if (and (< (far (car p) (cdr p) x y) 12.0) (< (far (car p) (cdr p) gx gy) reach)) (cons p out) out))
+                                   (let joins ((i 0) (out out))
+                                     (if (= i (vector-length (street-junctions (car ss)))) out
+                                         (let ((p (street-spot (car ss) (join-at (vector-ref (street-junctions (car ss)) i)))))
+                                           (joins (+ i 1) (if (and (< (far (car p) (cdr p) gx gy) reach) (> (far (car p) (cdr p) x y) 8.0)) (cons p out) out)))))))))))
+        (and (pair? spots) (list-ref spots (min (- (length spots) 1) (exact (floor (* roll (length spots)))))))))
 
     ;; -- Being caught -------------------------------------------------------------------------------
     (define (people-near crowd x y reach)

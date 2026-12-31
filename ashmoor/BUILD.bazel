@@ -66,6 +66,7 @@ komodo_command(
 
 # These take half a minute, and longer than a small test may on a busy machine.
 LONG_TESTS = [
+    "tests/lines_ask_test.scm",
     "tests/lines_test.scm",
     "tests/menu_draw_test.scm",
     "tests/moor_test.scm",
@@ -82,6 +83,7 @@ LONG_TESTS = [
             "tests/check.sld",
             "tests/guild_common.scm",
             "tests/leap_common.scm",
+            "tests/lines_common.scm",
             ":lib",
         ],
         cartridge_env = {} if src in WHOLE_MOOR_TESTS else CINDERFELL,

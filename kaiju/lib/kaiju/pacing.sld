@@ -8,7 +8,7 @@
   (import (scheme base) (scheme char) (scheme inexact)
           (kaiju growth) (only (kaiju map) landmark-kinds landmark-quest-kind) (kaiju progression)
           (only (kaiju campaign) new-campaign campaign-ref campaign-add campaign-mark) (kaiju powers)
-          (only (kaiju tuning) tuned)
+          (only (kaiju mission) missions mission-id points-earned) (only (kaiju tuning) tuned)
           (only (kaiju sphere) min-height max-height) (kaiju stages)
           (only (kaiju rival) apex-for reward)
           (only (kaiju encounter) make-encounter encounter-reward))
@@ -58,7 +58,7 @@
       (kind activity-kind) (count activity-count) (growth activity-growth) (quest activity-quest))
 
     ;; -- The game's campaign ---------------------------------------------------------------------
-    ;; There are no missions yet, so world quests give what missions will.
+    ;; There are only two missions yet, so world quests give as much as one until #230 and later write the rest.
     (define home 0)
     (define ember 1)
     (define frost 2)
@@ -76,6 +76,8 @@
     (define (mechs count) (make-activity 'mech count (once 'mech) #f))
     (define (space-kaiju count)
       (make-activity 'space-kaiju count (beaten 'space-kaiju (encounter-reward (make-encounter 'nebula-leviathan #(0.0 0.0 0.0) 1.0))) 'orbital-signal))
+    (define usual-points (/ (points-earned (map mission-id (missions))) (length (missions)))) ; what a mission gives
+    (define (missions-of count) (make-activity 'mission count (once 'mission) #f))
     (define trip (make-activity 'trip 1 nothing 'orbital-signal))
     ;; A planet's landmarks, from one place in its catalog up to another.
     (define (landmarks planet from to)
@@ -90,7 +92,7 @@
       (let ((later (cdr (memq name stage-names))))
         (make-stage name (if (pair? later) (stage-start (car later)) max-height) planet (stage-food-at (stage-start name)) meal activities)))
     (define game-stages
-      (list (game-stage 'street home meal-growth (landmarks home 0 1))
+      (list (game-stage 'street home meal-growth (cons (missions-of 2) (landmarks home 0 1)))
             (game-stage 'rooftops home meal-growth (landmarks home 1 3))
             (game-stage 'skyline home meal-growth (cons (rivals 2) (landmarks home 3 5)))
             (game-stage 'giant home meal-growth (append (list (rivals 2) (mechs 2)) (landmarks home 5 6) (list ruler)))
@@ -175,7 +177,7 @@
         (pass! stage (guess 'travel-minutes) #t)
         (pass! stage (guess (list 'minutes (activity-kind activity))) #f)
         (set! height (grow height ((activity-growth activity) height bonuses)))
-        (earn! (points-for (activity-kind activity)))
+        (earn! (if (eq? 'mission (activity-kind activity)) usual-points (points-for (activity-kind activity))))
         (let ((m (and (eq? 'ruler (activity-kind activity)) (ruler-move (stage-planet stage)))))
           (when (and m (not (knows-move? campaign (move-id m)))) (learn! (campaign-mark campaign 'moves (move-id m)) (move-id m))))
         (when (and (activity-quest activity) (advance-quest! prog (activity-quest activity) 1 (stage-planet stage)))

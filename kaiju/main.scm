@@ -1,11 +1,11 @@
 ;; Kaiju prototype: walk around a small round planet, seen from behind, and grow.
 ;; Rules and numbers come from the design tickets (exokomodo/arcade#4). Lengths are in meters.
-(import (scheme base) (scheme char) (scheme inexact) (scheme sort) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju growth) (kaiju stages) (kaiju army) (kaiju rival)
+(import (scheme base) (scheme char) (scheme inexact) (scheme sort) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju growth) (kaiju stages) (kaiju army) (kaiju hunt) (kaiju rival)
         (kaiju space) (kaiju build) (kaiju campaign) (kaiju powers) (kaiju save) (kaiju moment) (kaiju starts)
         (rename (kaiju solar) (body-radius solar-body-radius))
         (kaiju encounter)
         (kaiju progression) (kaiju map) (kaiju comfort) (kaiju monument) (kaiju sizes)
-        (kaiju dev) (kaiju tuning) (kaiju yard) (kaiju moves) (kaiju walls) (only (kaiju pacing) game-estimate total-seconds pad)
+        (kaiju mission) (kaiju dev) (kaiju tuning) (kaiju yard) (kaiju moves) (kaiju walls) (only (kaiju pacing) game-estimate total-seconds pad)
         (kaiju juice) (kaiju wreck) (kaiju combat) (kaiju grab) (kaiju rubble) (kaiju math_util) (kaiju city) (kaiju crowd) (kaiju pose) (kaiju camera) (kaiju view)
         ;; These take the window's size or a layout; the overlays wrap them under their own names.
         (rename (kaiju ui_layout)
@@ -55,6 +55,14 @@
 (define prog (make-progression))
 (define molt-open? #f)
 (define campaign (new-campaign)) ; what this run has done so far
+(define mission #f)            ; the step under way, from (kaiju mission), or #f
+(define mission-foes '())      ; the units, and the rival, that came for it
+(define next-wave 0.0)         ; when more of them come, if none are left
+(define retry-at #f)           ; it failed, and goes back to the checkpoint then
+(define ruined '())            ; buildings that already count as destroyed in this step
+(define story '())             ; lines still to be said, each (radio text), (news text), or (shout text). Snapshots leave them out,
+(define story-line #f)         ; and the last one said,
+(define story-until -100.0)    ; which stays up until then
 (define victory-open? #f)
 (define victory-age 0.0)       ; seconds the overlay has been up
 (define molt-stage 2)
@@ -142,8 +150,9 @@
 (define foe-throw #f)          ; #(piece who since): an enemy is about to throw this
 (define next-foe-throw 0.0)
 (define falls '())             ; towers on their way down: #(fall node targets), with a target (when . node)
+(define waves '())             ; shockwaves: #(up born most targets from), rolling `from` meters out to `most`, with a target (meters . node)
 (define shaken? #f)            ; something broke, so pieces may have lost what they lay on
-(define (clear-rubble!) (set! rubble '()) (set! falls '()) (set! foe-throw #f))
+(define (clear-rubble!) (set! rubble '()) (set! falls '()) (set! foe-throw #f) (set! waves '()))
 ;; What is broken in towns, as saved: ((planet town block lot age run ...) ...). Planets not visited since
 ;; the last load keep what was read then.
 (define saved-damage '())
@@ -263,6 +272,11 @@
 (define alert 0.0)             ; 0 to 5
 (define trouble-at -100.0)     ; when it last caused trouble
 (define units '())
+(define hunt (make-hunt))      ; what the hunters know, from (kaiju hunt)
+(define caller #f)             ; the witness who is reporting the kaiju, or #f
+(define called-at 0.0)         ; and since when
+(define next-call 0.0)
+(define sewer? #f)             ; is it down in the sewers?
 (define crowd #f)              ; the people and traffic around the kaiju, or #f out of town
 (define crowd-town #f)         ; and the town they are in
 (define crowd-span 0.0)        ; how far around it they were last spread
@@ -357,17 +371,25 @@
 (define preset-note-ok? #t)
 
 (define (say! text seconds) (set! message text) (set! message-until (+ now seconds)))
-(define (ground-here) (terrain-radius world (frame-up frame)))
+(define (by-size name) (by-height name height)) ; a number from the table in (kaiju tuning)
+;; What a kaiju of height `h` stands on at `up`: the ground, or if that is under water, as deep as it wades.
+(define (footing-at up h) (- (terrain-radius world up) (wade-depth (water-depth world up) h)))
+(define (ground-here) (footing-at (frame-up frame) height))
+;; How deep in water it is, as a share of the deepest it goes.
+(define (wading) (if airborne? 0.0 (/ (wade-depth (water-depth world (frame-up frame)) height) (wade-depth 1e30 height))))
 (define (altitude) (max 0.0 (- feet (ground-here))))
 ;; What the kaiju would stand on here. Roofs up to a small step above `from` count. Food doesn't
 ;; hold it up; it gets crushed.
 (define (floor-below from)
-  (floor-radius world (close-things) (frame-up frame) (+ from (step)) (* 0.15 height)
-                (lambda (t) (not (food? t)))))
+  (let ((floor (floor-radius world (close-things) (frame-up frame) (+ from (step)) (* 0.15 height) (lambda (t) (not (food? t))))))
+    (if (> floor (terrain-radius world (frame-up frame))) floor (ground-here))))
 (define (going) (length-of drift)) ; meters a second
 ;; Meters it steps up without a jump: more at a run, which vaults.
-(define (vaulting?) (and (not airborne?) (fast? (going) height)))
-(define (step) (* height (step-height (vaulting?))))
+(define (vaulting?) (and (not airborne?) (not (charging?)) (fast? (going) height)))
+(define (step) (* height (step-height (vaulting?) height)))
+(define (knee) (* height (by-size 'step-up)))
+(define (can-charge?) (and (knows? 'shoulder-charge) (charge-force height) #t))
+(define (charging?) (and (> dash-left 0.0) dashed? (can-charge?))) ; a dash, not a dodge, with enough weight behind it to go through walls
 (define (hang) (max 0.0 (- feet footing)))
 (define (mix a b) (+ a (* spaciness (- b a))))
 ;; How far back the camera wants to be, in meters.
@@ -615,7 +637,7 @@
          (completed? (advance-quest! prog qid delta p)))
     (when completed?
       (set! campaign (campaign-add campaign 'quests 1))
-      (claim-reward! 'mission 1.0)) ; world quests stand in for missions until #228
+      (claim-reward! 'mission 1.0)) ; world quests are worth as much as a mission until #230 and later write the rest
     (when (and completed? q)
       (let ((stance (bonus-ref (planet-affinity prog p) 'stance)))
         (say! (string-append "QUEST COMPLETE: " (quest-title q)
@@ -682,7 +704,7 @@
 (define (tallest-food) (* (if (world-eater?) eater-crush (tuned 'crush-ratio)) height))
 (define (small-enough? tall) (<= tall (tallest-food)))
 ;; Rubble has to be small enough to step on. The rest is for climbing on and throwing.
-(define (food? t) (and (if (eq? 'rubble (thing-kind t)) (<= (thing-height t) (* (tuned 'step-up) height)) (small-enough? (thing-height t))) (not (thing-fixed? t))))
+(define (food? t) (and (if (eq? 'rubble (thing-kind t)) (<= (thing-height t) (knee)) (small-enough? (thing-height t))) (not (thing-fixed? t))))
 (define (swallow-reach) (* 0.28 (stats-eat-reach player-stats) (if (world-eater?) eater-reach 1.0) height))
 
 ;; Something too tall to eat is in the way, unless the kaiju is above it. Returns the unit direction
@@ -691,9 +713,9 @@
 (define (blocked? from)
   (define up (frame-up frame))
   (define margin (* 0.25 height))
-  (let loop ((ns (close-things)))
+  (let loop ((ns (if sewer? '() (close-things))))
     (if (null? ns)
-        (or (rival-blocks? from) (car-blocks? from))
+        (if sewer? (sewer-blocks? from) (or (rival-blocks? from) (car-blocks? from)))
         (or (and (not (food? (node-thing (car ns)))) (part-blocks? (node-parts (car ns)) up from margin))
             (loop (cdr ns))))))
 (define (part-blocks? parts up from margin)
@@ -710,7 +732,7 @@
              (part-blocks? (cdr parts) up from margin)))))
 (define (overhead? part) (>= (node-radius part) (+ feet (* 0.95 height))))
 (define (rival-blocks? from)
-  (and (rival-standing?) (< (altitude) (* 0.8 (rival-height rival))) (< (rival-lift rival) (+ (altitude) height))
+  (and (rival-standing?) (> (rival-height rival) (knee)) (< (altitude) (* 0.8 (rival-height rival))) (< (rival-lift rival) (+ (altitude) height))
        (< (meters-from (frame-up frame) (rival-up rival)) (* 0.28 (+ height (rival-height rival))))
        (> (dot (rival-up rival) (frame-up frame)) (dot (rival-up rival) from))
        (normalize (add (frame-up frame) (scale (rival-up rival) -1.0)))))
@@ -762,10 +784,13 @@
 (define (take-away! node)
   (node-eat! node now)
   (thing-changed! node)
+  (raid! node (if (and (plot-lot node) (not (eq? 'building (lot-kind (plot-lot node))))) 0.0 12.0))
   (unless (or yard (loose? node) (node-large? node)) (record-eaten! node))) ; (kaiju world) keeps track of buildings itself
 (define (swallow! node share)
   (let ((t (node-thing node)))
     (take-away! node)
+    (tell-mission! 'eat (thing-kind t))
+    (ruin! node)
     (record-skill-use! 'feast)
     (puff! (thing-point node 0.0) (max (* 0.12 height) (collision-radius node)))
     (when (>= now next-eat-sound)
@@ -788,14 +813,15 @@
   (set! gained (+ share (if (gain-shown?) gained 0.0)))
   (set! gained-at now))
 (define (gain-shown?) (< (- now gained-at) gain-seconds))
-;; A big reward: growth at once. `scale` is how much of the usual one.
-(define (claim-reward! kind scale)
+;; A big reward: growth at once, and points for moves. `scale` is how much of the usual growth. Missions have their own points.
+(define (claim-reward! kind scale . points)
   (let ((mult (reward-growth kind height scale)))
     (note-gain! (growth->share (log mult) height))
     (set! height (grow height mult)))
-  (earn-points! (points-for kind)))
+  (earn-points! (if (pair? points) (car points) (points-for kind))))
 (define (cause-trouble! amount)
   (set! trouble-at now)
+  (unless (can-hide? height) (report! #f)) ; everyone sees that
   (set! alert (min 5.0 (+ alert (* amount (stats-alert-rate player-stats) (prog-mult 'alert-rate)))))
   (scare! (frame-up frame) (+ 10.0 (* 6.0 height))))
 
@@ -851,8 +877,8 @@
                 (scare! (rival-up rival) (* 3.0 (rival-height rival))))
               (crowd-step! crowd dt x y reach
                            ;; At first it could pass for a person. Once it has made trouble, nobody wants to be near.
-                           (if (> (altitude) (* 3.0 height)) 0.0 (* (if (> alert 0.5) 6.0 2.5) height))
-                           (if (> (altitude) 2.0) 0.0 (* 0.3 height)) people cars
+                           (if (or sewer? (> (altitude) (* 3.0 height))) 0.0 (* (if (> alert 0.5) 6.0 2.5) height))
+                           (if (or sewer? (> (altitude) 2.0)) 0.0 (* 0.3 height)) people cars
                            (lambda (x y) (and cam (on-screen? (street-point x y 1.0) 3.0))))
               (for-each hold-person! (crowd-people crowd))))))))
 ;; Calls `see` with where `up` is on the plan of the town with the crowd in it, if there is one.
@@ -865,6 +891,7 @@
     (cond ((not held) #f)
           ((and (> held grab-seconds) (small-enough? person-size))
            (crowd-remove! crowd p)
+           (tell-mission! 'eat 'person)
            (swallow-crowd! person-volume (/ person-size height) 0.04))
           ((> held struggle-seconds) (crowd-release! p)))))
 (define (swallow-crowd! volume size trouble)
@@ -876,6 +903,8 @@
   (cause-trouble! trouble)
   (feed! volume))
 (define (swallow-car! c share)
+  (tell-mission! 'eat (car-kind c))
+  (tell-mission! 'destroy (car-kind c))
   (crowd-remove! crowd c)
   (puff! (street-point (car-x c) (car-y c) 0.0) (max (* 0.12 height) (* 0.4 (car-long c))))
   (swallow-crowd! (* share (car-full c) (car-long c) (car-wide c)) (/ (car-full c) height) 0.07))
@@ -922,7 +951,7 @@
         (lambda (was-x was-y)
           (let loop ((cs (cars-near crowd x y margin)))
             (cond ((null? cs) #f)
-                  ((and (not (small-enough? (car-tall (car cs)))) (< (+ (altitude) (* (tuned 'step-up) height)) (car-tall (car cs)))
+                  ((and (not (small-enough? (car-tall (car cs)))) (< (+ (altitude) (knee)) (car-tall (car cs)))
                         (> (car-depth (car cs) x y margin) (car-depth (car cs) was-x was-y margin)))
                    (let ((way (car-way-out (car cs) x y)))
                      (add (scale (town-east crowd-town) (car way)) (scale (town-north crowd-town) (cdr way)))))
@@ -954,7 +983,7 @@
         (puff! (thing-point node (thing-height t)) (* 0.8 (collision-radius node)))
         (debris! 6 (thing-point node (thing-height t)) (* 0.07 height) (thing-color t) (node-radius node)))
       (set! hit? #t)))
-  (define (under? node) (<= (roof-radius node) (+ feet (* (tuned 'step-up) height))))
+  (define (under? node) (<= (roof-radius node) (+ feet (knee))))
   (define targets
     (let loop ((ns things) (out '()))
       (cond ((null? ns) out)
@@ -999,6 +1028,8 @@
            (loop (cdr us) (cons (car us) keep) #t))
           (else (unit-falls! (car us) (unit-point (car us))) (loop (cdr us) keep #t)))))
 (define (unit-falls! u point)
+  (tell-mission! 'destroy (unit-kind u))
+  (foe-falls! u)
   (puff! point (max (unit-size u) (* 0.12 height)))
   (play-sfx! 'boom boom-sound 0.4 1.0 "[BOOM]")
   (cause-trouble! 0.12)
@@ -1119,7 +1150,7 @@
 (define (update-attacks! dt)
   (define burn? (breathing?))
   (read-attack-keys!)
-  (unless flight (read-style-keys!) (read-roar-key!))
+  (unless flight (read-style-keys!) (unless sewer? (read-roar-key!)))
   (when (and (km/key-pressed? 101) (not (knows? 'breath))) (say-lesson! 'breath)) ; E
   (when move
     (set! move-time (+ move-time dt))
@@ -1225,7 +1256,7 @@
         ((or wall (< (meters-from (foe-up target) (frame-up frame)) (* 0.05 height))) #f)
         (else
          (turn-view! (* (target-angle) (- 1.0 (exp (* -8.0 dt)))))
-         (unless (or (> dash-left 0.0) (> roll-left 0.0)) (set! facing (turn-toward facing (target-angle) (tuned 'turn-rate) dt))))))
+         (unless (or (> dash-left 0.0) (> roll-left 0.0)) (set! facing (turn-toward facing (target-angle) (by-size 'turning) dt))))))
 
 ;; Kaiju-relative directions: forward, and to its right.
 (define (forward) (add (scale (frame-ahead frame) (cos facing)) (scale (frame-right frame) (sin facing))))
@@ -1349,10 +1380,12 @@
               (pick-some cells 4))
     (scatter! node w cells (min 3 (length cells)) 0.08)
     (break-off! node w cells)
+    (raid! node (inexact (length cells)))
     (let ((lean (wreck-lean w))) (when lean (come-down! node w lean x y)))
     (let ((loose (wreck-loose w)))
       (when (pair? loose) (wreck-break! w loose) (crumble! node w loose)))
     (node-broke! node now)
+    (when (< (wreck-share w) 0.5) (ruin! node))
     (set! shaken? #t)
     (cause-trouble! 0.03)
     (thing-changed! node)))
@@ -1430,6 +1463,7 @@
             (cells-gone! n cells (fall-x f) (fall-y f))))
         (flatten! n))))
 (define (flatten! n)
+  (ruin! n)
   (puff! (thing-point n 0.0) (collision-radius n))
   (debris! 3 (thing-point n (* 0.5 (thing-height (node-thing n)))) (* 0.3 (collision-radius n)) (thing-color (node-thing n)) (node-radius n))
   (node-eat! n now)
@@ -1617,7 +1651,7 @@
             units)
   (for-each (lambda (n)
               (let ((t (node-thing n)))
-                (when (and (not (thing-fixed? t)) (not (rubble-piece n)) (not (memq (thing-kind t) '(crossing dash))) (node-standing? n) (or (not (node-plot n)) (plot-lot n))
+                (when (and (not (thing-fixed? t)) (not (rubble-piece n)) (not (memq (thing-kind t) '(crossing dash manhole))) (node-standing? n) (or (not (node-plot n)) (plot-lot n))
                            (touching? n spot reach))
                   (let-values (((wide long tall) (lying-size n)))
                     (when (big-enough? long) (offer! (node-center n) (node-radius n) (roof-radius n) (* 2.0 (collision-radius n)) long (lambda () (node->piece n))))))))
@@ -1651,7 +1685,7 @@
   (set! units (filter-list (lambda (v) (not (eq? u v))) units))
   (cause-trouble! 0.05)
   (unit-settle! u)
-  (let ((k (unit-size u))) (call-with-values (lambda () (case (unit-kind u) ((mech) (values 0.45 0.35)) ((destroyer) (values 0.22 0.25)) ((tank) (values 0.6 0.45)) (else (values 0.4 0.35))))
+  (let ((k (unit-size u))) (call-with-values (lambda () (case (unit-kind u) ((mech) (values 0.45 0.35)) ((destroyer) (values 0.22 0.25)) ((tank) (values 0.6 0.45)) ((soldier hunter) (values 0.35 0.25)) (else (values 0.4 0.35))))
                              (lambda (wide tall) (new-cargo (unit-kind u) u (unit-point u) (* wide k) k (* tall k) white)))))
 (define (node->piece n)
   (let-values (((wide long tall) (lying-size n)))
@@ -1742,6 +1776,7 @@
 (define (eat-foe! p)
   (define u (rubble-cargo p))
   (discard! p)
+  (tell-mission! 'eat (unit-kind u))
   (set! health (min 100.0 (+ health (eat-health (unit-size u) height))))
   (set! bite-until (+ now 0.2))
   (record-skill-use! 'feast)
@@ -1751,6 +1786,7 @@
 (define (eat-bystander! p)
     (and p (alive-in-hand? p) (small-enough? (if (eq? 'person (rubble-kind p)) person-size (rubble-tall p)))
          (begin (discard! p)
+                (tell-mission! 'eat (rubble-kind p))
                 (swallow-crowd! (if (eq? 'person (rubble-kind p)) person-volume (* 0.5 (expt (rubble-heft p) 3.0))) (/ (rubble-long p) height) 0.04)
                 #t)))
 
@@ -1825,7 +1861,7 @@
                             (set! hit? #t)
                             (car-dent! c force)
                             (debris! 8 (street-point (car-x c) (car-y c) 1.0) (* 0.2 (car-wide c)) (car-paint c) (street-radius))
-                            (when (< (car-tall c) (* 0.15 (car-full c))) (crowd-remove! crowd c)))
+                            (when (< (car-tall c) (* 0.15 (car-full c))) (tell-mission! 'destroy (car-kind c)) (crowd-remove! crowd c)))
                           (cars-near crowd x y half))
                 (when hit? (cause-trouble! 0.05)))))
           (when (and (rival-standing?) (< (meters-from up (rival-up rival)) (+ half (* body-radius (rival-height rival)))) (< r (+ rival-feet (rival-height rival))))
@@ -1917,25 +1953,66 @@
                  (set! next-foe-throw (+ now (km/rand-range 5.0 8.0)))
                  (play-sfx! 'roar roar-sound 0.5 1.2 "[HEAVE]")))))))))
 
+;; -- The sewers -------------------------------------------------------------------------------
+;; A kaiju up to 6 m tall fits into them. They run under every road and alley of a city, and nobody sees it there or
+;; can hurt it, but it can only move about, more slowly. It gets in and out at manholes.
+(define sewer-height 6.0)
+(define (manhole-near)
+  (on-plan (frame-up frame) (lambda (x y) (let ((ms (plan-manholes (crowd-plan crowd) x y (+ 1.6 (* 0.5 height))))) (and (pair? ms) (car ms))))))
+(define (sewer-door?) (and crowd (not airborne?) (not perched?) (< height sewer-height) (not (held-piece)) (not (eq? move 'slam)) (manhole-near)))
+(define (read-sewer-key!)
+  (when (and sewer? (>= height sewer-height)) (leave-sewer! "You outgrew the sewers."))
+  (when (and (not yard) (km/key-pressed? 98) (sewer-door?)) ; B
+    (if sewer? (leave-sewer! #f)
+        (begin
+          (set! sewer? #t)
+          (set! move #f) (set! queued #f) (set! charge 0.0) (set! target #f)
+          (puff! (scale (frame-up frame) feet) (* 0.6 height))
+          (play-sfx! 'land land-sound 0.5 1.2 "[CLANG]")))))
+(define (leave-sewer! text)
+  (set! sewer? #f)
+  (puff! (scale (frame-up frame) feet) (* 0.8 height))
+  (play-sfx! 'land land-sound 0.5 1.0 "[CLANG]")
+  (when text (say! text 3.0)))
+;; Like `blocked?`, for the walls of a tunnel. It slides along those.
+(define (sewer-blocks? from)
+  (on-plan (frame-up frame)
+    (lambda (x y)
+      (call-with-values (lambda () (town-spot crowd-town from))
+        (lambda (was-x was-y)
+          (define plan (crowd-plan crowd))
+          (define (way east north) (add (scale (town-east crowd-town) east) (scale (town-north crowd-town) north)))
+          (cond ((sewer-at? plan x y) #f)
+                ((sewer-at? plan x was-y) (way 0.0 (if (> y was-y) -1.0 1.0)))
+                ((sewer-at? plan was-x y) (way (if (> x was-x) -1.0 1.0) 0.0))
+                (else (normalize (minus from (frame-up frame))))))))))
+
 ;; -- Running into buildings
 ;; With enough weight and speed, the kaiju goes through. Returns whether something gave way.
-(define (charging?) (and (> dash-left 0.0) (knows? 'shoulder-charge))) ; a dash or a dodge goes through whatever is as tall
 (define (ram!)
   ;; Sprinting counts in full from a standstill, or a wall that stopped it once would hold it for good.
-  (let ((force (* (tuned 'ram-force) height (cond ((charging?) 3.0) ((sprinting?) 1.0) (else pace-share)))) (any? #f))
-    (when (>= force (tuned 'wall-strength))
-      (for-each (lambda (n)
-                  (when (and (breakable? n) (or (charging?) (<= (thing-height (node-thing n)) (* (tuned 'ram-tallest) height))) ; it runs up taller ones
-                             (touching? n (frame-up frame) (* 0.4 height))
-                             (smash! n (frame-up frame) (* 0.4 height) (+ feet (* (tuned 'step-up) height)) (+ feet (* 1.1 height)) force))
-                    (set! any? #t)))
-                things))
+  (let* ((charge (and (charging?) (charge-force height))) (force (or charge (* (tuned 'ram-force) height (if (sprinting?) 1.0 pace-share))))
+         (strong? (>= force (tuned 'wall-strength))) (any? #f))
+    (for-each (lambda (n)
+                (let* ((t (node-thing n)) (tall (thing-height t)) (low? (<= tall (* (tuned 'ram-tallest) height)))) ; it runs up taller ones
+                  (when (and (not (food? t)) (> (roof-radius n) (+ feet (knee))) (touching? n (frame-up frame) (* 0.4 height))
+                             (cond ((breakable? n)
+                                    (and strong? (or low? charge)
+                                         (smash! n (frame-up frame) (* 0.4 height) (+ feet (knee)) (+ feet (* 1.1 height)) force)))
+                                   ((or (slender? n) (and charge low?)) (knock-flat! n))
+                                   (else #f)))
+                    (set! any? #t))))
+              things)
     (when any?
-      (set! shake (max shake 0.15))
+      (set! shake (max shake (if charge 0.35 0.15)))
       (when (>= now next-ram-sound)
         (set! next-ram-sound (+ now 0.25))
         (play-sfx! 'smash smash-sound 0.6 0.8 "[SMASH]")))
     any?))
+;; Masts and the like, however tall, are nothing to a heavy body.
+(define (slender? n) (and (> (by-size 'footfall) 0.0) (< (collision-radius n) (* 0.12 height))))
+;; Down to where it can be eaten. Returns whether it did.
+(define (knock-flat! n) (and (not (thing-fixed? (node-thing n))) (begin (lower! n (* 0.9 (tuned 'crush-ratio) height)) #t)))
 (define next-ram-sound 0.0)
 ;; The lowest ceiling over the kaiju's head, in what is left of a building, as far from the planet's center
 ;; as its feet can go.
@@ -1965,36 +2042,188 @@
     (if (or (= tries 1) (sea-at? up)) up (landing-spot (- tries 1)))))
 
 ;; Meters away at which units give up and go home.
+;; In a city they keep coming from the other end of it.
 (define (army-reach) (min (* 3.0 (planet-radius)) (+ (* 900.0 (natural-size)) (* 14.0 height))))
-(define (update-army! dt)
-  (when (> (- now trouble-at) calm-seconds) (set! alert (max 0.0 (- alert (* 0.12 dt)))))
-  (when (> (- now hurt-at) calm-seconds) (set! health (min 100.0 (+ health (* 3.0 (stats-regen player-stats) (prog-mult 'regen) dt)))))
-  ;; Reinforcements come from out of view, and units left far behind go home.
-  (set! units (let loop ((us units) (out '()))
-                (cond ((null? us) out)
-                      ((< (dot (unit-up (car us)) (frame-up frame)) (cos (/ (army-reach) (planet-radius))))
-                       (loop (cdr us) out))
-                      (else (loop (cdr us) (cons (car us) out))))))
-  (when (and (not enemies-frozen?) (> now next-unit) (< (length units) (wanted-units alert)))
-    (set! next-unit (+ now 1.2))
-    (let* ((up (landing-spot (if (ocean-world?) 6 1)))
-           (kind (spawn-kind height alert (km/rand-range 0.0 0.999) (sea-at? up) (ocean-world?) (mech-out?))))
-      (when kind
+(define (hunt-reach) (if crowd (max 3600.0 (army-reach)) (army-reach)))
+(define (hunter-out?) (pair? (filter-list (lambda (u) (eq? 'hunter (unit-kind u))) units)))
+(define (city-posts) (if crowd (plan-posts (crowd-plan crowd)) '()))
+
+;; Somebody tells them where the kaiju is. `who` is what they are called, or #f.
+(define (report! who)
+  (unless (or yard flight)
+    (when (hunt-report! hunt (frame-up frame))
+      (when who (say! (string-append who " reported you. Get out of sight.") 3.5)))
+    (set! alert (max alert 1.0))))
+;; A station or base takes damage. Nobody there overlooks that.
+(define (raid! node harm)
+  (when (and (> harm 0.0) (node-plot node) (not yard) (planned-town? (town-of node)))
+    (let ((post (post-of-block (town-plan! (town-of node)) (plot-block node))))
+      (when post
+        (report! (post-title post))
+        (when (raid-hit! hunt (post-id post) harm now)
+          (tell-mission! 'destroy (post-id post))
+          (say! (string-append (string-upcase (post-title post)) " IS OUT OF ACTION. Its district gets less help for " (whole (/ raid-seconds 60.0)) " minutes.") 5.0))))))
+(define (planned-town? town) (not (eq? 'none (town-plan town))))
+
+;; -- What they see
+;; Whether nothing stands between a point and the kaiju. Its middle or its head is enough.
+(define (in-sight? eye)
+  (let ((look (lambda (z) (sight-clear? world eye (scale (frame-up frame) (+ feet (* z height)))))))
+    (or (look 0.9) (look 0.45))))
+(define (unit-looks? u)
+  (and (not (or sewer? down-until flight)) (< (meters-from (unit-up u) (frame-up frame)) (sight-range (unit-kind u) height))
+       (or (not (can-hide? height)) (in-sight? (unit-point u (if (unit-ground? u) 0.4 0.0))))))
+;; Units look around about four times a second, which is plenty and a lot less work.
+(define (look-out! dt)
+  (for-each (lambda (u)
+              (unit-look-set! u (- (unit-look u) dt))
+              (when (<= (unit-look u) 0.0)
+                (unit-look-set! u (+ 0.2 (* 0.1 (unit-roll u))))
+                (unit-sees-set! u (unit-looks? u))))
+            units))
+;; Someone who sees the kaiju after it made trouble calls the police, unless something happens to them first.
+(define (witness? p)
+  (let ((up (town-direction crowd-town (person-x p) (person-y p))))
+    (and (not (memq (person-mood p) '(inside held))) (< (meters-from up (frame-up frame)) (witness-reach height))
+         (in-sight? (street-point (person-x p) (person-y p) 1.5)))))
+(define (update-witness! dt)
+  (cond ((not crowd) (set! caller #f))
+        (caller
+         (cond ((or (not (memq caller (crowd-people crowd))) (person-held caller)) (set! caller #f) (set! next-call (+ now 2.0)))
+               ((> (- now called-at) call-seconds)
+                (when (witness? caller) (report! "A witness") (hunt-report! hunt (frame-up frame)))
+                (set! caller #f)
+                (set! next-call (+ now 3.0)))))
+        ((and (> now next-call) (can-hide? height) (not (eq? 'seen (hunt-mood hunt))) (not sewer?) (not down-until) (> alert 0.0) (pair? (crowd-people crowd)))
+         ;; One of them a frame gets a look at it.
+         (let* ((ps (crowd-people crowd)) (p (list-ref ps (min (- (length ps) 1) (exact (floor (* (km/rand) (length ps))))))))
+           (when (witness? p) (set! caller p) (set! called-at now))))))
+
+(define (update-hunt! dt)
+  (define calm? (> (- now trouble-at) calm-seconds))
+  (look-out! dt)
+  (update-witness! dt)
+  (set! alert (alert-after alert (hunt-mood hunt) height calm? dt))
+  (case (hunt-step! hunt (frame-up frame) (or (pair? (filter-list unit-sees? units)) (and (not (can-hide? height)) (> alert 0.0))) alert dt)
+    ((lost) (when (can-hide? height) (say! "They lost sight of you. Stay hidden." 3.0)))
+    ((over) (when (can-hide? height) (say! "The search is over." 3.0)))
+    (else #f)))
+
+;; -- Where they come from
+(define (road-point spot) (town-direction crowd-town (car spot) (cdr spot)))
+;; By road from outside, when no station or base in town can help.
+(define (edge-of-town)
+  (let ((half (plan-half (crowd-plan crowd))) (a (km/rand-range 0.0 (* 2.0 pi))))
+    (road-point (crowd-road crowd (* half (cos a)) (* half (sin a))))))
+;; Outside a city, from the way of the nearest town.
+(define (town-way spot)
+  (if (or (> (natural-size) 1.0) (>= height crowd-until)) spot
+      (let loop ((i (- (town-count world) 1)) (best #f) (near -1.0))
+        (if (< i 0)
+            (if best (frame-up (walk-toward (frame-up frame) best (min (meters-from (frame-up frame) best) (+ 50.0 (* 5.0 height))))) spot)
+            (let* ((up (frame-up (town-middle world i))) (d (dot up (frame-up frame)))) (if (> d near) (loop (- i 1) up d) (loop (- i 1) best near)))))))
+(define (walk-toward from to meters)
+  (let ((d (minus to (scale from (dot to from)))))
+    (if (< (dot d d) 1e-12) frame (let ((fr (make-frame from d))) (frame-walk fr 0.0 1.0 (/ meters (planet-radius)))))))
+;; Units on the road start in front of the gate, and others above it. What is too big for the streets, or too fast,
+;; only comes from that way.
+(define (setting-out kind spot post)
+  (cond ((eq? kind 'destroyer) spot)
+        ((not crowd) (town-way spot))
+        ((not post) (edge-of-town))
+        ((memq kind '(mech jet))
+         (let ((up (road-point (cons (post-x post) (post-y post)))))
+           (frame-up (walk-toward up (frame-up frame) (max 0.0 (- (meters-from up (frame-up frame)) (+ 50.0 (* 5.0 height))))))))
+        ((eq? kind 'helicopter) (road-point (cons (post-x post) (post-y post))))
+        (else (road-point (crowd-road crowd (post-x post) (post-y post))))))
+(define (send-help!)
+  (let* ((spot (landing-spot (if (ocean-world?) 6 1)))
+         (kind (spawn-kind height alert (km/rand-range 0.0 0.999) (sea-at? spot) (ocean-world?) (mech-out?) (hunter-out?)))
+         (cover (and kind (post-covering (city-posts) kind crowd-x crowd-y))) (weak? (and cover (raided? hunt (post-id cover) now))))
+    (when (and kind (< (length units) (hunt-force hunt alert weak?)))
+      (set! next-unit (+ now (if weak? 3.0 1.2)))
+      (let ((post (and cover (post-sending hunt (city-posts) kind crowd-x crowd-y now))))
         (cond ((eq? kind 'mech) (say! "A giant defense mech is coming! Jump over its stomps." 4.0))
-              ((null? units) (say! "They're coming for you." 3.0)))
-        (set! units (cons (make-unit kind up height (km/rand-range 0.0 0.999)) units)))))
+              ((eq? kind 'hunter) (say! "A special hunter is after you. It climbs, too." 4.0))
+              ((null? units) (say! (if post (string-append "They're coming for you from " (post-title post) ".") "They're coming for you.") 3.0)))
+        (set! units (cons (make-unit kind (setting-out kind spot post) height (km/rand-range 0.0 0.999)) units))))))
+
+;; -- How they get there
+;; They go for the last place it was seen. While they search, everyone looks at another spot around it, and those
+;; who are told it is over turn away.
+(define (goal-for u)
+  (let ((last (hunt-last hunt)) (up (unit-up u)))
+    (cond ((and (guarded-spot) (memq u mission-foes)) (guarded-spot))
+          ((not last) (normalize (add up (minus up (frame-up frame)))))
+          ((or (eq? 'seen (hunt-mood hunt)) (> (meters-from up last) (* 2.0 (search-reach hunt)))) last)
+          (else (let ((a (+ (* 0.25 now) (* 2.0 pi (unit-roll u))))) (frame-up (frame-walk (level-frame last) (sin a) (cos a) (/ (* 0.6 (search-reach hunt)) (planet-radius)))))))))
+(define route-goal #f) ; what the streets of `route-crowd` lead to now
+(define route-crowd #f)
+;; The next corner on the way, 'wait behind another unit, or #f where there are no streets to follow.
+(define (route! u dt)
+  (let ((last (or (guarded-spot) (hunt-last hunt) (frame-up frame))) (up (unit-up u)))
+    (unless (and (eq? crowd route-crowd) route-goal (< (meters-from route-goal last) 12.0))
+      (set! route-goal last)
+      (set! route-crowd crowd)
+      (call-with-values (lambda () (town-spot crowd-town last)) (lambda (x y) (crowd-aim! crowd x y)))
+      (for-each (lambda (v) (unit-way-left-set! v (min (unit-way-left v) (* 0.5 (unit-roll v))))) units))
+    (unit-way-left-set! u (- (unit-way-left u) dt))
+    (when (or (<= (unit-way-left u) 0.0) (and (unit-way u) (< (meters-from up (unit-way u)) 2.5)))
+      (call-with-values (lambda () (town-spot crowd-town up))
+        (lambda (x y)
+          (let* ((half (plan-half (crowd-plan crowd))) (lost? (and (not (unit-sees? u)) (or (not (hunt-last hunt)) (< (meters-from up last) 35.0))))
+                 (goal (call-with-values (lambda () (town-spot crowd-town last)) cons)) (outside? (lambda (x y) (> (max (abs x) (abs y)) half)))
+                 ;; Once there, or on the way home, they turn into any street around.
+                 (spot (cond ((and (outside? x y) (outside? (car goal) (cdr goal))) #f)
+                             ((and lost? (crowd-wander crowd x y (if (hunt-last hunt) (car goal) x) (if (hunt-last hunt) (cdr goal) y) (max 90.0 (search-reach hunt)) (km/rand))) => (lambda (p) p))
+                             (else (crowd-way crowd x y)))))
+            (unit-way-left-set! u (if lost? 12.0 (+ 0.6 (* 0.6 (unit-roll u)))))
+            ;; The streets end at the edge of town, and the rest of the way is over land.
+            (unit-way-set! u (and spot (not (and (outside? (car goal) (cdr goal)) (< (+ (abs (- x (car spot))) (abs (- y (cdr spot)))) 3.0))) (road-point spot)))))))
+    (if (behind-another? u) 'wait (unit-way u))))
+;; Of two in each other's way, the one that set out first goes on.
+(define (behind-another? u)
+  (let loop ((us (reverse units)))
+    (cond ((or (null? us) (eq? u (car us))) #f)
+          ((and (road-unit? (car us))
+                (let ((gap (minus (unit-up (car us)) (unit-up u))) (near (* 0.7 (+ (unit-size u) (unit-size (car us))))))
+                  (and (< (* (planet-radius) (length-of gap)) near) (> (dot gap (unit-heading u)) (* 0.5 (length-of gap)))))) #t)
+          (else (loop (cdr us))))))
+;; For special hunters: the roof over a spot, and the top of the nearest wall, in meters above the ground.
+(define (roofs-near up reach base)
+  (let* ((ground (terrain-radius world up)) (w (and crowd (wall-near world up reach (+ ground base 0.5)))))
+    (if (not w) (values 0.0 0.0)
+        (let ((tall (max 0.0 (- (vector-ref w 2) ground)))) (values (if (< (vector-ref w 0) 0.0) tall 0.0) tall)))))
+
+(define (update-army! dt)
+  (update-hunt! dt)
+  (when (> (- now hurt-at) calm-seconds) (set! health (min 100.0 (+ health (* 3.0 (stats-regen player-stats) (prog-mult 'regen) dt)))))
+  ;; Reinforcements come from out of view, and units left far behind go home. So do all of them once it is over.
+  (set! units
+    (let ((far (cos (min pi (/ (hunt-reach) (planet-radius))))) (over? (eq? 'unseen (hunt-mood hunt))))
+      (filter-list (lambda (u)
+                     (or (memq u mission-foes) ; these stay until it is over
+                      (not (or (< (dot (unit-up u) (frame-up frame)) far)
+                               (and over? (can-hide? height) (not (unit-sees? u)) (> (meters-from (unit-up u) (frame-up frame)) 60.0) (not (and cam (on-screen? (unit-point u) (unit-size u)))))))))
+                   units)))
+  (when (and (not enemies-frozen?) (not flight) (not yard) (> now next-unit) (< (length units) (hunt-force hunt alert #f)))
+    (set! next-unit (+ now 0.4)) ; if nothing suits, try again soon
+    (send-help!))
   (unless enemies-frozen?
-    (for-each (lambda (u)
-                (let ((attack (unit-step! u (frame-up frame) height (foe-time dt) sea-at? (> (turns-left) 0))))
-                  (cond ((or (not attack) escaping?) #f)
-                        ((eq? attack 'stomp) (stomp! u))
-                        (else (shoot! u)))))
-              units))
+    (let ((high (- feet (ground-here))))
+      (for-each (lambda (u)
+                  (let ((attack (unit-step! u (if (unit-sees? u) (frame-up frame) (goal-for u)) height (foe-time dt) sea-at? (> (turns-left) 0) (unit-sees? u)
+                                            (if (besieging? u) 'wait (and crowd (road-unit? u) (route! u dt))) roofs-near (if (eq? 'seen (hunt-mood hunt)) high 0.0))))
+                    (cond ((or (not attack) escaping?) #f)
+                          ((eq? attack 'stomp) (stomp! u))
+                          ((eq? attack 'swipe) (swipe! u))
+                          (else (shoot! u)))))
+                units)))
   ;; Mechs and ships much longer than the kaiju is tall are too big to trample.
-  (unless airborne?
+  (unless (or airborne? sewer?)
     (crush-units-if! unit-blow
                      (lambda (u d)
-                       (and (not (mech? u)) (< (unit-size u) (* 1.5 height)) (< (unit-top u) (* 0.3 height))
+                       (and (not (memq (unit-kind u) '(mech hunter))) (< (unit-size u) (* 1.5 height)) (< (unit-top u) (* 0.3 height))
                             (< (* (planet-radius) (sqrt (dot d d))) (+ (* 0.25 height) (* 0.5 (unit-size u))))))
                      (frame-up frame)))
   (unless enemies-frozen? (update-shells! (foe-time dt))))
@@ -2014,7 +2243,12 @@
        (let* ((deck (from 0.0 0.3)) (across (normalize (cross (add (body-point) (scale deck -1.0)) up))))
          (for-each (lambda (x) (launch! deck (add (body-point) (scale across (* x height))) kind 0.25)) '(-0.6 0.0 0.6))))
       ((mech) (for-each (lambda (x) (launch! (from x 0.85) (body-point) kind 0.0)) '(-0.32 0.32)))
-      (else (launch! (from 0.0 0.3) (body-point) kind 0.0)))))
+      (else (launch! (from 0.0 0.3) (body-point) kind (if (eq? kind 'soldier) 0.06 0.0))))))
+;; A special hunter lashes out at what is within its reach, on the ground or on a wall.
+(define (swipe! u)
+  (play! swing-sound 0.4 0.9)
+  (when (and (< (meters-from (frame-up frame) (unit-up u)) (* 0.8 (+ (unit-size u) (* 0.4 height)))) (< (abs (- feet (length-of (unit-point u)))) (* 0.8 (unit-size u))))
+    (hurt! (hit-damage 'hunter height) #f (minus (unit-up u) (frame-up frame)))))
 ;; `arc` is how high the shell rises on the way, as a fraction of the distance.
 (define (launch! from to kind arc)
   (let* ((gap (add to (scale from -1.0))) (far (sqrt (dot gap gap)))
@@ -2060,8 +2294,8 @@
     (play-sfx! 'chime chime-sound 0.4 0.5 "[SLOW BLINK]")))
 ;; Optional: whether it was a rival's claws or tail, and the way it came from, for a shield to stop it.
 (define (hurt! damage . opt)
-  (when (< now safe-until) (slow-blink!))
-  (unless (or down-until god? (< now safe-until))
+  (when (and (< now safe-until) (not sewer?)) (slow-blink!))
+  (unless (or down-until god? sewer? (< now safe-until))
     (let* ((melee? (and (pair? opt) (car opt)))
            (damage (if (and (pair? opt) (pair? (cdr opt))) (shield! damage (cadr opt)) damage))
            (scaled (* damage (stats-damage-taken player-stats) (prog-mult 'damage-taken)
@@ -2076,9 +2310,9 @@
         (stop-moving!)
         (set! gliding? #f)
         (play! land-sound 0.8 0.7)
-        (say! (if flight
-                  (string-append "You are pulled back to " (planet-name trip-from) " and lose some growth.")
-                  "You collapse, burrow away, and lose some growth.")
+        (say! (cond (flight (string-append "You are pulled back to " (planet-name trip-from) " and lose some growth."))
+                    (mission "You collapse and burrow away, back to the last checkpoint.")
+                    (else "You collapse, burrow away, and lose some growth."))
               4.5)))))
 
 ;; -- The rival --------------------------------------------------------------------------------
@@ -2100,6 +2334,7 @@
               "THE PRIME PROGENITOR IS DESPERATE! It hardly stops to breathe.")
           5.0))
   (when felled?
+    (foe-falls! rival)
     (set! campaign (campaign-add campaign 'rivals 1))
     (when (and (rival-apex rival) (not (rival-boss? rival))) (set! campaign (campaign-mark campaign 'rulers here)))
     (set! rival-fell now)
@@ -2129,7 +2364,7 @@
     (set! rival (make-rival (frame-walk frame (sin a) (cos a) (min (if (pair? opt-meters) 3.0 2.2) (/ meters (planet-radius))))
                             (* height (if apex (apex-scale apex) (km/rand-range 0.8 1.25)))
                             apex))
-    (set! rival-feet (terrain-radius world (rival-up rival)))
+    (set! rival-feet (footing-at (rival-up rival) (rival-height rival)))
     (play-sfx! 'roar roar-sound 0.65 0.9 "[ROAR]")
     (say! (cond ((rival-boss? rival) "THE PRIME PROGENITOR, source of the eggs, has woken. Follow the purple arrow.")
                 (apex (string-append (apex-name apex) " rules here. Follow the purple arrow."))
@@ -2154,7 +2389,7 @@
            (eff-dt (* (foe-time dt) (if (< now rival-slow-until) (if (knows? 'deep-chill) 0.35 0.55) 1.0)))
            (strike (and (not enemies-frozen?) (rival-step! rival (and (not down-until) (not escaping?) (frame-up frame)) height (km/rand) eff-dt (build-claws rival-build))))
            (gap (meters-from (frame-up frame) (rival-up rival))))
-      (set! rival-feet (+ (terrain-radius world (rival-up rival)) (rival-lift rival)))
+      (set! rival-feet (+ (footing-at (rival-up rival) (rival-height rival)) (rival-lift rival)))
       (when (and (eq? before 'roam) (eq? (rival-mood rival) 'fight))
         (play-sfx! 'roar roar-sound 0.75 1.0 "[ROAR]")
         (say! (string-append (rival-title "Your rival") " attacks! Jump over its claws and tail.") 4.0))
@@ -2261,6 +2496,9 @@
   (set! space-pull 0.0)
   (set! airborne? #f)
   (set! perched? #f)
+  (set! sewer? #f)
+  (set! hunt (make-hunt)) ; nobody knows it here
+  (set! caller #f)
   (set! escaping? #f)
   (set! gliding? #f)
   (set! rise 0.0)
@@ -2295,17 +2533,19 @@
 
 (define (wake-up!)
   (release-latches!)
-  (if yard (reset-yard!) (wake-at-egg!)))
+  (cond (yard (reset-yard!)) ((and mission (not flight)) (retry-step!)) (else (wake-at-egg!))))
 (define (wake-at-egg!)
-  (set! down-until #f)
   (when flight (set-foot-on! trip-from))
+  (set! height (height-after-defeat height))
+  (set! meal 0.0)
+  (wake-at! (world-start world)))
+(define (wake-at! spot)
+  (set! down-until #f)
   (come-to-rest!)
   (set! starmap-open? #f)
   (set! molt-open? #f)
   (set! comfort-open? #f)
-  (set! frame (world-start world))
-  (set! height (height-after-defeat height))
-  (set! meal 0.0)
+  (set! frame spot)
   (set! health 100.0)
   (set! fire full-gauge)
   (set! alert 0.0)
@@ -2329,7 +2569,7 @@
 (define (try-walk! mx my angle)
   (let ((old frame))
     (set! frame (frame-walk frame mx my angle))
-    (let* ((out (blocked? (frame-up old))) (out (if (and out (ram!)) (blocked? (frame-up old)) out)) (out (and (not (and (> dash-left 0.0) (knows? 'slip))) out)))
+    (let* ((out (blocked? (frame-up old))) (out (if (and out (not sewer?) (ram!)) (blocked? (frame-up old)) out)) (out (and (not (and (> dash-left 0.0) (not sewer?) (knows? 'slip))) out)))
       (when out (set! frame old))
       out)))
 ;; The same, but slides along whatever is in the way.
@@ -2347,7 +2587,8 @@
 
 ;; Full speed, in meters a second.
 (define (on-sea?) (and (not airborne?) (not perched?) (sea-at? (frame-up frame))))
-(define (top-speed) (* (if (riding?) (tuned 'board-speed) 1.0) (if (and (on-sea?) (knows? 'wave-runner)) 1.5 1.0) (sprint-speed height) (stats-walk player-stats) (prog-mult 'walk) (if (< now player-slow-until) 0.8 1.0)))
+(define (top-speed) (* (if sewer? 0.7 1.0) (if (riding?) (tuned 'board-speed) 1.0) (sprint-speed height) (stats-walk player-stats) (prog-mult 'walk) (if (< now player-slow-until) 0.8 1.0)
+                      (if (and (on-sea?) (knows? 'wave-runner)) 1.5 (- 1.0 (* (wading) (- 1.0 (by-size 'wading)))))))
 ;; Where the movement keys point, right and ahead, as a unit vector. Both are 0 with none held.
 (define (steering)
   (let* ((x (key-axis 97 100)) (y (key-axis 115 119)) (len (sqrt (+ (* x x) (* y y)))))
@@ -2368,27 +2609,49 @@
                            (airborne? (max (going) (* (if (sprinting?) 1.0 (tuned 'walk-share)) top)))
                            ((or (sprinting?) (> roll-left 0.0)) top)
                            (else (* (tuned 'walk-share) top)))))
-          (call-with-values (lambda () (run-step (dot drift (frame-right frame)) (dot drift (frame-ahead frame)) (* pace mx) (* pace my) top airborne? steer? dt))
+          (call-with-values (lambda () (run-step (dot drift (frame-right frame)) (dot drift (frame-ahead frame)) (* pace mx) (* pace my) top height airborne? steer? dt))
             (lambda (vx vy) (set! drift (sideways vx vy))))))
       ;; Attacks and fire keep their aim while walking.
       (when (and steer? (not move) (not target) (not (gauge-burning? fire)))
-        (set! facing (turn-toward facing (atan mx my) (tuned 'turn-rate) dt)))))
-  (let ((pace (going)) (hardest (/ (* top dt) (tuned 'stopping))) (change (minus drift was)))
+        (set! facing (turn-toward facing (atan mx my) (by-size 'turning) dt)))))
+  (let ((pace (going)) (hardest (/ (* top dt) (by-size 'stopping))) (change (minus drift was)))
     (set! pace-share (clamp (/ pace (sprint-speed height)) 0.0 1.0))
     (step-along! (min pace top) dt)
     (bend-body! (/ (dot drift fwd) top) (/ (dot change fwd) hardest) (/ (dot change (rightward)) hardest) dt)
-    (when (vaulting?) (barge!))
+    (when (and (vaulting?) (not sewer?)) (barge!))
     ;; Big jumps play faster than real time, but not all of that goes into the distance they cover.
     (coast! (* pace (if (> dash-left 0.0) (min dt dash-left) (* dt (min air-rate (tuned 'air-steer))))))
     (when (> dash-left 0.0)
       (if (> dash-left dt) (set! dash-left (- dash-left dt)) (end-dash!)))))
 
-;; Moves the legs, with a sound for each foot that comes down.
+;; Moves the legs, with a sound for each foot that comes down. Heavy ones take longer strides.
 (define (step-along! pace dt)
   (define before (floor (/ stride pi)))
-  (set! stride (+ stride (if (riding?) 0.0 (* dt (stride-rate (/ pace height))))))
+  (set! stride (+ stride (if (riding?) 0.0 (/ (* dt (stride-rate (/ pace height))) (by-size 'stride)))))
   (unless (or (and airborne? (not wall)) (= before (floor (/ stride pi))))
-    (play! step-sound (clamp (* 0.1 (expt (/ height min-height) 0.25)) 0.1 0.4))))
+    (play! step-sound (clamp (* 0.1 (expt (/ height min-height) 0.25)) 0.1 0.4))
+    (unless (or wall (riding?))
+      (stamp! (frame-up (frame-walk frame (* (if (even? (exact (floor (/ stride pi)))) 0.17 -0.17) (cos facing)) (* (if (even? (exact (floor (/ stride pi)))) -0.17 0.17) (sin facing)) (/ height (planet-radius)))) 1.0))))
+;; A foot, or a whole body, comes down at `spot`, `weight` times as hard as a footstep. A light one only splashes.
+(define (stamp! spot weight)
+  (define much (* weight (by-size 'footfall)))
+  (define water? (> (water-depth world spot) (* 0.02 height)))
+  (when (or water? (> much 0.0))
+    (puff! (scale spot (if water? (terrain-radius world spot) feet)) (* height (if water? (+ 0.1 (* 0.12 (min 2.0 much))) (* 0.22 (min 2.0 much)))) (if water? foam dust)))
+  (when (> much 0.0)
+    (set! shake (max shake (min 0.6 (* 0.2 much))))
+    (play! land-sound (min 0.8 (* 0.4 much)) 0.75)
+    (unless perched? (tremble! spot (* height (+ 0.2 (* 0.2 (min 2.0 much)))) (footfall-force height weight)))))
+(define foam '#(214 234 240))
+;; Breaks what is too tall to eat within `reach` meters of a foot, near the ground, if it comes down hard enough.
+(define (tremble! spot reach force)
+  (when (>= force (tuned 'wall-strength))
+    (scare! spot (* 4.0 height))
+    (crush-units! spot reach 0.5 (/ (* unit-blow force) height))
+    (for-each (lambda (n)
+                (when (and (breakable? n) (touching? n spot reach) (> (roof-radius n) (+ feet (knee))))
+                  (smash! n spot reach feet (+ feet (* 0.3 height)) force)))
+              (close-things))))
 
 ;; Moves `meters` the way it drifts, in steps short enough not to skip over anything. What is in the
 ;; way takes only the speed that went into it.
@@ -2401,7 +2664,7 @@
         (let ((out (slide-walk! (/ vx v) (/ vy v) (/ meters steps (max feet height)))))
           (set! drift (sideways vx vy))
           (when out
-            (unless (catch-wall! out)
+            (unless (and (not sewer?) (catch-wall! out))
               (set! drift (minus drift (scale out (min 0.0 (dot drift out))))))))))))
 
 ;; -- On a wall ------------------------------------------------------------------------------
@@ -2484,10 +2747,10 @@
     (lambda (side into)
       (define along was-along)
       (when (= dash-left 0.0)
-        (call-with-values (lambda () (run-step was-along rise (* pace side) (* pace into) top #f (and way #t) dt))
+        (call-with-values (lambda () (run-step was-along rise (* pace side) (* pace into) top height #f (and way #t) dt))
           (lambda (a r) (set! along a) (set! rise r))))
       (let* ((speed (sqrt (+ (square along) (square rise)))) (time (if (> dash-left 0.0) (min dt dash-left) dt))
-             (steps (max 1 (min 12 (exact (ceiling (/ (* speed time) (* 0.3 height))))))) (hardest (/ (* top dt) (tuned 'stopping))))
+             (steps (max 1 (min 12 (exact (ceiling (/ (* speed time) (* 0.3 height))))))) (hardest (/ (* top dt) (by-size 'stopping))))
         (set! pace-share (clamp (/ speed (sprint-speed height)) 0.0 1.0))
         (step-along! (min speed top) dt)
         (when (> speed (* 0.05 top))
@@ -2495,7 +2758,7 @@
         (bend-body! (/ speed top) (/ (- speed (sqrt (+ (square was-along) (square was-rise)))) hardest) 0.0 dt)
         (let loop ((i 0) (along along))
           (when (and wall (< i steps))
-            (call-with-values (lambda () (wall-step frame feet wall along rise way (/ time steps) height (* (tuned 'step-up) height) faces-at))
+            (call-with-values (lambda () (wall-step frame feet wall along rise way (/ time steps) height (knee) faces-at))
               (lambda (what fr new-feet out new-along new-rise turn)
                 (set! frame fr)
                 (set! rise new-rise)
@@ -2510,7 +2773,7 @@
   (when wall
     (when (and (> rise 0.0) (> feet most)) (set! feet most) (set! rise 0.0))
     (set! wall-out (toward wall-out wall dt))
-    (set! facing (turn-toward facing (atan (- (dot wall (frame-right frame))) (- (dot wall (frame-ahead frame)))) (tuned 'turn-rate) dt)))
+    (set! facing (turn-toward facing (atan (- (dot wall (frame-right frame))) (- (dot wall (frame-ahead frame)))) (by-size 'turning) dt)))
   (let ((turn (* corner-turn (- 1.0 (exp (* -6.0 dt))))))
     (turn-view! turn)
     (set! corner-turn (- corner-turn turn)))
@@ -2584,8 +2847,8 @@
   (set! squash (ease squash 0.0 (if (> hard-left 0.0) 5.0 14.0) dt))
   (set! lag (ease lag 0.0 24.0 dt))
   (set! bend (ease-bend bend
-                        (body-bend (cond (wall 'run) ((and airborne? (> dash-left 0.0)) 'dash) ((eq? move 'slam) 'slam) (gliding? 'glide) (airborne? 'air) ((> roll-left 0.0) 'roll) (else 'run))
-                                   ahead push aside (/ rise (jump-speed height (tuned 'jump-full))) squash (- 1.0 (/ roll-left (tuned 'roll-seconds))))
+                        (body-bend (cond (wall 'run) ((and (> dash-left 0.0) (or airborne? (charging?))) 'dash) ((eq? move 'slam) 'slam) (gliding? 'glide) (airborne? 'air) ((> roll-left 0.0) 'roll) (else 'run))
+                                   ahead push aside (/ rise (jump-speed height (tuned 'jump-full))) squash (- 1.0 (/ roll-left (by-size 'roll-seconds))))
                         dt))
   (set! hard-left (ease-off hard-left dt))
   (set! roll-left (ease-off roll-left dt)))
@@ -2595,13 +2858,16 @@
   (set! drift (sideways (* mx (max top (going))) (* my (max top (going)))))
   (set! facing (atan mx my))
   (set! hard-left 0.0)
-  (set! roll-left (tuned 'roll-seconds)))
+  (set! roll-left (by-size 'roll-seconds)))
 
 ;; Once a jump, or twice, the way the keys point, or else straight ahead. It doesn't fall meanwhile. On a wall it goes
-;; along it as often as it likes, or off it unless the keys point sideways.
+;; along it as often as it likes, or off it unless the keys point sideways. A body heavy enough to charge through
+;; walls can learn to do that from a sprint on the ground too, every so often.
 (define (read-dash-key!)
   (when (and (km/key-pressed? 120) (= dash-left 0.0)) ; X
-    (cond ((not airborne?) (when (>= now next-dodge) (dodge!)))
+    (cond ((not airborne?)
+            (when (>= now next-dodge)
+              (if (and (can-charge?) (sprinting?) (steering-way) (not (riding?))) (dash!) (dodge!))))
           ((or (eq? dashed? 'twice) (and dashed? (not (knows? 'second-dash))) escaping? (eq? move 'slam)) #f)
           (wall (dash-on-wall!))
           ((knows? 'air-dash) (dash!))
@@ -2616,7 +2882,7 @@
       (set! drift (if still? (scale (forward) (- speed)) (sideways (* mx speed) (* my speed))))
       (unless still?
         (set! facing (atan mx my))
-        (set! roll-left (tuned 'roll-seconds)))))
+        (set! roll-left (by-size 'roll-seconds)))))
   (when move (carry-on!))
   (set! move #f)
   (set! queued #f)
@@ -2632,7 +2898,7 @@
       ((not (knows? (if (> (abs side) 0.4) 'wall-dash 'air-dash))) (say-lesson! (if (> (abs side) 0.4) 'wall-dash 'air-dash)))
       ((> (abs side) 0.4)
           (set! drift (scale right (if (> side 0.0) (dash-speed height) (- (dash-speed height)))))
-          (set! dash-left (tuned 'dash-seconds))
+          (set! dash-left (by-size 'dash-seconds))
           (set! rise 0.0)
           (play-sfx! 'whoosh whoosh-sound 0.5 1.2 "[WHOOSH]"))
       (else
@@ -2647,9 +2913,10 @@
       (launch-dash!))))
 (define (launch-dash!)
   (set! drift (scale (forward) (dash-speed height)))
-  (set! dash-left (tuned 'dash-seconds))
+  (set! dash-left (by-size 'dash-seconds))
   (set! dashed? (if dashed? 'twice #t))
   (set! safe-until (+ now (tuned 'dodge-safe)))
+  (unless airborne? (set! next-dodge (+ now dash-left (tuned 'charge-rest))))
   (set! left-edge-at #f)
   (set! rise (max 0.0 rise))
   (puff! (body-point) (* 0.35 height))
@@ -2658,6 +2925,7 @@
 (define (end-dash!)
   (when (> dash-left 0.0)
     (set! dash-left 0.0)
+    (unless airborne? (set! dashed? #f))
     (set! drift (scale drift (min 1.0 (/ (top-speed) (max 1e-9 (going))))))))
 
 (define (jump!)
@@ -2701,15 +2969,15 @@
 (define (land! floor)
   (define impact (abs rise))
   (define fell (fall-bodies impact height))
-  (define hard? (or (eq? move 'slam) (hard-fall? fell)))
+  (define hard? (or (eq? move 'slam) (hard-fall? fell height)))
   (define riptide? (and (eq? move 'slam) (knows? 'riptide) (not perched?) (sea-at? (frame-up frame))))
   (end-dash!)
   (set! dashed? #f)
   (set! air-hits 0)
   (set! left-edge-at #f)
-  (set! squash (max squash (if hard? 1.0 (clamp (/ fell (tuned 'hard-fall)) 0.1 0.6))))
+  (set! squash (max squash (if hard? 1.0 (clamp (/ fell (by-size 'hard-fall)) 0.1 0.6))))
   (when hard?
-    (set! hard-left (tuned 'land-seconds))
+    (set! hard-left (by-size 'land-seconds))
     (unless perched? (mark-ground! 'crack (frame-up frame) (* (clamp (* 0.12 fell) 1.5 2.6) height))))
   (set! airborne? #f)
   (set! escaping? #f)
@@ -2734,6 +3002,7 @@
         (mark-ground! (build-breath player-build) (frame-up frame) (* 0.7 reach))
         (play-sfx! 'land land-sound 0.9 0.8 "[THUD]")
         (hit! (frame-up frame) reach slam-pow)
+        (start-wave! reach)
         (when (or riptide? (knows? 'shockwave)) (launch-foes! (frame-up frame) reach))
         ;; Straight up again, at full charge.
         (when (and (knows? 'rebound) (km/key-down? 32) (not down-until))
@@ -2745,7 +3014,51 @@
         (when hard? (debris! 12 (scale (frame-up frame) feet) (* 0.07 height) dirt-color feet))
         (puff! (scale (frame-up frame) feet) (* (+ 0.25 (* 0.4 force)) height))
         (play-sfx! 'land land-sound (* 0.6 force) 1.0 "[THUD]")
+        (stamp! (frame-up frame) (if hard? 2.0 (* 1.5 force)))
         (eat-within! (frame-up frame) (* (+ 0.25 (* 0.3 force)) height)))))
+
+;; From a heavy body, a slam rolls on over the district as a shockwave. It takes down what it passes by a share
+;; that is less further out, and leaves it there to eat.
+(define wave-seconds 0.8)
+(define (start-wave! from)
+  (define up (frame-up frame))
+  (define most (* height (by-size 'shockwave)))
+  (when (> most from)
+    (let ((near (append (town-things world up up most #f (whole-blocks?)) (filter-list (lambda (n) (not (node-plot n))) things)))
+          (gap (lambda (n) (max 0.0 (- (distance-from up n) (collision-radius n))))))
+      (scare! up most)
+      (set! waves
+            (cons (vector up now most
+                          (let loop ((ns near) (out '()))
+                            (cond ((null? ns) (list-sort (lambda (a b) (< (car a) (car b))) out))
+                                  ((and (node-standing? (car ns)) (not (rubble-node? (car ns))) (<= from (gap (car ns)) most)) (loop (cdr ns) (cons (cons (gap (car ns)) (car ns)) out)))
+                                  (else (loop (cdr ns) out))))
+                          from)
+                  waves)))))
+(define (wave-reached w at) (* (vector-ref w 2) (sqrt (clamp (/ (- at (vector-ref w 1)) wave-seconds) 0.0 1.0)))) ; it slows down
+(define (step-waves! dt)
+  (for-each
+   (lambda (w)
+     (let ((up (vector-ref w 0)) (most (vector-ref w 2)) (was (wave-reached w (- now dt))) (reached (wave-reached w now)))
+       (let loop ((ts (vector-ref w 3)))
+         (if (and (pair? ts) (<= (caar ts) reached))
+             (begin (when (node-standing? (cdar ts)) (shear! (cdar ts) (clamp (/ (caar ts) most) 0.35 1.0))) (loop (cdr ts)))
+             (vector-set! w 3 ts)))
+       (crush-units-if! (* unit-blow 0.5 (- 1.0 (/ was most)))
+                        (lambda (u d) (and (< (unit-top u) (* 1.25 height)) (> (meters-from up (unit-up u)) (vector-ref w 4)) (< was (meters-from up (unit-up u)) (+ reached 1e-6)))) up)
+       (set! shake (max shake (* 0.4 (- 1.0 (/ was most)))))))
+   waves)
+  (set! waves (filter-list (lambda (w) (< (- now (vector-ref w 1)) wave-seconds)) waves)))
+;; Takes the top off, leaving `share` of its height, but no more than the kaiju's own height comes off a mountain.
+(define (shear! n share)
+  (let* ((t (node-thing n)) (to (max (* share (thing-height t)) (- (thing-height t) height))))
+    (cond ((thing-fixed? t) #f)
+          ((node-breakable? n)
+           (when (< to (- (thing-height t) 1.0))
+             (smash! n (node-center n) (* 2.0 (node-size n)) (+ (node-radius n) to) 1e30 (* 2.0 (tuned 'wall-strength)))))
+          (else
+           (lower! n to)
+           (puff! (thing-point n to) (* 0.8 (collision-radius n)))))))
 
 (define (fall-off!)
   (set! airborne? #t)
@@ -2758,13 +3071,13 @@
 (define (falling-rate) (max 1.0 (/ (sqrt height) 3.0)))
 
 (define (stand!)
-  (let ((floor (floor-below feet)))
+  (let ((floor (if sewer? (ground-here) (floor-below feet))))
     ;; Slopes are followed, but the edge of a roof is a drop.
     (if (and perched? (> (- feet floor) (* 0.35 height)))
         (fall-off!)
         (begin
           (set! perched? (> floor (+ (ground-here) 0.01)))
-          (when (> (- floor feet) (* (tuned 'step-up) height)) (set! lag (+ lag (- floor feet)))) ; a vault
+          (when (> (- floor feet) (knee)) (set! lag (+ lag (- floor feet)))) ; a vault
           (set! feet floor)))))
 
 ;; Any body can glide, and wings carry it further. `what` is fall, in jumps of one body height, or speed, in sprints.
@@ -2882,6 +3195,8 @@
   (set! units '())
   (set! shells '())
   (set! alert 0.0)
+  (set! hunt (make-hunt))
+  (set! caller #f)
   (play-sfx! 'whoosh whoosh-sound 0.7 0.75 "[WHOOSH]")
   (say! (swim-move (swim-skill)) 7.0))
 
@@ -3373,7 +3688,7 @@
    (moment-parts now body-h camera-h frame feet rise footing eye-line airborne? perched? escaping? gliding? wall no-grip-until corner-turn air-rate charge
                  asked jump-was-down? left-edge-at drift dash-left dashed? hard-left roll-left squash bend lag
                  facing stride look move move-time landed-hit? queued chain combo-until air-hits streak streak-until safe-until next-dodge fire meal hurt-at alert trouble-at
-                 next-unit down-until breath-use-acc hitstop shake bite-until message message-until hatched-at
+                 next-unit sewer? down-until breath-use-acc hitstop shake bite-until message message-until hatched-at
                  cam-look boom hurry pace-share spaciness space-pull
                  rival-feet rival-fell next-rival rival-slow-until player-slow-until pending-eaten
                  trip-from selected-dest next-row next-enc level-up dive view-from space-enc-hurt-at)
@@ -3381,8 +3696,10 @@
    (let ((copies (lambda (vectors) (map vector-copy vectors))))
      (list (list 'shells (lambda () (copies shells)) (lambda (xs) (set! shells (copies xs))))))
    (list
+    (list 'hunt (lambda () (hunt->list hunt)) (lambda (x) (set! caller #f) (set! next-call 0.0) (set! hunt (list->hunt x))))
     (list 'units (lambda () (map unit->list units)) (lambda (xs) (set! units (map list->unit xs))))
     (list 'rival (lambda () (and rival (rival->list rival))) (lambda (x) (set! rival (and x (list->rival x)))))
+    (list 'mission (lambda () (mission->list)) (lambda (x) (list->mission! x))) ; after its foes
     (list 'rival-build (lambda () (build->alist rival-build)) (lambda (x) (set-rival-build! (parse-build x))))
     (list 'flight (lambda () (and flight (flight->list flight))) (lambda (x) (set! flight (and x (list->flight x)))))
     (list 'rocks (lambda () (map rock->list rocks)) (lambda (xs) (set! rocks (map list->rock xs))))
@@ -3403,6 +3720,7 @@
   (set! next-fire-sound 0.0)
   (set! next-shot-sound 0.0)
   (set! subtitle-until -100.0)
+  (forget-story!)
   (set! foes-slow-until -100.0)
   (set! next-roar -100.0)
   (set! gained-at -100.0)
@@ -3427,7 +3745,7 @@
         #f)
       (save-state!)))
 
-;; Missions (#228) call this at each checkpoint.
+;; Each step of a mission begins with one.
 (define (reach-checkpoint! mission step)
   (set! campaign (campaign-checkpoint campaign mission step))
   (autosave!))
@@ -3479,6 +3797,8 @@
   (set! comfort-open? #f)
   (set! victory-open? #f)
   (set! pause-open? #f)
+  (drop-mission!)
+  (forget-story!)
   (set! hatched-at -100.0)
   (set! gained-at -100.0)
   (set! molted-at -100.0)
@@ -3532,6 +3852,7 @@
   (set! split-budget 100000)
   (set! cam #f)
   (set! cam-look start-look)
+  (resume-mission!)
   (look-around!)
   (rest-camera!)
   (when (save-data-moment data) (restore-moment! (save-data-moment data))))
@@ -3648,6 +3969,7 @@
   (km/set-state! "place" (cond (flight "space") (yard "yard") (else (planet-name here))))
   (km/set-state! "fire" (gauge-level fire))
   (km/set-state! "health" health)
+  (km/set-state! "hunt" (symbol->string (hunt-mood hunt)))
   (km/set-state! "stage" (stage-of height))
   (km/set-state! "editing" editor-open?)
   (km/set-state! "paused" pause-open?)
@@ -3765,7 +4087,7 @@
       (set! height (grow height (+ 1.0 growth)))))
   (when (and down-until (> now down-until)) (wake-up!))
   (unless (or down-until flight)
-    (unless dive (read-dash-key!) (read-lock-key!) (read-let-go-key!))
+    (unless dive (read-sewer-key!) (unless sewer? (read-dash-key!)) (read-lock-key!) (read-let-go-key!))
     (cond (wall (cling! dt)) (dive (steer-dive! dt)) (else (walk! dt)))
     (check-landmarks!))
   (set! wall-tilt (ease wall-tilt (if wall 1.0 0.0) 16.0 dt))
@@ -3777,23 +4099,25 @@
     (airborne? (let ((before (altitude))) (fly! dt) (when dive (follow-dive! before))))
     (else (stand!)))
   (when (and view-from (not flight) (> (- now (vector-ref view-from 2)) view-seconds)) (set! view-from #f))
-  (unless (or flight down-until) (read-jump-key! dt))
+  (unless (or flight down-until sewer?) (read-jump-key! dt))
   (set! footing (if (and (not flight) (or airborne? perched? (> (abs (- footing feet)) (* 0.1 height))))
                     (ease footing (if airborne? (floor-below feet) feet) 5.0 dt)
                     feet))
   (unless (or flight yard) (update-rubble! dt))
+  (unless flight (step-waves! dt))
   (if flight (set! things '()) (look-around!))
-  (unless (or yard down-until) (if flight (when (km/key-pressed? 116) (grab-or-throw-rock!)) (read-grab-keys!))) ; T
-  (unless (or airborne? down-until)
+  (unless (or yard down-until sewer?) (if flight (when (km/key-pressed? 116) (grab-or-throw-rock!)) (read-grab-keys!))) ; T
+  (unless (or airborne? down-until sewer?)
     ;; Feet and jaws. While it reaches for something, it doesn't eat what is in front of it.
     (let ((eat-r (swallow-reach)))
       (eat-within! (frame-up frame) eat-r)
       (unless (> reaching-until now) (eat-within! (ahead (* 0.65 height)) eat-r))))
-  (unless down-until (update-attacks! dt))
+  (unless (or down-until sewer?) (update-attacks! dt))
   (update-army! dt)
   (unless flight (update-rival! dt))
   (unless (or flight yard) (update-foe-throw!))
   (update-crowd! dt)
+  (update-mission! dt)
   (set! look (turn-toward look facing 22.0 dt))
   (set! shards (step-shards shards now dt))
   (set! decals (live-decals decals now))
@@ -3828,6 +4152,159 @@
 (define (stage-title stage) (string-upcase (symbol->string (stage-named stage))))
 ;; How far the flash of a molt has faded, from 1 to 0.
 (define (molt-glow) (clamp (- 1.0 (/ (- now molted-at) 1.2)) 0.0 1.0))
+
+;; -- Missions --------------------------------------------------------------------------------
+;; (kaiju mission) has the rules and the missions themselves.
+
+;; The unit vector to a place, as missions name them.
+(define (place-up place)
+  (cond ((pair? place) (town-direction (town-numbered world 0) (car place) (cadr place)))
+        ((memq place district-ids) (frame-up (district-frame world place)))
+        (else (landmark-place place))))
+;; A clear spot by it: the nearest road, or out in the wild a little short of it.
+(define (place-frame place)
+  (let ((up (place-up place))) (or (road-near world up) (short-of up))))
+(define (missions-here)
+  (if (or mission yard flight) '() (open-missions here (stage-of height) (campaign-ref campaign 'missions))))
+;; The one that could start right here, or #f.
+(define (mission-offered)
+  (and (not (or airborne? sewer? down-until))
+       (let ((near (filter-list (lambda (m) (< (meters-from (frame-up frame) (place-up (mission-place m))) (+ 6.0 (* 1.5 height)))) (missions-here))))
+         (and (pair? near) (car near)))))
+(define (step-place) (and mission (step-ref (task-step mission) 'at #f)))
+;; What the maps and the screen point to.
+(define (mission-marks)
+  (cond ((step-place) => (lambda (place) (list (place-up place)))) (else (map (lambda (m) (place-up (mission-place m))) (missions-here)))))
+
+(define (start-mission! m)
+  (forget-story!)
+  (begin-step! m 0 #t)
+  (say! (string-append "MISSION: " (string-upcase (mission-title m))) 4.0)
+  (reach-checkpoint! (mission-id m) 0))
+;; `told?` is whether to tell its part of the story. A second try leaves that out.
+(define (begin-step! m i told?)
+  (drop-mission!)
+  (set! mission (begin-task m i))
+  (let* ((step (task-step mission)) (foes (step-ref step 'foes '())) (trouble (step-ref step 'alert #f)))
+    (when told? (set! story (append story (step-ref step 'lines '()))))
+    (when (or trouble (pair? foes))
+      (set! alert (max alert (or trouble 1.0)))
+      (set! trouble-at now)
+      (hunt-report! hunt (frame-up frame)))
+    (send-foes! foes)))
+(define (drop-mission!)
+  (set! mission #f)
+  (set! mission-foes '())
+  (set! ruined '())
+  (set! retry-at #f))
+(define (send-foes! foes)
+  (for-each (lambda (foe)
+              (let* ((kind (car foe)) (a (km/rand-range 0.0 (* 2.0 pi)))
+                     (up (frame-up (frame-walk (level-frame (if (step-place) (place-up (step-place)) (frame-up frame))) (sin a) (cos a) (/ (cadr foe) (planet-radius)))))
+                     (road (and (memq kind '(police armed soldier armored tank hunter)) (road-near world up))))
+                (if (memq kind '(rival ruler progenitor))
+                    (begin (spawn-enemy! kind (cadr foe)) (set! mission-foes (cons rival mission-foes)))
+                    (let ((u (make-unit kind (if road (frame-up road) up) height (km/rand-range 0.0 0.999))))
+                      (set! units (cons u units))
+                      (set! mission-foes (cons u mission-foes))))))
+            foes)
+  (set! next-wave (+ now 4.0)))
+;; Still about, or in the kaiju's hands or in midair after a throw.
+(define (foe-left? who)
+  (or (foe-alive? who) (pair? (filter-list (lambda (p) (eq? who (rubble-cargo p))) rubble))))
+
+;; What the step under way protects, as a unit vector, or #f.
+(define (guarded-spot) (and mission (eq? 'protect (step-goal (task-step mission))) (place-up (step-place))))
+(define siege-reach 45.0)
+(define (besieging? u) (and (guarded-spot) (memq u mission-foes) (not (unit-aloft? u)) (< (meters-from (unit-up u) (guarded-spot)) (max siege-reach (* 2.0 height)))))
+
+;; What happens around it: see `task-tell!`.
+(define (tell-mission! event kind) (when (and mission (not retry-at)) (task-tell! mission event kind)))
+(define (foe-falls! who)
+  (when (memq who mission-foes)
+    (set! mission-foes (filter-list (lambda (f) (not (eq? f who))) mission-foes))
+    (tell-mission! 'beat (if (unit? who) (unit-kind who) 'rival))))
+;; Something is brought down for good, or a building by half. It counts once.
+(define (ruin! node)
+  (when (and mission (not (memq node ruined)))
+    (set! ruined (cons node ruined))
+    (tell-mission! 'destroy (thing-kind (node-thing node)))))
+
+(define (update-mission! dt)
+  (when (and (pair? story) (> now story-until))
+    (set! story-line (car story))
+    (set! story (cdr story))
+    (set! story-until (+ now (line-seconds story-line))))
+  (cond ((not mission) (when (km/key-pressed? 13) (let ((m (mission-offered))) (when m (start-mission! m))))) ; Enter
+        ((or yard flight (not (= here (mission-planet (task-mission mission))))) (leave-mission!))
+        (down-until #f) ; `wake-up!` goes back to the checkpoint
+        (retry-at (when (> now retry-at) (retry-step!)))
+        (else
+         (set! mission-foes (filter-list foe-left? mission-foes))
+         (if (pair? mission-foes) (set! next-wave (+ now 4.0))
+             (when (> now next-wave) (send-foes! (task-wave mission 0))))
+         (let ((what (task-watch! mission dt (if (step-place) (meters-from (frame-up frame) (place-up (step-place))) 0.0) (+ height (if airborne? 0.0 (altitude)))
+                                  (and (can-hide? height) (not (eq? 'unseen (hunt-mood hunt)))) (length (filter-list (lambda (f) (and (unit? f) (besieging? f))) mission-foes)))))
+           (cond ((eq? what 'done) (next-step!))
+                 (what (fail-step! what)))))))
+(define retry-seconds 2.5)
+(define (fail-step! why)
+  (set! retry-at (+ now retry-seconds))
+  (say! (string-append why " Back to the last checkpoint.") retry-seconds))
+(define (retry-step!)
+  (let ((m (task-mission mission)) (i (task-index mission)))
+    (wake-at! (place-frame (mission-return m i)))
+    (begin-step! m i #f)))
+(define (next-step!)
+  (let ((m (task-mission mission)) (i (+ 1 (task-index mission))))
+    (if (= i (length (mission-steps m))) (finish-mission-now! m)
+        (begin
+          (begin-step! m i #t)
+          (play-sfx! 'chime chime-sound 0.35 1.3 "[CHIME]")
+          (say! (string-append "CHECKPOINT. " (step-text (task-step mission)) ".") 3.0)
+          (reach-checkpoint! (mission-id m) i)))))
+;; The reward comes once, even if the dev menu finishes it again.
+(define (finish-mission-now! m)
+  (define new? (not (campaign-marked? campaign 'missions (mission-id m))))
+  (drop-mission!)
+  (set! campaign (campaign-no-checkpoint (campaign-mark campaign 'missions (mission-id m))))
+  (set! story (append story (mission-ending m)))
+  (when new? (claim-reward! 'mission 1.0 (mission-points m)))
+  (play-sfx! 'chime chime-sound 0.5 1.0 "[CHIME]")
+  (say! (string-append "MISSION COMPLETE: " (string-upcase (mission-title m)) (if new? (string-append ". You grow, and earn " (count-text (mission-points m) "move point") ".") ".")) 5.0)
+  (autosave!))
+(define (count-text n what) (string-append (whole n) " " what (if (= n 1) "" "s")))
+(define (leave-mission!)
+  (say! (string-append "You left " (string-upcase (mission-title (task-mission mission))) ". It starts over from its place.") 4.0)
+  (drop-mission!)
+  (forget-story!)
+  (set! campaign (campaign-no-checkpoint campaign)))
+(define (forget-story!)
+  (set! story '())
+  (set! story-line #f)
+  (set! story-until -100.0))
+;; After loading: back to the checkpoint, unless the game no longer has it.
+(define (resume-mission!)
+  (let* ((saved (campaign-ref campaign 'checkpoint)) (m (and (pair? saved) (find-mission (car saved)))))
+    (if (and m (= here (mission-planet m)) (< (cadr saved) (length (mission-steps m))))
+        (begin
+          (set! frame (place-frame (mission-return m (cadr saved))))
+          (set! feet (ground-here))
+          (set! footing feet)
+          (begin-step! m (cadr saved) #t))
+        (set! campaign (campaign-no-checkpoint campaign)))))
+;; For snapshots, with foes as their places in `units`.
+(define (mission->list)
+  (define (place-of who) (if (unit? who) (let loop ((us units) (i 0)) (cond ((null? us) #f) ((eq? who (car us)) i) (else (loop (cdr us) (+ i 1))))) 'rival))
+  (and mission (append (task->list mission) (list retry-at next-wave (filter-list (lambda (x) x) (map place-of mission-foes))))))
+(define (list->mission! x)
+  (drop-mission!)
+  (set! mission (and x (list->task (take-n x 5))))
+  (when mission
+    (set! retry-at (list-ref x 5))
+    (set! next-wave (list-ref x 6))
+    (set! mission-foes (filter-list (lambda (who) who)
+                                    (map (lambda (i) (cond ((eq? i 'rival) rival) ((< i (length units)) (list-ref units i)) (else #f))) (list-ref x 7))))))
 
 ;; -- Landmarks --------------------------------------------------------------------------------
 
@@ -3864,7 +4341,7 @@
 ;; -- Draw ------------------------------------------------------------------------------------
 ;; Drawing and overlays share this file's state, so they are included, not imported. Like the sounds,
 ;; they are found from the directory above kaiju/.
-(include "kaiju/render/meshes.scm" "kaiju/render/scene.scm" "kaiju/render/crowd.scm" "kaiju/render/wrecks.scm" "kaiju/render/actors.scm" "kaiju/render/space.scm" "kaiju/render/hud.scm"
+(include "kaiju/render/meshes.scm" "kaiju/render/scene.scm" "kaiju/render/crowd.scm" "kaiju/render/wrecks.scm" "kaiju/render/actors.scm" "kaiju/render/space.scm" "kaiju/render/hud.scm" "kaiju/render/mission.scm"
          "kaiju/overlays/editor.scm" "kaiju/overlays/starmap.scm" "kaiju/overlays/molt.scm"
          "kaiju/overlays/comfort.scm" "kaiju/overlays/victory.scm" "kaiju/overlays/pause.scm"
          "kaiju/overlays/yard.scm" "kaiju/overlays/dev.scm")
@@ -3903,24 +4380,29 @@
   (unless flight (draw-crowd!))
   (draw-units!)
   (for-each draw-shell! shells)
-  (unless flight (draw-kaiju-shadow! (upright-pose) (floor-below feet)))
+  (unless flight (draw-hunt!))
+  (unless (or flight sewer?) (draw-kaiju-shadow! (upright-pose) (max (floor-below feet) (terrain-radius world (frame-up frame)))))
   (when flight (draw-space!))
   (when dive (draw-dive-spot! here dive))
-  (draw-kaiju! pose (if (< now safe-until) (quotient body-alpha 2) body-alpha))
+  (unless (or flight yard) (draw-mission-places!))
+  (if sewer? (draw-in-sewer!) (draw-kaiju! pose (if (< now safe-until) (quotient body-alpha 2) body-alpha)))
   (for-each draw-fall! falls)
   (for-each draw-rubble! rubble)
   (unless flight (draw-aim!) (draw-foe-throw!))
   (for-each draw-shard! shards)
   (for-each draw-puff! puffs)
+  (for-each draw-wave! waves)
   (for-each draw-flame! flames)
   (draw-slashes! pose)
   ;; From here on it is all flat, over the world.
-  (for-each (lambda (u) (draw-warning! 'army (unit-point u) 10 (unit-hidden? u) 255 84 60)) units)
+  (for-each (lambda (u) (draw-warning! (if (eq? 'police (branch (unit-kind u))) 'police 'army) (unit-point u) 10 (unit-hidden? u) 255 84 60)) units)
   (for-each draw-unit-health! units)
+  (unless flight (draw-hunt-labels!))
   (when (and rival (not flight))
     (unless (rival-hidden?) (draw-rival-health!))
     (draw-warning! 'rival (rival-point 0.5) 15 (rival-hidden?) 206 110 255))
   (when target (draw-lock!))
+  (unless (or flight yard) (draw-mission-labels!))
   (when yard (draw-yard-labels!))
   (draw-shapes!)
   (draw-hit-areas!)
@@ -3936,6 +4418,8 @@
     (draw-world-markers!)
     (when space-enc (draw-space-encounter-hud!)))
   (draw-hud!)
+  (unless (or flight yard) (draw-mission-panel!))
+  (draw-story!)
   (when (and rival (not flight)) (draw-nameplate!))
   (when (and (not flight) (not yard) minimap-open?)
     (draw-minimap!))
@@ -3944,7 +4428,7 @@
 ;; The camera with its shake, and its sway while the kaiju walks.
 (define (steady-cam)
   (let ((kick (* 0.022 (apply-shake comfort shake)))
-        (sway (if (or flight free-view airborne? (reduced-motion-on?)) 0.0 (* 0.006 hurry (comfort-sway comfort)))))
+        (sway (if (or flight free-view airborne? (reduced-motion-on?)) 0.0 (* 0.006 hurry (by-size 'sway) (comfort-sway comfort)))))
     (jolt-camera (the-camera)
                  (+ (* kick (sin (* 90.0 now))) (* sway (sin stride)))
                  (+ (* kick (cos (* 73.0 now))) (* 0.7 sway (cos (* 2.0 stride))))

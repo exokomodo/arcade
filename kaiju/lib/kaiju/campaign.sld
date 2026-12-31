@@ -14,10 +14,10 @@
 ;;   damage          what is broken in towns: ((planet town block lot age run ...) ...), as (kaiju world)'s
 ;;                   `world-damage` lists it
 ;;   eaten-planets   planets that are gone
-;; Nothing in the game fills in missions or eaten-planets yet. Later tickets of #208 do.
+;; Nothing in the game fills in eaten-planets yet. A later ticket of #208 does.
 (define-library (kaiju campaign)
   (export new-campaign campaign-ref campaign-add campaign-mark campaign-unmark campaign-marked? campaign-win
-          campaign-play stage-seconds campaign-checkpoint campaign-damage max-damage max-damage-numbers fit-damage
+          campaign-play stage-seconds campaign-checkpoint campaign-no-checkpoint campaign-damage max-damage max-damage-numbers fit-damage
           campaign-stages campaign-stage stage-start
           campaign->entries entries->campaign next-seed format-time)
   (import (scheme base) (scheme inexact) (scheme sort) (kaiju stages))
@@ -48,6 +48,7 @@
       (campaign-set c key (let loop ((ids (campaign-ref c key))) (cond ((null? ids) '()) ((eqv? id (car ids)) (loop (cdr ids))) (else (cons (car ids) (loop (cdr ids))))))))
     (define (campaign-win c) (campaign-set c 'won #t))
     (define (campaign-checkpoint c mission step) (campaign-set c 'checkpoint (list mission step)))
+    (define (campaign-no-checkpoint c) (campaign-set c 'checkpoint '()))
     (define (campaign-damage c damage) (campaign-set c 'damage damage))
     ;; As much of the damage as a save has room for. What is oldest goes first: it is closest to being rebuilt.
     (define (fit-damage damage)

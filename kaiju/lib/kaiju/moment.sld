@@ -29,9 +29,10 @@
 
     (define height? (from min-height max-height))
     ;; In the order of the fields in `unit->list` and the like.
+    (define unit-kind? (one-of 'police 'armed 'soldier 'armored 'hunter 'tank 'helicopter 'jet 'destroyer 'mech))
     (define unit?
-      (row (one-of 'tank 'helicopter 'jet 'destroyer 'mech) direction? point? number? number? positive? number? (one-of 'shot 'salvo 'stomp #f) number? number? number? number? number?))
-    (define shell? (row-vector point? point? number? (one-of 'tank 'helicopter 'jet 'destroyer 'mech) point?))
+      (row unit-kind? direction? point? number? number? positive? number? (one-of 'shot 'salvo 'stomp 'swipe #f) number? number? number? number? number? number? boolean? number? (maybe direction?) number?))
+    (define shell? (row-vector point? point? number? unit-kind? point?))
     (define rival?
       (row frame? positive? (from 0.0 100.0) (one-of 'roam 'fight 'dead) number? (one-of 'claw 'launch 'tail 'fire 'stomp #f) number? number? number? number?
            (maybe (lambda (x) (or (eq? x 'progenitor) (planet? x)))) number? number? number? (list-of (one-of 'claw 'launch 'tail))))
@@ -42,7 +43,11 @@
       (row (apply one-of encounter-species-list) point? point? positive? number? positive? (one-of 'approach 'stalk 'attack 'retreat 'dead)
            (one-of 'ram 'breath 'hurl #f) number? number? number? number? positive? point? boolean?))
     (define eaten? (row planet? (whole 20) number? number? number?))
+    ;; The step a mission is at, when it tries again or #f, when more foes come, and which of the units are its foes.
+    (define mission?
+      (row symbol? (whole 99) (whole 99999) (from 0.0 1e9) (from 0.0 1.0) (maybe number?) number? (list-of (lambda (x) (or (eq? x 'rival) ((whole 9999) x))))))
     (define town-change? (row (one-of 'town) (whole 299) (whole 9999) (maybe (whole 9999)) number? (maybe number?)))
+    (define hunt? (row (one-of 'unseen 'searched 'seen) (maybe direction?) number? (list-of (row symbol? number? number?))))
     (define (change? x)
       (or (town-change? x) (cell-change? x)))
     (define (cell-change? x)
@@ -58,7 +63,7 @@
               space-enc-hurt-at
               cam-look hurry pace-share spaciness space-pull
               rival-feet rival-fell next-rival rival-slow-until player-slow-until))
-       (map (lambda (name) (cons name boolean?)) '(airborne? perched? escaping? gliding? landed-hit? jump-was-down?))
+       (map (lambda (name) (cons name boolean?)) '(airborne? perched? escaping? gliding? landed-hit? jump-was-down? sewer?))
        (list
         (cons 'dashed? (one-of #f #t 'twice))
         (cons 'body-h height?)
@@ -80,9 +85,11 @@
         (cons 'air-hits (whole 999))
         (cons 'down-until (maybe number?))
         (cons 'message string?)
+        (cons 'hunt (lambda (x) (and (hunt? x) (or (eq? 'unseen (car x)) (cadr x))))) ; they search around a place
         (cons 'units (list-of unit?))
         (cons 'shells (list-of shell?))
         (cons 'rival (maybe rival?))
+        (cons 'mission (maybe mission?))
         (cons 'rival-build list?) ; checked by the caller
         (cons 'flight (maybe flight?))
         (cons 'trip-from planet?)

@@ -357,7 +357,8 @@
 
     ;; Builds projected minimap markers in painter's draw order:
     ;; front-hemisphere units, all landmarks (back clamped to unit rim), and rival if present.
-    (define (minimap-markers frame landmarks rival-up unit-ups)
+    ;; After them come the places of missions, if there are any.
+    (define (minimap-markers frame landmarks rival-up unit-ups . opt-mission-ups)
       (define (add-if m out) (if m (cons m out) out))
       (let* ((out '())
              (out (let loop ((us unit-ups) (acc out))
@@ -380,5 +381,7 @@
                                         acc))))))
              (out (if rival-up
                       (add-if (project-marker frame rival-up 'rival 'rival "RIVAL" #t #t) out)
-                      out)))
+                      out))
+             (out (let loop ((us (if (pair? opt-mission-ups) (car opt-mission-ups) '())) (acc out))
+                    (if (null? us) acc (loop (cdr us) (add-if (project-marker frame (car us) 'mission 'mission "MISSION" #t #t) acc))))))
         (reverse out)))))

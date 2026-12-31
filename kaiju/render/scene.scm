@@ -209,7 +209,7 @@
       (case kind
         ((tree) (copy-thing! piles node grown #f))
         ((lamp) (copy-box! piles node (vector-ref lamp-meshes (lot-style (plot-lot node))) #f grown color 1.0))
-        (else (copy-box! piles node (detail-mesh kind) (memq kind '(car crossing dash)) grown color (if (memq kind '(crossing dash)) 1.0 (light-of node))))))))
+        (else (copy-box! piles node (detail-mesh kind) (memq kind '(car crossing dash)) grown color (if (memq kind '(crossing dash manhole)) 1.0 (light-of node))))))))
 ;; Slabs small enough to follow the curve of the planet.
 (define (copy-pavement! piles node plain?)
   (define town (vector-ref (node-plot node) 0))
@@ -405,7 +405,9 @@
 ;; Where a dive comes down: a ring on the ground, and a beam over it.
 (define dive-color '#(255 214 90))
 (define (draw-dive-spot! i up)
-  (let* ((foot (add (from-home (world-place i)) (scale up (if (= i here) (terrain-radius world up) (planet i 3))))) (size (max (* 0.8 height) (/ 14.0 (max 1e-9 (px (project cam foot))))))
+  (draw-spot! (add (from-home (world-place i)) (scale up (if (= i here) (terrain-radius world up) (planet i 3)))) up))
+(define (draw-spot! foot up)
+  (let* ((size (max (* 0.8 height) (/ 14.0 (max 1e-9 (px (project cam foot))))))
          (still? (reduced-motion-on?)))
     (call-with-values (lambda () (across up))
       (lambda (a b)

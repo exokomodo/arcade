@@ -21,8 +21,8 @@
         (whip "Whip" 2 18 #f #f "4 to wear it" enemy "What keeps its distance")
         (long-combos "Longer Combos" 3 20 #f #f "Two more light attacks in every string" enemy "Rivals, held in place for longer")
         (four-arms "Twin Pairs" 3 25 #f #f "5 to wear them" enemy "Other kaiju, blow for blow")
-        (shoulder-charge "Shoulder Charge" 3 22 #f #f "Dash or dodge into a building" route "Straight through a block, however tall")
-        (shockwave "Shockwave Slam" 3 18 #f #f "Any slam" enemy "Whole columns, thrown off their tracks")
+        (shoulder-charge "Shoulder Charge" 3 22 #f #f "Dash into a building, or X at a sprint on the ground" route "Straight through a block, however tall")
+        (shockwave "Launching Slam" 3 18 #f #f "Any slam" enemy "Whole columns, thrown off their tracks")
         (second-dash "Second Dash" 4 50 3 air-dash "X again in midair" route "Over a valley in one jump")
         (rebound "Rebound" 4 75 #f #f "Hold Space through a slam" route "Leap after leap across the wilds")
         (roar "Tyrant's Roar" 4 #f 0 #f "U, every 8 seconds" enemy "Barrages, which it blows away along with whoever fired")
@@ -82,7 +82,7 @@
     ;; -- Points -------------------------------------------------------------------------------------
     ;; For beating one of the army. Nothing gives none, or whoever outgrew the army would have nothing left to learn from.
     (define (unit-points size height) (max 0.05 (* 0.5 (min 1.0 (/ size height)))))
-    ;; `mission` goes for world quests until there are missions. Rulers, mechs, and the rest can be told apart by how
-    ;; they pay in growth too, so these are the names that (kaiju stages) uses.
+    ;; `mission` goes for world quests. Those in (kaiju mission) say what they give themselves.
+    ;; Rulers, mechs, and the rest can be told apart by how they pay in growth too, so these are the names that (kaiju stages) uses.
     (define (points-for kind)
       (case kind ((mission) 30) ((ruler) 40) ((rival space-kaiju) 20) ((mech) 15) (else 0)))))

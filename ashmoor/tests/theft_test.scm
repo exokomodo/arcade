@@ -117,6 +117,42 @@
              (map (lambda (n) (> n 0))
                   (list (practice #t `(mark 113.5 ,away)) (practice #t) (practice #f `(mark 113.5 ,away)))))
 
+;; An arrow loosed while nobody notices the player does double damage. Gives the damage to a
+;; sentinel four tiles off, and whether the game said so. before! runs as the archer aims,
+;; and after! once the arrow flies.
+(define (shoot sneak? before! after!)
+  (let ((g (scene)) (target (make-creature 'ocular-sentinel 109.5 105.5)))
+    (set-skill! g 'sneak 100)
+    (when sneak? (press! g 'z))
+    (game-equip-weapon! g (find-weapon 'sinew-shortbow))
+    (game-carry! g (find-arrow 'iron-arrow) 1)
+    (creature-stagger! target 1000)
+    (game-set-creatures! g (list target))
+    (before! g target)
+    (game-swing! g 0.6)
+    (after! g)
+    (let loop ((n 0))
+      (when (and (pair? (game-projectiles g)) (< n 200))
+        (game-update! g 1/60 0 0 0)
+        (loop (+ n 1))))
+    (list (- (creature-max-hp target) (creature-hp target))
+          (and (memq 'unseen (map callout-kind (game-callouts g))) #t))))
+(define (nothing! . _) #f)
+(let* ((plain (shoot #f nothing! nothing!)) (double (list (* 2 (car plain)) #t)))
+  (check-true "the arrow hits" (> (car plain) 0))
+  (check-false "nothing special on foot" (cadr plain))
+  (check-equal "unseen, twice the damage" double (shoot #t nothing! nothing!))
+  (check-equal "what counts is the moment it is loosed" double (shoot #t nothing! (lambda (g) (press! g 'z))))
+  (check-equal "not against someone already angry" plain
+               (shoot #t (lambda (g target) (creature-wake! target)) nothing!))
+  (check-equal "nor while anything else has noticed" plain
+               (shoot #t (lambda (g target)
+                           (let ((rat (make-creature 'rat 105.5 109.5)))
+                             (creature-wake! rat)
+                             (creature-stagger! rat 1000)
+                             (game-set-creatures! g (list target rat))))
+                      nothing!)))
+
 ;; ---- 3. Taking what is owned ----
 (let ((g (scene `(mark 109.5 ,away))))
   (lay! g plate #f)

@@ -1,6 +1,6 @@
 ;; Tunes numbers by the panel and the console in the real cartridge, and keeps them in a file.
 (import (scheme base) (scheme file) (scheme inexact) (scheme load) (scheme read) (check)
-        (kaiju dev) (kaiju tuning) (kaiju save) (kaiju attack) (kaiju yard) (kaiju camera))
+        (kaiju dev) (kaiju sphere) (kaiju tuning) (kaiju save) (kaiju attack) (kaiju yard) (kaiju camera))
 (load "kaiju/tests/driver.scm")
 
 ;; -- The list -----------------------------------------------------------------------------------
@@ -92,6 +92,10 @@
 (use! "tune-jump-full-text" "900")
 (check-true "typing says what is valid" (has? dev-note "jump-full takes a number from"))
 (set! km/key-pressed? (lambda (k) #f))
+(set! group 1)
+(use! "tune-sprint-1.8" 6.1)
+(check-near "the table by height has sliders too" (* 1.8 6.1) (sprint-speed 1.8))
+(set! group 0)
 
 ;; Every number has its place in the panel.
 (do ((i 0 (+ i 1))) ((= i (length knob-groups))) (set! group i) (km-draw))
@@ -121,10 +125,12 @@
 ;; -- Leaving it all behind ------------------------------------------------------------------------------
 (unmark-run!)
 (check-equal "an unmarked run plays by the source" '() (changed-numbers))
-(let ((printed (begin (tune 'jump-full 10) (read (open-input-string (tuning->scheme))))))
+(let* ((port (begin (tune 'jump-full 10) (tune 'dash-40 5.5) (open-input-string (tuning->scheme)))) (printed (read port)) (table (read port)) (rows (cadr (list-ref table 2))))
   (check-equal "prints what to paste" '(define defaults) (list (car printed) (cadr printed)))
   (check-equal "with the changed number" 10 (cdr (assq 'jump-full (cadr (list-ref printed 2)))))
-  (check-equal "and all the others" (length names) (length (cadr (list-ref printed 2)))))
+  (check-equal "and the table by height" '(define table (height 1.8 6 40 250)) (list (car table) (cadr table) (car rows)))
+  (check-equal "with its own" '(6 6 5.5 4) (cdr (assq 'dash rows)))
+  (check-equal "and all the others" (length names) (+ (length (cadr (list-ref printed 2))) (* 4 (length (cdr rows))))))
 (define (write-file! text) (call-with-output-file path (lambda (port) (write-string text port))))
 (write-file! "(kaiju-tuning (jump-full . 9999.0) (nonsense . 1.0) (gravity . 9.0) (hop-seconds . \"x\"))")
 (check-equal "bad numbers in the file are skipped" '((gravity . 9.0)) (read-tuning-file))

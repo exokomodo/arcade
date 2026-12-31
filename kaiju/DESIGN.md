@@ -89,7 +89,9 @@ Each pillar exists to rule features in or out.
 | Glide | Air dash if unused, slam, wall run, landing |
 | Slam or long fall | Roll into a sprint, charged jump |
 
-The moves on the ground and in the air are built ([#217](https://github.com/exokomodo/arcade/issues/217)): sprint, vault, charged jump, air dash, slam, and roll. Their rules are in `lib/kaiju/moves.sld` and their numbers in the tuning panel. So are wall runs, climbing, and gliding for every body ([#221](https://github.com/exokomodo/arcade/issues/221)), with the rules for walls in `lib/kaiju/walls.sld`. Anything that can list its faces can be climbed, which is how cliffs and larger creatures will join in. Grabbing, carrying, and throwing are built too ([#222](https://github.com/exokomodo/arcade/issues/222)), with their rules in `lib/kaiju/grab.sld`. Combos, launches, dodges, and arms that change in a fight are built ([#224](https://github.com/exokomodo/arcade/issues/224)), with their rules in `lib/kaiju/combat.sld`. Everything past the basic moves is learned, with points or from a ruler ([#227](https://github.com/exokomodo/arcade/issues/227)): `lib/kaiju/powers.sld` lists each move with its stage, its price, and what it opens.
+The moves on the ground and in the air are built ([#217](https://github.com/exokomodo/arcade/issues/217)): sprint, vault, charged jump, air dash, slam, and roll. Their rules are in `lib/kaiju/moves.sld` and their numbers in the tuning panel. So are wall runs, climbing, and gliding for every body ([#221](https://github.com/exokomodo/arcade/issues/221)), with the rules for walls in `lib/kaiju/walls.sld`. Anything that can list its faces can be climbed, which is how cliffs and larger creatures will join in. Grabbing, carrying, and throwing are built too ([#222](https://github.com/exokomodo/arcade/issues/222)), with their rules in `lib/kaiju/grab.sld`. Combos, launches, dodges, and arms that change in a fight are built ([#224](https://github.com/exokomodo/arcade/issues/224)), with their rules in `lib/kaiju/combat.sld`. Being hunted and hiding are built ([#225](https://github.com/exokomodo/arcade/issues/225)), with their rules in `lib/kaiju/hunt.sld`. Everything past the basic moves is learned, with points or from a ruler ([#227](https://github.com/exokomodo/arcade/issues/227)): `lib/kaiju/powers.sld` lists each move with its stage, its price, and what it opens.
+
+Weight is built as well ([#223](https://github.com/exokomodo/arcade/issues/223)). One table in `lib/kaiju/tuning.sld` has a number for each of 1.8, 6, 40, and 250 m, for sprinting, speeding up, stopping, turning, strides, steps, dashes, charges, landings, footsteps, shockwaves, wading, and camera sway. Past 250 m nothing in it changes, so a giant of 12.5 km moves like one of 250 m, in body heights. `weight_test` runs the same course at five sizes to check that.
 
 ### What to Change
 
@@ -319,7 +321,7 @@ In every ending an egg leaves you. New Game+ is what hatches from it: 1.8 m tall
 
 # Part 2: The Game Today
 
-The current game runs from 1.8 m to 267,000 km through the nine stages above, and is seen from behind the kaiju, on the ground and in space. Its six bodies are the Moon (4 km), Home (10 km), Pelagia (100 km), Ember (1,000 km), Frost (10,000 km), and the Sleeper (100,000 km). Sprinting speed comes from `sprint-curve` in `(kaiju sphere)`, and walking is 0.4 times that. The [README](README.md) has its controls and rules.
+The current game runs from 1.8 m to 267,000 km through the nine stages above, and is seen from behind the kaiju, on the ground and in space. Its six bodies are the Moon (4 km), Home (10 km), Pelagia (100 km), Ember (1,000 km), Frost (10,000 km), and the Sleeper (100,000 km). Sprinting speed comes from the table by height in `(kaiju tuning)`, and walking is 0.4 times that. The [README](README.md) has its controls and rules.
 
 ## Rendering
 
@@ -388,6 +390,9 @@ Orientation is never stored as latitude/longitude. Instead, a **frame** is an or
 - **Roofs:** `city_test` checks that the roofs of each built-up district connect with the jumps of a 1.8 m, 4 m, and 6 m kaiju, that every road connects, and that no building stands on a road.
 - **On the planet:** `(kaiju world)` finds dry ground by the sea for the capital, levels the ground under each town, and blends it into the hills around. Everything in a plan becomes a node like any other thing, so eating and standing on it work the same. The moon keeps its domes and antennas instead of towns.
 - **Walls:** `(wall-near world up reach)` gives the nearest wall's distance, the way it faces, its roof, and what it belongs to. What has been eaten has no walls.
+- **Stations and bases:** `plan-posts` lists the capital's five police stations and two army bases, and a small town's police station. Fort Halden is a district, and the others take over a block each.
+- **Sewers:** `sewer-at?` is true under every road and alley. `plan-manholes` finds the ways in.
+- **Sight:** `plan-sight?` tells whether a building stands between two points. `sight-clear?` in `(kaiju world)` uses it with what is left of each building, and outside towns checks the ground.
 - **Detail:** Street furniture is drawn up to about 250 m away and shrinks from sight as the kaiju grows from 30 to 50 m. Past about 500 m buildings are plain boxes, and past that whole blocks are one box each, with only the tall buildings standing out. From 90 m tall, the kaiju eats and bumps into whole blocks.
 
 ### People & Traffic (`(kaiju crowd)`, `#219`)
@@ -405,7 +410,7 @@ Orientation is never stored as latitude/longitude. Instead, a **frame** is an or
 - **Crush threshold:** `crush-ratio = 0.75`. Anything whose current height is `≤ 0.75 × player-height` is immediately edible/crushable on contact.
 - **Blocking:** Taller buildings and rocks block movement (moving away is always permitted so growth never traps the player). Trees and rocks lose height with each hit until they can be eaten.
 - **Damage grid (`(kaiju wreck)`):** A building is a grid of cells, 3 m wide and deep and a floor high. A cell breaks whole once it has taken `wall-strength = 1.8` in all. What is left is walked on, bumped into, and drawn as a few boxes. An unbroken cell is solid, so buildings have no rooms until something breaks one open.
-- **Force:** An attack hits with its power times the kaiju's height in meters, and running with `ram-force = 0.06` times that at full sprint, even from a standstill. So a man-sized kaiju needs several claws to open a wall, and from 30 m running is enough. That only goes for buildings up to `ram-tallest = 2` times its height, because it runs up taller ones. A sprint up a wall carries over holes about a body and a half high, and a climb without one goes into them.
+- **Force:** An attack hits with its power times the kaiju's height in meters, and running with `ram-force = 0.06` times that at full sprint, even from a standstill. So a man-sized kaiju needs several claws to open a wall, and from 30 m running is enough. That only goes for buildings up to `ram-tallest = 2` times its height, because it runs up taller ones. A charge hits with `charge` from the table by height times the kaiju's height, whatever the building's, and a footstep with `0.08 × footfall`. A sprint up a wall carries over holes about a body and a half high, and a climb without one goes into them.
 - **Collapse:** A floor gives way when it has less than 40% as many cells as the fullest floor above it, or when the weight above is more than 18% of the building's width off the middle of what holds it. Everything above turns as one toward the gap, or away from the blow if there is no gap to speak of. It breaks the buildings, props, units, rival, and kaiju it lands on, which can set off the next one. What is too squat to fall over crumbles in place, as does anything that no longer touches the ground.
 - **Rubble (`(kaiju rubble)`):** At most 48 pieces and 6 falling towers at a time. Everything the kaiju picks up becomes one, so it all flies, lands, and lies around the same way.
 - **Doors and slabs:** Two in five ground floor cells that break leave a door behind, and about one in three blows that break four or more cells leave a flat slab.
@@ -431,11 +436,11 @@ One table in `lib/kaiju/stages.sld` holds each stage's starting height, target h
   $$\text{meals} = \left(\frac{\text{volume}}{0.3\,(0.35\,h)^3}\right)^{2/3}$$
 - **Outgrown worlds:** once a usual meal would be taller than anything in the world, the largest things there still count as one. When the kaiju is more than half as tall as the planet's radius, eaten things also grow back underneath it. Nobody runs out of food.
 - **Digestion:** the stomach holds 5% of a stage, and digesting fills a stage at most 1.1 times as fast as its target. That is the limit on rushing.
-- **Big rewards** are growth at once, on top of a full stomach: a ruler or the Prime Progenitor 15% of the stage, a world quest 8% (missions will give this from [#228](https://github.com/exokomodo/arcade/issues/228)), and the first visit to a landmark 2%. Each counts once. Rivals and space kaiju give about 2% and mechs 1%, as they can be beaten again.
+- **Big rewards** are growth at once, on top of a full stomach: a ruler or the Prime Progenitor 15% of the stage, a world quest or a mission 8%, and the first visit to a landmark 2%. Each counts once. Rivals and space kaiju give about 2% and mechs 1%, as they can be beaten again.
 - **Molts:** a new stage bursts the old skin off with a flash, a roar, a shake, and a short freeze, heals the kaiju, and offers a perk. Flash Scale and Shake Scale apply.
 - **Healing from meals:** half a point of health for each usual meal, and at most 3 from one thing.
 - **No hunger meter:** Eating is purely rewarding momentum, never punitive upkeep.
-- **Players who only follow the story** take much longer than 31 hours for now, about 97 by the tool's guesses, because there are no missions yet.
+- **Players who only follow the story** take much longer than 31 hours for now, about 97 by the tool's guesses, because there are only two missions yet.
 
 ---
 
@@ -483,8 +488,6 @@ The editor (`C` / `Tab`) runs on an interactive turntable preview with unlimited
 
 ### Player Combat Kit (`(kaiju combat)`, `(kaiju attack)`, `#224`)
 
-> **Current game.** Losing a mission returns to its checkpoint with [#228](https://github.com/exokomodo/arcade/issues/228).
-
 - **Combos:** Light attacks (left click or `F`) run through the style's string, and a heavy one (right click or `Y`) ends it with a move picked by how many light ones came before. The next has to come within `combo-seconds = 0.45`. The moves are a claw (`0.26 s`, `claw-ahead = 0.7 h`, `claw-reach = 0.42 h`, power `0.3`), a tail spin (`0.45 s`, all around `tail-reach = 0.8 h`, power `0.45`), a smash (`0.48 s`, power `0.72`), and a launch (`0.42 s`, 0.6 of a smash).
 - **Styles** scale those numbers and have a string of their own. Keys `1` – `5` swap them at any time, mid-combo included:
 
@@ -502,7 +505,7 @@ The editor (`C` / `Tab`) runs on an interactive turntable preview with unlimited
 - **Lock-on** (`Z` or middle click): holds the camera, attacks, and throws on the nearest enemy within `40 m + 12 h`, and moves on when that one falls.
 - **Enemies take turns:** At most `attackers = 3` prepare an attack at once, and a fighting rival has one of those places. Every kind of unit shows its attack `0.7 s` ahead, and mechs `1.1 s`.
 - **Eating for health:** A unit at 35% health or less can be picked up and eaten for 6 to 30 HP by size. A rival at 15 HP or less is devoured with `T`.
-- **Airborne slam:** A heavy attack in mid-air dives at `5-body` jump speed, emitting a shockwave of radius `0.9–1.4 h` scaled by fall duration.
+- **Airborne slam:** A heavy attack in mid-air dives at `5-body` jump speed, emitting a shockwave of radius `0.9–1.4 h` scaled by fall duration. From a heavy body a shockwave rolls on from there, `4 h` out in `0.8 s` from 40 m. It shears buildings and lowers other things to between 35% of their height and all of it, by distance, and hurts units less the further out they are. It feeds nothing and doesn't reach rivals.
 - **Breath attack** (`E`, and right click in space): cone of length `2.4 h` (`in-flames-scaled?`), scaled by the build's breath length and width, as are the flames drawn. Gauge burns for `2.5 s`, pauses `0.5 s` after release, refills in `5.0 s`, and requires `0.2` level ("spark") to reignite.
 - **Health & recovery:** `100` HP baseline. Staying unhurt for `calm-seconds = 6.0` heals `+3.0 HP/s`; eating also heals.
 - **Defeat (`height-after-defeat`):** Loses 3% of the stage, never going below where the stage began — **never drops a stage**. Ground defeat wakes at the egg; space defeat wakes on the departure planet with full planet state preserved.
@@ -518,20 +521,40 @@ The editor (`C` / `Tab`) runs on an interactive turntable preview with unlimited
 - **Enemies throw back:** A fighting rival or a giant mech picks up a loose piece near it, holds it up for 0.9 s with a red ring where it will land, and throws it. It costs up to 30 HP by size and speed, and can be shielded or caught.
 - **Rivals can't be carried**, but a weak one can be devoured with the same key. Giant mechs follow the size rule once they are weak.
 
+### The Hunt (`(kaiju hunt)`, `#225`)
+
+- **What they know:** The hunt is `unseen`, `searched`, or `seen`. Trouble raises the alert but brings nobody until a witness's call goes through (2.5 s), a unit sees the kaiju, or it damages a station or base. From 40 m everyone sees it, so trouble reports itself.
+- **Seeing:** Each unit looks about four times a second, up to 110 m, 180 m from the air, or 6 heights, whichever is further, and only along a clear line. It attacks only what it sees.
+- **Losing them:** After 2 s out of everyone's sight the kaiju is lost. Units go to the last place it was seen and search within 40 m of it, and 4 m further every second up to 220 m. The alert falls by 0.12 a second after 6 s without trouble, though not while a kaiju below 40 m is seen. At zero the search ends and units leave once they are off screen.
+- **Hiding places:** Alleys, buildings, and roof edges work through the line of sight. Below 6 m the sewers do too: no one sees or hurts it there, and it can't jump, attack, grab, or eat.
+- **Arriving:** Every unit sets out from the nearest station (police, armed police, special hunters) or base (the rest) that is in action. Road units follow the streets by `crowd-aim!`, which counts for each street how many turns it is from the goal, so any number of units can share one search. Helicopters take off from the base. Jets and mechs come from its direction. Outside towns, units come from the nearest town, and on worlds bigger than Home from any side.
+- **Raids:** Knocking 12 wall cells out of a station or base, or eating one of its buildings, puts it out of action for 300 s. Its district then gets half the units, less often, from the next one.
+- **Special hunters** stand `1.1×` the kaiju's height, one at a time, from alert 2.5 while it is below 40 m. They run at 0.8 of a sprint for their size, climb at half of that, and warn 0.7 s before a swipe.
+- **Kept:** Snapshots hold the hunt and the raids. Ordinary saves start from rest with nobody looking, like the alert before.
+
+### Missions (`(kaiju mission)`, `#228`)
+
+- **Data:** A mission has a place where it starts, the stage it opens in, the mission that comes before it, points, and steps. A step has a goal and its text, and may name a place, a count, a time, enemies, an alert level, and lines. The seven goals are reach, eat, destroy, beat, protect, survive, and escape.
+- **Checkpoints:** Every step starts at one, which autosaves. Going down, running out of time, or losing what is protected goes back there in about 3 s, with full health and no growth lost.
+- **Enemies** of a step come from a set distance and stay until it is over. More come 4 s after the last falls, if the step still needs them. When something is protected they go for it, and each one within 45 m wears it down.
+- **Story:** Lines come over the radio, in the news, or as shouts, one after another. The kaiju has none, and a retry doesn't repeat them.
+- **Reward:** Growth of 8% of the stage and points for moves, once per mission. The points join the ones from fights, and saves hold what is left of them.
+- **Later missions** come with [#230](https://github.com/exokomodo/arcade/issues/230) and after. `mission_walk_test` plays every mission in the list and needs no changes for new ones.
+
 ### Army Escalation (`(kaiju army)`, `#25`)
 
-> **Current game.** Replaced by [#225](https://github.com/exokomodo/arcade/issues/225), which reuses these units.
-
-Wrecking buildings and cars raises `alert` (`0.0 → 5.0`, decaying after 6 s calm). Desired active units: `floor(1.7 × alert)`.
+Wrecking buildings and cars raises `alert` (`0.0 → 5.0`). Units wanted: `floor(1.7 × alert)`. Below 40 m a higher alert brings the next kinds in the row and leaves out the first.
 
 | Height | Active Unit Roster |
 | --- | --- |
-| `< 25 m` | Tanks (ground, close in & hold range) |
-| `25 – 79 m` | Tanks, Helicopters (circling mid-altitude) |
+| `< 6 m` | Police cars, armed police |
+| `6 – 14 m` | Police cars, armed police, soldiers with rockets, armored cars, tanks |
+| `15 – 39 m` | Armed police, soldiers, armored cars, tanks, helicopters |
+| `40 – 79 m` | Tanks (ground, close in & hold range), Helicopters (circling mid-altitude) |
 | `80 – 199 m` | Tanks, Helicopters, Jets (high-speed strafing passes) |
 | `200 m+` | Helicopters, Jets |
 | `250 m+`, alert `≥ 3.5` | One giant defense mech at a time, as well as the above |
-| Any, on water | Destroyers, more often as alert rises and on ocean worlds (`spawn-kind`) |
+| `40 m+`, on water | Destroyers, more often as alert rises and on ocean worlds (`spawn-kind`) |
 
 - Range and speed scale smoothly with kaiju height so units remain readable threats before tapering off.
 - **Destroyers** stay on water, cruise side-on once in range, and lob three-shell salvoes that bracket the target.
@@ -642,7 +665,7 @@ One may come along on every stretch of `encounter-gap = 400` heights, one at a t
 
 ## Molt Perks, Skill Mastery & World Quests (`#20`, `#69`)
 
-> **Current game.** Since [#227](https://github.com/exokomodo/arcade/issues/227) new perks turn up at every stage from 2 to 9, and moves are learned with points. Parts other than arms, and their budget, still stop growing early. World quests are replaced by missions in [#228](https://github.com/exokomodo/arcade/issues/228).
+> **Current game.** Since [#227](https://github.com/exokomodo/arcade/issues/227) new perks turn up at every stage from 2 to 9, and moves are learned with points. Parts other than arms, and their budget, still stop growing early. World quests stay until the story's missions replace them, from [#230](https://github.com/exokomodo/arcade/issues/230) on.
 
 Each system owns exactly one job so progression never collapses into redundant numbers:
 
@@ -664,7 +687,7 @@ Each system owns exactly one job so progression never collapses into redundant n
 - **Location & slots:** Three slots stored under `$HOME` with autosave at mission checkpoints, molts, and landings.
 - **Atomic writes:** Always write to a temporary file and rename into place so a crash never corrupts the prior save.
 - **Schema & recovery:** Every file starts with an explicit format version number. This is version 3 ([#212](https://github.com/exokomodo/arcade/issues/212)). Versions 1 and 2 cannot continue, but offer their body for a new run, and only a manual save replaces them. Damaged files are refused and leave the current game as it was.
-- **Campaign:** Height with its stage, play time per stage, finished missions, the last checkpoint, learned moves, points, city damage, and eaten planets. IDs are checked only for shape until their tickets add catalogs.
+- **Campaign:** Height with its stage, play time per stage, finished missions, the last checkpoint, learned moves, points, city damage, and eaten planets. IDs are checked only for shape. A checkpoint in a mission that the game no longer has is dropped on loading.
 - **Compact planet deltas:** Each planet stores only its `seed` plus a bounded delta log (destroyed landmarks/buildings, craters, defeated rivals, quest flags). Oldest small changes drop first if a size limit is hit. Away planets advance in one coarse catch-up step upon return rather than simulating off-screen.
 
 ### Creature Build Sharing Codes (`#21`, `#67`)
@@ -701,10 +724,10 @@ Gamepad support follows the same action layout once added to Komodo in `exokomod
 
 ### HUD & Menus (`#34`)
 
-> **Current game.** The alert is replaced by [#225](https://github.com/exokomodo/arcade/issues/225). [#236](https://github.com/exokomodo/arcade/issues/236) makes the text drift.
+> **Current game.** [#236](https://github.com/exokomodo/arcade/issues/236) makes the text drift.
 
 - All widgets lay out dynamically from live `(km/width)` and `(km/height)` so small windows and fullscreen both work cleanly.
-- Always visible: health, breath gauge, height/stage, how much of the stage is done and what the last bites gave (`MOLT`), current planet's height-to-leave target, and contextual alert/edge arrows.
+- Always visible: health, breath gauge, height/stage, how much of the stage is done and what the last bites gave (`MOLT`), current planet's height-to-leave target, whether it is unseen, searched for, or seen (an icon and a word as well as a color), the alert, and edge arrows.
 - Pause menu includes a visual size comparison chart (house, tower, mountain, planet) and settings.
 
 ### Audio (`sounds/make_sounds.py`, `#36`, `#73`)
@@ -745,7 +768,9 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 | `(kaiju world)` | Live | Cube-sphere quadtree terrain, climate, towns on the planet, props, wall and roof collision |
 | `(kaiju combat)` | Live | Fighting styles, combos, launches and juggles, attack turns, and eating for health |
 | `(kaiju attack)` | Live | Breath gauge state machine, claw/tail/flame hit volumes, jump charge, ray aim |
-| `(kaiju army)` | Live | Alert scaling, tank/helicopter/jet/destroyer/mech AI, damage fade |
+| `(kaiju army)` | Live | Alert scaling, AI for police, soldiers, vehicles, aircraft, ships, mechs, and special hunters, damage fade |
+| `(kaiju hunt)` | Live | What the hunters know, how far they see, stations and bases, raids |
+| `(kaiju mission)` | Live | Missions as data, their goals, checkpoints, and waves of enemies |
 | `(kaiju rival)` | Live | Surface rival AI, telegraphed moves, size-scaled combat, defeat & devour reward |
 | `(kaiju campaign)` | Live | Run record for the victory summary, saves, and New Game+ |
 | `(kaiju space)` | Live | Swimming in 3D, pull and swings, rolls, kicks, bumps, seeded asteroids and moons, views without an up |
@@ -764,7 +789,7 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 
 ### Performance Budgets (`#38`)
 
-> **Current game.** The crowd caps are replaced by [People & Traffic](#people--traffic-kaiju-crowd-219), and the enemy caps by [#225](https://github.com/exokomodo/arcade/issues/225).
+> **Current game.** The crowd caps are replaced by [People & Traffic](#people--traffic-kaiju-crowd-219).
 
 - **Target:** 60 FPS (`16.6 ms` frame budget) in `-c opt` builds.
 - **Terrain & visibility:** at most two ground meshes built and `split-budget = 12` newly allocated quadtree nodes per frame, horizon culling, shrinking/removing outgrown detail levels, and idling off-screen planets during spaceflight.
@@ -775,7 +800,7 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 
 - **Runtime rules:** Pure R7RS libraries avoid `vector-map` and never pass negative bases to `expt` (ensuring deterministic portable execution in Komodo's Scheme runtime).
 - **Automated Bazel suite (`bazel test //kaiju/...`):**
-  - Library unit tests (`sphere_test`, `world_test`, `city_test`, `crowd_test`, `attack_test`, `army_test`, `rival_test`, `space_test`, `encounter_test`).
+  - Library unit tests (`sphere_test`, `world_test`, `city_test`, `crowd_test`, `attack_test`, `army_test`, `hunt_test`, `rival_test`, `space_test`, `encounter_test`).
   - Cartridge-driven headless tests (`play_test`, `trip_test`) verifying eating, growth, combat, escape velocity across planet sizes, defeat recovery, and round trips.
   - Deterministic replay smoke test (`smoke_test`) running twice and asserting byte-identical PNG screenshots and DRON state dumps.
 - **Core invariants:**

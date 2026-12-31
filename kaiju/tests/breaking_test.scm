@@ -92,15 +92,15 @@
 
 ;; -- A giant runs through houses
 (clear-rubble!)
-(grow-to! 40.0)
-(define block (nearest (lambda (n) (and ((brick? 27.0 60.0) n) (not (eq? n house)) (not (food? (node-thing n)))))))
+(grow-to! 36.0) ; a little more, and its footsteps would do it
+(define block (nearest (lambda (n) (and ((brick? 27.5 60.0) n) (not (eq? n house)) (not (food? (node-thing n)))))))
 (face-building! block 26.0)
 (run! 2 '(119))
 (check-equal "walking is not enough" 0 (broken block))
 (set! km/mods (lambda () 1)) ; Shift
 (run! 3 '(119))
 (set! km/mods (lambda () 0))
-(check-true "running is enough at 40 m" (> (broken block) 5))
+(check-true "running is enough at 36 m" (> (broken block) 5))
 (check-true "the pieces stay under the cap" (<= (length rubble) max-pieces))
 (km-draw)
 

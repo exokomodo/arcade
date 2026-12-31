@@ -1,0 +1,50 @@
+;; Asks everyone in the world, in a game, everything they offer. Apart from lines_test so
+;; that each keeps well within its time limit.
+(import (scheme base) (scheme cxr) (check) (ashmoor character) (ashmoor dialogue) (ashmoor factions)
+        (ashmoor people) (ashmoor game) (ashmoor game_state))
+
+(define (any? pred xs) (and (pair? xs) (or (pred (car xs)) (any? pred (cdr xs)))))
+(include "ashmoor/tests/lines_common.scm")
+
+;; ---- In a game: ask everyone everything on their list ----
+(define g (make-game))
+(start-run! g 42 (car classes))
+(define (press! g . keys) (for-each (lambda (k) (game-key! g k)) keys))
+(define (offers? g id) (assoc id (game-current-dialogue-topics g)))
+(define (ask-all! npc)
+  (%dialogue-npc-set! g npc)
+  (set-state! g 'dialogue)
+  (let loop ((asked '()))
+    (let find ((ts (game-current-dialogue-topics g)) (i 0))
+      (cond ((null? ts) #t)
+            ((or (member (caar ts) asked) (service? (caar ts))
+                 (and (pair? (caar ts)) (memq (caaar ts) '(persuade train))))
+             (find (cdr ts) (+ i 1)))
+            (else
+             (let ((id (caar ts)))
+               (%dialogue-index-set! g i)
+               (%dialogue-text-set! g "")
+               (press! g 'return)
+               (check-true (list npc 'answers id) (> (string-length (game-dialogue-text g)) 0))
+               (loop (cons id asked)))))))
+  (press! g 'escape))
+(%dialogue-npc-set! g loner)
+(set-state! g 'dialogue)
+(check-true "a stranger can be asked at once" (and (offers? g 'my-name) (offers? g 'cinderfell) #t))
+(check-false "but not about what nobody mentioned" (offers? g 'barrow))
+(let ((i (let loop ((ts (game-current-dialogue-topics g)) (i 0))
+           (if (eq? (caar ts) 'nearby) i (loop (cdr ts) (+ i 1))))))
+  (%dialogue-index-set! g i)
+  (press! g 'return))
+(check-true "a shared line teaches its keywords" (offers? g 'barrow))
+(check-true "and links them" (any? (lambda (line) (any? (lambda (run) (eq? (caddr run) 'barrow)) line))
+                                   (game-transcript g)))
+(for-each ask-all! (people-ids))
+
+;; Someone who opens with the reliquary in hand never hears her say where she lives.
+(start-run! g 42 (car classes))
+(set-stage! g 20)
+(%dialogue-npc-set! g 'ilsa)
+(check-true "and Ilsa can still be asked" (and (offers? g 'cinderfell) #t))
+
+(check-done)
