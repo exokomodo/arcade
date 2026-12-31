@@ -1,9 +1,19 @@
 ;; The bake command: writes one generated dungeon level to a map file for people to edit.
 (define-library (ashmoor bake)
-  (export run-bake)
-  (import (scheme base) (scheme file) (prefix (komodo world) km:)
+  (export run-bake command-args)
+  (import (scheme base) (scheme file) (scheme process-context) (prefix (komodo world) km:)
           (ashmoor place) (ashmoor game_crypt) (ashmoor game_map))
   (begin
+    (define (lines s)
+      (let loop ((cs (reverse (string->list s))) (line '()) (acc '()))
+        (cond ((null? cs) (if (null? line) acc (cons (list->string line) acc)))
+              ((char=? (car cs) #\newline)
+               (loop (cdr cs) '() (if (null? line) acc (cons (list->string line) acc))))
+              (else (loop (cdr cs) (cons (car cs) line) acc)))))
+
+    ;; What was typed after `--`, which the build rule passes one to a line.
+    (define (command-args) (lines (or (get-environment-variable "KOMODO_ARGS") "")))
+
     (define (dungeons) (filter (lambda (p) (eq? (place-kind p) 'dungeon)) places))
 
     (define (usage)

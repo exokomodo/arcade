@@ -43,14 +43,15 @@
     :deep-watchers  {:ashlander 40 :tide-born 30 :hollow-kin 30 :spore-folk 30 :lantern-child 20 :quarry-kin 30 :thornback 60 :marsh-loper 60 :harkener 30 :kiln-born 30}
   }
 
-  ; Who lives where in a settlement. :area is x and y from, then x and y to. A spot in several is in
-  ; the first, so the houses of Hearthside folk among the Kilns come before the Kilns.
+  ; Who lives where in a settlement. :area is x and y from, then x and y to, in tiles
+  ; from the middle of the settlement as the world file has it. A spot in several is in the first,
+  ; so the houses of Hearthside folk among the Kilns come before the Kilns.
   :quarters (
-    {:settlement cinderfell :name "the Hearthside" :species (ashlander hollow-kin lantern-child harkener) :area (103 100 119 106)}
-    {:settlement cinderfell :name "the Hearthside" :species (ashlander hollow-kin lantern-child harkener) :area (104 109 116 113)}
-    {:settlement cinderfell :name "the Kilns" :species (kiln-born quarry-kin thornback) :area (100 100 108.5 118)}
-    {:settlement cinderfell :name "the Hearthside" :species (ashlander hollow-kin lantern-child harkener) :area (108.5 100 116 118)}
-    {:settlement cinderfell :name "the Wet End" :species (tide-born spore-folk marsh-loper) :area (116 100 124 118)}
+    {:settlement cinderfell :name "the Hearthside" :species (ashlander hollow-kin lantern-child harkener) :area (-9 -9 7 -3)}
+    {:settlement cinderfell :name "the Hearthside" :species (ashlander hollow-kin lantern-child harkener) :area (-8 0 4 4)}
+    {:settlement cinderfell :name "the Kilns" :species (kiln-born quarry-kin thornback) :area (-12 -9 -3.5 9)}
+    {:settlement cinderfell :name "the Hearthside" :species (ashlander hollow-kin lantern-child harkener) :area (-3.5 -9 4 9)}
+    {:settlement cinderfell :name "the Wet End" :species (tide-born spore-folk marsh-loper) :area (4 -9 12 9)}
   )
 
   ; Past events, which become topics once someone names them. Each needs accounts under :lines.
