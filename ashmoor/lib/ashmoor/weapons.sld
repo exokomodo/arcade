@@ -14,7 +14,7 @@
           weapon-chop-range weapon-slash-range weapon-thrust-range weapon-range
           weapon-reach weapon-speed weapon-weight weapon-value weapon-traits
           weapon-hilt-part weapon-edge-part weapon-catalyst-part
-          weapon-has-trait? weapon-staff? find-weapon
+          weapon-has-trait? weapon-staff? weapon-bow? find-weapon
           graft-weapon weapon-sprite-rows)
   (import (scheme base))
   (begin
@@ -195,6 +195,8 @@
 
     (define (weapon-has-trait? w trait)
       (and (memq trait (weapon-traits w)) #t))
+
+    (define (weapon-bow? w) (eq? (weapon-skill w) 'marksman))
 
     ;; Staves share the blunt skill with maces, so the id tells them apart:
     ;; "staff:..." when grafted, "...-staff" when bought.
@@ -493,12 +495,57 @@
         "......312......."
         "......2112......"))
 
-    (define (edge-template-for-skill skill)
+    ;; The string half drawn, fully drawn, and bare just after release.
+    (define edge-half-drawn-rows
+      '("......312......."
+        ".....312w......."
+        "....312.w......."
+        "...312...w......"
+        "...312...w......"
+        "...312....w....."
+        "..31224444w43..."
+        "...312....w....."
+        "...312...w......"
+        "...312...w......"
+        "....312.w......."
+        ".....312w......."
+        "......312......."
+        "......2112......"))
+
+    (define edge-full-drawn-rows
+      '("......312......."
+        ".....312w......."
+        "....312..w......"
+        "...312....w....."
+        "...312.....w...."
+        "...312......w..."
+        "..31244444444w3."
+        "...312......w..."
+        "...312.....w...."
+        "...312....w....."
+        "....312..w......"
+        ".....312w......."
+        "......312......."
+        "......2112......"))
+
+    (define edge-loosed-rows
+      (let loop ((rows edge-marksman-rows) (i 0))
+        (if (null? rows)
+            '()
+            (cons (if (= i 6) (list-ref edge-marksman-rows 5) (car rows))
+                  (loop (cdr rows) (+ i 1))))))
+
+    (define (edge-template skill bow-frame)
       (case skill
         ((short-blade) edge-short-blade-rows)
         ((spear) edge-spear-rows)
         ((blunt) edge-blunt-rows)
-        ((marksman) edge-marksman-rows)
+        ((marksman)
+         (case bow-frame
+           ((1) edge-half-drawn-rows)
+           ((2) edge-full-drawn-rows)
+           ((3) edge-loosed-rows)
+           (else edge-marksman-rows)))
         (else edge-blade-rows)))
 
     (define (edge-material-char edge-id ch)
@@ -552,8 +599,8 @@
                    rendered)))
             (else rendered)))
 
-    (define (render-edge-rows skill edge-id)
-      (let loop ((rows (edge-template-for-skill skill)) (i 0) (acc '()))
+    (define (render-edge-rows skill edge-id bow-frame)
+      (let loop ((rows (edge-template skill bow-frame)) (i 0) (acc '()))
         (if (null? rows)
             (reverse acc)
             (let* ((raw (car rows))
@@ -675,13 +722,15 @@
               "................"))))))
 
     ;; Optional frames, 0 (the default) or 1: one for the hilt, then one for the
-    ;; catalyst, which follows the hilt when omitted.
+    ;; catalyst, which follows the hilt when omitted. A third is for the string of
+    ;; a bow: 0 at rest, 1 half drawn, 2 fully drawn, or 3 just loosed.
     (define (weapon-sprite-rows weapon . frames)
       (let* ((hilt-frame (if (pair? frames) (car frames) 0))
              (catalyst-frame (if (and (pair? frames) (pair? (cdr frames)))
                                  (cadr frames)
-                                 hilt-frame)))
-        (append (render-edge-rows (weapon-skill weapon) (weapon-edge-part weapon))
+                                 hilt-frame))
+             (bow-frame (if (= (length frames) 3) (list-ref frames 2) 0)))
+        (append (render-edge-rows (weapon-skill weapon) (weapon-edge-part weapon) bow-frame)
                 (hilt-rows (weapon-hilt-part weapon) hilt-frame)
                 (catalyst-rows (weapon-catalyst-part weapon) (weapon-hilt-part weapon)
                                catalyst-frame))))))
