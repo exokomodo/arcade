@@ -139,7 +139,7 @@
 ;; Deterministic molt-choices: invalid stages, reproducibility, distinctness, and seed variety.
 (let ((p (make-progression)))
   (check-equal "stage 1 has no molt choices" '() (molt-choices p 1 42))
-  (check-equal "stage 7 has no molt choices" '() (molt-choices p 7 42))
+  (check-equal "stage 10 has no molt choices" '() (molt-choices p 10 42))
   (for-each
    (lambda (seed)
      (for-each
@@ -153,7 +153,7 @@
            (lambda (pk)
              (check-true "choice valid for stage" (<= (perk-min-stage pk) st)))
            a)))
-      '(2 3 4 5 6)))
+      '(2 3 4 5 6 7 8 9)))
    '(-7 0 1 42 999))
   (let ((distinct-sets
          (let loop ((s 0) (seen '()))
@@ -163,10 +163,10 @@
                  (loop (+ s 1) (if (member ids seen) seen (cons ids seen))))))))
     (check-true "different seeds yield varied choice sets" (> distinct-sets 5))))
 
-;; Full Stage 2 -> 6 sequential molt run: picked perks never reappear in later choices.
+;; Full Stage 2 -> 9 sequential molt run: picked perks never reappear in later choices.
 (let ((p (make-progression)))
   (let loop ((st 2) (picked '()))
-    (when (<= st 6)
+    (when (<= st 9)
       (let* ((choices (molt-choices p st (+ 100 (* st 17))))
              (ids (perk-ids choices)))
         (check-equal "3 choices offered each stage" 3 (length choices))
@@ -179,15 +179,17 @@
           (check-true "pick offered perk succeeds" (pick-perk! p st chosen))
           (check-equal "stage-perk matches pick" chosen (perk-id (stage-perk p st)))
           (loop (+ st 1) (cons chosen picked))))))
-  (check-equal "5 active perks after stage 2..6" 5 (length (chosen-perks p)))
-  (check-true "all 5 chosen perks unique" (unique-list? (perk-ids (chosen-perks p)))))
+  (check-equal "8 active perks after stage 2..9" 8 (length (chosen-perks p)))
+  (check-true "all 8 chosen perks unique" (unique-list? (perk-ids (chosen-perks p)))))
 
 ;; pick-perk! validation, slot replacement, and reset-perks!.
 (let ((p (make-progression)))
   (check-false "rejects unknown perk" (pick-perk! p 2 'bogus))
   (check-false "rejects stage 1" (pick-perk! p 1 'rending-claws))
-  (check-false "rejects stage 7" (pick-perk! p 7 'world-eater))
+  (check-false "rejects stage 10" (pick-perk! p 10 'world-eater))
   (check-false "rejects stage-gated perk early" (pick-perk! p 2 'world-eater))
+  (check-equal "says where a perk is" '(#f 9) (list (perk-picked-slot p 'world-eater) (begin (pick-perk! p 9 'world-eater) (perk-picked-slot p 'world-eater))))
+  (reset-perks! p)
   (check-false "rejects void-fins at stage 3" (pick-perk! p 3 'void-fins))
   (check-true "accepts rending-claws at stage 2" (pick-perk! p 2 'rending-claws))
   (check-false "rejects duplicate across stages" (pick-perk! p 3 'rending-claws))

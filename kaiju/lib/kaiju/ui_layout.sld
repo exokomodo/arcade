@@ -161,7 +161,7 @@
              (gap 14.0)
              (cw (/ (- pw 40.0 (* 2.0 gap)) 3.0))
              (ch (clamp (* 0.30 ph) 112.0 156.0)))
-        (vector (+ px 20.0 (* i (+ cw gap))) (+ py 90.0) cw ch)))
+        (vector (+ px 20.0 (* i (+ cw gap))) (+ py 108.0) cw ch)))
 
     ;; -- Comfort --
     (define comfort-rows 12)
