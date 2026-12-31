@@ -117,7 +117,7 @@
 (approach! g 'wren)
 (press! g 'e)
 (check-equal "a person with nothing to offer can still be persuaded, and asked the everyday things"
-             (+ 7 (length persuade-approaches))
+             (+ 8 (length persuade-approaches))
              (length (game-current-dialogue-topics g)))
 (press! g 'escape)
 

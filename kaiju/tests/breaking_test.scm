@@ -122,11 +122,12 @@
 (check-true "toward the gap" (< (fall-east fall) -0.9))
 (run! 1 '())
 (km-draw)
-(let loop ((i 0)) (when (and (pair? falls) (< i 600)) (run! 0.016 '()) (loop (+ i 1))))
+(define were-there '()) ; before the last frame, in which newcomers can turn up
+(let loop ((i 0)) (when (and (pair? falls) (< i 600)) (set! were-there (if crowd (crowd-people crowd) '())) (run! 0.016 '()) (loop (+ i 1))))
 (km-draw)
 (check-equal "and then down" '() falls)
 (check-true "with no one left standing where it fell"
-  (or (not crowd) (null? (filter-list (lambda (p) (fall-covers? fall (person-x p) (person-y p) -3.0)) (crowd-people crowd)))))
+  (or (not crowd) (null? (filter-list (lambda (p) (and (memq p were-there) (fall-covers? fall (person-x p) (person-y p) -3.0))) (crowd-people crowd)))))
 (run! 2 '())
 (check-true "little of it stands" (< (thing-height (node-thing tower)) (* 0.3 tall)))
 (define hit (filter-list (lambda (n) (> (broken n) 0)) standing-before))

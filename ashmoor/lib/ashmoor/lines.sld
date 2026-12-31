@@ -2,7 +2,7 @@
 ;; add one.
 (define-library (ashmoor lines)
   (export compass add-line! line-topics line-text everyday-topic?)
-  (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor attitudes) (ashmoor character) (ashmoor factions) (ashmoor people)
+  (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor attitudes) (ashmoor character) (ashmoor danger) (ashmoor factions) (ashmoor people)
           (ashmoor place) (only (ashmoor moor) moor-entities settlement-at)
           (only (komodo world) entity-x entity-y entity-prop))
   (begin
@@ -22,13 +22,14 @@
         (trade "your trade")
         (settlement "")
         (nearby "nearby places")
+        (dangers "dangerous places")
         (peoples "the other peoples")
         (quarters "who lives where")
         (latest-rumor "the latest rumor"))
        (map (lambda (event) (list (car event) (cdr event))) history)))
 
     ;; What everyone can be asked without having heard of it first.
-    (define everyday '(my-name trade settlement nearby peoples quarters latest-rumor))
+    (define everyday '(my-name trade settlement nearby dangers peoples quarters latest-rumor))
 
     ;; What a line can require of its speaker, each with how much it narrows things down.
     ;; More conditions always beat fewer, and a person beats everything. Guards live in settlements, so
@@ -68,11 +69,12 @@
     ;;   directions                       the way to each place near their home
     ;;   sights                           the way to the two nearest small places or landmarks
     ;;   hearsay                          the way to the nearest small place, and what is said of it
+    ;;   dangers                          the way to each deadly region, and to the nearest deadly dungeon
     ;;   player                           the player's species, if a condition is about it
     ;;   (place id)                       the name of a place
     (define (valid-part? part conditions)
       (or (string? part)
-          (memq part '(name settlement region directions sights hearsay))
+          (memq part '(name settlement region directions sights hearsay dangers))
           (and (eq? part 'rank) (assq 'guild conditions))
           (and (eq? part 'player) (or (assq 'player conditions) (assq 'attitude conditions)))
           (and (list? part) (= (length part) 2) (eq? (car part) 'place) (find-place (cadr part)))))
@@ -166,6 +168,7 @@
                ((hearsay)
                 (let ((e (car (sights-from id 'wayside))))
                   (string-append (way-to-entity id e) " " (entity-prop e 'rumor))))
+               ((dangers) (dangers-from id))
                (else (directions id))))))
 
     (define (gap id e)
@@ -183,8 +186,28 @@
 
     (define (way-to-entity id e)
       (let ((home (person-outdoors id)))
-        (string-append (entity-prop e 'name) " lies to the "
-                       (compass (- (entity-x e) (cadr home)) (- (entity-y e) (caddr home))) ".")))
+        (way-to (entity-prop e 'name) (- (entity-x e) (cadr home)) (- (entity-y e) (caddr home)))))
+    (define (way-to name east south) (string-append name " lies to the " (compass east south) "."))
+
+    (define (dangers-from id)
+      (let* ((home (person-outdoors id)) (p (find-place (car (car home))))
+             ;; Someone who lives indoors gives the way from their door.
+             (out (and (not (equal? (car home) '(cinderfell . 0)))
+                       (car (append (place-entrances p) (map passage-outer (place-passages p))))))
+             (x (if out (entrance-x out) (cadr home))) (y (if out (entrance-y out) (caddr home))))
+        (define (far e) (+ (square (- (entrance-door-x e) x)) (square (- (entrance-door-y e) y))))
+        ;; The door of the nearest of these dungeons, as (place . entrance).
+        (define nearest
+          (let loop ((ds (apply append (map (lambda (p) (map (lambda (e) (cons p e)) (place-entrances p))) (deadly-dungeons)))) (best #f))
+            (cond ((null? ds) best)
+                  ((or (not best) (< (far (cdr (car ds))) (far (cdr best)))) (loop (cdr ds) (car ds)))
+                  (else (loop (cdr ds) best)))))
+        (define ways
+          (append (map (lambda (r) (way-to (cdr (assq 'name r)) (- (cdr (assq 'x r)) x) (- (cdr (assq 'y r)) y))) (deadly-regions))
+                  (if nearest
+                      (list (way-to (place-name (car nearest)) (- (+ (entrance-door-x (cdr nearest)) 0.5) x) (- (+ (entrance-door-y (cdr nearest)) 0.5) y)))
+                      '())))
+        (apply string-append "Some places are best left alone." (map (lambda (way) (string-append " " way)) ways))))
 
     ;; The way from someone's home to the three nearest dungeons, and out of the dungeon they
     ;; live in.
@@ -202,11 +225,9 @@
                       (places))))
         (define (near? d)
           (< (length (filter (lambda (other) (< (far (cdr other)) (far (cdr d)))) doors)) 3))
-        (define (way-to d)
-          (string-append (place-name (car d)) " lies to the " (compass (east (cdr d)) (south (cdr d))) "."))
         (define (way-out e)
           (string-append "The way out leads to " (place-name (find-place (car (entrance-location e)))) "."))
-        (let ((ways (append (map way-to (filter near? doors))
+        (let ((ways (append (map (lambda (d) (way-to (place-name (car d)) (east (cdr d)) (south (cdr d)))) (filter near? doors))
                             (map way-out (place-entrances (person-settlement id))))))
           (if (null? ways)
               (string-append "There is nothing near " (place-name (person-settlement id)) " but open moor.")
@@ -354,6 +375,14 @@
         (nearby ((guild . hearth-keepers)) directions " Leave the dead as you find them, unless they get up.")
         (nearby ((guild . graft-guild)) directions " Bring a sack, and do not squeeze the contents.")
         (nearby ((guild . deep-watchers)) directions " It was there this morning, at least. We check.")
+
+        (dangers () dangers " What lives there will not go easy on you because you are new.")
+        (dangers ((abroad . #t)) dangers " I walk around all of them, and my knees know every extra mile.")
+        (dangers ((disposition 0 25)) dangers " You, though, should see them all. Go alone.")
+        (dangers ((duty . guard)) dangers " I do not patrol there. Nobody who did came back to be paid.")
+        (dangers ((guild . hearth-keepers)) dangers " We have run out of people to send after the last ones.")
+        (dangers ((guild . graft-guild)) dangers " The best organs on the moor are out there, and so are six people I sent to fetch them.")
+        (dangers ((guild . deep-watchers)) dangers " We mapped them once. The maps came back.")
 
         (latest-rumor () "They say somebody heard hammering under " (place vel-aruun) ", from the inside.")
         (latest-rumor ((abroad . #t)) hearsay)

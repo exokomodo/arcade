@@ -21697,6 +21697,69 @@
     }
     {
       :id 1851
+      :kind signpost
+      :x 1201.5
+      :y 1330.5
+      :z 0.0
+      :angle 0.0
+      :props {:text "Beware of Vel Aruun Barrow. It gets worse the deeper you go"}
+    }
+    {
+      :id 1852
+      :kind signpost
+      :x 1313.5
+      :y 1351.5
+      :z 0.0
+      :angle 0.0
+      :props {:text "Beware of The Gullet. Whatever goes down stays down"}
+    }
+    {
+      :id 1853
+      :kind signpost
+      :x 1241.5
+      :y 1306.5
+      :z 0.0
+      :angle 0.0
+      :props {:text "Beware of The Marrow Stair. Four floors down, and nobody has counted them twice"}
+    }
+    {
+      :id 1854
+      :kind signpost
+      :x 1500.5
+      :y 617.5
+      :z 0.0
+      :angle 0.0
+      :props {:text "Beware! The Burn begins here. Turn back while your boots still have soles"}
+    }
+    {
+      :id 1855
+      :kind signpost
+      :x 1234.5
+      :y 1677.5
+      :z 0.0
+      :angle 0.0
+      :props {:text "Beware! Loper's Mire begins here. If the ground breathes, do not stand on it"}
+    }
+    {
+      :id 1856
+      :kind signpost
+      :x 888.5
+      :y 1565.5
+      :z 0.0
+      :angle 0.0
+      :props {:text "Beware! Loper's Mire begins here. The lights are not lamps, and the lamps are not friends"}
+    }
+    {
+      :id 1857
+      :kind signpost
+      :x 1478.5
+      :y 1876.5
+      :z 0.0
+      :angle 0.0
+      :props {:text "Beware! Loper's Mire begins here. If the ground breathes, do not stand on it"}
+    }
+    {
+      :id 1858
       :kind building
       :x 1204.5
       :y 1313.5
@@ -21709,7 +21772,7 @@
       }
     }
     {
-      :id 1852
+      :id 1859
       :kind building
       :x 1214.5
       :y 1326.5
@@ -21722,7 +21785,7 @@
       }
     }
     {
-      :id 1853
+      :id 1860
       :kind building
       :x 1184.5
       :y 1327.5
@@ -21735,7 +21798,7 @@
       }
     }
     {
-      :id 1854
+      :id 1861
       :kind building
       :x 648.5
       :y 1145.5
@@ -21748,7 +21811,7 @@
       }
     }
     {
-      :id 1855
+      :id 1862
       :kind building
       :x 638.5
       :y 1145.5
@@ -21761,7 +21824,7 @@
       }
     }
     {
-      :id 1856
+      :id 1863
       :kind building
       :x 1808.5
       :y 1588.5
