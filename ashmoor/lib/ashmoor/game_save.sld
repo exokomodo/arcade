@@ -3,7 +3,7 @@
 (define-library (ashmoor game_save)
   (export encode-factions weapon->alist encode-inventory encode-class game->save-data
           game-save-exists? game-save! decode-class restore-character restore-weapons
-          restore-inventory restore-factions game-load!)
+          restore-inventory restore-factions encode-level apply-level-delta! game-load!)
   (import (scheme base) (scheme cxr) (scheme file) (ashmoor rng) (ashmoor world)
           (ashmoor character) (ashmoor combat) (ashmoor creature) (ashmoor weapons)
           (ashmoor magic) (ashmoor alchemy) (ashmoor factions) (ashmoor people)
@@ -179,22 +179,30 @@
 
     (define (cell v) (exact (floor v)))
 
-    ;; A flag vector as alternating run lengths, starting with a run of #f.
+    (define block 64)
+    (define blocks (list (make-bytevector block 0) (make-bytevector block 1)))
+
+    ;; Bytes of 0 and 1 as alternating run lengths, starting with a run of 0. Whole blocks
+    ;; are passed over at once, since a large map has millions of tiles.
     (define (flags->runs flags)
-      (let ((n (vector-length flags)))
-        (let loop ((i 0) (on? #f) (run 0) (acc '()))
-          (cond ((= i n) (reverse (cons run acc)))
-                ((eq? on? (vector-ref flags i)) (loop (+ i 1) on? (+ run 1) acc))
-                (else (loop i (not on?) 0 (cons run acc)))))))
+      (let ((n (bytevector-length flags)))
+        (define (solid-block? i flag)
+          (and (= 0 (modulo i block))
+               (<= (+ i block) n)
+               (equal? (bytevector-copy flags i (+ i block)) (list-ref blocks flag))))
+        (let loop ((i 0) (flag 0) (start 0) (acc '()))
+          (cond ((= i n) (reverse (cons (- n start) acc)))
+                ((not (= flag (bytevector-u8-ref flags i))) (loop i (- 1 flag) i (cons (- i start) acc)))
+                ((solid-block? i flag) (loop (+ i block) flag start acc))
+                (else (loop (+ i 1) flag start acc))))))
 
     (define (runs->flags! runs flags)
-      (let ((n (vector-length flags)))
-        (let loop ((runs runs) (on? #f) (start 0))
+      (let ((n (bytevector-length flags)))
+        (let loop ((runs runs) (flag 0) (start 0))
           (when (pair? runs)
             (let ((end (min n (+ start (car runs)))))
-              (do ((i start (+ i 1))) ((= i end))
-                (vector-set! flags i on?))
-              (loop (cdr runs) (not on?) end))))))
+              (bytevector-copy! flags start (make-bytevector (- end start) flag))
+              (loop (cdr runs) (- 1 flag) end))))))
 
     (define (encode-item it)
       (append (list (item-kind it) (item-x it) (item-y it) (item-amount it))
@@ -224,7 +232,7 @@
 
     ;; Everything on a level that its map or seed would not bring back; crypt-keys in
     ;; (ashmoor save) describes each row.
-    (define (encode-crypt-level lvl)
+    (define (encode-level lvl)
       (list
         (cons 'slain
               (let loop ((crs (level-creatures lvl)) (i 0) (acc '()))
@@ -255,8 +263,9 @@
         (cons 'explored (flags->runs (world-explored (level-world lvl))))))
 
     ;; Replays a saved delta onto a freshly built level. Rows that match
-    ;; nothing there are skipped.
-    (define (apply-crypt-delta! c lvl delta)
+    ;; nothing there are skipped. c is the
+    ;; player's character, whose skill sets the strength of the oldest brews.
+    (define (apply-level-delta! c lvl delta)
       (let* ((w (level-world lvl))
              (rows (lambda (key) (cdr (assq key delta))))
              (at-cell (lambda (row x y)
@@ -268,13 +277,14 @@
                                             (when (at-cell row (x-of e) (y-of e)) (proc e row)))
                                           entries))
                               (rows key))))
-             (creatures (level-creatures lvl)))
+             (creatures (list->vector (level-creatures lvl))))
         (for-each
           (lambda (row)
-            (when (< (car row) (length creatures))
-              (creature-restore-slain! (list-ref creatures (car row))
+            (when (< (car row) (vector-length creatures))
+              (creature-restore-slain! (vector-ref creatures (car row))
                                        (cadr row) (caddr row) (cadddr row))))
           (rows 'slain))
+        (%level-creatures-set! lvl (level-creatures lvl)) ; they have moved
         (for-matches 'opened (level-locks lvl) lock-entry-x lock-entry-y
                      (lambda (le row)
                        (let ((lock (lock-entry-lock le)))
@@ -351,7 +361,7 @@
                 (max 0 (game-kills g))
                 (max 0 (game-potions g))
                 (and (game-has-reliquary? g) #t)
-                (map (lambda (e) (cons (car e) (encode-crypt-level (cdr e)))) (%levels g))
+                (map (lambda (e) (cons (car e) (encode-level (cdr e)))) (%levels g))
                 (map person->row (game-everyone g))
                 (and (game-shifting? g) #t))))))
 
@@ -579,7 +589,7 @@
                                       (let ((nl (run-level seed loc shifting?)))
                                         (set! levels (cons (cons loc nl) levels))
                                         nl)))))
-                     (_ (for-each (lambda (e) (apply-crypt-delta! c (get-lvl (car e)) (cdr e)))
+                     (_ (for-each (lambda (e) (apply-level-delta! c (get-lvl (car e)) (cdr e)))
                                   (save-data-crypts data)))
                      (mark-data (save-data-mark data))
                      (mark-vec

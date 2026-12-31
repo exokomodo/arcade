@@ -9,7 +9,8 @@
           game-custom-majors game-custom-minors game-custom-section game-custom-index
           game-custom-naming? game-custom-problem game-custom-preview
           game-character game-world game-town game-dungeon game-px game-py game-angle
-          game-creatures game-people game-person service-provider game-items game-furniture game-projectiles game-stuck-arrows game-messages game-journal
+          game-creatures near-creatures game-people near-people game-person service-provider
+          game-items near-items game-furniture game-projectiles game-stuck-arrows game-messages game-journal
           game-quest-stage game-hours game-potions game-has-reliquary? game-kills
           game-swing-time game-swing-progress game-pace game-stride
           game-down? game-down-time player-down-seconds game-hurt-time game-shake-time game-show-map?
@@ -836,17 +837,19 @@
               ((< (dist (car xs)) best-d) (loop (cdr xs) (car xs) (dist (car xs))))
               (else (loop (cdr xs) best best-d)))))
 
-    ;; Everything here that can be struck: creatures, and the bodies of people.
-    (define (combatants g)
-      (append (game-creatures g) (map person-body (game-people g))))
+    ;; What can be struck within radius of (x, y), with some a little beyond: creatures,
+    ;; and the bodies of people.
+    (define (combatants-near g x y radius)
+      (append (creatures-near g x y radius) (map person-body (people-near g x y radius))))
 
     ;; Whose body this is, or #f for a creature.
     (define (body-owner g cr)
       (and (eq? (creature-kind cr) 'person)
-           (let loop ((ps (game-everyone g)))
-             (cond ((null? ps) #f)
-                   ((eq? (person-body (car ps)) cr) (car ps))
-                   (else (loop (cdr ps)))))))
+           (let owner-in ((ps (people-near g (creature-x cr) (creature-y cr) 0)) (rest (game-everyone g)))
+             (cond ((pair? ps)
+                    (if (eq? (person-body (car ps)) cr) (car ps) (owner-in (cdr ps) rest)))
+                   ((pair? rest) (owner-in rest '())) ; someone in another place
+                   (else #f)))))
 
     ;; "the Gulp-Hound", or a person's bare name; "The" to begin a sentence.
     (define (the-name g cr . article)
@@ -882,7 +885,7 @@
                            (and (creature-alive? cr)
                                 (in-front? g (creature-x cr) (creature-y cr)
                                            7.0 (atan 0.45 (gap cr)))))
-                         (combatants g))
+                         (combatants-near g (game-px g) (game-py g) 7.0))
                  gap)))
 
     ;; Living weapon frames for weapon-sprite-rows at the given clock time, as
@@ -1026,7 +1029,7 @@
                                         (and (creature-alive? cr)
                                              (in-front? g (creature-x cr) (creature-y cr)
                                                         (weapon-reach w) cone)))
-                                      (combatants g))
+                                      (combatants-near g (game-px g) (game-py g) (weapon-reach w)))
                               gap)))
         (when target (resolve-weapon-strike! g w target kind ch))))
 
@@ -1185,7 +1188,8 @@
     ;; The creature a touch or target effect lands on, or #f.
     (define (spell-victim g range)
       (define (nearest-living near?)
-        (nearest (filter (lambda (cr) (and (creature-alive? cr) (near? cr))) (combatants g))
+        (nearest (filter (lambda (cr) (and (creature-alive? cr) (near? cr)))
+                         (combatants-near g (game-px g) (game-py g) target-reach))
                  (lambda (cr) (distance g (creature-x cr) (creature-y cr)))))
       (case range
         ((touch)
@@ -1410,7 +1414,8 @@
     (define (active? g x y) (< (distance g x y) active-radius))
 
     (define (active-creatures g)
-      (filter (lambda (cr) (active? g (creature-x cr) (creature-y cr))) (combatants g)))
+      (filter (lambda (cr) (active? g (creature-x cr) (creature-y cr)))
+              (combatants-near g (game-px g) (game-py g) active-radius)))
 
     ;; False for people at peace or in flight.
     (define (threat? g cr)
@@ -1577,7 +1582,7 @@
           (reveal-secret! sw)
           (tile-set! w sx sy tile:floor)
           (explore! w (+ sx 0.5) (+ sy 0.5) 2)
-          (set-items! g (append bonus (game-items g)))
+          (add-items! g bonus)
           (say! g (secret-wall-hint sw))
           (emit-cue! g 'cast))))
 
@@ -1645,7 +1650,7 @@
     ;; The loose item within reach that the player faces most squarely, or #f.
     (define (aimed-item g reach cone)
       (nearest (filter (lambda (it) (in-front? g (item-x it) (item-y it) reach cone))
-                       (game-items g))
+                       (near-items g reach))
                (lambda (it) (+ (facing-delta g (item-x it) (item-y it))
                                (* 0.2 (distance g (item-x it) (item-y it)))))))
 
@@ -1663,7 +1668,7 @@
                  (nearest (filter (lambda (p)
                                     (let ((b (person-body p)))
                                       (and (ok? p) (in-front? g (creature-x b) (creature-y b) range cone))))
-                                  (game-people g))
+                                  (near-people g range))
                           (lambda (p) (distance g (creature-x (person-body p)) (creature-y (person-body p)))))))
              (npc (nearest-person (lambda (p) (and (person-alive? p) (not (person-hostile? p)))) 2.0 0.6))
              (body (nearest-person (lambda (p) (and (not (person-alive? p))
@@ -1677,7 +1682,7 @@
              (corpse (nearest (filter (lambda (cr) (and (not (creature-alive? cr))
                                                         (not (creature-harvested? cr))
                                                         (in-front? g (creature-x cr) (creature-y cr) 1.8 0.75)))
-                                      (game-creatures g))
+                                      (near-creatures g 1.8))
                               (lambda (cr) (distance g (creature-x cr) (creature-y cr)))))
              (lock-t (nearest (filter (lambda (le)
                                         (and (not (lock-opened? (lock-entry-lock le)))
@@ -1870,7 +1875,7 @@
             ((stairs) (game-ascend-crypt! g))))))
 
     (define (take! g it)
-      (set-items! g (remove-eq it (game-items g)))
+      (remove-item! g it)
       (say! g (string-append "You take " (item-title it) "."))
       (case (item-kind it)
         ((gold)
@@ -1975,7 +1980,8 @@
           (when (> live 0)
             (let ((creatures (active-creatures g)))
               (update-creatures! g creatures live)
-              (space-creatures! g creatures live)))
+              (space-creatures! g creatures live)
+              (settle-creatures! g active-radius)))
           (unless (alive? c)
             (say! g "You have died.")
             (set-state! g 'dead)))))
@@ -2126,7 +2132,7 @@
       (for-each (lambda (cr)
                   (when (< (distance g (creature-x cr) (creature-y cr)) radius)
                     (creature-wake! cr)))
-                (game-creatures g)))
+                (near-creatures g radius)))
 
     (define (update-projectiles! g dt)
       (%projectiles-set! g (filter (lambda (p) (fly-projectile! g p dt))
@@ -2163,7 +2169,7 @@
                      (z (if arrow? (+ z0 (* h (- vz (* 0.5 gravity h)))) z0))
                      (victim (if (enemy-projectile? p)
                                  (and (< (distance g x y) 0.4) 'player)
-                                 (let find ((cs (combatants g)))
+                                 (let find ((cs (combatants-near g x y 0.5)))
                                    (cond ((null? cs) #f)
                                          ((and (creature-alive? (car cs))
                                                (< (+ (square (- x (creature-x (car cs))))
@@ -2371,7 +2377,7 @@
                                       (and (<= d 6.0)
                                            (line-of-sight? (game-world g) x y
                                                            (creature-x o) (creature-y o)))))))
-                         (combatants g))
+                         (combatants-near g x y 6.0))
                  gap)))
 
     (define creature-gap 0.6)

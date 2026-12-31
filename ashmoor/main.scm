@@ -67,11 +67,13 @@
 ;; Note: 'b' (98) and mouse button 2 handle hold-to-block in explore mode;
 ;; 'space' (32) jumps in explore mode and confirms in menus.
 ;; 'm' (109) toggles automap; 'v' (118) toggles audio mute; 'o' saves; 'l' loads.
+;; '-' (45) and '=' (61) zoom the open automap.
 (define key-codes
   (append
     '((13 . return) (27 . escape) (8 . backspace) (32 . space) (9 . tab)
       (128 . left) (129 . right) (130 . up) (131 . down)
-      (91 . prev-spell) (93 . next-spell) (118 . toggle-mute))
+      (91 . prev-spell) (93 . next-spell) (118 . toggle-mute)
+      (45 . zoom-out) (61 . zoom-in))
     (map (lambda (c) (cons (char->integer c) (string->symbol (string c))))
          (string->list "wasdefhqrjcmxiol"))
     (map (lambda (c) (cons (char->integer c) c)) (string->list "0123456789"))))
@@ -155,9 +157,11 @@
                 (let ((code (car k)) (sym (cdr k)))
                   (when (and (km/key-pressed? code)
                              (not (and uncaptured-by-esc? (= code 27))))
-                    (if (eq? sym 'toggle-mute)
-                        (mixer-toggle-mute! audio-mixer)
-                        (game-key! game sym)))))
+                    (case sym
+                      ((toggle-mute) (mixer-toggle-mute! audio-mixer))
+                      ((zoom-out) (zoom-map! 1))
+                      ((zoom-in) (zoom-map! -1))
+                      (else (game-key! game sym))))))
               (if (or (game-custom-naming? game) (game-spellmake-naming? game))
                   name-key-codes
                   key-codes))
@@ -746,21 +750,36 @@
 (define light-reliquary #f)
 (define sconces '())
 
+;; Kept while the player is in a dungeon, since finding the shrines of a large map is slow.
+(define open-world #f)
+(define open-light-grid #f)
+
 (define (sync-lights!)
   (let* ((w (game-world game))
-         (found (filter (lambda (it) (eq? (item-kind it) 'reliquary)) (game-items game)))
+         (found (if (outdoors?)
+                    '()
+                    (filter (lambda (it) (eq? (item-kind it) 'reliquary)) (game-items game))))
          (reliquary (and (pair? found) (car found))))
+    (define (shrine-glows) (map (lambda (s) (make-light (car s) (cadr s) ember-tint)) (shrine-lights w)))
     (unless (and (eq? w light-world) (eq? reliquary light-reliquary))
       (set! light-world w)
       (set! light-reliquary reliquary)
-      (set! sconces (if (outdoors?) '() (wall-sconces w)))
-      (set! light-grid
-        (make-light-grid w
-          (append
-            (if reliquary (list (make-light (item-x reliquary) (item-y reliquary) ember-tint)) '())
-            (map (lambda (s) (make-light (car s) (cadr s) ember-tint)) (shrine-lights w))
-            (let ((tint (sconce-tint)))
-              (map (lambda (s) (make-light (car s) (cadr s) tint)) sconces))))))))
+      (cond
+        ((outdoors?)
+         (unless (eq? w open-world)
+           (set! open-world w)
+           (set! open-light-grid (make-light-grid w (shrine-glows))))
+         (set! sconces '())
+         (set! light-grid open-light-grid))
+        (else
+         (set! sconces (wall-sconces w))
+         (set! light-grid
+           (make-light-grid w
+             (append
+               (if reliquary (list (make-light (item-x reliquary) (item-y reliquary) ember-tint)) '())
+               (shrine-glows)
+               (let ((tint (sconce-tint)))
+                 (map (lambda (s) (make-light (car s) (cadr s) tint)) sconces))))))))))
 
 ;; Brightness added to a 0-255 color channel by nearby lights.
 (define (light-boost x y)
@@ -872,8 +891,10 @@
 
 ;; People breathe and, while calm, shift from foot to foot. Only the picture moves;
 ;; the game keeps them in place. Whole cycles per day put them exactly there at 9:00.
-(define (person-billboard p n)
+(define (person-billboard p)
   (let* ((b (person-body p))
+         (home (person-home (person-id p)))
+         (n (modulo (+ (int (cadr home)) (* 2 (int (caddr home)))) 7)) ; sets neighbors apart
          (up? (not (eq? (creature-frame b) 'corpse)))
          (calm? (and up? (not (person-hostile? p))))
          (t (* 2 pi (/ (- (game-hours game) 9.0) 24)))
@@ -903,9 +924,12 @@
           (creature-staggered? cr) (creature-alive? cr) (creature-harvested? cr) (creature-frenzied? cr)
           art)))
 
+;; How far off the corners of the view are.
+(define (view-radius) (* view-limit (sqrt (+ 1 (square plane-len)))))
+
 (define (in-view? x y)
   (< (+ (square (- x (game-px game))) (square (- y (game-py game))))
-     (square (* view-limit (sqrt (+ 1 (square plane-len)))))))
+     (square (view-radius))))
 
 (define (billboards)
   (append
@@ -917,7 +941,7 @@
                          ((eq? (item-kind it) 'gold) 0.22)
                          (else 0.3))
                    (item-z it) 0 0.0 #f #t #t #f)))
-         (filter (lambda (it) (in-view? (item-x it) (item-y it))) (game-items game)))
+         (filter (lambda (it) (in-view? (item-x it) (item-y it))) (near-items game (view-radius))))
     ;; ponytail: furniture turns to face the viewer like everything else; give it sides
     ;; when the view can draw solid shapes.
     (map (lambda (f)
@@ -926,10 +950,9 @@
              (list art (furnishing-x f) (furnishing-y f) (* item-pixel (vector-ref art 2))
                    0 0 0.0 #f #t #t #f)))
          (filter (lambda (f) (in-view? (furnishing-x f) (furnishing-y f))) (game-furniture game)))
-    (let loop ((ps (game-people game)) (n 0))
-      (if (null? ps)
-          '()
-          (cons (person-billboard (car ps) n) (loop (cdr ps) (+ n 1)))))
+    (map person-billboard
+         (filter (lambda (p) (in-view? (creature-x (person-body p)) (creature-y (person-body p))))
+                 (near-people game (view-radius))))
     (map (lambda (cr)
            (let* ((frame (creature-frame cr)) (art (creature-art! (creature-kind cr) frame)))
              (body-billboard cr (creature-kind cr) 0 0
@@ -940,7 +963,8 @@
                                    ((eq? (creature-special cr) 'pounce) 0.65) ; crouched
                                    (else 1.0))
                              art)))
-         (filter (lambda (cr) (in-view? (creature-x cr) (creature-y cr))) (game-creatures game)))
+         (filter (lambda (cr) (in-view? (creature-x cr) (creature-y cr)))
+                 (near-creatures game (view-radius))))
     (map (lambda (p) (list (projectile-kind p) (projectile-x p) (projectile-y p)
                            (if (eq? (projectile-kind p) 'gaze-orb) 0.32 0.2)
                            ;; Arrows are drawn around where they are.
@@ -1422,15 +1446,126 @@
   (draw-buff-badges)
   (when (game-show-map? game) (draw-automap)))
 
+;; The automap. A map too large to fit is drawn tile by tile around the player, or from
+;; further out as a picture with a pixel for each block of tiles.
+
+(define map-ground '(170 150 115 255))
+(define map-wall '(70 58 45 255))
+(define map-tiles 55) ; across the automap, zoomed all the way in
+
+(define map-zoom 0) ; index into map-spans
+
+;; How many tiles the automap can show across, from the closest view to the whole map.
+(define (map-spans w)
+  (let ((whole (max (world-w w) (world-h w))))
+    (let loop ((span map-tiles))
+      (cond ((<= whole span) (list whole))
+            ((< (* 2 span) whole) (cons span (loop (* 4 span))))
+            (else (list whole))))))
+
+(define (map-span w)
+  (let ((spans (map-spans w)))
+    (list-ref spans (min map-zoom (- (length spans) 1)))))
+
+(define (zoom-map! delta)
+  (when (and (eq? (game-state game) 'explore) (game-show-map? game))
+    (set! map-zoom (clamp (+ (min map-zoom (- (length (map-spans (game-world game))) 1)) delta)
+                          0 (- (length (map-spans (game-world game))) 1)))))
+
+;; The pictures of map-world, as (tiles to a pixel . texture). They are painted once,
+;; and then only around the player.
+(define map-world #f)
+(define map-textures '())
+(define map-x 0) ; where the player was when last painted
+(define map-y 0)
+(define fine-block 4)
+(define coarse-block 16)
+
+;; What the size x size block of tiles at column bx and row by looks like, or #f if unexplored.
+;; ponytail: looks at one tile in 16, which no trail slips between, but a lone thin wall can.
+(define (block-color w size bx by)
+  (let* ((ww (world-w w)) (row (* size by ww))
+         (n (tally-rows (world-explored w) (world-tiles w) ww
+                        (+ row (* 2 ww) (* size bx) 2)
+                        (min (+ row (* size ww)) (* ww (world-h w)))
+                        (- (min size (- ww (* size bx))) 2) 0)))
+    (cond ((= n 0) #f)
+          ((> (* 2 (quotient n 256)) (modulo n 256)) map-wall)
+          (else map-ground))))
+
+;; The explored tiles looked at, plus 256 for each that is a wall, in the rows of a block
+;; whose first tile is i. These two are loops of their own because the runtime compiles
+;; such loops well, and a large map has hundreds of thousands of blocks.
+(define (tally-rows explored tiles ww i end width n)
+  (if (< i end)
+      (tally-rows explored tiles ww (+ i (* fine-block ww)) end width
+                  (tally-row explored tiles i (+ i width) n))
+      n))
+
+(define (tally-row explored tiles i end n)
+  (cond ((>= i end) n)
+        ((= 0 (bytevector-u8-ref explored i)) (tally-row explored tiles (+ i fine-block) end n))
+        ((= tile:floor (bytevector-u8-ref tiles i)) (tally-row explored tiles (+ i fine-block) end (+ n 1)))
+        (else (tally-row explored tiles (+ i fine-block) end (+ n 257)))))
+
+;; Paints the blocks that hold tiles from (x0, y0) to (x1, y1).
+(define (paint-map! x0 y0 x1 y1)
+  (let ((w map-world))
+    (for-each
+      (lambda (entry)
+        (let* ((size (car entry))
+               (bx0 (quotient (max x0 0) size)) (bx1 (quotient (min x1 (- (world-w w) 1)) size))
+               (by1 (quotient (min y1 (- (world-h w) 1)) size)))
+          (let rows ((by (quotient (max y0 0) size)))
+            (when (<= by by1)
+              (paint-blocks! w (cdr entry) size bx0 bx1 by)
+              (rows (+ by 1))))))
+      map-textures)))
+
+(define (paint-blocks! w tex size bx bx1 by)
+  (when (<= bx bx1)
+    (let ((c (block-color w size bx by)))
+      (if c
+          (km/texture-set-pixel! tex bx by (car c) (cadr c) (caddr c) 255)
+          (km/texture-set-pixel! tex bx by 0 0 0 0)))
+    (paint-blocks! w tex size (+ bx 1) bx1 by)))
+
+(define (sync-map!)
+  (let ((w (game-world game)) (x (int (game-px game))) (y (int (game-py game))))
+    (when (pair? (cdr (map-spans w)))
+      (cond
+        ((not (eq? w map-world))
+         ;; Textures cannot be freed, so a map of the same size reuses them.
+         (unless (and map-world (= (world-w w) (world-w map-world)) (= (world-h w) (world-h map-world)))
+           (set! map-textures
+             (map (lambda (size)
+                    (cons size (km/create-texture (quotient (+ (world-w w) (- size 1)) size)
+                                                  (quotient (+ (world-h w) (- size 1)) size)
+                                                  "nearest")))
+                  (list fine-block coarse-block))))
+         (set! map-world w)
+         (paint-map! 0 0 (world-w w) (world-h w)))
+        ((not (and (= x map-x) (= y map-y)))
+         (paint-map! (- x 3) (- y 3) (+ x 3) (+ y 3)))) ; as far as explore! reaches
+      (set! map-x x)
+      (set! map-y y))))
+
 (define (draw-automap)
   (let* ((s (ui-scale))
          (w (game-world game)) (ww (world-w w)) (wh (world-h w))
          (map-max (* 220 s))
-         (cell (max (* 4 s) (floor (min (/ map-max ww) (/ map-max wh)))))
+         (span (map-span w))
+         (picture ; and how many tiles each of its pixels covers, or #f to draw tile by tile
+           (and (> span map-tiles)
+                (assv (if (> span (* 8 map-tiles)) coarse-block fine-block) map-textures)))
+         (cell (if picture (/ map-max span) (max (* 4 s) (floor (/ map-max span)))))
          ;; The part shown: all of a map that fits, else what surrounds the player.
-         (shown-w (min ww (int (/ map-max cell)))) (shown-h (min wh (int (/ map-max cell))))
-         (x1 (clamp (- (int (game-px game)) (quotient shown-w 2)) 0 (- ww shown-w)))
-         (y1 (clamp (- (int (game-py game)) (quotient shown-h 2)) 0 (- wh shown-h)))
+         (shown-w (min ww span)) (shown-h (min wh span))
+         (corner (lambda (at shown size)
+                   (let ((c (clamp (- (int at) (quotient shown 2)) 0 (- size shown))))
+                     (if picture (- c (modulo c (car picture))) c))))
+         (x1 (corner (game-px game) shown-w ww))
+         (y1 (corner (game-py game) shown-h wh))
          (left (- screen-w (* 20 s) (* cell shown-w))) (top (* 40 s))
          ;; Where the map's own corner would be.
          (x0 (- left (* x1 cell))) (y0 (- top (* y1 cell)))
@@ -1441,37 +1576,41 @@
     (define (color-at x y)
       (and (explored? w x y)
            (let ((t (tile-at w x y)))
-             (cond ((= t tile:floor) '(170 150 115 255))
+             (cond ((= t tile:floor) map-ground)
                    ((or (= t tile:door) (= t tile:stairs)) '(230 140 40 255))
                    ((= t tile:stairs-down) '(70 215 225 255))
                    ((= t tile:locked-door) '(235 195 60 255))
                    ((and (= t tile:secret) detect?) '(180 105 235 255))
-                   (else '(70 58 45 255))))))
+                   (else map-wall)))))
     (km/rect (- left 6) (- top 6) (+ 12 (* cell shown-w)) (+ 12 (* cell shown-h)) 30 24 18 220)
     (km/rect-lines (- left 6) (- top 6) (+ 12 (* cell shown-w)) (+ 12 (* cell shown-h)) 1 200 170 120 220)
     (let ((label (if (> (game-crypt-depth game) 0)
                      (string-append (game-crypt-tier-name game)
                                     " (D" (number->string (game-crypt-depth game)) ")")
-                     (world-name w))))
+                     (string-append (world-name w) (if (pair? (cdr (map-spans w))) "   - = zoom" "")))))
       (text label (- left 4) (- top (* 16 s)) (* 1.0 s) 235 215 170 235))
-    (km/draw-rects-instanced
-      (let rows ((y y1) (acc '()))
-        (if (= y (+ y1 shown-h))
-            acc
-            ;; Neighbors of one color share a rectangle, which starts at x-from.
-            (let cells ((x x1) (x-from x1) (run #f) (acc acc))
-              (let ((c (and (< x (+ x1 shown-w)) (color-at x y))))
-                (if (and (eq? c run) (< x (+ x1 shown-w)))
-                    (cells (+ x 1) x-from run acc)
-                    (let ((acc (if run
-                                   (cons (append (list (+ x0 (* x-from cell)) (+ y0 (* y cell))
-                                                      (* (- x x-from) cell) cell)
-                                                run)
-                                         acc)
-                                   acc)))
-                      (if (< x (+ x1 shown-w))
-                          (cells (+ x 1) x c acc)
-                          (rows (+ y 1) acc)))))))))
+    (if picture
+        (let ((n (car picture)))
+          (km/sprite (cdr picture) (/ x1 n) (/ y1 n) (/ shown-w n) (/ shown-h n)
+                     left top (* cell shown-w) (* cell shown-h) 0 #f #f 255 255 255 255))
+        (km/draw-rects-instanced
+          (let rows ((y y1) (acc '()))
+            (if (= y (+ y1 shown-h))
+                acc
+                ;; Neighbors of one color share a rectangle, which starts at x-from.
+                (let cells ((x x1) (x-from x1) (run #f) (acc acc))
+                  (let ((c (and (< x (+ x1 shown-w)) (color-at x y))))
+                    (if (and (eq? c run) (< x (+ x1 shown-w)))
+                        (cells (+ x 1) x-from run acc)
+                        (let ((acc (if run
+                                       (cons (append (list (+ x0 (* x-from cell)) (+ y0 (* y cell))
+                                                          (* (- x x-from) cell) cell)
+                                                    run)
+                                             acc)
+                                       acc)))
+                          (if (< x (+ x1 shown-w))
+                              (cells (+ x 1) x c acc)
+                              (rows (+ y 1) acc))))))))))
     ;; Explored locked chests and detected active traps
     (for-each
       (lambda (le)
@@ -1522,7 +1661,7 @@
                            (+ y0 (* cell (creature-y cr)))
                            (max 2.5 (* 0.4 cell))
                            255 95 220 240)))))
-        (game-creatures game)))
+        (near-creatures game (if detect? (max 10.0 (game-detect-range game)) 10.0))))
     (let ((px (+ x0 (* cell (game-px game)))) (py (+ y0 (* cell (game-py game))))
           (a (game-angle game)))
       (km/triangle (+ px (* 6 (cos a))) (+ py (* 6 (sin a)))
@@ -1539,6 +1678,7 @@
 
 (define (draw-world)
   (sync-lights!)
+  (sync-map!)
   (if (outdoors?)
       (let ((light (daylight)))
         (gradient 0 horizon (sky-top light) (sky-horizon light) 16)

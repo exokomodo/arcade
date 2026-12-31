@@ -45,7 +45,7 @@
                 (let* ((next (if x-step? (+ i i-x) (+ i i-y)))
                        (next-x (if x-step? (+ side-x ddx) side-x))
                        (next-y (if x-step? side-y (+ side-y ddy)))
-                       (tile (vector-ref tiles next)))
+                       (tile (bytevector-u8-ref tiles next)))
                   (if (eq? tile tile:floor)
                       (loop next next-x next-y end 0 top hits)
                       (let* ((height (cell-height w next))

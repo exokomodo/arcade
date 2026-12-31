@@ -20,9 +20,10 @@
 
 (define (townsfolk) (filter (lambda (b) (eq? (car b) 'person)) (billboards)))
 (define (places) (map (lambda (b) (list (cadr b) (caddr b))) (townsfolk)))
+(define (drawn) (near-people game (view-radius))) ; in the order of townsfolk
 (define (homes)
-  (map (lambda (p) (list (creature-x (person-body p)) (creature-y (person-body p)))) (game-people game)))
-(define (view-of id) (list-ref (list-ref (townsfolk) (index-of id (people-ids))) 11))
+  (map (lambda (p) (list (creature-x (person-body p)) (creature-y (person-body p)))) (drawn)))
+(define (view-of id) (list-ref (list-ref (townsfolk) (index-of id (map person-id (drawn)))) 11))
 (define (index-of x xs) (if (eq? x (car xs)) 0 (+ 1 (index-of x (cdr xs)))))
 
 (km-init)

@@ -76,7 +76,7 @@
                      (km:world-add-entity! m kind (inexact x) (inexact y) 0.0 angle props)))
              (degrees (lambda (radians) (inexact (/ (* 180 radians) pi)))))
         (do ((i 0 (+ i 1))) ((= i (* ww wh)))
-          (km:world-cell-set! m 'tiles (modulo i ww) (quotient i ww) (tile->byte (vector-ref (world-tiles w) i))))
+          (km:world-cell-set! m 'tiles (modulo i ww) (quotient i ww) (tile->byte (bytevector-u8-ref (world-tiles w) i))))
         (add! 'spawn (world-spawn-x w) (world-spawn-y w) (degrees (world-spawn-angle w))
               (list (cons 'name (world-name w))))
         (let ((ds (level-down-spot level)))
@@ -111,13 +111,13 @@
     ;; Loading
 
     (define (map-tiles m)
-      (let* ((bytes (km:world-layer m 'tiles)) (n (bytevector-length bytes)) (tiles (make-vector n tile:floor)))
+      (let* ((bytes (km:world-layer m 'tiles)) (n (bytevector-length bytes)) (tiles (make-bytevector n tile:floor)))
         (do ((i 0 (+ i 1))) ((= i n) tiles)
           (let ((known (assv (integer->char (bytevector-u8-ref bytes i)) tile-chars)))
             (unless known
               (error "unknown tile in the map" (integer->char (bytevector-u8-ref bytes i))
                      (modulo i (km:world-width m)) (quotient i (km:world-width m))))
-            (vector-set! tiles i (cdr known))))))
+            (bytevector-u8-set! tiles i (cdr known))))))
 
     (define (check-paired-tiles w entities)
       (let* ((spots (append-map (lambda (e)
@@ -157,7 +157,7 @@
                (w (make-world 'dungeon (need spawn 'name) (km:world-width m) (km:world-height m) (map-tiles m)
                               (km:entity-x spawn) (km:entity-y spawn) (radians spawn) '())))
           (check-paired-tiles w entities)
-          (make-crypt-level
+          (make-level
             depth w
             (map (lambda (e)
                    (let ((kind (km:entity-kind e)) (x (km:entity-x e)) (y (km:entity-y e))

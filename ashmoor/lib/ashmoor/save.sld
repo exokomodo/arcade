@@ -297,7 +297,8 @@
                         (nonempty-string? (cdr entry))))
                  journal)))
 
-    ;; What differs from the town or crypt level as its map or seed has it, as (location . alist).
+    ;; What differs from the level as its map or seed has it, as (location . alist).
+    ;; Places in the open have them too.
     ;;   slain    (index x y harvested?), index into the level's creatures
     ;;   opened   (x y) cells of opened locks
     ;;   traps    (x y detected? disarmed? triggered?)
@@ -581,7 +582,8 @@
             (if (not sexp)
                 #f
                 (let* ((out (open-output-string))
-                       (_ (begin (write sexp out) (newline out)))
+                       ;; A save has no cycles, and looking for them is slow in a long one.
+                       (_ (begin (write-simple sexp out) (newline out)))
                        (payload (get-output-string out)))
                   (write-text-file! tmp-path payload)
                   (if (not (read-save-file tmp-path))

@@ -427,7 +427,7 @@
                         (null? (filter (lambda (it)
                                          (< (+ (square (- (item-x it) (car p))) (square (- (item-y it) (cdr p))))
                                             (square 0.18)))
-                                       (game-items g))))
+                                       (near-items g 2))))
                       open)))
         (cond ((pair? clear) (car clear))
               ((pair? open) (car open))
@@ -442,10 +442,9 @@
           ((> n 0)
            (do ((i 0 (+ i 1))) ((= i n)) (remove-carried! g thing))
            (let* ((spot (drop-spot g)) (x (car spot)) (y (cdr spot)))
-             (set-items! g (append (game-items g)
-                                   (list (make-item (thing-kind thing) x y n
-                                                    (surface-height (game-furniture g) x y)
-                                                    (and (not (eq? thing 'mending)) thing))))))
+             (add-items! g (list (make-item (thing-kind thing) x y n
+                                            (surface-height (game-furniture g) x y)
+                                            (and (not (eq? thing 'mending)) thing)))))
            (say! g (string-append "You drop " (stack-name thing n) ".")))
           ((> have 0) (say! g "You will not walk the moor empty-handed.")))
         n))
