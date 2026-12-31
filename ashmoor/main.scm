@@ -2695,7 +2695,11 @@
       (km/rect-lines bx by bw bh 1 200 150 100 220)
       (text (string-append (game-seed-input game) (if (even? (int (* 2 (km/time)))) "_" ""))
             (+ bx (* 8 s)) (+ by (* 7 s)) (* 1.5 s) 255 210 150 255))
-    (text-center "ESC to quit" (* 420 s) (* 1.2 s) 170 140 110 200)))
+    (text-center (if (game-new-shifting? game)
+                     "New dungeons from your seed. The moor and quests stay the same."
+                     "The same dungeons for every player.")
+                 (* 448 s) (* 1.2 s) 200 180 150 220)
+    (text-center "ESC to quit" (* 474 s) (* 1.2 s) 170 140 110 200)))
 
 (define (draw-chargen)
   (let* ((s (ui-scale))

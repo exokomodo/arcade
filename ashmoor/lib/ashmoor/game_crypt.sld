@@ -557,7 +557,8 @@
                             (make-furnishing 'shelf shelf-x shelf-y))))))
 
     ;; What a seed makes of a level. (ashmoor game_map) loads a baked map instead in most runs.
-    ;; ponytail: every dungeon shares Vel Aruun's tiers and seeds, which is enough to bake from.
+    ;; ponytail: every dungeon shares Vel Aruun's tiers and seeds. Mix the place into the seed
+    ;; when there is a second dungeon, or a shifting run gives them the same levels.
     (define (build-crypt-level seed location)
       (if (equal? location '(vel-aruun . 1))
           (first-level seed (make-rng seed))

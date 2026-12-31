@@ -3,7 +3,7 @@
 ;; inventory / journal / sheet / levelup / paused, explore -> dead.
 ;; Menus stop the clock, as in the old games.
 (define-library (ashmoor game)
-  (export make-game start-run! game-state game-seed game-shifting? game-seed-input game-class-index
+  (export make-game start-run! game-state game-seed game-shifting? game-seed-input game-new-shifting? game-class-index
           game-race-index game-birthsign-index game-chargen-column
           game-custom-name game-custom-specialization game-custom-favored
           game-custom-majors game-custom-minors game-custom-section game-custom-index
@@ -307,6 +307,7 @@
                (%seed-input-set! g (substring input 0 (- (string-length input) 1))))
               ((eq? key 'l)
                (game-load! g))
+              ((eq? key 'tab) (%new-shifting-set! g (not (game-new-shifting? g))))
               ((memq key '(return space))
                (%seed-set! g (or (string->number input) (clock-seed)))
                (%seed-input-set! g "")
@@ -339,7 +340,8 @@
     (define (start-chosen-run! g class)
       (start-run! g (game-seed g) class
                   (list-ref races (game-race-index g))
-                  (list-ref birthsigns (game-birthsign-index g))))
+                  (list-ref birthsigns (game-birthsign-index g))
+                  (game-new-shifting? g)))
 
     ;; Custom class creator
 
