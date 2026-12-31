@@ -1,4 +1,4 @@
-load("//:defs.bzl", "komodo_cartridge", "komodo_scheme_test", "komodo_smoke_test")
+load("//:defs.bzl", "komodo_cartridge", "komodo_command", "komodo_scheme_test", "komodo_smoke_test")
 
 filegroup(
     name = "lib",
@@ -30,6 +30,14 @@ komodo_cartridge(
     height = 720,
     lib_paths = ["lib"],
     width = 1280,
+)
+
+# Prints how many hours the campaign takes.
+komodo_command(
+    name = "pacing",
+    srcs = [":lib"],
+    entry = "pacing.scm",
+    lib_paths = ["lib"],
 )
 
 [

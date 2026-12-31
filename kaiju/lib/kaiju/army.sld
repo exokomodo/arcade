@@ -1,19 +1,10 @@
-;; Growth limits, and the people who object to being eaten.
+;; The people who object to being eaten.
 (define-library (kaiju army)
-  (export add-meal digest
-          make-unit unit-kind unit-up unit-heading unit-altitude unit-step! unit-size unit-ground?
+  (export make-unit unit-kind unit-up unit-heading unit-altitude unit-step! unit-size unit-ground?
           unit-hp unit-max-hp unit-hurt! unit-windup unit-attack stomp-radius
           wanted-units pick-kind spawn-kind hit-damage height-after-defeat)
   (import (scheme base) (scheme inexact) (kaiju sphere))
   (begin
-    ;; A meal is growth waiting to happen, as a fraction of height.
-    (define stomach 0.10)
-    (define digestion 0.011) ; per second, so nonstop eating triples height in 100 seconds
-    (define (add-meal meal more) (min stomach (+ meal more)))
-    ;; Returns growth now and the meal left.
-    (define (digest meal dt)
-      (let ((now (min meal (* digestion dt)))) (values now (- meal now))))
-
     (define-record-type <unit>
       (%make-unit kind up heading reload roll size hp attack windup)
       unit?

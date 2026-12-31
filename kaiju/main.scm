@@ -1,11 +1,11 @@
 ;; Kaiju prototype: walk around a small round planet, seen from behind, and grow.
 ;; Rules and numbers come from the design tickets (exokomodo/arcade#4). Lengths are in meters.
-(import (scheme base) (scheme char) (scheme inexact) (scheme sort) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju army) (kaiju rival)
+(import (scheme base) (scheme char) (scheme inexact) (scheme sort) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju growth) (kaiju army) (kaiju rival)
         (kaiju space) (kaiju build) (kaiju campaign) (kaiju save)
         (rename (kaiju solar) (body-radius solar-body-radius))
         (kaiju encounter)
         (kaiju progression) (kaiju map) (kaiju comfort) (kaiju monument) (kaiju sizes)
-        (kaiju dev)
+        (kaiju dev) (only (kaiju pacing) game-estimate total-seconds pad)
         (kaiju juice) (kaiju math_util) (kaiju pose) (kaiju camera) (kaiju view)
         ;; These take the window's size or a layout; the overlays wrap them under their own names.
         (rename (kaiju ui_layout)
@@ -19,10 +19,6 @@
 (define crush-ratio 0.75)      ; anything shorter than this much of the kaiju is food
 (define eater-crush 0.92)      ; and with the World Eater perk, which also
 (define eater-reach 1.25)      ; stretches how far the feet and jaws swallow
-(define nutrition 0.4)         ; mass gained per unit of volume eaten at
-(define nutrition-height 8.0)  ; this height
-(define late-nutrition 0.35)   ; how fast that rises with size, and
-(define giant-nutrition 1.9)   ; how much faster past 80 m, where food gets relatively small
 (define calm-seconds 6.0)      ; time without trouble before alert falls and health returns
 (define regrow-seconds 60.0)
 (define slam-reach 0.9)        ; in body heights, all around; a high slam reaches further
@@ -53,10 +49,6 @@
           (planet-entry 4)  ; 2: FROST   (6 km, leave 750 m)
           (planet-entry 0)  ; 3: MOON    (4 km, leave 500 m)
           (planet-entry 2))); 4: PELAGIA (4 km, leave 500 m)
-(define (planet->solar-idx p)
-  (case p ((0) 1) ((1) 3) ((2) 4) ((3) 0) ((4) 2) (else 1)))
-(define (solar->planet-idx s)
-  (case s ((0) 3) ((1) 0) ((2) 4) ((3) 1) ((4) 2) (else 0)))
 (define (planet i part) (vector-ref (vector-ref planets i) part))
 (define here 0)                ; which planet is underneath
 (define world-seed-base (km/seed))
@@ -510,11 +502,6 @@
               5.0)))
     completed?))
 
-(define (landmark-quest-kind kind)
-  (cond ((memq kind '(monolith spire citadel gate vault)) 'ancient-monolith)
-        ((memq kind '(forest nest town basin)) 'dying-forest)
-        (else #f)))
-
 ;; -- Update ----------------------------------------------------------------------------------
 
 (define (key-axis neg pos) (- (if (km/key-down? pos) 1.0 0.0) (if (km/key-down? neg) 1.0 0.0)))
@@ -639,9 +626,7 @@
 
 (define (feed! amount)
   (let* ((scale (* (mastery-bonus prog 'feast) (prog-mult 'growth) (body-nutrition (solar-body-ref (planet->solar-idx here)))))
-         (gain (/ (* nutrition scale (expt (/ height nutrition-height) late-nutrition)
-                     (expt (max 1.0 (/ height 80.0)) giant-nutrition) amount)
-                  (* 3.0 height height height))))
+         (gain (meal-growth height amount scale)))
     (swallow-meal! gain)
     (unless down-until (set! health (min 100.0 (+ health (min 3.0 (* 150.0 gain))))))))
 (define (swallow-meal! gain) (set! meal (add-meal meal (* growth-rate gain))))
@@ -722,11 +707,10 @@
            (cause-trouble! 0.12)
            (feed! (* 0.4 (expt (unit-size (car us)) 3.0)))
            (when (eq? (unit-kind (car us)) 'mech)
-             (set! height (min max-height (* mech-reward height)))
+             (set! height (grow height mech-growth))
              (set! shake 0.6)
              (say! "The giant mech falls! You feast on the wreck and grow." 4.0))
            (loop (cdr us) keep #t)))))
-(define mech-reward 1.06) ; growth at once, on top of a full stomach
 ;; Where a unit is, or a point `up` unit lengths above it.
 (define (unit-point u . up)
   (scale (unit-up u) (+ (terrain-radius world (unit-up u)) (unit-altitude u height)
@@ -1087,8 +1071,7 @@
   (set! next-rival (+ now seconds)))
 
 (define (devour-rival!)
-  (let ((mult (+ 1.0 (* (- (reward (rival-height rival) height) 1.0) (prog-mult 'rival-reward)))))
-    (set! height (min max-height (* height mult))))
+  (set! height (grow height (devour-growth (reward (rival-height rival) height) (prog-mult 'rival-reward))))
   (set! health 100.0)
   (set! bite-until (+ now 0.2))
   (puff! (scale (rival-up rival) rival-feet) (* 0.7 (rival-height rival)))
@@ -1553,7 +1536,7 @@
   (set! bite-until (+ now 0.2))
   (play! eat-sound 0.3)
   (puff! (rock-point r) (* 1.2 height (rock-size r)))
-  (feed-on-rock! 0.006))
+  (feed-on-rock! rock-growth))
 (define (break-rock! r)
   (debris! 7 (rock-point r) (* 0.3 height (rock-size r)) (rock-color r) #f)
   (puff! (rock-point r) (* 1.4 height (rock-size r))))
@@ -1656,7 +1639,7 @@
           (call-with-values (lambda () (encounter-reward space-enc height))
             (lambda (h-mult b-meal)
               (let ((rm (prog-mult 'rival-reward)))
-                (set! height (min max-height (* height (+ 1.0 (* (- h-mult 1.0) rm)))))
+                (set! height (grow height (devour-growth h-mult rm)))
                 (swallow-meal! (* b-meal rm)))
               (set! health 100.0)
               (set! bite-until (+ now 0.25))
@@ -1706,7 +1689,7 @@
             (if (struck? (flight-side hx) (flight-front hy) (flight-scale hr))
                 (begin
                   (puff! (flight-point hx hy) (* 1.3 height (flight-scale hr)))
-                  (feed-on-rock! 0.006)
+                  (feed-on-rock! rock-growth)
                   (play-sfx! 'asteroid asteroid-sound 0.45 1.0 "[ASTEROID]")
                   (loop (cdr hs) out))
                 (loop (cdr hs) (cons h out))))))))
@@ -1747,7 +1730,7 @@
    (lambda (r)
      (and (not (eq? (rock-kind r) 'big))
           (struck? (rock-side r) (rock-front r) (rock-size r))
-          (begin (break-rock! r) (feed-on-rock! 0.006) (play-sfx! 'asteroid asteroid-sound 0.45 1.0 "[ASTEROID]") #t)))))
+          (begin (break-rock! r) (feed-on-rock! rock-growth) (play-sfx! 'asteroid asteroid-sound 0.45 1.0 "[ASTEROID]") #t)))))
 
 ;; Finds the things near enough to eat, hit, or bump into.
 (define (look-around!)
@@ -2162,7 +2145,7 @@
   (call-with-values (lambda () (digest meal (* growth-rate dt)))
     (lambda (growth left)
       (set! meal left)
-      (set! height (min max-height (* height (+ 1.0 growth))))))
+      (set! height (grow height (+ 1.0 growth)))))
   (let ((st (stage-of height)))
     (when (> st last-stage)
       (set! last-stage st)

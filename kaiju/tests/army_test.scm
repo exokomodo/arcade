@@ -1,4 +1,4 @@
-(import (scheme base) (scheme inexact) (check) (kaiju sphere) (kaiju army))
+(import (scheme base) (scheme inexact) (check) (kaiju sphere) (kaiju army) (kaiju growth))
 
 ;; Growing: meals are digested at a limited pace, and the stomach only holds so much.
 (define (digest-for meal seconds)
