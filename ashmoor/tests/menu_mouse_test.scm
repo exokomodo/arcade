@@ -140,6 +140,20 @@
   (check-equal "window holds the visible count" (- n 4) (cadr win)))
 (check-equal "empty list window" '(0 0 0) (list-window 3 0 8))
 
+;; Mirella's conversation holds the buttons that change an offer.
+(press! g 'escape)
+(game-teleport! g 16.5 9.8 (* -2 (atan 1)))
+(press! g 'e)
+(check-layout 'mirella g)
+(let ((asking (game-offer g)))
+  (click! g '(key left))
+  (check-true "< offers less" (< (game-offer g) asking))
+  (click! g '(key right))
+  (check-equal "> offers more" asking (game-offer g)))
+(press! g 'escape)
+(talk-to-orlo! g)
+(check-false "Orlo trades at his bench instead" (has-action? g '(key left)))
+
 ;; Orlo's Bench & Shop
 (click! g (list 'row (topic-index g 'graft-bench) 'return))
 (check-equal "graft opened by click" 'graft (game-state g))
@@ -160,6 +174,9 @@
 (click! g '(tab shop))
 (check-layout 'shop g)
 (click! g '(row 7))
+(click! g '(key left))
+(check-true "shop offer" (< (game-offer g) (game-weapon-price g (list-ref shop-weapons 7))))
+(click! g '(key right))
 (check-equal "shop row selects without buying" '(7 5000)
              (list (game-shop-index g) (character-gold (game-character g))))
 (click! g '(key return))

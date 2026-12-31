@@ -141,7 +141,7 @@
     (define (rival-step! r target player roll dt)
       (if (eq? (rival-mood r) 'dead) #f
           (let ((h (rival-height r)))
-            (rival-height-set! r (min 3000.0 (* h (+ 1.0 (* 0.001 dt)))))
+            (rival-height-set! r (min (* 1.5 max-height) (* h (+ 1.0 (* 0.001 dt)))))
             (rival-fire-rest-set! r (- (rival-fire-rest r) dt))
             (call-with-values (lambda () (bearing (rival-frame r) (or target (rival-up r))))
               (lambda (side front)

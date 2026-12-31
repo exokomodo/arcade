@@ -12,9 +12,9 @@
           save->sexp sexp->save
           save-path write-save-file! read-save-file)
   (import (scheme base) (scheme file) (scheme inexact) (scheme process-context)
-          (scheme read) (scheme write))
+          (scheme read) (scheme write) (ashmoor place))
   (begin
-    (define save-version 2)
+    (define save-version 3)
     (define save-tag 'ashmoor-save)
     (define save-filename ".ashmoor-save.scm")
 
@@ -74,9 +74,6 @@
 
     (define (nonempty-string? x)
       (and (string? x) (> (string-length x) 0)))
-
-    (define (valid-location? x)
-      (or (symbol? x) (nonempty-string? x)))
 
     (define (symbol-list? xs)
       (and (list? xs) (all? symbol? xs)))
@@ -163,7 +160,7 @@
              max-health health max-magicka magicka max-fatigue fatigue gold))
 
     (define character-optional-keys
-      '(skill-xp level-progress increases spells traits factions blessed-at topics))
+      '(skill-xp level-progress increases spells traits factions blessed-at topics dispositions))
 
     (define (valid-character? ch)
       (and (alist-keys-valid? ch character-required-keys character-optional-keys)
@@ -200,6 +197,8 @@
                (nonneg-real? (alist-ref ch 'blessed-at)))
            (or (not (alist-has? ch 'topics)) ; absent before topics were learned
                (symbol-list? (alist-ref ch 'topics)))
+           (or (not (alist-has? ch 'dispositions)) ; absent before persuasion
+               (valid-bounded-int-alist? (alist-ref ch 'dispositions) -100 100 #f))
            (or (not (alist-has? ch 'spells))
                (let ((sp (alist-ref ch 'spells)))
                  (and (list? sp) (all? valid-spell? sp))))))
@@ -282,12 +281,11 @@
 
     (define (valid-mark? mark)
       (or (not mark)
-          (and (alist-keys-valid? mark '(location x y angle) '(depth))
-               (valid-location? (alist-ref mark 'location))
+          (and (alist-keys-valid? mark '(location x y angle) '())
+               (location? (alist-ref mark 'location))
                (nonneg-real? (alist-ref mark 'x))
                (nonneg-real? (alist-ref mark 'y))
-               (finite-real? (alist-ref mark 'angle))
-               (or (not (alist-has? mark 'depth)) (nonneg-int? (alist-ref mark 'depth))))))
+               (finite-real? (alist-ref mark 'angle)))))
 
     (define (valid-journal? journal)
       (and (list? journal)
@@ -297,7 +295,7 @@
                         (nonempty-string? (cdr entry))))
                  journal)))
 
-    ;; Crypt deltas: what differs from the crypt its seed generates, as (depth . alist).
+    ;; Crypt deltas: what differs from the level its seed generates, as (location . alist).
     ;;   slain    (index x y harvested?), index into the level's creatures
     ;;   opened   (x y) cells of opened locks
     ;;   traps    (x y detected? disarmed? triggered?)
@@ -326,8 +324,8 @@
              (or (null? rest)
                  (let ((entry (car rest)))
                    (and (pair? entry)
-                        (memv (car entry) '(1 2 3))
-                        (not (memv (car entry) seen))
+                        (location? (car entry))
+                        (not (member (car entry) seen))
                         (let ((delta (cdr entry)))
                           (and (alist-keys-valid? delta crypt-keys '())
                                (all? valid-slain? (alist-ref delta 'slain))
@@ -343,7 +341,7 @@
            (exact-integer? (save-data-version d))
            (= (save-data-version d) save-version)
            (nonneg-int? (save-data-seed d))
-           (valid-location? (save-data-location d))
+           (location? (save-data-location d))
            (nonneg-real? (save-data-x d))
            (nonneg-real? (save-data-y d))
            (finite-real? (save-data-angle d))
@@ -403,12 +401,56 @@
                      (loop (cdr rest) (cons (cons k v) acc) (cons k seen))
                      #f))))))
 
-    ;; v1 fields become v2 fields; those of any other version pass through. A v1
-    ;; crypt forgets its changes, as it always did, and is generated afresh.
+    ;; What versions 1 and 2 called each location. A name they did not know meant town.
+    (define old-locations
+      '((sunken-ossuary . 1) (vel-aruun-barrow . 1) (whispering-catacombs . 2) (abyssal-nave . 3)
+        ("Sunken Ossuary" . 1) ("Vel Aruun Barrow" . 1) ("Whispering Catacombs" . 2)
+        ("Abyssal Nave" . 3)))
+
+    (define (old-depth->location depth)
+      (if (= depth 0) '(cinderfell . 0) (cons 'vel-aruun (min depth 3))))
+
+    ;; #f, which no version accepts, if name was never valid.
+    (define (old-name->location name)
+      (and (or (symbol? name) (nonempty-string? name))
+           (let ((known (assoc name old-locations)))
+             (old-depth->location (if known (cdr known) 0)))))
+
+    (define (migrate-mark mark)
+      (and mark
+           (let ((depth (assq 'depth mark)))
+             (let loop ((fields mark))
+               (cond ((null? fields) '())
+                     ((eq? (caar fields) 'depth) (loop (cdr fields)))
+                     ((eq? (caar fields) 'location)
+                      (cons (cons 'location
+                                  (cond ((not depth) (old-name->location (cdar fields)))
+                                        ((nonneg-int? (cdr depth)) (old-depth->location (cdr depth)))
+                                        (else #f)))
+                            (loop (cdr fields))))
+                     (else (cons (car fields) (loop (cdr fields)))))))))
+
+    ;; Older fields become v3 fields; those of any other version pass through. A v1
+    ;; crypt forgets its changes, as it always did, and is generated afresh. Before v3
+    ;; there was one town and one barrow. A town position keeps its x and y, which are
+    ;; now measured within Cinderfell.
     (define (migrate-fields fields)
-      (if (and (eqv? (alist-ref fields 'version) 1) (not (alist-has? fields 'crypts)))
-          (append (list (cons 'version save-version) (cons 'crypts '())) fields)
-          fields))
+      (case (alist-ref fields 'version)
+        ((1)
+         (if (alist-has? fields 'crypts)
+             fields
+             (migrate-fields (append (list (cons 'version 2) (cons 'crypts '())) fields))))
+        ((2)
+         (map (lambda (f)
+                (cons (car f)
+                      (case (car f)
+                        ((version) save-version)
+                        ((location) (old-name->location (cdr f)))
+                        ((mark) (migrate-mark (cdr f)))
+                        ((crypts) (map (lambda (e) (cons (cons 'vel-aruun (car e)) (cdr e))) (cdr f)))
+                        (else (cdr f)))))
+              fields))
+        (else fields)))
 
     (define (sexp->save sexp)
       (guard (e (#t #f))

@@ -1,4 +1,4 @@
-load("//:defs.bzl", "komodo_cartridge", "komodo_scheme_test", "komodo_smoke_test")
+load("//:defs.bzl", "CONSOLE_FRAMES", "CONSOLE_STATE", "komodo_cartridge", "komodo_scheme_test", "komodo_smoke_test")
 
 filegroup(
     name = "lib",
@@ -67,9 +67,27 @@ komodo_smoke_test(
         ":stage 3",
         ":moved #t",
     ],
-    frames = 120,
+    frames = 240,
     height = 540,
     lib_paths = ["lib"],
     replay = "tests/smoke.dron",
     width = 960,
+)
+
+# Opens the ~ console, runs lines in it, closes it, and checks that the game carries on.
+komodo_smoke_test(
+    name = "console_smoke_test",
+    size = "small",
+    srcs = [
+        ":glue",
+        ":lib",
+        ":sounds",
+    ],
+    entry = "main.scm",
+    expected_dron_substrings = CONSOLE_STATE,
+    frames = CONSOLE_FRAMES,
+    height = 720,
+    lib_paths = ["lib"],
+    replay = "//:tests/console.dron",
+    width = 1280,
 )

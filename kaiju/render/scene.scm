@@ -28,9 +28,10 @@
                (modulo (+ (* i i 311) (slide star-y)) (exact (round (km/height))))
                2 2 200 205 230 (+ 60 bright))))
   ;; Atmosphere: the planet's outline sits a little off the projected center, so aim between edges.
-  (let* ((glow (planet here 2)) (eye (camera-eye cam)) (out (sqrt (dot eye eye))) (reach (acos (/ (planet-radius) out)))
+  ;; Horizons are measured at sea level, because a small kaiju's camera can be lower than the hills.
+  (let* ((glow (planet here 2)) (eye (camera-eye cam)) (out (sqrt (dot eye eye))) (reach (acos (/ (sea-radius) out)))
          (fr (make-frame eye (frame-ahead frame)))
-         (edge (lambda (dir) (project cam (scale (frame-up (frame-walk fr 0.0 dir reach)) (planet-radius)))))
+         (edge (lambda (dir) (project cam (scale (frame-up (frame-walk fr 0.0 dir reach)) (sea-radius)))))
          (top (edge 1.0)) (bottom (edge -1.0)))
     (when (and (seen? top) (seen? bottom) (planet-in-view? cam))
       (let* ((radius (* 0.5 (- (sy bottom) (sy top)))) (x (* 0.5 (+ (sx bottom) (sx top)))) (y (* 0.5 (+ (sy bottom) (sy top)))))
@@ -205,7 +206,7 @@
 (define (place-monuments out)
   (let loop ((lms (if (planet-in-view? cam) (current-landmarks) '())) (out out))
     (cond ((null? lms) out)
-          ((above-horizon? (camera-eye cam) (landmark-up (car lms)) (planet-radius))
+          ((above-horizon? (camera-eye cam) (landmark-up (car lms)) (sea-radius))
            (let* ((p (project cam (landmark-point (car lms))))
                   (room (if (seen? p) (* 1.5 (px p) (monument-size-at (car lms) p)) 0.0)))
              (loop (cdr lms)

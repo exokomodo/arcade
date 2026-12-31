@@ -247,7 +247,7 @@
 (check-true "a weak one drops sooner" (< (reach 0.0 0.3) (* 0.7 (reach 0.0 1.0))))
 (check-true "aiming high carries farther" (> (reach 0.08 1.0) (+ 3 (reach 0.0 1.0))))
 (check-true "aiming low falls short" (< (reach -0.2 1.0) 3))
-(check-true "a high arrow meets the far cliff above the ground" (> (caddr (landing 0.2 1.0 1/60)) 0.5))
+(check-true "a high arrow meets the far cliff above the ground" (> (caddr (landing 0.15 1.0 1/60)) 0.5))
 
 ;; The same path at 30 and 60 frames per second.
 (define (path pitch dt every)

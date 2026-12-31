@@ -10,7 +10,7 @@ See [`DESIGN.md`](DESIGN.md) for the pillars, systems, and roadmap, including th
 bazel run -c opt //ashmoor
 ```
 
-Keep the `-c opt`: a town frame takes about 4.3 ms of script time in an optimized build and about 14 ms without it.
+Keep the `-c opt`: a town frame takes about 3.5 ms of script time in an optimized build on an M2 Pro, and several times that without it. A 256x256 outdoor map takes 2 to 3 ms, plus about 2 ms with the automap open.
 
 Type an optional seed on the title screen, then build your outlander across three columns: **Class** (6 presets, or **+ Custom Class** to build your own), **Race** (5 weird moor lineages), and **Birthsign** (6 trade-off constellations). Default selection remains **Ashguard / Ashlander / The Wanderer**.
 
@@ -18,13 +18,15 @@ In Cinderfell, seek out **Ilsa Marrow** (north, *The Ember Reliquary*), **Orlo t
 
 ### Features
 
-- **Directional & Charged Combat:** Attacks select `Chop` (standing), `Thrust` (moving forward/back), or `Slash` (strafing). Hold `Space` or Left Click to charge damage and stamina, or tap for a quick strike. Block incoming blows with `B` or Right Click.
+- **Directional & Charged Combat:** Attacks select `Chop` (standing), `Thrust` (moving forward/back), or `Slash` (strafing). Hold Left Click to charge damage and stamina, or tap for a quick strike. Block incoming blows with `B` or Right Click.
+- **Jumping:** `Space` jumps with the speed you left the ground at, for a little fatigue. Acrobatics and Strength carry you higher and farther, a heavy load less so, and *Icarian Vault* adds to it. Jump floor traps, mind the barrow's low ceilings, and expect a long fall to hurt.
 - **Bows:** Hold attack to draw, release to loose, or block to lower the bow. Arrows fly to the crosshair and drop with distance, so aim high at far targets. An arrow that touches its target always hits; Marksman adds damage and draw speed.
 - **Lovecraftian Bestiary & Organ Harvesting:** Vel Aruun Barrow spawns Gulp-Hounds, Chitin-Stalkers, Lantern-Maws, Mire-Shoggoths, Sunken Thralls, Pale Choirists, Ocular Sentinels, and The Hollow Choir alongside the Barrow-Wight. Hounds pounce, maws and shoggoths spit bile, sentinels loose gaze orbs, and choirs sing a hymn you can Stagger or outrun. Press `E` near slain corpses to harvest organs.
 - **Organ-Forged Living Weapons:** Bring harvested hilts, edges, and catalysts to Orlo to graft custom living weapons (or buy weapons with marks); the bench compares the graft with your equipped weapon as you swap parts. First-person view renders your equipped weapon directly from its modular pixel-art rows—a `gaping-maw` hilt literally clamps onto the blade in its toothed gullet, chomping shut as you swing or leech, while eyes dart and glands pulse—and living traits (`leech`, `bleed`, `true-sight`, `siphon`, `caustic`, `whisper`) fire on hit.
 - **Readable Combat:** Aim at a living creature within seven tiles to see its name, health bar, and knocked down, staggered, frenzied, or winding badges under the compass. Hits, dodges, blocks, staggers, leeched life, and fully charged `CRIT` strikes pop up briefly by the reticle.
 - **Whimsical Spellbook (12 Spells):** *Cinder Dart*, *Gulp-Bile Bolt*, *Mend Flesh*, *Icarian Vault*, *Mark*, *Recall*, *Detect Horrors*, *Whisper-Veil*, *Maddening Murmur*, *Unlatch*, *Beckon Hand*, and *Feather-Stride*.
 - **Custom Spellmaking:** Ask Brother Barnaby to *Craft Custom Spell*: name it, weave 1–4 effects with your own magnitude, duration, and range, and pay in marks (better standing with the Deep-Watchers lowers the price). Every effect of a spell fires when cast, and crafted spells are saved with your chronicle.
+- **Persuasion, Haggling & Trainers:** *Admire*, *Taunt*, or *Bribe* anyone you talk to; Personality and Mercantile decide how it lands, and each person's disposition moves their own prices. Name your own price with `A` / `D` at Orlo's shop or over Mirella's potions, but a refused offer costs goodwill. Everyone in town teaches three skills for marks and two hours a lesson, up to their own level.
 - **Armor, Inventory & Organ Alchemy:** Equip light/medium/heavy/chitin armor sets across helm/cuirass/greaves/shield slots with encumbrance and block bonuses. Hover an item to compare it with what you wear, double-click to equip, unequip, or drink it, or drag it onto or off the paper doll. Press `I` (or visit Mirella) to manage gear and distill harvested barrow organs into potent potions with whimsical Lovecraftian side effects.
 - **Joinable Factions & Branching Quests:** Swear into **The Hearth-Keepers**, **The Graft-Guild**, and **The Deep-Watchers** via keyword dialogue with Ilsa, Orlo, and Barnaby. Cross-faction dispositions shape merchant prices, rank promotions require skills/attributes/reputation, and each quest sends you to a glowing shrine in Vel Aruun Barrow (two per depth, marked by a diamond on the automap) to *Burn*, *Spare*, or *Harvest* what waits there before you report back for your reward.
 - **Multi-Level Descending Crypts & Interactivity:** Descend through three cached, scaled crypt tiers — **Sunken Ossuary** (Depth 1), **Whispering Catacombs** (Depth 2), and **Abyssal Nave** (Depth 3). Find each tier's Crypt Key to open its locked door, pick locks (or cast *Unlatch*) on doors and treasure chests, detect and disarm eldritch traps (`maw-snare`, `ichor-vent`, `whisper-eye`), and reveal cracked secret illusion walls hiding bonus loot.
@@ -40,9 +42,11 @@ In Cinderfell, seek out **Ilsa Marrow** (north, *The Ember Reliquary*), **Orlo t
 | Key | Action |
 |---|---|
 | `W` `S` / `↑` `↓` | Walk forward and back (in menus: move selection) |
-| `A` `D` | Strafe (in chargen/graft/alchemy: switch column or cycle part) |
+| `Shift` | Hold while moving forward to sprint until fatigue runs out |
+| `A` `D` | Strafe (in chargen/graft/alchemy: switch column or cycle part; when trading: lower or raise your offer) |
 | `←` `→` / Mouse | Turn & look (click once to capture mouse) |
-| `Space` / Left Click | Tap to swing, or hold to charge directional strike; hold to draw a bow and release to loose it (in menus, click rows, tabs, and buttons; every menu works by mouse, and colored keywords in replies ask about their topics) |
+| `Space` | Jump (in menus: confirm) |
+| Left Click | Tap to swing, or hold to charge directional strike; hold to draw a bow and release to loose it (in menus, click rows, tabs, and buttons; every menu works by mouse, and colored keywords in replies ask about their topics) |
 | `B` / Right Click | Block incoming strikes, or lower a drawn bow without loosing |
 | `1`–`9` / `0` / `[` `]` / Scroll wheel | Select active spell (`0` = *Unlatch*); in menus the wheel scrolls long lists |
 | `F` / `H` | Cast active spell / quick-cast *Mend Flesh* |
@@ -56,6 +60,7 @@ In Cinderfell, seek out **Ilsa Marrow** (north, *The Ember Reliquary*), **Orlo t
 | `V` | Toggle audio mute (`[MUTED]` badge on HUD) |
 | `Tab` | Switch tabs in Orlo's Bench & Shop or Inventory (or close menus) |
 | `Esc` | Release mouse; pause / close panel |
+| `~` | Open / close the [console](../README.md#console) |
 
 ## Test
 
@@ -63,4 +68,4 @@ In Cinderfell, seek out **Ilsa Marrow** (north, *The Ember Reliquary*), **Orlo t
 bazel test //ashmoor/...
 ```
 
-Every library under [`lib/ashmoor/`](lib/ashmoor/) has a headless test in [`tests/`](tests/). `game_test` exercises the core quest, directional combat, organ harvesting, grafting, weapon shopping, whimsical spells, and townsfolk; `custom_class_test` covers the class creator; `game_modules_test` covers the crypt, trade, and save libraries behind `(ashmoor game)`; `rpg_systems_test` covers armor, alchemy, and factions; `quest_site_test` covers the in-crypt quest shrines; `hearth_shrine_test` covers the town shrine's blessing; `town_draw_test` covers window light and townsfolk idling; `topics_test` covers learned topics and the conversation transcript; `menu_mouse_test` and `menu_draw_test` cover menu clicks, hit-rect layout on every menu, hover highlights, mouse-look recapture, the scroll wheel, and the inventory's tooltips, double-clicks, and drags; `graft_compare_test` covers the Graft Bench's weapon comparison and its text fit; `crypt_save_audio_test` covers multi-level crypts, locks, Crypt Keys, traps, secret walls, full save/load round-trips, and audio cues; `ranged_combat_test` and `bow_draw_test` cover bows, arrow flight, and how they are drawn; and `smoke_test` replays [`tests/smoke.dron`](tests/smoke.dron) twice and requires identical frames (`custom_class_smoke_test` and `menu_mouse_smoke_test` do the same for the creator screen and mouse clicks).
+Every library under [`lib/ashmoor/`](lib/ashmoor/) has a headless test in [`tests/`](tests/). `game_test` exercises the core quest, directional combat, organ harvesting, grafting, weapon shopping, whimsical spells, and townsfolk; `jump_test` covers jumping, falls, and landing; `custom_class_test` covers the class creator; `game_modules_test` covers the crypt, trade, and save libraries behind `(ashmoor game)`; `rpg_systems_test` covers armor, alchemy, and factions; `place_test` covers the place table and quest anchors; `save_v3_test` covers converting older saves; `quest_site_test` covers the in-crypt quest shrines; `hearth_shrine_test` covers the town shrine's blessing; `town_draw_test` covers window light and townsfolk idling; `topics_test` covers learned topics and the conversation transcript; `social_test` covers persuasion, haggling, and trainers; `menu_mouse_test` and `menu_draw_test` cover menu clicks, hit-rect layout on every menu, hover highlights, mouse-look recapture, the scroll wheel, and the inventory's tooltips, double-clicks, and drags; `sprint_test` covers sprinting on Shift; `large_map_test` covers updates near the player, haze, wall heights, and the automap on a 256x256 map; `graft_compare_test` covers the Graft Bench's weapon comparison and its text fit; `crypt_save_audio_test` covers multi-level crypts, locks, Crypt Keys, traps, secret walls, full save/load round-trips, and audio cues; `ranged_combat_test` and `bow_draw_test` cover bows, arrow flight, and how they are drawn; and `smoke_test` replays [`tests/smoke.dron`](tests/smoke.dron) twice and requires identical frames (`custom_class_smoke_test` and `menu_mouse_smoke_test` do the same for the creator screen and mouse clicks).

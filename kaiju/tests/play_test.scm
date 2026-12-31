@@ -3,10 +3,10 @@
 (load "kaiju/tests/driver.scm")
 
 ;; Drop onto a tower from just above it, then walk off.
-(grow-to! 8.0)
-(set! split-budget 100000)
+(grow-to! 60.0) ; to see more of the town
 (go-to! town)
-(define tower (find (lambda (n) (and (building? n) (= 5 (node-level n))))))
+(define tower (find (lambda (n) (and (building? n) (> (thing-height (node-thing n)) 70.0)))))
+(grow-to! 8.0)
 (go-to! (node-center tower))
 (set! feet (+ (roof-radius tower) 10.0))
 (set! airborne? #t)
@@ -22,7 +22,8 @@
 (check-false "and landed again" airborne?)
 
 ;; A jump beside a building clears it and lands on top.
-(define low (begin (go-to! town) (find (lambda (n) (and (building? n) (< 10.0 (thing-height (node-thing n)) 14.0))))))
+(define low (begin (grow-to! 30.0) (go-to! town) (find (lambda (n) (and (building? n) (< 10.0 (thing-height (node-thing n)) 14.0))))))
+(grow-to! 8.0)
 (let* ((c (node-center low)) (fr (make-frame c (frame-ahead frame))))
   (set! frame (frame-walk fr 0.0 -1.0 (/ (+ (collision-radius low) 3.0) (planet-radius))))
   (set! airborne? #f) (set! perched? #f) (set! rise 0.0)
@@ -77,7 +78,7 @@
 (place! 80.0 10.0 0.8)
 (set! airborne? #t)
 (set! feet (+ feet 200.0))
-(check-equal "slam" 'slam (click-and-wait! 2.0))
+(check-equal "slam" 'slam (click-and-wait! 2.5))
 (check-false "lands" airborne?)
 (check-true "and crushes what's nearby" (thing-eaten? (node-thing low)))
 

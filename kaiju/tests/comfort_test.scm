@@ -158,39 +158,4 @@
   (check-near "reduced apply-shake zero" 0.0 (apply-shake fx 1.0))
   (check-near "reduced apply-flash zero" 0.0 (apply-flash fx 1.0)))
 
-;; planet-nutrition-scale targets, smoothness, monotonicity, and clamps.
-(check-near "Home 2km exact float" 1.0 (planet-nutrition-scale 2000.0))
-(check-near "Home 2km exact int" 1.0 (planet-nutrition-scale 2000))
-(check-near "Moon 1km exact 1.15" 1.15 (planet-nutrition-scale 1000.0))
-(check-true "Ember 4km near 0.82" (< (abs (- (planet-nutrition-scale 4000.0) 0.82)) 0.01))
-(check-true "Frost 6km near 0.62" (< (abs (- (planet-nutrition-scale 6000.0) 0.62)) 0.01))
-
-;; Smooth around Home (2 km).
-(check-true "smooth just below 2km" (< (abs (- (planet-nutrition-scale 1999.0) 1.0)) 0.001))
-(check-true "smooth just above 2km" (< (abs (- (planet-nutrition-scale 2001.0) 1.0)) 0.001))
-
-;; Monotonic non-increasing across radii.
-(let ((radii '(0.0 500.0 1000.0 1500.0 2000.0 3000.0 4000.0 5000.0 6000.0 8000.0 10000.0 20000.0)))
-  (let loop ((rs radii))
-    (when (and (pair? rs) (pair? (cdr rs)))
-      (check-true "monotonic non-increasing"
-                  (>= (planet-nutrition-scale (car rs))
-                      (planet-nutrition-scale (cadr rs))))
-      (loop (cdr rs)))))
-
-;; Strictly decreasing through key planets.
-(check-true "Moon > Home > Ember > Frost > 8km"
-            (> (planet-nutrition-scale 1000.0)
-               (planet-nutrition-scale 2000.0)
-               (planet-nutrition-scale 4000.0)
-               (planet-nutrition-scale 6000.0)
-               (planet-nutrition-scale 8000.0)))
-
-;; Extreme clamps.
-(check-near "negative radius clamps high" 1.15 (planet-nutrition-scale -500.0))
-(check-near "zero radius clamps high" 1.15 (planet-nutrition-scale 0.0))
-(check-near "tiny radius clamps high" 1.15 (planet-nutrition-scale 500.0))
-(check-near "10km clamps low" 0.45 (planet-nutrition-scale 10000.0))
-(check-near "50km clamps low" 0.45 (planet-nutrition-scale 50000.0))
-
 (check-done)

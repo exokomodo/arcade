@@ -17,7 +17,7 @@
           game-levelup-index game-levelup-chosen
           game-weapon game-weapons game-organs
           game-inventory game-brewed-potions game-armor-entries
-          game-total-armor-rating game-block-chance game-walk-speed
+          game-total-armor-rating game-block-chance game-walk-speed game-jump-height
           game-equip-armor! game-unequip-slot!
           game-armor-shop-index game-sell-index game-sell-entries
           game-buy-armor! game-sell-organ! game-sell-weapon!
@@ -31,10 +31,11 @@
           game-accept-faction-quest! game-resolve-faction-quest!
           game-quest-sites quest-site-quest quest-site-x quest-site-y
           game-site-choices game-site-quest game-site-index game-site-picked? game-quest-objective
-          game-potion-price game-weapon-price game-armor-price
+          game-potion-price game-weapon-price game-armor-price game-offer game-disposition
           game-organ-sell-price game-weapon-sell-price
           game-strike-kind game-charge game-charging? game-blocking? game-block-time
           game-begin-charge! game-release-charge! game-swing! game-set-block!
+          game-set-sprint! game-sprinting?
           game-add-organ! game-equip-weapon!
           mirella-potion-price weapon-shop-price
           game-graft-tab game-graft-row game-graft-base-index
@@ -46,7 +47,7 @@
           game-spellmake-note game-spellmake-row-kind game-spellmake-naming?
           game-spellmake-preview game-spellmake-price game-craft-spell!
           game-spell-cost game-cast-chance
-          game-mark game-vault-time game-vault-z game-detect-time game-veil-time game-murmur-time
+          game-mark game-location game-vault-time game-vault-z game-detect-time game-veil-time game-murmur-time
           game-crypt-depth game-crypt-tier game-crypt-tier-name
           game-tier-hp-scale game-creature-effective-max-hp
           game-locks game-traps game-secrets game-crypt-keys
@@ -66,8 +67,8 @@
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor world) (ashmoor raycast)
           (ashmoor character) (ashmoor combat) (ashmoor creature) (ashmoor dialogue)
           (ashmoor weapons) (ashmoor magic) (ashmoor alchemy) (ashmoor factions)
-          (ashmoor dungeon_interact) (ashmoor game_crypt) (ashmoor game_state)
-          (ashmoor game_trade) (ashmoor game_save))
+          (ashmoor dungeon_interact) (ashmoor place) (ashmoor game_crypt) (ashmoor game_state)
+          (ashmoor game_trade) (ashmoor game_social) (ashmoor game_save))
   (begin
     (define pi (* 4 (atan 1)))
     (define timescale 30) ; game seconds per real second
@@ -79,10 +80,9 @@
     ;; shot's, the horror.
     (define spell-projectile-speed 8)
 
-    ;; Heights in tiles: the eye of someone standing, crypt ceilings, and town walls.
+    ;; Heights in tiles: the eye of someone standing, and crypt ceilings.
     (define eye-height 0.5)
     (define crypt-height 1)
-    (define town-wall-height 2)
 
     ;; Tier names of the keys carried, shallowest first.
     (define (game-crypt-keys g)
@@ -91,35 +91,37 @@
 
     ;; Runs
 
-    (define (ensure-crypt-level! g depth)
-      (let ((existing (assv depth (%crypt-levels g))))
+    (define (ensure-level! g location)
+      (let ((existing (assoc location (%levels g))))
         (if existing
             (cdr existing)
-            (let ((lvl (build-crypt-level (game-seed g) depth)))
-              (%crypt-levels-set! g (cons (cons depth lvl) (%crypt-levels g)))
+            (let ((lvl (build-crypt-level (game-seed g) location)))
+              (%levels-set! g (cons (cons location lvl) (%levels g)))
               lvl))))
+
+    ;; Moves the player to a location, at (x y angle) or else where it is entered.
+    (define (go-to! g location . spot)
+      (let ((w (level-world (ensure-level! g location))))
+        (%location-set! g location)
+        (apply enter-world! g w
+               (if (pair? spot)
+                   spot
+                   (list (world-spawn-x w) (world-spawn-y w) (world-spawn-angle w))))))
+
+    ;; Where the current dungeon's first level comes out.
+    ;; ponytail: always its first entrance, until a dungeon has two
+    (define (way-out g)
+      (car (place-entrances (find-place (car (game-location g))))))
 
     (define (start-run! g seed class . opts)
       (let* ((race (if (pair? opts) (car opts) default-race))
              (sign (if (and (pair? opts) (pair? (cdr opts))) (cadr opts) default-birthsign))
              (rng (make-rng seed))
-             (town (make-town))
-             (dungeon (generate-dungeon rng))
-             (t1-items (placements->items (world-placements dungeon)))
-             (t1-creatures (placements->creatures rng (world-placements dungeon)))
-             (deco-rng (make-rng (+ (* seed 31) 1013)))
-             (t1-level (decorate-crypt-level! 1 dungeon t1-items t1-creatures deco-rng)))
+             (levels (start-levels seed rng)))
         (%seed-set! g seed)
         (%rng-set! g rng)
         (%character-set! g (make-character class race sign))
-        (%town-set! g town)
-        (%dungeon-set! g dungeon)
-        (%crypt-depth-set! g 0)
-        (%crypt-levels-set! g (list (cons 1 t1-level)))
-        (%town-items-set! g (append (placements->items (world-placements town))
-                                    (extra-town-npcs)))
-        (%dungeon-items-set! g (level-items t1-level))
-        (%creatures-set! g t1-creatures)
+        (%levels-set! g levels)
         (%projectiles-set! g '())
         (%dots-set! g '())
         (%stage-set! g 0)
@@ -142,6 +144,7 @@
         (%charging-set! g #f)
         (%charge-set! g 0.0)
         (%blocking-set! g #f)
+        (%sprint-set! g #f)
         (%block-time-set! g 0.0)
         (%strike-kind-set! g 'chop)
         (%vault-z-set! g 0.0)
@@ -191,47 +194,42 @@
         (%active-side-effect-set! g #f)
         (%blessed-at-set! g #f)
         (%topics-set! g '())
+        (%likings-set! g '())
         (%regen-acc-set! g 0.0)
-        (enter-world! g town (world-spawn-x town) (world-spawn-y town) (world-spawn-angle town))
+        (go-to! g '(cinderfell . 0))
         (say! g "You arrive in Cinderfell as the ash falls.")
         (say! g "Press E to speak with folk, J for your journal, C for yourself.")
         (set-state! g 'explore)))
 
     (define (game-descend-crypt! g)
-      (let ((d (game-crypt-depth g)))
-        (if (and (> d 0) (< d 3))
-            (let* ((next-d (+ d 1))
-                   (lvl (ensure-crypt-level! g next-d))
-                   (w (level-world lvl)))
-              (%crypt-depth-set! g next-d)
-              (enter-world! g w (world-spawn-x w) (world-spawn-y w) (world-spawn-angle w))
-              (say! g (string-append "You descend into " (tier-name (tier-for-depth next-d))
-                                     " (Depth " (number->string next-d) ")."))
-              (emit-cue! g 'step-stone)
-              #t)
-            #f)))
+      (let ((next (cons (car (game-location g)) (+ (game-crypt-depth g) 1))))
+        (and (in-dungeon? g)
+             (location? next)
+             (begin
+               (go-to! g next)
+               (say! g (string-append "You descend into " (game-crypt-tier-name g)
+                                      " (Depth " (number->string (cdr next)) ")."))
+               (emit-cue! g 'step-stone)
+               #t))))
 
     (define (game-ascend-crypt! g)
       (let ((d (game-crypt-depth g)))
         (cond
           ((= d 1)
-           (%crypt-depth-set! g 0)
-           (enter-world! g (game-town g) 11.5 14.5 (* -0.5 pi))
+           (let ((e (way-out g)))
+             (go-to! g (entrance-location e) (entrance-x e) (entrance-y e) (entrance-angle e)))
            (say! g "You climb back out into the ashfall.")
            (emit-cue! g 'step-ash)
            #t)
           ((> d 1)
-           (let* ((prev-d (- d 1))
-                  (lvl (ensure-crypt-level! g prev-d))
-                  (w (level-world lvl))
-                  (ds (level-down-spot lvl)))
-             (%crypt-depth-set! g prev-d)
+           (let* ((above (cons (car (game-location g)) (- d 1)))
+                  (ds (level-down-spot (ensure-level! g above))))
              (if ds
-                 (enter-world! g w (+ (list-ref ds 2) 0.5) (+ (list-ref ds 3) 0.5)
-                               (atan (list-ref ds 5) (list-ref ds 4)))
-                 (enter-world! g w (world-spawn-x w) (world-spawn-y w) (world-spawn-angle w)))
-             (say! g (string-append "You ascend to " (tier-name (tier-for-depth prev-d))
-                                    " (Depth " (number->string prev-d) ")."))
+                 (go-to! g above (+ (list-ref ds 2) 0.5) (+ (list-ref ds 3) 0.5)
+                         (atan (list-ref ds 5) (list-ref ds 4)))
+                 (go-to! g above))
+             (say! g (string-append "You ascend to " (game-crypt-tier-name g)
+                                    " (Depth " (number->string (cdr above)) ")."))
              (emit-cue! g 'step-stone)
              #t))
           (else #f))))
@@ -437,7 +435,7 @@
          (game-select-spell! g 9))
         (else
          (case key
-           ((space) (game-swing! g 0.5))
+           ((space) (jump! g))
            ((b) (game-set-block! g (not (game-blocking? g))))
            ((x) (cycle-weapon! g))
            ((prev-spell) (%spell-index-set! g (cycle (game-spell-index g) -1 (length (game-spells g)))))
@@ -560,7 +558,7 @@
              (if (eq? (car entry) 'buy-potion)
                  (cons 'buy-potion
                        (string-append "Buy Mending Potion ("
-                                      (number->string (game-potion-price g))
+                                      (number->string (or (game-offer g) (game-potion-price g)))
                                       " marks)"))
                  entry))
            base-topics))
@@ -581,7 +579,11 @@
 
     ;; What the current person can be asked: services and quest actions always,
     ;; the rest once heard of. A faction tells its own members what it knows.
+    ;; Persuasion and training come last.
     (define (game-current-dialogue-topics g)
+      (append (known-topics g) (social-topics g (game-dialogue-npc g))))
+
+    (define (known-topics g)
       (let* ((npc (game-dialogue-npc g))
              (stage (game-quest-stage g))
              (base (let ((ts (filter (lambda (t)
@@ -675,6 +677,21 @@
              (set-state! g 'explore)))
           ((escape tab) (set-state! g 'explore)))))
 
+    (define (buy-potion! g price)
+      (let ((c (game-character g)))
+        (if (>= (character-gold c) price)
+            (begin
+              (character-gold-set! c (- (character-gold c) price))
+              (%potions-set! g (+ (game-potions g) 1))
+              (exercise-and-tell! g 'mercantile 8)
+              (say! g (string-append "Bought a potion of mending for "
+                                     (number->string price) " marks."))
+              #t)
+            (begin
+              (say! g (string-append "You need " (number->string price)
+                                     " marks for a potion of mending."))
+              #f))))
+
     (define (dialogue-key! g key)
       (let* ((npc (game-dialogue-npc g))
              (stage (game-quest-stage g))
@@ -683,11 +700,15 @@
         (case key
           ((up w) (%dialogue-index-set! g (cycle (game-dialogue-index g) -1 n)))
           ((down s) (%dialogue-index-set! g (cycle (game-dialogue-index g) 1 n)))
+          ((left a) (haggle! g -1))
+          ((right d) (haggle! g 1))
           ((return space e)
            (let* ((idx (modulo (game-dialogue-index g) n))
                   (id (car (list-ref ts idx))))
              (if (pair? id)
                  (case (car id)
+                   ((persuade) (%dialogue-text-set! g (persuade! g npc (cadr id))))
+                   ((train) (%dialogue-text-set! g (train! g npc (cadr id))))
                    ((faction-join)
                     (let* ((fid (cadr id))
                            (fst (game-factions g)))
@@ -727,7 +748,7 @@
                            (tid (list-ref id 2))
                            (fst (game-factions g)))
                       (%dialogue-text-set! g
-                        (faction-topic-response fst (game-character g) fid tid)))))
+                        (faction-topic-response fst (game-character g) fid tid (game-liking g npc))))))
                  (let ((action (npc-topic-action npc id stage)))
                    (%dialogue-text-set! g (npc-topic-response npc id stage))
                    (cond
@@ -753,19 +774,8 @@
                       (%alchemy-row-set! g 0)
                       (set-state! g 'inventory))
                      ((eq? action 'buy-potion)
-                      (let* ((c (game-character g))
-                             (price (game-potion-price g)))
-                        (if (>= (character-gold c) price)
-                            (begin
-                              (character-gold-set! c (- (character-gold c) price))
-                              (%potions-set! g (+ (game-potions g) 1))
-                              (exercise-and-tell! g 'mercantile 8)
-                              (say! g (string-append "Bought a potion of mending for "
-                                                     (number->string price) " marks.")))
-                            (let ((msg (string-append "You need " (number->string price)
-                                                      " marks for a potion of mending.")))
-                              (%dialogue-text-set! g msg)
-                              (say! g msg))))))))
+                      (unless (close-deal! g (lambda (offer) (buy-potion! g offer)))
+                        (%dialogue-text-set! g (caar (game-messages g))))))))
              (learn-topic! g (topic-key id))
              (hear! g (cdr (list-ref ts idx)) (game-dialogue-text g))
              (select-topic! g id)))
@@ -913,6 +923,21 @@
         (%queued-attack-set! g #f))
       (%blocking-set! g (and (eq? (game-state g) 'explore) (not (game-down? g)) flag #t)))
 
+    ;; Holding Shift asks for a sprint. One that runs out of fatigue does not start
+    ;; again until Shift is let go.
+    (define (game-set-sprint! g flag)
+      (cond ((not (and flag (eq? (game-state g) 'explore))) (%sprint-set! g #f))
+            ((not (%sprint g)) (%sprint-set! g 'held))))
+
+    ;; Whether the player is sprinting: forward, unhindered, and not out of breath.
+    (define (game-sprinting? g)
+      (and (eq? (%sprint g) 'held)
+           (> (%last-forward g) 0)
+           (not (game-down? g))
+           (not (game-blocking? g))
+           (not (game-charging? g))
+           (not (overloaded? g))))
+
     (define (add-dot! g cr ticks interval damage label)
       (%dots-set! g (cons (vector cr ticks interval interval damage label) (%dots g))))
 
@@ -1010,13 +1035,12 @@
     ;; Sends a projectile from the player's eye along their facing, pitch radians
     ;; above level.
     (define (launch! g kind speed cargo charge pitch)
-      (let ((eye (+ eye-height (game-vault-z g))))
-        (%projectiles-set! g (cons (vector (game-px g) (game-py g)
-                                           (cos (game-angle g)) (sin (game-angle g))
-                                           kind (* speed (cos pitch)) cargo charge
-                                           (if (in-dungeon? g) (min eye 0.95) eye)
-                                           (* speed (sin pitch)))
-                                   (game-projectiles g)))))
+      (%projectiles-set! g (cons (vector (game-px g) (game-py g)
+                                         (cos (game-angle g)) (sin (game-angle g))
+                                         kind (* speed (cos pitch)) cargo charge
+                                         (+ eye-height (game-vault-z g))
+                                         (* speed (sin pitch)))
+                                 (game-projectiles g))))
 
     (define (apply-weapon-traits! g w target damage)
       (let ((c (game-character g)))
@@ -1248,25 +1272,21 @@
            (train! 'restoration 8))
           ((fortify-jump)
            (unless gifted
-             (let ((vz (if (or (character-has-trait? c 'high-jump)
-                               (character-has-trait? c 'jump-bonus))
-                           3.1 2.4)))
-               ;; Launch speed goes as the root of magnitude, so height is linear in it.
-               (%vault-time-set! g (max (game-vault-time g) (inexact dur)))
-               (%vault-vz-set! g (* vz (sqrt (/ mag 100.0))))
+             (let ((before (game-walk-speed g)))
+               (start-buff! g game-vault-time %vault-time-set! mag dur)
+               (rise! g (vault-height g mag))
+               (hasten! g (/ (game-walk-speed g) before))
                (say! g "The moor drops away! You bound skyward!")))
            (train! 'alteration 10)
            (train! 'acrobatics 6))
           ((mark)
-           (%mark-set! g (vector (game-world g) (game-px g) (game-py g) (game-angle g)
-                                 (game-crypt-depth g)))
+           (%mark-set! g (vector (game-location g) (game-px g) (game-py g) (game-angle g)))
            (say! g "A thread of memory pins this stone.")
            (train! 'mysticism 8))
           ((recall)
            (let ((m (game-mark g)))
-             (%crypt-depth-set! g (if (>= (vector-length m) 5) (vector-ref m 4) 0))
-             (enter-world! g (vector-ref m 0) (vector-ref m 1)
-                           (vector-ref m 2) (vector-ref m 3))
+             (go-to! g (vector-ref m 0) (vector-ref m 1)
+                     (vector-ref m 2) (vector-ref m 3))
              (say! g "The moor folds, yanking you back to your Mark.")
              (train! 'mysticism 10)))
           ((detect-horrors)
@@ -1334,9 +1354,18 @@
            (train! 'restoration 8))
           (else (error "unhandled spell effect" id)))))
 
+    ;; Creatures farther off than this many tiles keep their state until the player nears.
+    ;; It is well past the 14 at which they give up a chase.
+    (define active-radius 24)
+
+    (define (active? g x y) (< (distance g x y) active-radius))
+
+    (define (active-creatures g)
+      (filter (lambda (cr) (active? g (creature-x cr) (creature-y cr))) (game-creatures g)))
+
     (define (enemies-near? g)
       (let ((radius (if (> (game-veil-time g) 0.0) (stealth-aggro-radius g) 8.0)))
-        (let loop ((cs (game-creatures g)))
+        (let loop ((cs (active-creatures g)))
           (and (pair? cs)
                (or (let ((cr (car cs)))
                      (and (creature-alive? cr)
@@ -1530,7 +1559,7 @@
           (game-traps g))))
 
     (define (check-step-traps! g)
-      (when (and (in-dungeon? g) (<= (game-vault-z g) 0.25))
+      (when (and (in-dungeon? g) (not (airborne? g)))
         (let ((c (game-character g)))
           (for-each
             (lambda (te)
@@ -1557,7 +1586,7 @@
 
     ;; What E would act on: (talk . item), (site . quest-site), (take . item), (harvest . creature),
     ;; (lock . lock-entry), (trap . trap-entry), (secret . secret-wall),
-    ;; (door), (stairs), (stairs-down), (shrine), or #f.
+    ;; (door . place), (stairs), (stairs-down), (shrine), or #f.
     (define (activation-target g)
       (let* ((reach-mult (beckon-reach-mult g))
              (items (game-items g))
@@ -1603,7 +1632,9 @@
               (corpse (cons 'harvest corpse))
               (lock-t (cons 'lock lock-t))
               (trap-t (cons 'trap trap-t))
-              ((= t tile:door) (list 'door))
+              ((= t tile:door)
+               (let ((dungeon (dungeon-at (game-location g) cx cy)))
+                 (and dungeon (cons 'door dungeon))))
               ((= t tile:stairs) (list 'stairs))
               ((= t tile:stairs-down) (list 'stairs-down))
               ((= t tile:shrine) (list 'shrine))
@@ -1633,7 +1664,7 @@
                ((trap)
                 (string-append "E: Disarm " (title-words (trap-kind (trap-entry-trap (cdr target))))))
                ((secret) "E: Inspect Cracked Wall")
-               ((door) "E: Enter Vel Aruun Barrow")
+               ((door) (string-append "E: Enter " (place-name (cdr target))))
                ((shrine)
                 (let ((left (blessing-cooldown g)))
                   (if (> left 0)
@@ -1644,7 +1675,8 @@
                                (tier-name (tier-for-depth (+ (game-crypt-depth g) 1)))))
                (else
                 (if (= (game-crypt-depth g) 1)
-                    "E: Climb back to Cinderfell"
+                    (string-append "E: Climb back to "
+                                   (place-name (find-place (car (entrance-location (way-out g))))))
                     (string-append "E: Ascend to "
                                    (tier-name (tier-for-depth (- (game-crypt-depth g) 1))))))))))
 
@@ -1722,12 +1754,9 @@
             ((secret)
              (reveal-secret-wall! g (cdr target)))
             ((door)
-             (let ((lvl (ensure-crypt-level! g 1)))
-               (%crypt-depth-set! g 1)
-               (let ((d (level-world lvl)))
-                 (enter-world! g d (world-spawn-x d) (world-spawn-y d) (world-spawn-angle d))
-                 (emit-cue! g 'step-stone)
-                 (say! g "You descend into Vel Aruun Barrow."))))
+             (go-to! g (cons (place-id (cdr target)) 1))
+             (emit-cue! g 'step-stone)
+             (say! g (string-append "You descend into " (place-name (cdr target)) ".")))
             ((shrine) (receive-blessing! g))
             ((stairs-down) (game-descend-crypt! g))
             ((stairs) (game-ascend-crypt! g))))))
@@ -1761,7 +1790,7 @@
 
     ;; Replaces the current crypt level's creatures, for tests and debugging.
     (define (game-set-creatures! g creatures)
-      (%level-creatures-set! (current-crypt-level g) creatures))
+      (%level-creatures-set! (current-level g) creatures))
 
     (define (game-turn! g radians)
       (%angle-set! g (+ (game-angle g) radians)))
@@ -1804,7 +1833,6 @@
           (when (game-charging? g)
             (%charge-set! g (min 1.0 (+ (game-charge g) (* (charge-rate g) dt))))
             (%strike-kind-set! g (weapon-strike-kind g)))
-          (update-vault! g c dt)
           (%messages-set! g (filter (lambda (m) (> (cdr m) 0))
                                     (map (lambda (m) (cons (car m) (- (cdr m) dt)))
                                          (game-messages g))))
@@ -1843,85 +1871,165 @@
           (update-dots! g dt)
           (update-bile-burn! g dt)
           (when (> live 0)
-            (update-creatures! g live)
-            (space-creatures! g live))
+            (let ((creatures (active-creatures g)))
+              (update-creatures! g creatures live)
+              (space-creatures! g creatures live)))
           (unless (alive? c)
             (say! g "You have died.")
             (set-state! g 'dead)))))
 
-    (define (update-vault! g c dt)
-      (when (or (> (game-vault-z g) 0.0) (> (%vault-vz g) 0.0))
-        (let* ((vz (- (%vault-vz g) (* 3.2 dt)))
-               (z (+ (game-vault-z g) (* vz dt))))
-          (if (<= z 0.0)
-              (begin
-                (%vault-z-set! g 0.0)
-                (%vault-vz-set! g 0.0)
-                (when (character-has-trait? c 'fragile-landing)
-                  (character-health-set! c (max 1 (- (character-health c) 3)))
-                  (say! g "Your knees protest the landing!")))
-              (begin
-                (%vault-z-set! g z)
-                (%vault-vz-set! g vz))))))
+    ;; Jumping and falling
+
+    (define gravity 3.2) ; tiles per second squared
+    (define ceiling-z 0.4) ; highest a dungeon lets the player rise, eyes just below the roof
+    (define air-steer 1.5) ; tiles per second squared
+    (define jump-fatigue 8)
+
+    (define (airborne? g)
+      (or (> (game-vault-z g) 0.0) (> (%vault-vz g) 0.0)))
+
+    ;; Sends the player height tiles up, on top of any rise already under way.
+    (define (rise! g height)
+      (%vault-vz-set! g (sqrt (+ (square (max 0.0 (%vault-vz g))) (* 2 gravity height)))))
+
+    (define (jump! g)
+      (let ((c (game-character g)))
+        (cond
+          ((or (airborne? g) (game-down? g)) #f)
+          ((< (character-fatigue c) jump-fatigue) (say! g "You are too winded to jump."))
+          (else
+           (rise! g (game-jump-height g))
+           (spend-fatigue! c jump-fatigue)
+           (exercise-and-tell! g 'acrobatics 2)))))
+
+    ;; Multiplies the player's velocity, up to their sprinting speed.
+    (define (hasten! g factor)
+      (let* ((v (sqrt (+ (square (%vx g)) (square (%vy g)))))
+             (k (if (> v 0) (max 1.0 (min factor (/ (* sprint-speed (game-walk-speed g)) v))) 1.0)))
+        (%vx-set! g (* k (%vx g)))
+        (%vy-set! g (* k (%vy g)))))
+
+    (define (fall! g h)
+      (let ((z (+ (game-vault-z g) (* h (- (%vault-vz g) (* 0.5 gravity h)))))
+            (vz (- (%vault-vz g) (* gravity h))))
+        (cond
+          ((<= z 0.0)
+           (let ((height (+ (game-vault-z g) (/ (square (%vault-vz g)) (* 2 gravity)))))
+             (%vault-z-set! g 0.0)
+             (%vault-vz-set! g 0.0)
+             (land! g height)))
+          ((and (in-dungeon? g) (> z ceiling-z))
+           (%vault-z-set! g ceiling-z)
+           (%vault-vz-set! g (min vz 0.0)))
+          (else
+           (%vault-z-set! g z)
+           (%vault-vz-set! g vz)))))
+
+    ;; Ends a fall of height tiles. No one is hurt by a jump of their own.
+    (define (land! g height)
+      (let* ((c (game-character g))
+             (safe (+ 1.5 (* 0.025 (character-skill c 'acrobatics))))
+             (damage (exact (round (* 12 (max 0.0 (- height safe)))))))
+        (when (character-has-trait? c 'fragile-landing)
+          (character-health-set! c (max 1 (- (character-health c) 3)))
+          (say! g "Your knees protest the landing!"))
+        (when (> damage 0)
+          (hurt! c damage)
+          (%hurt-set! g 0.3)
+          (emit-cue! g 'hit)
+          (say! g (string-append "You land hard for " (number->string damage) ".")))))
 
     (define walk-ramp 0.12)   ; seconds from rest to full speed, and back
     (define stride-tiles 0.85) ; between footfalls
 
-    ;; Walking speed as a fraction of the top speed.
+    (define sprint-speed 1.6)   ; times walking speed
+    (define sprint-practice 2)  ; Athletics taught per tile, for each one walked
+    (define sprint-noise 10)    ; tiles at which sprinting footfalls wake creatures, through walls
+
+    ;; Speed as a fraction of the top walking speed; above 1 in a sprint.
     (define (game-pace g)
-      (min 1.0 (/ (sqrt (+ (square (%vx g)) (square (%vy g)))) (game-walk-speed g))))
+      (min sprint-speed (/ (sqrt (+ (square (%vx g)) (square (%vy g)))) (game-walk-speed g))))
 
     ;; How far through the current stride the player is, in [0, 1).
     (define (game-stride g) (/ (%step-acc g) stride-tiles))
 
     ;; Eases the velocity toward the direction asked for, in steps short enough to
     ;; stay out of walls and to take the same path at 30 and 60 frames per second.
-    ;; A wall stops only the motion into it.
+    ;; A wall stops only the motion into it. In the air the velocity is kept, and
+    ;; input only nudges it.
     (define (walk! g dt forward strafe)
-      (unless (and (= forward 0) (= strafe 0) (= (%vx g) 0) (= (%vy g) 0))
-        (let* ((speed (* (game-walk-speed g) (if (drawing-bow? g) draw-pace 1)))
+      (unless (and (= forward 0) (= strafe 0) (= (%vx g) 0) (= (%vy g) 0) (not (airborne? g)))
+        (let* ((walk (* (game-walk-speed g) (if (drawing-bow? g) draw-pace 1)))
+               (sprinting? (game-sprinting? g))
                (f (if (< forward 0) (* 0.6 forward) forward))
                (len (sqrt (+ (* f f) (* strafe strafe))))
                (a (game-angle g))
-               (k (if (= len 0) 0.0 (/ speed len)))
-               (goal-x (* k (- (* f (cos a)) (* strafe (sin a)))))
-               (goal-y (* k (+ (* f (sin a)) (* strafe (cos a)))))
+               (k (if (= len 0) 0.0 (/ 1 len)))
+               (dir-x (* k (- (* f (cos a)) (* strafe (sin a)))))
+               (dir-y (* k (+ (* f (sin a)) (* strafe (cos a)))))
                (steps (max 1 (exact (ceiling (- (* 60 dt) 0.01)))))
                (h (/ dt steps))
-               (gain (* h (/ speed walk-ramp)))
+               (practice 0.0)
                (dist 0.0))
           (do ((i 0 (+ i 1))) ((= i steps))
             (let* ((x (game-px g)) (y (game-py g)) (vx (%vx g)) (vy (%vy g))
+                   (air? (airborne? g))
+                   (keep? (and air? (= len 0)))
+                   (fast? (and sprinting? (not air?) (sprint-step! g h)))
+                   (top (cond (air? (max walk (sqrt (+ (square vx) (square vy)))))
+                              (fast? (* sprint-speed walk))
+                              (else walk)))
+                   (goal-x (if keep? vx (* top dir-x)))
+                   (goal-y (if keep? vy (* top dir-y)))
+                   (gain (* h (if air? air-steer (/ top walk-ramp))))
                    (off (sqrt (+ (square (- goal-x vx)) (square (- goal-y vy)))))
                    (t (if (<= off gain) 1 (/ gain off)))
                    (nvx (if (= t 1) goal-x (+ vx (* t (- goal-x vx)))))
                    (nvy (if (= t 1) goal-y (+ vy (* t (- goal-y vy)))))
                    (dx (* 0.5 h (+ vx nvx)))
                    (dy (* 0.5 h (+ vy nvy)))
-                   (p (move-with-collision (game-world g) x y dx dy)))
+                   (p (move-with-collision (game-world g) x y dx dy))
+                   (moved (sqrt (+ (square (- (car p) x)) (square (- (cdr p) y))))))
+              (when air? (fall! g h))
               (%px-set! g (car p))
               (%py-set! g (cdr p))
               (%vx-set! g (if (and (= (car p) x) (not (= dx 0))) 0.0 nvx))
               (%vy-set! g (if (and (= (cdr p) y) (not (= dy 0))) 0.0 nvy))
-              (set! dist (+ dist (sqrt (+ (square (- (car p) x)) (square (- (cdr p) y))))))))
+              (set! dist (+ dist moved))
+              (set! practice (+ practice (if fast? (* sprint-practice moved) moved)))))
           (explore! (game-world g) (game-px g) (game-py g) 3)
-          (%walked-set! g (+ (%walked g) dist))
-          (when (<= (game-vault-z g) 0.1)
+          (%walked-set! g (+ (%walked g) practice))
+          (unless (airborne? g)
             (let ((next-acc (+ (%step-acc g) dist)))
               (if (>= next-acc stride-tiles)
                   (begin
                     (%step-acc-set! g (- next-acc (* stride-tiles (floor (/ next-acc stride-tiles)))))
-                    (emit-cue! g (if (in-dungeon? g) 'step-stone 'step-ash)))
+                    (emit-cue! g (if (in-dungeon? g) 'step-stone 'step-ash))
+                    (when (game-sprinting? g) (wake-in-earshot! g sprint-noise)))
                   (%step-acc-set! g next-acc))))
           (when (>= (%walked g) 1)
             (%walked-set! g (- (%walked g) 1))
             (exercise-and-tell! g 'athletics 1)))))
 
+    ;; Pays for h seconds of sprinting. #f once out of breath.
+    (define (sprint-step! g h)
+      (let ((c (game-character g)))
+        (and (eq? (%sprint g) 'held)
+             (begin
+               (spend-fatigue! c (* h (sprint-fatigue c)))
+               (when (<= (character-fatigue c) 0) (%sprint-set! g 'winded))
+               #t))))
+
+    (define (wake-in-earshot! g radius)
+      (for-each (lambda (cr)
+                  (when (< (distance g (creature-x cr) (creature-y cr)) radius)
+                    (creature-wake! cr)))
+                (game-creatures g)))
+
     (define (update-projectiles! g dt)
       (%projectiles-set! g (filter (lambda (p) (fly-projectile! g p dt))
                                    (game-projectiles g))))
 
-    (define arrow-gravity 3.2) ; tiles per second squared
     (define max-stuck-arrows 30)
 
     ;; Leaves an arrow where it landed until the player leaves or newer ones crowd it out.
@@ -1937,7 +2045,8 @@
     ;; carry it through its target or a wall, and that 30 and 60 frames per second
     ;; give the same path. Horrors' shots pass other horrors and strike only the
     ;; player. Only arrows drop, and only they pass over things: spells strike
-    ;; whatever stands in their way. False once it has struck something.
+    ;; whatever stands in their way. False once it has struck something
+    ;; or left the active creatures.
     (define (fly-projectile! g p dt)
       (let* ((arrow? (eq? (projectile-kind p) 'arrow))
              (steps (max 1 (exact (ceiling (- (* 120 dt) 0.01)))))
@@ -1949,7 +2058,7 @@
                      (x (+ x0 (* step (vector-ref p 2))))
                      (y (+ y0 (* step (vector-ref p 3))))
                      (vz (vector-ref p 9))
-                     (z (if arrow? (+ z0 (* h (- vz (* 0.5 arrow-gravity h)))) z0))
+                     (z (if arrow? (+ z0 (* h (- vz (* 0.5 gravity h)))) z0))
                      (victim (if (enemy-projectile? p)
                                  (and (< (distance g x y) 0.4) 'player)
                                  (let find ((cs (game-creatures g)))
@@ -1964,14 +2073,15 @@
                 (vector-set! p 0 x)
                 (vector-set! p 1 y)
                 (vector-set! p 8 z)
-                (when arrow? (vector-set! p 9 (- vz (* arrow-gravity h))))
+                (when arrow? (vector-set! p 9 (- vz (* gravity h))))
                 (cond (victim (projectile-hit! g p victim) #f)
                       ((and (solid? (game-world g) x y)
-                            (or (not arrow?) (in-dungeon? g) (< z town-wall-height)))
+                            (or (not arrow?) (in-dungeon? g) (< z (tile-height (game-world g) x y))))
                        (when arrow? (stick-arrow! g x0 y0 (max 0 z0)))
                        #f)
                       ((and arrow? (<= z 0)) (stick-arrow! g x y 0) #f)
                       ((and arrow? (in-dungeon? g) (>= z crypt-height)) (stick-arrow! g x y crypt-height) #f)
+                      ((not (active? g x y)) #f)
                       (else (loop (+ i 1)))))))))
 
     (define (projectile-hit! g p victim)
@@ -2132,6 +2242,7 @@
                   (label (vector-ref d 5)))
               (cond
                 ((or (not (living? cr)) (<= ticks 0)) #f)
+                ((and (creature? cr) (not (active? g (creature-x cr) (creature-y cr)))) #t)
                 ((<= timer 0.0)
                  (if (eq? label 'mend)
                      (mend! g cr dmg)
@@ -2166,7 +2277,7 @@
 
     ;; Eases waking creatures apart from one another, and off the player.
     ;; ponytail: checks every waking pair; use a grid if packs reach dozens.
-    (define (space-creatures! g dt)
+    (define (space-creatures! g creatures dt)
       (define w (game-world g))
       (define step (* 3.0 dt))
       ;; Slides cr away from (x, y) by up to amount.
@@ -2177,7 +2288,7 @@
               (creature-push! cr w amount 0)
               (creature-push! cr w (* amount (/ dx d)) (* amount (/ dy d))))))
       (let loop ((cs (filter (lambda (cr) (and (creature-alive? cr) (creature-aggro? cr)))
-                             (game-creatures g))))
+                             creatures)))
         (when (pair? cs)
           (let* ((a (car cs))
                  (near (- player-gap (distance g (creature-x a) (creature-y a)))))
@@ -2194,7 +2305,7 @@
               (part! a (game-px g) (game-py g) (min (* 2 step) near))))
           (loop (cdr cs)))))
 
-    (define (update-creatures! g dt)
+    (define (update-creatures! g creatures dt)
       (let* ((c (game-character g))
              (veil? (> (game-veil-time g) 0.0))
              (stealth-r (stealth-aggro-radius g)))
@@ -2226,4 +2337,4 @@
               (when (and (not singing?) (eq? (creature-special cr) 'hymn))
                 (say! g "A discordant hymn swells! Stagger the singer or fall back!"))
               (resolve-creature-event! g cr)))
-          (game-creatures g))))))
+          creatures)))))

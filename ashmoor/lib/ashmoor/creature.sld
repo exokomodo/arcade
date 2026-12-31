@@ -4,7 +4,7 @@
   (export creature-kinds make-creature creature? creature-kind creature-name
           creature-x creature-y creature-hp creature-max-hp creature-attack creature-defense
           creature-min-damage creature-max-damage creature-scale creature-height creature-flash
-          creature-alive? creature-aggro? creature-hurt! creature-heal! creature-update! move-with-collision
+          creature-alive? creature-aggro? creature-hurt! creature-heal! creature-wake! creature-update! move-with-collision
           creature-drops creature-harvested? creature-harvest! creature-restore-slain!
           creature-windup creature-windup-duration creature-winding?
           creature-stagger creature-stagger! creature-staggered?
@@ -171,6 +171,10 @@
         (%down-set! c 0.0)
         (%stagger-set! c 0.0)
         (%frenzy-set! c 0.0)))
+
+    ;; Sets a living creature on the player, seen or not.
+    (define (creature-wake! c)
+      (when (creature-alive? c) (%aggro-set! c #t)))
 
     (define (creature-heal! c amount)
       (when (creature-alive? c)

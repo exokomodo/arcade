@@ -35,15 +35,15 @@
   (let loop ((r (planet-radius)) (v (jump-speed height 8.0)))
     (cond ((<= v 0.0) (- r (planet-radius)))
           ((> r (* 100.0 (planet-radius))) #f)
-          (else (call-with-values (lambda () (fall-step r v (* 0.00002 r))) loop)))))
+          (else (call-with-values (lambda () (fall-step r v (* 0.002 r (sqrt (/ 0.1 (planet-radius)))))) loop)))))
 (check-true "a hatchling's jump is close to 8 bodies" (< 64.0 (apex 8.0) 68.0))
-;; Energy: apex = kh / (1 - kh / R), so 4000 m from a 166.67 m kaiju's 1333.33 m jump.
-(check-true "weaker gravity stretches a big jump" (< 3990.0 (apex (/ 4000.0 24.0)) 4010.0))
-(check-true "240 m falls back" (< (jump-speed 240.0 8.0) (escape-speed (planet-radius))))
-(check-false "260 m never comes down" (apex 260.0))
-(check-near "250 m is the threshold" (escape-speed (planet-radius)) (jump-speed 250.0 8.0))
+;; Energy: apex = kh / (1 - kh / R), so 4000 m from a 357.14 m kaiju's 2857.14 m jump.
+(check-true "weaker gravity stretches a big jump" (< 3990.0 (apex (/ 5000.0 14.0)) 4010.0))
+(check-true "1,200 m falls back" (< (jump-speed 1200.0 8.0) (escape-speed (planet-radius))))
+(check-false "1,300 m never comes down" (apex 1300.0))
+(check-near "1,250 m is the threshold" (escape-speed (planet-radius)) (jump-speed 1250.0 8.0))
 
-;; Bigger planets pull harder, by the same amount per meter of radius, and take a bigger kaiju to leave.
+;; Every world pulls as hard at its surface, and takes a kaiju an eighth of its radius tall to leave.
 (for-each
  (lambda (radius leave)
    (use-planet-radius! radius)
@@ -52,9 +52,38 @@
    (check-false "a bit more never comes down" (apex (* 1.04 leave)))
    (check-true "a bit less does" (apex (* 0.96 leave)))
    (call-with-values (lambda () (fall-step radius 0.0 1.0))
-     (lambda (r v) (check-true "gravity" (< (abs (+ v (* 10.0 (pull)))) 0.1)))))
- '(1000.0 4000.0 6000.0 2000.0) '(62.5 1000.0 2250.0 250.0))
-(check-near "home's pull" 1.0 (pull))
+     (lambda (r v) (check-true "gravity" (< (abs (+ v 10.0)) 0.1)))))
+ '(1000.0 4000.0 6000.0 100000.0 1e8 10000.0) '(125.0 500.0 750.0 12500.0 12.5e6 1250.0))
+
+;; Sprinting: 12 body heights a second at a man's height, easing down to 1 at 250 m.
+(define (bodies h) (/ (sprint-speed h) h))
+(check-true "22 m/s at 1.8 m" (< 21.5 (sprint-speed min-height) 22.5))
+(for-each (lambda (h) (check-near "1 body height a second when huge" 1.0 (bodies h)))
+          '(250.0 1250.0 12500.0 125000.0 1.25e6 12.5e6 267e6))
+(check-near "smaller than the table, as at its start" (bodies 1.8) (bodies 1.0))
+(let loop ((h min-height))
+  (when (< h 250.0)
+    (let ((next (min 250.0 (* 1.05 h))))
+      (check-true "eases down" (> (bodies h) (bodies next)))
+      (check-true "but growing never makes it slower over the ground" (< (sprint-speed h) (sprint-speed next)))
+      (loop next))))
+(check-near "walking is slower" 0.4 (/ (walk-speed 30.0) (sprint-speed 30.0)))
+(check-true "legs swing faster with speed, but don't blur" (< 4.0 (stride-rate 1.0) (stride-rate 12.2) 22.0))
+
+;; Time in the air agrees with stepping through the fall.
+(define (stepped-seconds r v to)
+  (let loop ((r r) (v v) (t 0.0) (n 0))
+    (if (and (<= r to) (> n 0)) t
+        (let ((dt (* 0.0005 (sqrt (/ (planet-radius) 10.0)))))
+          (call-with-values (lambda () (fall-step r v dt)) (lambda (r v) (loop r v (+ t dt) (+ n 1))))))))
+(define (agree? r v to)
+  (let ((exact (fall-seconds r v to)) (stepped (stepped-seconds r v to))) (< (abs (- exact stepped)) (* 0.02 stepped))))
+(let ((r (planet-radius)))
+  (check-true "up and back" (agree? r (* 0.8 (escape-speed r)) r))
+  (check-true "dropped from high up" (agree? (* 4.0 r) 0.0 r))
+  (check-true "thrown down" (agree? (* 4.0 r) (* -0.4 (escape-speed (* 4.0 r))) r)))
+(check-true "a small jump is as on flat ground" (< (abs (- 3.394 (fall-seconds 10000.0 (jump-speed 1.8 8.0) 10000.0))) 0.01))
+(check-near "short falls play in real time" 1.0 (air-rate-for 10000.0 (jump-speed 1.8 8.0) 10000.0 6.0))
 
 (check-equal "stages" '(1 1 2 3 4 5 6) (map stage-of '(8.0 24.9 25.0 80.0 250.0 800.0 2500.0)))
 
@@ -66,15 +95,15 @@
   (check-near "center y" 270.0 (vector-ref p 1)))
 (check-true "right is right" (> (vector-ref (at (frame-walk equator 1.0 0.0 0.002)) 0) 500.0))
 (check-true "ahead is up" (< (vector-ref (at (frame-walk equator 0.0 1.0 0.002)) 1) 250.0))
-(check-true "behind the camera" (< (vector-ref (project (cam-for 8.0) (scale (frame-up equator) 9000.0)) 2) 0.0))
+(check-true "behind the camera" (< (vector-ref (project (cam-for 8.0) (scale (frame-up equator) 19000.0)) 2) 0.0))
 
-;; The far edge of the planet enters the top of the screen by about 250 m tall.
+;; The far edge of the planet enters the top of the screen by about 1,250 m tall, when it can leave.
 (define (horizon-y h)
   (let* ((cam (cam-for h)) (eye (camera-eye cam))
          (edge (frame-walk (make-frame eye (frame-ahead equator)) 0.0 1.0
                            (acos (/ (planet-radius) (sqrt (dot eye eye)))))))
     (vector-ref (project cam (scale (frame-up edge) (planet-radius))) 1)))
-(check-true "no horizon at 200 m" (< (horizon-y 200.0) 0.0))
-(check-true "horizon at 250 m" (> (horizon-y 250.0) 0.0))
+(check-true "no horizon at 1,000 m" (< (horizon-y 1000.0) 0.0))
+(check-true "horizon at 1,250 m" (> (horizon-y 1250.0) 0.0))
 
 (check-done)

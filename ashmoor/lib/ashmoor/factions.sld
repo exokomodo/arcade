@@ -14,14 +14,14 @@
           faction-quests quests-for-faction faction-quest? find-faction-quest
           faction-quest-id faction-quest-faction faction-quest-title
           faction-quest-desc faction-quest-min-rank faction-quest-choices
-          faction-quest-depth faction-quest-scene
+          faction-quest-location faction-quest-depth faction-quest-anchor faction-quest-scene
           faction-quest-outcome
           quest-outcome? quest-outcome-choice quest-outcome-rep-changes
           quest-outcome-gold quest-outcome-reward quest-outcome-journal
           quest-state quest-stage quest-choice quest-outcome quest-journal
           accept-faction-quest! choose-faction-quest! advance-faction-quest!
           faction-dialogue-topics faction-topic-response)
-  (import (scheme base) (scheme cxr) (ashmoor character))
+  (import (scheme base) (scheme cxr) (ashmoor character) (ashmoor place))
   (begin
     (define (clamp v lo hi) (max lo (min hi v)))
 
@@ -127,7 +127,7 @@
       (journal quest-outcome-journal))
 
     (define-record-type <faction-quest>
-      (make-faction-quest id faction title desc min-rank depth
+      (make-faction-quest id faction title desc min-rank location anchor
                           stage10-journal stage20-journal
                           clue-topic-id clue-topic-title clue-topic-text
                           outcomes)
@@ -137,7 +137,8 @@
       (title faction-quest-title)
       (desc faction-quest-desc)
       (min-rank faction-quest-min-rank)
-      (depth %quest-depth) ; crypt tier holding the quest's site
+      (location %quest-location) ; the level where the quest is decided
+      (anchor %quest-anchor)     ; and the named spot on it
       (stage10-journal %quest-stage10-journal)
       (stage20-journal %quest-stage20-journal)
       (clue-topic-id %quest-clue-topic-id)
@@ -152,7 +153,7 @@
           'hearth-keepers
           "The Cold Brazier"
           "A wayside shrine brazier has gone dark beneath the east cairn; something wet and breathing has curled around the grate."
-          1 1
+          1 '(vel-aruun . 1) 'shrine-1
           "Hearth-Warden Orla sent me to the east cairn where the shrine brazier died. I am to find what snuffed the coal and decide its fate."
           "A bloated barrow-leech sleeps coiled around the cold brazier, pulsing faintly with swallowed hearth-heat. I can burn it out, spare it in the damp, or harvest its glowing gullet."
           'barrow-leech
@@ -182,7 +183,7 @@
           'hearth-keepers
           "The Unquiet Bell"
           "The sunken chapel bell south of Cinderfell tolls on its own at midnight, calling skeletons upright in their muddy trenches."
-          2 2
+          2 '(vel-aruun . 2) 'shrine-1
           "Hearth-Warden Orla bade me enter the sunken chapel and silence the bell that wakes the moor dead at midnight."
           "The bell's iron clapper has been replaced with a twitching bone-clapper humming in a choir-chord. I can melt it with shrine-fire, spare it muffled in hush-wax, or harvest its singing tendon."
           'bone-clapper
@@ -212,7 +213,7 @@
           'graft-guild
           "The Gilded Maw"
           "Chirurgeon Vex wants the jaw-gland of a gold-toothed stalker rumored to gnaw tombstones behind the ash-dike."
-          1 1
+          1 '(vel-aruun . 1) 'shrine-2
           "Chirurgeon Vex hired me to track the gilded stalker beyond the ash-dike and inspect the rumored gold-plated jaw-gland."
           "The gilded stalker lies cornered in a shallow crypt alcove, clicking golden molars like coins. I can harvest its gland, spare it after taking a shed fang, or burn its den to ash."
           'gilded-stalker
@@ -242,7 +243,7 @@
           'graft-guild
           "The Living Hilt"
           "A dreaming lamprey nests inside a flooded cistern beneath Cinderfell; Vex claims its sucker-ring would make an unforgettable sword hilt."
-          2 3
+          2 '(vel-aruun . 3) 'shrine-1
           "Chirurgeon Vex sent me down into the flooded cistern to locate the dreaming lamprey and secure what he calls a living hilt."
           "The dreaming lamprey blinks sleepy pearl eyes around a rusted dagger, humming lullabies into the dark water. I can harvest its hilt-ring, spare the creature, or burn the cistern oil."
           'dreaming-lamprey
@@ -272,7 +273,7 @@
           'deep-watchers
           "The Salt Lantern"
           "A pale lantern-moth queen has nested inside the north survey shaft, illuminating hidden runes with her wings."
-          1 2
+          1 '(vel-aruun . 2) 'shrine-2
           "Lamplighter Soren asked me to survey the north shaft where a lantern-moth queen lights forgotten barrow runes."
           "The moth queen clings to a salt-encrusted pillar, dusting pale runes across the ceiling with every wingbeat. I can spare and chart her, harvest her veil-membrane, or burn the nest."
           'moth-queen
@@ -302,7 +303,7 @@
           'deep-watchers
           "The Drowned Choir"
           "Three levels down in the salt barrow, a black-glass obelisk hums like a choir warming up for a funeral that has not happened yet."
-          2 3
+          2 '(vel-aruun . 3) 'shrine-2
           "Lamplighter Soren entrusted me with the descent to the salt barrow's black-glass obelisk to record or end the Drowned Choir."
           "The black-glass obelisk vibrates beside a ring of damp brass pipes, whispering names nobody alive should know. I can spare and attune it, harvest its voice-organ, or burn it cracked."
           'tuning-obelisk
@@ -347,7 +348,9 @@
                  (loop (cdr qs) (cons (car qs) acc)))
                 (else (loop (cdr qs) acc))))))
 
-    (define (faction-quest-depth q-ref) (%quest-depth (find-faction-quest q-ref)))
+    (define (faction-quest-location q-ref) (%quest-location (find-faction-quest q-ref)))
+    (define (faction-quest-depth q-ref) (cdr (faction-quest-location q-ref)))
+    (define (faction-quest-anchor q-ref) (%quest-anchor (find-faction-quest q-ref)))
 
     ;; What the player finds at the quest's site, before choosing.
     (define (faction-quest-scene q-ref) (%quest-stage20-journal (find-faction-quest q-ref)))
@@ -421,21 +424,23 @@
         (vector-set! (%reps st) i next)
         next))
 
-    (define (faction-disposition st char ref)
+    ;; ref is #f for someone outside every faction. liking is what this person in
+    ;; particular adds.
+    (define (faction-disposition st char ref . liking)
       (assert-state st)
       (assert-character char)
-      (let* ((fid (faction-id (find-faction ref)))
-             (rep-term (exact (floor (/ (faction-rep st fid) 2))))
+      (let* ((fid (and ref (faction-id (find-faction ref))))
+             (rep-term (if fid (exact (floor (/ (faction-rep st fid) 2))) 0))
              (pers-term (exact (floor (/ (- (character-attribute char 'personality) 40) 2))))
              (matrix-term
-               (let loop ((ids faction-ids) (sum 0))
+               (let loop ((ids (if fid faction-ids '())) (sum 0))
                  (if (null? ids)
                      sum
                      (let ((gid (car ids)))
                        (loop (cdr ids)
                              (+ sum (* (faction-reaction fid gid)
                                        (faction-rank st gid)))))))))
-        (clamp (+ 50 rep-term matrix-term pers-term) 0 100)))
+        (clamp (apply + 50 rep-term matrix-term pers-term liking) 0 100)))
 
     ;; Morrowind-style rank advancement
 
@@ -483,29 +488,27 @@
 
     ;; Mercantile & Personality trading prices
 
-    (define (barter-score char st faction-ref)
+    (define (barter-score char st faction-ref liking)
       (assert-character char)
       (assert-state st)
       (let* ((pers (character-attribute char 'personality))
              (merc (character-skill char 'mercantile))
-             (disp (if faction-ref
-                       (faction-disposition st char faction-ref)
-                       (clamp (+ 50 (exact (floor (/ (- pers 40) 2)))) 0 100))))
+             (disp (apply faction-disposition st char faction-ref liking)))
         (/ (+ (* 50 merc) (* 25 pers) (* 25 disp)) 10000)))
 
     (define (validate-base-value base-value)
       (when (not (and (real? base-value) (> base-value 0)))
         (error "base item value must be a positive real number" base-value)))
 
-    (define (merchant-buy-price base-value char st faction-ref)
+    (define (merchant-buy-price base-value char st faction-ref . liking)
       (validate-base-value base-value)
-      (let* ((score (barter-score char st faction-ref))
+      (let* ((score (barter-score char st faction-ref liking))
              (buy-mult (- 7/4 (* 7/10 score))))
         (max 1 (exact (ceiling (* base-value buy-mult))))))
 
-    (define (merchant-sell-price base-value char st faction-ref)
+    (define (merchant-sell-price base-value char st faction-ref . liking)
       (validate-base-value base-value)
-      (let* ((score (barter-score char st faction-ref))
+      (let* ((score (barter-score char st faction-ref liking))
              (buy-mult (- 7/4 (* 7/10 score)))
              (sell-mult (+ 1/4 (* 7/10 score)))
              (buy (max 1 (exact (ceiling (* base-value buy-mult))))))
@@ -540,7 +543,8 @@
              (stage (quest-stage st q)))
         (case stage
           ((10) (string-append (%quest-stage10-journal q) " The trail leads to depth "
-                               (number->string (%quest-depth q)) " of Vel Aruun Barrow."))
+                               (number->string (faction-quest-depth q)) " of "
+                               (place-name (find-place (car (faction-quest-location q)))) "."))
           ((20)
            (let ((choice (quest-choice st q)))
              (if choice
@@ -679,13 +683,13 @@
               ((eq? (%quest-clue-topic-id (car qs)) topic-id) (car qs))
               (else (loop (cdr qs))))))
 
-    (define (faction-topic-response st char ref topic-id)
+    (define (faction-topic-response st char ref topic-id . liking)
       (assert-state st)
       (assert-character char)
       (let* ((f (find-faction ref))
              (fid (faction-id f))
              (rank (faction-rank st fid))
-             (disp (faction-disposition st char fid))
+             (disp (apply faction-disposition st char fid liking))
              (npc (faction-npc-name f)))
         (cond
           ((eq? topic-id fid)
