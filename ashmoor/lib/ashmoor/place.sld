@@ -4,16 +4,16 @@
   (export places find-place place-id place-kind place-name place-depth-count place-entrances
           entrance-location entrance-door-x entrance-door-y entrance-x entrance-y entrance-angle
           location? dungeon-at)
-  (import (scheme base) (scheme inexact))
+  (import (scheme base) (scheme inexact) (ashmoor moor)
+          (only (komodo world) entity-x entity-y entity-angle entity-prop))
   (begin
     (define-record-type <place>
-      (make-place id kind name depth-count entrances)
+      (make-place id kind name depth-count)
       place?
       (id place-id)
       (kind place-kind) ; exterior, town, or dungeon
       (name place-name)
-      (depth-count place-depth-count) ; levels of a dungeon, else 0
-      (entrances place-entrances))
+      (depth-count place-depth-count)) ; levels of a dungeon, else 0
 
     ;; A door into a dungeon's first level: its location and cell, and where one stands on leaving.
     (define-record-type <entrance>
@@ -26,12 +26,22 @@
       (y entrance-y)
       (angle entrance-angle))
 
-    (define north (* -2 (atan 1)))
-
     (define places
-      (list (make-place 'cinderfell 'town "Cinderfell" 0 '())
-            (make-place 'vel-aruun 'dungeon "Vel Aruun Barrow" 3
-                        (list (make-entrance '(cinderfell . 0) 11 15 11.5 14.5 north)))))
+      (list (make-place 'cinderfell 'town "Cinderfell" 0)
+            (make-place 'vel-aruun 'dungeon "Vel Aruun Barrow" 3)))
+
+    ;; The doors into a place, which the world file has. One leaves a step ahead of the door.
+    (define (place-entrances p)
+      (let loop ((es (moor-entities 'dungeon-entrance)))
+        (cond ((null? es) '())
+              ((eq? (entity-prop (car es) 'to) (place-id p))
+               (cons (entity->entrance (car es)) (loop (cdr es))))
+              (else (loop (cdr es))))))
+
+    (define (entity->entrance e)
+      (let ((x (entity-x e)) (y (entity-y e)) (angle (degrees->radians (entity-angle e))))
+        (make-entrance '(cinderfell . 0) (exact (floor x)) (exact (floor y))
+                       (+ x (cos angle)) (+ y (sin angle)) angle)))
 
     (define (find-place id)
       (let loop ((ps places))

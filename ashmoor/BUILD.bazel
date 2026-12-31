@@ -2,7 +2,7 @@ load("//:defs.bzl", "CONSOLE_FRAMES", "CONSOLE_STATE", "komodo_cartridge", "komo
 
 filegroup(
     name = "lib",
-    srcs = glob(["lib/**/*.sld"]),
+    srcs = glob(["lib/**/*.sld"]) + ["world/moor.dronb"],
 )
 
 komodo_cartridge(
@@ -21,6 +21,7 @@ komodo_cartridge(
         srcs = [
             "main.scm",
             "tests/check.sld",
+            "world/moor.dron",
             ":lib",
         ],
         entry = src,

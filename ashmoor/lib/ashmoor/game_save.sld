@@ -251,11 +251,13 @@
               (map (lambda (sw) (list (secret-wall-x sw) (secret-wall-y sw)))
                    (filter secret-wall-revealed? (level-secrets lvl))))
         (cons 'items
-              (map encode-item (filter (lambda (it) (not (npc-item? it))) (level-items lvl))))
+              (map encode-item (filter (lambda (it) (not (item-id it))) (level-items lvl))))
+        (cons 'taken (level-taken lvl))
         (cons 'explored (flags->runs (world-explored (level-world lvl))))))
 
     ;; Replays a saved delta onto a freshly generated level. Rows that match
-    ;; nothing there are skipped. Townsfolk are not saved, and stay as generated.
+    ;; nothing there are skipped. What the world file put there stays unless it was taken; a
+    ;; save without `taken` lists every loose thing itself, so then only townsfolk stay.
     (define (apply-crypt-delta! c lvl delta)
       (let* ((w (level-world lvl))
              (rows (lambda (key) (cdr (assq key delta))))
@@ -268,7 +270,11 @@
                                             (when (at-cell row (x-of e) (y-of e)) (proc e row)))
                                           entries))
                               (rows key))))
-             (creatures (level-creatures lvl)))
+             (creatures (level-creatures lvl))
+             (taken (assq 'taken delta))
+             (stays? (lambda (it)
+                       (or (npc-item? it)
+                           (and taken (item-id it) (not (memv (item-id it) (cdr taken))))))))
         (for-each
           (lambda (row)
             (when (< (car row) (length creatures))
@@ -288,7 +294,7 @@
                      (lambda (sw row)
                        (reveal-secret! sw)
                        (tile-set! w (car row) (cadr row) tile:floor)))
-        (%level-items-set! lvl (append (filter npc-item? (level-items lvl))
+        (%level-items-set! lvl (append (filter stays? (level-items lvl))
                                        (filter (lambda (it) it)
                                                (map (lambda (row) (decode-item c row)) (rows 'items)))))
         (runs->flags! (rows 'explored) (world-explored w))))

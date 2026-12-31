@@ -1,11 +1,11 @@
-;; Tile maps: the hand-built town of Cinderfell and seeded barrow dungeons.
+;; Tile maps, and the seeded barrow dungeons. (ashmoor moor) has the outdoors.
 ;; Cell (x, y) spans [x, x+1) x [y, y+1); y grows southward.
 (define-library (ashmoor world)
   (export tile:floor tile:stone tile:house tile:cliff tile:door tile:stairs tile:shrine tile:moss
           tile:locked-door tile:secret tile:stairs-down tile-set!
           world? world-kind world-name world-w world-h world-spawn-x world-spawn-y world-spawn-angle
           world-placements world-tiles tile-at solid? edge-height cell-height tile-height height-set!
-          world-max-height parse-world make-town generate-dungeon
+          world-max-height make-world char->tile parse-world generate-dungeon
           flood-distances reachable? world-explored explore! explored?)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor crypt))
   (begin
@@ -98,56 +98,28 @@
       (and (in-bounds? w x y)
            (vector-ref (world-explored w) (+ x (* y (world-w w))))))
 
-    ;; ASCII maps. # cliff, h house, w shrine, B barrow door, . floor,
-    ;; @ spawn (facing north), N the hedge-priest.
+    ;; What each character of a map stands for, or #f.
+    (define (char->tile c)
+      (case c
+        ((#\.) tile:floor)
+        ((#\#) tile:cliff)
+        ((#\h) tile:house)
+        ((#\w) tile:shrine)
+        ((#\B) tile:door)
+        ((#\S) tile:stone)
+        (else #f)))
+
+    ;; A map from rows of such characters, where any other is floor.
     (define (parse-world kind name rows)
       (let* ((h (length rows))
              (w (string-length (car rows)))
-             (tiles (make-vector (* w h) tile:floor))
-             (spawn (list 1.5 1.5))
-             (placements '()))
+             (tiles (make-vector (* w h) tile:floor)))
         (let row-loop ((y 0) (rows rows))
           (when (pair? rows)
-            (let col-loop ((x 0))
-              (when (< x w)
-                (let ((c (string-ref (car rows) x)))
-                  (vector-set! tiles (+ x (* y w))
-                               (case c
-                                 ((#\#) tile:cliff)
-                                 ((#\h) tile:house)
-                                 ((#\w) tile:shrine)
-                                 ((#\B) tile:door)
-                                 ((#\S) tile:stone)
-                                 (else tile:floor)))
-                  (case c
-                    ((#\@) (set! spawn (list (+ x 0.5) (+ y 0.5))))
-                    ((#\N) (set! placements (cons (list 'npc (+ x 0.5) (+ y 0.5)) placements)))))
-                (col-loop (+ x 1))))
+            (do ((x 0 (+ x 1))) ((= x w))
+              (vector-set! tiles (+ x (* y w)) (or (char->tile (string-ref (car rows) x)) tile:floor)))
             (row-loop (+ y 1) (cdr rows))))
-        (make-world kind name w h tiles (car spawn) (cadr spawn) (* -0.5 pi) (reverse placements))))
-
-    (define town-rows
-      '("########################"
-        "#......................#"
-        "#..hhhh.......hhhhh....#"
-        "#..hhhh.......hhhhh....#"
-        "#..hhhh..N....hhhhh....#"
-        "#......................#"
-        "#.........ww...........#"
-        "#.........ww.......hhh.#"
-        "#..................hhh.#"
-        "#...hhhhh..........hhh.#"
-        "#...hhhhh..............#"
-        "#...hhhhh..............#"
-        "#......................#"
-        "#..........@...........#"
-        "#......................#"
-        "#........SSBSS.........#"
-        "#........SSSSS.........#"
-        "########################"))
-
-    (define (make-town)
-      (parse-world 'town "Cinderfell" town-rows))
+        (make-world kind name w h tiles 1.5 1.5 (* -0.5 pi) '())))
 
     ;; Breadth-first step counts from a cell; -1 where unreachable.
     (define (flood-distances w sx sy)

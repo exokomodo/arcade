@@ -300,10 +300,12 @@
     ;;   opened   (x y) cells of opened locks
     ;;   traps    (x y detected? disarmed? triggered?)
     ;;   secrets  (x y) cells of revealed secret walls
-    ;;   items    everything lying there: (kind x y amount) on the floor, or
+    ;;   items    everything lying there but what `taken` covers: (kind x y amount) on the floor, or
     ;;            (kind x y amount z thing) with its height and, for what is not gold,
     ;;            a mending potion, the reliquary, or a generated key, the thing as saved
     ;;            in the inventory or weapons, or an organ's symbol
+    ;;   taken    IDs of world file entities that are gone. Those still in place are in no
+    ;;            list, so they follow the file. Saves from before the file lack this field.
     ;;   explored alternating run lengths over the row-major automap, unexplored first
     (define crypt-keys '(slain opened traps secrets items explored))
 
@@ -349,7 +351,8 @@
                         (location? (car entry))
                         (not (member (car entry) seen))
                         (let ((delta (cdr entry)))
-                          (and (alist-keys-valid? delta crypt-keys '())
+                          (and (alist-keys-valid? delta crypt-keys '(taken))
+                               (or (not (alist-has? delta 'taken)) (all? pos-int? (alist-ref delta 'taken)))
                                (all? valid-slain? (alist-ref delta 'slain))
                                (all? valid-cell? (alist-ref delta 'opened))
                                (all? valid-trap? (alist-ref delta 'traps))

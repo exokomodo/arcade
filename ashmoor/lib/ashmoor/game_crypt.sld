@@ -6,10 +6,11 @@
           quest-site-y game-site-choices level-world level-items %level-items-set!
           level-creatures %level-creatures-set! level-locks level-traps level-secrets
           level-down-spot level-anchors level-furniture make-item item-kind item-x item-y
-          item-amount item-z item-thing crypt-key-id crypt-key-name crypt-key start-levels build-crypt-level filter)
+          item-amount item-z item-thing item-id level-taken crypt-key-id crypt-key-name crypt-key start-levels build-crypt-level filter)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor world)
           (ashmoor creature) (ashmoor place) (ashmoor dungeon_interact) (ashmoor weapons)
-          (ashmoor alchemy) (ashmoor items))
+          (ashmoor alchemy) (ashmoor items) (ashmoor moor)
+          (only (komodo world) entity-id entity-x entity-y entity-z entity-prop))
   (begin
     (define-record-type <lock-entry>
       (make-lock-entry lock x y loot)
@@ -55,39 +56,34 @@
     ;; Something lying in the world. kind is weapon, armor, organ, brew, or misc for
     ;; amount copies of a thing (see (ashmoor items)); gold, potion, reliquary, and
     ;; crypt-key have no thing. A townsperson is an item too. z is the height it lies at.
+    ;; id is that of its entity in the world file, or #f for anything put there since.
     (define-record-type <item>
-      (%make-item kind x y amount z thing)
+      (%make-item kind x y amount z thing id)
       item?
       (kind item-kind)
       (x item-x)
       (y item-y)
       (amount item-amount)
       (z item-z)
-      (thing item-thing))
+      (thing item-thing)
+      (id item-id))
 
-    (define (make-item kind x y amount . z+thing)
-      (let ((given (append z+thing (list-tail '(0 #f) (length z+thing)))))
-        (%make-item kind x y amount (car given) (cadr given))))
+    (define (make-item kind x y amount . z+thing+id)
+      (let ((given (append z+thing+id (list-tail '(0 #f #f) (length z+thing+id)))))
+        (%make-item kind x y amount (car given) (cadr given) (caddr given))))
 
     ;; Placements
 
     (define (placements->items ps)
       (let loop ((ps ps) (acc '()))
         (cond ((null? ps) (reverse acc))
-              ((memq (caar ps) '(npc reliquary gold potion))
+              ((memq (caar ps) '(reliquary gold potion))
                (let ((p (car ps)))
                  (loop (cdr ps)
                        (cons (make-item (car p) (cadr p) (caddr p)
                                         (if (pair? (cdddr p)) (car (cdddr p)) 1))
                              acc))))
               (else (loop (cdr ps) acc)))))
-
-    (define (extra-town-npcs)
-      ;; All verified walkable floor cells in Cinderfell (world.sld town-rows),
-      ;; clear of column x=11.5 used by smoke_test.
-      (list (make-item 'npc-orlo 9.5 10.5 1)
-            (make-item 'npc-mirella 16.5 8.5 1)
-            (make-item 'npc-barnaby 14.5 6.5 1)))
 
     (define rat-upgrade-pool '(rat gulp-hound gulp-hound sunken-thrall chitin-stalker))
     (define skeleton-upgrade-pool '(skeleton chitin-stalker lantern-maw pale-choirist ocular-sentinel mire-shoggoth))
@@ -248,13 +244,32 @@
     (define (thing-item thing x y z)
       (make-item (thing-kind thing) x y 1 z thing))
 
-    (define town-furniture
-      (list (make-furnishing 'shelf 9.15 9.3) (make-furnishing 'table 17.6 10.4)))
+    ;; What the world file puts in the open: people, then loose things.
+    (define (town-items)
+      (append (map (lambda (e)
+                     (make-item (case (entity-prop e 'who)
+                                  ((orlo) 'npc-orlo)
+                                  ((mirella) 'npc-mirella)
+                                  ((barnaby) 'npc-barnaby)
+                                  (else 'npc))
+                                (entity-x e) (entity-y e) 1 0 #f (entity-id e)))
+                   (moor-entities 'person))
+              (map (lambda (e)
+                     (let ((thing (find-clutter (entity-prop e 'thing))))
+                       (make-item (thing-kind thing) (entity-x e) (entity-y e) 1 (entity-z e) thing
+                                  (entity-id e))))
+                   (moor-entities 'loose-item))))
 
-    (define (town-clutter)
-      (append (stock-shelf 9.15 9.3 1 0 (map find-clutter '(hammer bottle tongs candle)))
-              (set-table 17.6 10.4 (map find-clutter '(plate candle cup)))
-              (list (thing-item (find-clutter 'bottle) 18.4 10.8 0))))
+    (define (town-furniture)
+      (map (lambda (e) (make-furnishing (entity-prop e 'shape) (entity-x e) (entity-y e)))
+           (moor-entities 'furniture)))
+
+    ;; The IDs of what the world file put on a level and someone has since taken.
+    (define (level-taken lvl)
+      (if (= (level-depth lvl) 0)
+          (let ((left (map item-id (level-items lvl))))
+            (filter (lambda (id) (not (memv id left))) (map item-id (town-items))))
+          '()))
 
     (define (tier-lock-loot depth rng)
       (let* ((scale (tier-loot-scale (tier-for-depth depth)))
@@ -509,9 +524,7 @@
              (creatures (placements->creatures rng (world-placements dungeon))))
         (list (cons '(cinderfell . 0)
                     (make-crypt-level 0 town
-                                      (append (placements->items (world-placements town))
-                                              (extra-town-npcs) (town-clutter))
-                                      '() '() '() '() #f '() town-furniture))
+                                      (town-items) '() '() '() '() #f '() (town-furniture)))
               (cons '(vel-aruun . 1)
                     (decorate-crypt-level! '(vel-aruun . 1) dungeon items creatures
                                            (make-rng (+ (* seed 31) 1013)))))))
