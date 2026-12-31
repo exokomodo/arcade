@@ -8,20 +8,20 @@
           save-data-character save-data-inventory save-data-organs
           save-data-weapons save-data-mark save-data-quest-stage
           save-data-journal save-data-kills save-data-potions
-          save-data-reliquary? save-data-crypts
+          save-data-reliquary? save-data-crypts save-data-people
           save->sexp sexp->save
           save-path write-save-file! read-save-file)
   (import (scheme base) (scheme file) (scheme inexact) (scheme process-context)
           (scheme read) (scheme write) (ashmoor place))
   (begin
-    (define save-version 3)
+    (define save-version 4)
     (define save-tag 'ashmoor-save)
     (define save-filename ".ashmoor-save.scm")
 
     (define-record-type <save-data>
       (%make-save-data version seed location x y angle hours
                        character inventory organs weapons mark
-                       quest-stage journal kills potions reliquary? crypts)
+                       quest-stage journal kills potions reliquary? crypts people)
       save-data?
       (version save-data-version)
       (seed save-data-seed)
@@ -40,14 +40,15 @@
       (kills save-data-kills)
       (potions save-data-potions)
       (reliquary? save-data-reliquary?)
-      (crypts save-data-crypts))
+      (crypts save-data-crypts)
+      (people save-data-people))
 
     (define (make-save-data seed location x y angle hours
                             character inventory organs weapons mark
-                            quest-stage journal kills potions reliquary? crypts)
+                            quest-stage journal kills potions reliquary? crypts people)
       (%make-save-data save-version seed location x y angle hours
                        character inventory organs weapons mark
-                       quest-stage journal kills potions reliquary? crypts))
+                       quest-stage journal kills potions reliquary? crypts people))
 
     ;; Validation primitives
 
@@ -358,6 +359,17 @@
                                (all? nonneg-int? (alist-ref delta 'explored))))
                         (loop (cdr rest) (cons (car entry) seen))))))))
 
+    ;; People as (id location x y angle health hostile? searched?). Anyone
+    ;; missing is as the table in (ashmoor people) has them.
+    (define valid-person?
+      (row-of? symbol? location? nonneg-real? nonneg-real? finite-real? nonneg-real?
+               boolean? boolean?))
+
+    (define (valid-people? people)
+      (and (list? people)
+           (all? valid-person? people)
+           (valid-alist? people))) ; no ID twice
+
     (define (valid-save-data? d)
       (and (save-data? d)
            (exact-integer? (save-data-version d))
@@ -378,14 +390,15 @@
            (nonneg-int? (save-data-kills d))
            (nonneg-int? (save-data-potions d))
            (boolean? (save-data-reliquary? d))
-           (valid-crypts? (save-data-crypts d))))
+           (valid-crypts? (save-data-crypts d))
+           (valid-people? (save-data-people d))))
 
     ;; S-expression conversion
 
     (define expected-envelope-keys
       '(version seed location x y angle hours
                 character inventory organs weapons mark
-                quest-stage journal kills potions reliquary? crypts))
+                quest-stage journal kills potions reliquary? crypts people))
 
     (define (save->sexp data)
       (guard (e (#t #f))
@@ -408,7 +421,8 @@
                   (list 'kills (save-data-kills data))
                   (list 'potions (save-data-potions data))
                   (list 'reliquary? (save-data-reliquary? data))
-                  (list 'crypts (save-data-crypts data)))
+                  (list 'crypts (save-data-crypts data))
+                  (list 'people (save-data-people data)))
             #f)))
 
     (define (parse-envelope-fields fields)
@@ -452,10 +466,10 @@
                             (loop (cdr fields))))
                      (else (cons (car fields) (loop (cdr fields)))))))))
 
-    ;; Older fields become v3 fields; those of any other version pass through. A v1
+    ;; Older fields become v4 fields; those of any other version pass through. A v1
     ;; crypt forgets its changes, as it always did, and is generated afresh. Before v3
     ;; there was one town and one barrow. A town position keeps its x and y, which are
-    ;; now measured within Cinderfell.
+    ;; now measured within Cinderfell. Before v4 nobody could be hurt, so nobody was saved.
     (define (migrate-fields fields)
       (case (alist-ref fields 'version)
         ((1)
@@ -463,15 +477,20 @@
              fields
              (migrate-fields (append (list (cons 'version 2) (cons 'crypts '())) fields))))
         ((2)
-         (map (lambda (f)
-                (cons (car f)
-                      (case (car f)
-                        ((version) save-version)
-                        ((location) (old-name->location (cdr f)))
-                        ((mark) (migrate-mark (cdr f)))
-                        ((crypts) (map (lambda (e) (cons (cons 'vel-aruun (car e)) (cdr e))) (cdr f)))
-                        (else (cdr f)))))
-              fields))
+         (migrate-fields
+           (map (lambda (f)
+                  (cons (car f)
+                        (case (car f)
+                          ((version) 3)
+                          ((location) (old-name->location (cdr f)))
+                          ((mark) (migrate-mark (cdr f)))
+                          ((crypts) (map (lambda (e) (cons (cons 'vel-aruun (car e)) (cdr e))) (cdr f)))
+                          (else (cdr f)))))
+                fields)))
+        ((3)
+         (if (alist-has? fields 'people)
+             fields
+             (append (list (cons 'version 4) (cons 'people '())) fields)))
         (else fields)))
 
     (define (sexp->save sexp)
@@ -499,7 +518,8 @@
                                 (alist-ref fields 'kills)
                                 (alist-ref fields 'potions)
                                 (alist-ref fields 'reliquary?)
-                                (alist-ref fields 'crypts))))
+                                (alist-ref fields 'crypts)
+                                (alist-ref fields 'people))))
                     (and (valid-save-data? data) data))
                   #f))
             #f)))

@@ -1,6 +1,6 @@
 ;; Persuasion, haggling, and paid trainers.
 (import (scheme base) (scheme file) (scheme process-context) (check)
-        (ashmoor character) (ashmoor dialogue) (ashmoor factions) (ashmoor weapons)
+        (ashmoor character) (ashmoor dialogue) (ashmoor factions) (ashmoor people) (ashmoor weapons)
         (ashmoor menu) (ashmoor game) (ashmoor game_social))
 
 (define north (* -2 (atan 1)))
@@ -182,7 +182,7 @@
 
 ;; ---- Trainers ----
 (check-true "everyone teaches something"
-            (let loop ((ids npc-ids)) (or (null? ids) (and (pair? (npc-lessons (car ids))) (loop (cdr ids))))))
+            (let loop ((ids (people-ids))) (or (null? ids) (and (pair? (person-lessons (car ids))) (loop (cdr ids))))))
 (set! g (new-run))
 (gold! g 1000)
 (talk! g 'orlo)
@@ -197,7 +197,7 @@
                (list (skill g 'grafting) (gold g) (game-hours g))))
 (gold! g 100000)
 (do ((i 0 (+ i 1))) ((= i 100)) (ask! g '(train grafting)))
-(check-equal "up to the trainer's own level" (cdr (assq 'grafting (npc-lessons 'orlo))) (skill g 'grafting))
+(check-equal "up to the trainer's own level" (cdr (assq 'grafting (person-lessons 'orlo))) (skill g 'grafting))
 (let ((had (gold g)) (hours (game-hours g)))
   (ask! g '(train grafting))
   (check-equal "no charge for nothing" (list had hours) (list (gold g) (game-hours g))))

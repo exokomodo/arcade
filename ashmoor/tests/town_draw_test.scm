@@ -18,15 +18,12 @@
 
 (define (wait-hours! hours) (game-update! game (* 120.0 hours) 0 0 0))
 
-(define (townsfolk)
-  (let loop ((bs (billboards)) (acc '()))
-    (cond ((null? bs) (reverse acc))
-          ((npc-kind? (caar bs)) (loop (cdr bs) (cons (car bs) acc)))
-          (else (loop (cdr bs) acc)))))
+(define (townsfolk) (filter (lambda (b) (eq? (car b) 'person)) (billboards)))
 (define (places) (map (lambda (b) (list (cadr b) (caddr b))) (townsfolk)))
 (define (homes)
-  (map (lambda (it) (list (item-x it) (item-y it)))
-       (filter (lambda (it) (npc-kind? (item-kind it))) (game-items game))))
+  (map (lambda (p) (list (creature-x (person-body p)) (creature-y (person-body p)))) (game-people game)))
+(define (view-of id) (list-ref (list-ref (townsfolk) (index-of id (people-ids))) 11))
+(define (index-of x xs) (if (eq? x (car xs)) 0 (+ 1 (index-of x (cdr xs)))))
 
 (km-init)
 (start-run! game 42 (car classes))
@@ -63,6 +60,36 @@
 (check-equal "none by day" 0 (window-glow 0.65 0.0 0))
 (check-true "deepens with the dark" (< 0 (window-glow 0.6 0.0 0) (window-glow 0.3 0.0 0)))
 (check-false "flickers" (= (window-glow 0.3 0.0 0) (window-glow 0.3 0.2 0)))
+
+;; People face a way of their own: Orlo looks south, and turns to whoever speaks up.
+(game-teleport! game 9.5 11.8 (* -0.5 pi))
+(check-true "face from the south" (eq? (view-of 'orlo) (person-art 'orlo 'front)))
+(game-teleport! game 9.5 9.3 (* 0.5 pi))
+(check-true "back from the north" (eq? (view-of 'orlo) (person-art 'orlo 'back)))
+(draw!)
+(game-key! game 'e)
+(draw!)
+(game-key! game 'escape)
+(check-true "face once spoken to" (eq? (view-of 'orlo) (person-art 'orlo 'front)))
+(check-equal "each view is as wide as its rows" '(16 24 16) (map (lambda (v) (vector-ref (person-art 'orlo v) 1))
+                                                             '(front down back)))
+(creature-hurt! (person-body (game-person game 'orlo)) 9999)
+(check-true "laid out when dead" (eq? (view-of 'orlo) (person-art 'orlo 'down)))
+(draw!)
+(for-each
+  (lambda (id) (check-true (list id 'has 'a 'picture) (assq (person-look id) person-arts)))
+  (people-ids))
+
+;; Someone from a bare row, with nothing to talk about, still draws and says hello.
+(add-person! '(wren (name . "Wren") (species . spore-folk) (guild . #f) (rank . 0)
+                    (home (cinderfell . 0) 20.5 13.5 0.0) (services) (lessons) (level . 1)
+                    (disposition . 50) (response . flee) (carries) (look . mirella)))
+(start-run! game 42 (car classes))
+(game-teleport! game 20.5 14.5 (* -0.5 pi))
+(game-key! game 'e)
+(check-equal "talking to Wren" '(dialogue wren) (list (game-state game) (game-dialogue-npc game)))
+(draw!)
+(game-key! game 'escape)
 
 ;; The barrow has no houses to light.
 (game-teleport! game 11.5 14.5 (* 0.5 pi))

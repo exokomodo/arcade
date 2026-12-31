@@ -99,13 +99,12 @@
            (vector-ref (world-explored w) (+ x (* y (world-w w))))))
 
     ;; ASCII maps. # cliff, h house, w shrine, B barrow door, . floor,
-    ;; @ spawn (facing north), N the hedge-priest.
+    ;; @ spawn (facing north).
     (define (parse-world kind name rows)
       (let* ((h (length rows))
              (w (string-length (car rows)))
              (tiles (make-vector (* w h) tile:floor))
-             (spawn (list 1.5 1.5))
-             (placements '()))
+             (spawn (list 1.5 1.5)))
         (let row-loop ((y 0) (rows rows))
           (when (pair? rows)
             (let col-loop ((x 0))
@@ -119,19 +118,17 @@
                                  ((#\B) tile:door)
                                  ((#\S) tile:stone)
                                  (else tile:floor)))
-                  (case c
-                    ((#\@) (set! spawn (list (+ x 0.5) (+ y 0.5))))
-                    ((#\N) (set! placements (cons (list 'npc (+ x 0.5) (+ y 0.5)) placements)))))
+                  (when (char=? c #\@) (set! spawn (list (+ x 0.5) (+ y 0.5)))))
                 (col-loop (+ x 1))))
             (row-loop (+ y 1) (cdr rows))))
-        (make-world kind name w h tiles (car spawn) (cadr spawn) (* -0.5 pi) (reverse placements))))
+        (make-world kind name w h tiles (car spawn) (cadr spawn) (* -0.5 pi) '())))
 
     (define town-rows
       '("########################"
         "#......................#"
         "#..hhhh.......hhhhh....#"
         "#..hhhh.......hhhhh....#"
-        "#..hhhh..N....hhhhh....#"
+        "#..hhhh.......hhhhh....#"
         "#......................#"
         "#.........ww...........#"
         "#.........ww.......hhh.#"
