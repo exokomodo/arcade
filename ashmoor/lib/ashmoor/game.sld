@@ -17,7 +17,7 @@
           game-levelup-index game-levelup-chosen
           game-weapon game-weapons game-organs
           game-inventory game-brewed-potions game-armor-entries
-          game-total-armor-rating game-block-chance game-walk-speed
+          game-total-armor-rating game-block-chance game-walk-speed game-jump-height
           game-equip-armor! game-unequip-slot!
           game-armor-shop-index game-sell-index game-sell-entries
           game-buy-armor! game-sell-organ! game-sell-weapon!
@@ -429,7 +429,7 @@
          (game-select-spell! g 9))
         (else
          (case key
-           ((space) (game-swing! g 0.5))
+           ((space) (jump! g))
            ((b) (game-set-block! g (not (game-blocking? g))))
            ((x) (cycle-weapon! g))
            ((prev-spell) (%spell-index-set! g (cycle (game-spell-index g) -1 (length (game-spells g)))))
@@ -1226,12 +1226,10 @@
            (train! 'restoration 8))
           ((fortify-jump)
            (unless gifted
-             (let ((vz (if (or (character-has-trait? c 'high-jump)
-                               (character-has-trait? c 'jump-bonus))
-                           3.1 2.4)))
-               ;; Launch speed goes as the root of magnitude, so height is linear in it.
-               (%vault-time-set! g (max (game-vault-time g) (inexact dur)))
-               (%vault-vz-set! g (* vz (sqrt (/ mag 100.0))))
+             (let ((before (game-walk-speed g)))
+               (start-buff! g game-vault-time %vault-time-set! mag dur)
+               (rise! g (vault-height g mag))
+               (hasten! g (/ (game-walk-speed g) before))
                (say! g "The moor drops away! You bound skyward!")))
            (train! 'alteration 10)
            (train! 'acrobatics 6))
@@ -1515,7 +1513,7 @@
           (game-traps g))))
 
     (define (check-step-traps! g)
-      (when (and (in-dungeon? g) (<= (game-vault-z g) 0.25))
+      (when (and (in-dungeon? g) (not (airborne? g)))
         (let ((c (game-character g)))
           (for-each
             (lambda (te)
@@ -1789,7 +1787,6 @@
           (when (game-charging? g)
             (%charge-set! g (min 1.0 (+ (game-charge g) (* 1.25 dt))))
             (%strike-kind-set! g (weapon-strike-kind g)))
-          (update-vault! g c dt)
           (%messages-set! g (filter (lambda (m) (> (cdr m) 0))
                                     (map (lambda (m) (cons (car m) (- (cdr m) dt)))
                                          (game-messages g))))
@@ -1833,20 +1830,66 @@
             (say! g "You have died.")
             (set-state! g 'dead)))))
 
-    (define (update-vault! g c dt)
-      (when (or (> (game-vault-z g) 0.0) (> (%vault-vz g) 0.0))
-        (let* ((vz (- (%vault-vz g) (* 3.2 dt)))
-               (z (+ (game-vault-z g) (* vz dt))))
-          (if (<= z 0.0)
-              (begin
-                (%vault-z-set! g 0.0)
-                (%vault-vz-set! g 0.0)
-                (when (character-has-trait? c 'fragile-landing)
-                  (character-health-set! c (max 1 (- (character-health c) 3)))
-                  (say! g "Your knees protest the landing!")))
-              (begin
-                (%vault-z-set! g z)
-                (%vault-vz-set! g vz))))))
+    ;; Jumping and falling
+
+    (define gravity 3.2) ; tiles per second squared
+    (define ceiling-z 0.4) ; highest a dungeon lets the player rise, eyes just below the roof
+    (define air-steer 1.5) ; tiles per second squared
+    (define jump-fatigue 8)
+
+    (define (airborne? g)
+      (or (> (game-vault-z g) 0.0) (> (%vault-vz g) 0.0)))
+
+    ;; Sends the player height tiles up, on top of any rise already under way.
+    (define (rise! g height)
+      (%vault-vz-set! g (sqrt (+ (square (max 0.0 (%vault-vz g))) (* 2 gravity height)))))
+
+    (define (jump! g)
+      (let ((c (game-character g)))
+        (cond
+          ((or (airborne? g) (game-down? g)) #f)
+          ((< (character-fatigue c) jump-fatigue) (say! g "You are too winded to jump."))
+          (else
+           (rise! g (game-jump-height g))
+           (spend-fatigue! c jump-fatigue)
+           (exercise-and-tell! g 'acrobatics 2)))))
+
+    ;; Multiplies the player's velocity, up to their sprinting speed.
+    (define (hasten! g factor)
+      (let* ((v (sqrt (+ (square (%vx g)) (square (%vy g)))))
+             (k (if (> v 0) (max 1.0 (min factor (/ (* sprint-speed (game-walk-speed g)) v))) 1.0)))
+        (%vx-set! g (* k (%vx g)))
+        (%vy-set! g (* k (%vy g)))))
+
+    (define (fall! g h)
+      (let ((z (+ (game-vault-z g) (* h (- (%vault-vz g) (* 0.5 gravity h)))))
+            (vz (- (%vault-vz g) (* gravity h))))
+        (cond
+          ((<= z 0.0)
+           (let ((height (+ (game-vault-z g) (/ (square (%vault-vz g)) (* 2 gravity)))))
+             (%vault-z-set! g 0.0)
+             (%vault-vz-set! g 0.0)
+             (land! g height)))
+          ((and (in-dungeon? g) (> z ceiling-z))
+           (%vault-z-set! g ceiling-z)
+           (%vault-vz-set! g (min vz 0.0)))
+          (else
+           (%vault-z-set! g z)
+           (%vault-vz-set! g vz)))))
+
+    ;; Ends a fall of height tiles. No one is hurt by a jump of their own.
+    (define (land! g height)
+      (let* ((c (game-character g))
+             (safe (+ 1.5 (* 0.025 (character-skill c 'acrobatics))))
+             (damage (exact (round (* 12 (max 0.0 (- height safe)))))))
+        (when (character-has-trait? c 'fragile-landing)
+          (character-health-set! c (max 1 (- (character-health c) 3)))
+          (say! g "Your knees protest the landing!"))
+        (when (> damage 0)
+          (hurt! c damage)
+          (%hurt-set! g 0.3)
+          (emit-cue! g 'hit)
+          (say! g (string-append "You land hard for " (number->string damage) ".")))))
 
     (define walk-ramp 0.12)   ; seconds from rest to full speed, and back
     (define stride-tiles 0.85) ; between footfalls
@@ -1864,27 +1907,33 @@
 
     ;; Eases the velocity toward the direction asked for, in steps short enough to
     ;; stay out of walls and to take the same path at 30 and 60 frames per second.
-    ;; A wall stops only the motion into it.
+    ;; A wall stops only the motion into it. In the air the velocity is kept, and
+    ;; input only nudges it.
     (define (walk! g dt forward strafe)
-      (unless (and (= forward 0) (= strafe 0) (= (%vx g) 0) (= (%vy g) 0))
+      (unless (and (= forward 0) (= strafe 0) (= (%vx g) 0) (= (%vy g) 0) (not (airborne? g)))
         (let* ((walk (game-walk-speed g))
                (sprinting? (game-sprinting? g))
                (f (if (< forward 0) (* 0.6 forward) forward))
                (len (sqrt (+ (* f f) (* strafe strafe))))
                (a (game-angle g))
-               (k (if (= len 0) 0.0 (/ walk len)))
-               (walk-x (* k (- (* f (cos a)) (* strafe (sin a)))))
-               (walk-y (* k (+ (* f (sin a)) (* strafe (cos a)))))
+               (k (if (= len 0) 0.0 (/ 1 len)))
+               (dir-x (* k (- (* f (cos a)) (* strafe (sin a)))))
+               (dir-y (* k (+ (* f (sin a)) (* strafe (cos a)))))
                (steps (max 1 (exact (ceiling (- (* 60 dt) 0.01)))))
                (h (/ dt steps))
                (practice 0.0)
                (dist 0.0))
           (do ((i 0 (+ i 1))) ((= i steps))
             (let* ((x (game-px g)) (y (game-py g)) (vx (%vx g)) (vy (%vy g))
-                   (fast? (and sprinting? (sprint-step! g h)))
-                   (mult (if fast? sprint-speed 1))
-                   (goal-x (* mult walk-x)) (goal-y (* mult walk-y))
-                   (gain (* h mult (/ walk walk-ramp)))
+                   (air? (airborne? g))
+                   (keep? (and air? (= len 0)))
+                   (fast? (and sprinting? (not air?) (sprint-step! g h)))
+                   (top (cond (air? (max walk (sqrt (+ (square vx) (square vy)))))
+                              (fast? (* sprint-speed walk))
+                              (else walk)))
+                   (goal-x (if keep? vx (* top dir-x)))
+                   (goal-y (if keep? vy (* top dir-y)))
+                   (gain (* h (if air? air-steer (/ top walk-ramp))))
                    (off (sqrt (+ (square (- goal-x vx)) (square (- goal-y vy)))))
                    (t (if (<= off gain) 1 (/ gain off)))
                    (nvx (if (= t 1) goal-x (+ vx (* t (- goal-x vx)))))
@@ -1893,6 +1942,7 @@
                    (dy (* 0.5 h (+ vy nvy)))
                    (p (move-with-collision (game-world g) x y dx dy))
                    (moved (sqrt (+ (square (- (car p) x)) (square (- (cdr p) y))))))
+              (when air? (fall! g h))
               (%px-set! g (car p))
               (%py-set! g (cdr p))
               (%vx-set! g (if (and (= (car p) x) (not (= dx 0))) 0.0 nvx))
@@ -1901,7 +1951,7 @@
               (set! practice (+ practice (if fast? (* sprint-practice moved) moved)))))
           (explore! (game-world g) (game-px g) (game-py g) 3)
           (%walked-set! g (+ (%walked g) practice))
-          (when (<= (game-vault-z g) 0.1)
+          (unless (airborne? g)
             (let ((next-acc (+ (%step-acc g) dist)))
               (if (>= next-acc stride-tiles)
                   (begin

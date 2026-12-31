@@ -98,6 +98,13 @@ Vel Aruun Barrow is currently generated from each run's seed by an `into-the-cry
   - **Custom Class:** `make-custom-class` validates distinct major/minor skills, two distinct favored attributes, and an inferred or chosen specialization. The chargen creator asks for exactly three majors and two minors.
 - **Derived stats & leveling:** Health starts at (Strength + Endurance) / 2 (plus birthsign health modifier) and grows by Endurance / 10 per level. Magicka is Intelligence × birthsign multiplier. Fatigue is Strength + Willpower + Agility + Endurance. Ten major/minor increases ready a level-up on rest, letting you raise three attributes with ×1–×5 multipliers (Luck stays ×1).
 
+### Jumping (`(ashmoor game)`)
+
+- **Height:** `0.2 + 0.008 × Acrobatics + 0.002 × Strength` tiles, lowered by the same load that slows walking, ×1.5 with `jump-bonus` and ×2 with `high-jump`. *Icarian Vault* adds 0.9 tiles per 100 magnitude, whether cast before or during the jump.
+- **Air control:** The player keeps their takeoff velocity, so a sprinting jump goes farther, and sprinting costs nothing in the air; input nudges it by 1.5 tiles/s². Barrow ceilings stop the rise at 0.4 tiles.
+- **Cost & practice:** 8 fatigue and a little Acrobatics practice per jump.
+- **Falls:** Each tile fallen past `1.5 + 0.025 × Acrobatics` costs 12 health. `fragile-landing` costs 3 more on every landing.
+
 ### Directional & Charged Combat (`(ashmoor combat)`)
 
 Melee follows Morrowind: the player's skill decides whether a blow lands. Animation and feedback make each swing feel physical, whatever the roll.
@@ -224,7 +231,8 @@ Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versi
 | `W` `S` / `↑` `↓` | Walk forward / back (also picks **thrust**) |
 | `A` `D` | Strafe (also picks **slash**) |
 | Mouse / `←` `→` | Look (once mouse is captured) / turn |
-| Left click / `Space` | Capture mouse; tap or hold-to-charge directional strike (`chop` / `slash` / `thrust`) |
+| `Space` | Jump |
+| Left click | Capture mouse; tap or hold-to-charge directional strike (`chop` / `slash` / `thrust`) |
 | Left click *(in menus)* | Choose rows, tabs, arrows, and buttons, or a colored keyword in a reply |
 | Hover / double-click / drag *(in inventory)* | Compare an item with what is worn / equip, unequip, or drink it / move it onto or off the paper doll |
 | Scroll wheel / `[` `]` | Previous / next spell; in menus the wheel scrolls long lists |
@@ -235,7 +243,7 @@ Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versi
 | `R` | Rest (8 hours; restores stats and triggers level-up if ready) |
 | `J` / `C` / `M` | Journal / character sheet / automap |
 | `O` / `L` | Quick-save / quick-load via `(ashmoor save)` |
-| `Space` / `Shift` *(planned)* | Jump, or hold to charge a leap / sprint; left click alone attacks |
+| `Shift` | Hold while moving forward to sprint |
 | `Esc` | Release mouse; when free, open pause menu |
 
 Opening a menu or conversation releases the mouse automatically, and closing it resumes mouse look. After `Esc` releases the mouse, click inside the view to recapture look.
