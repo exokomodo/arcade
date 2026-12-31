@@ -21,9 +21,9 @@
     {:mx 0.0 :my 0.0 :mb () :keys () :text "(editor)"}
     {:mx 0.0 :my 0.0 :mb () :keys (13) :text ""}
     {:mx 0.0 :my 0.0 :mb () :keys () :text ""}
-    {:mx 1010.0 :my 78.0 :mb () :keys () :text ""}
-    {:mx 1010.0 :my 78.0 :mb (0) :keys () :text ""}
-    {:mx 1010.0 :my 78.0 :mb () :keys () :text ""}
+    {:mx 1050.0 :my 78.0 :mb () :keys () :text ""}
+    {:mx 1050.0 :my 78.0 :mb (0) :keys () :text ""}
+    {:mx 1050.0 :my 78.0 :mb () :keys () :text ""}
     {:mx 840.0 :my 104.0 :mb () :keys () :text ""}
     {:mx 840.0 :my 104.0 :mb (0) :keys () :text ""}
     {:mx 840.0 :my 104.0 :mb () :keys () :text ""}

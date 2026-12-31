@@ -9,7 +9,7 @@
           node-children node-children! node-drop-children! node-direction node-grid node-path ground-kind ground-color world-theme
           node-view node-view-set!
           thing-kind thing-height thing-height-set! thing-width thing-full-height
-          thing-color thing-eaten? thing-eat! thing-point thing-revive!
+          thing-color thing-eaten? thing-eat! thing-point thing-revive! thing-changes change-thing!
           collision-radius thing-hull thing-canopy barrier
           roof-radius floor-radius)
   (import (scheme base) (scheme inexact) (kaiju sphere))
@@ -339,6 +339,29 @@
     (define (thing-revive! t)
       (%thing-eaten-set! t #f)
       (thing-height-set! t (thing-full-height t)))
+
+    ;; -- Damage, for snapshots: (level face i j height eaten) for each thing that isn't as it was made.
+    (define (thing-changes world)
+      (define (changes-in node out)
+        (let* ((t (node-thing node))
+               (out (if (and t (or (thing-eaten? t) (not (= (thing-height t) (thing-full-height t)))))
+                        (cons (list (node-level node) (node-face node) (node-i node) (node-j node) (thing-height t) (thing-eaten? t)) out)
+                        out)))
+          (changes-in-all (or (node-children node) '()) out)))
+      (define (changes-in-all nodes out)
+        (if (null? nodes) out (changes-in-all (cdr nodes) (changes-in (car nodes) out))))
+      (changes-in-all (world-roots world) '()))
+    ;; Makes the cells down to a changed thing if they don't exist yet.
+    (define (change-thing! world change)
+      (let-values (((level face i j height eaten) (apply values change)))
+        (let loop ((node (list-ref (world-roots world) face)) (l 0))
+          (if (< l level)
+              (let* ((bit (expt 2 (- level l 1))) (di (modulo (quotient i bit) 2)) (dj (modulo (quotient j bit) 2)))
+                (loop (list-ref (node-children! world node) (+ di (* 2 dj))) (+ l 1)))
+              (let ((t (node-thing node)))
+                (when t
+                  (thing-height-set! t height)
+                  (%thing-eaten-set! t eaten)))))))
 
     ;; Base of the thing, `up` meters above the ground.
     (define (thing-point node up) (scale (node-center node) (+ up (node-radius node))))
