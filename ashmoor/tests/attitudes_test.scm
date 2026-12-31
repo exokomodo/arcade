@@ -3,7 +3,7 @@
 (import (scheme base) (scheme file) (scheme process-context) (scheme write) (check)
         (ashmoor attitudes) (ashmoor character) (ashmoor creature) (ashmoor dialogue) (ashmoor factions) (ashmoor lines)
         (ashmoor items) (ashmoor people) (ashmoor place) (ashmoor save) (ashmoor world) (ashmoor game) (ashmoor game_social)
-        (only (ashmoor moor) maps-dir) (only (ashmoor game_state) %dialogue-npc-set! set-state! set-stage!))
+        (only (ashmoor moor) maps-dir settlement-at) (only (ashmoor game_state) %dialogue-npc-set! set-state! set-stage!))
 
 (define tmp (or (get-environment-variable "TEST_TMPDIR") "/tmp"))
 (define species (map race-id races))
@@ -182,8 +182,9 @@
   (check-true "good work is remembered by their people" (> (game-standing g 'hollow-kin) 0)))
 
 ;; ---- What anyone can see: quarters, talk, and history ----
+(define (in-town? id) (settlement-at (cadr (person-home id)) (car (cddr (person-home id)))))
 (define settlements (filter (lambda (p) (eq? (place-kind p) 'town)) places))
-(define (residents p) (filter (lambda (id) (equal? (car (person-home id)) (cons (place-id p) 0))) (people-ids)))
+(define (residents p) (filter (lambda (id) (and (equal? (car (person-home id)) (cons (place-id p) 0)) (in-town? id))) (people-ids)))
 (for-each
   (lambda (p)
     (define used '())

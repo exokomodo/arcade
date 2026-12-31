@@ -1,6 +1,6 @@
 ;; Things that can be carried or lie loose in the world, and the furniture that
 ;; holds them. A thing is a weapon, an armor, a brewed potion, 'mending (the plain potion),
-;; an organ's symbol, or an alist with an id, name, kind, and weight: a key, a keepsake,
+;; an organ's or a plant's symbol, or an alist with an id, name, kind, and weight: a key, a keepsake,
 ;; clutter, which also has a value, or an arrow, which has a value, damage, and traits.
 (define-library (ashmoor items)
   (export clutter-catalog find-clutter house-keys find-key arrow-catalog find-arrow arrow? arrow-damage arrow-traits
@@ -72,7 +72,7 @@
             (else 'misc)))
 
     (define (organ->alchemical-id id)
-      (cond ((memq id alchemical-organs) id)
+      (cond ((or (memq id alchemical-organs) (memq id alchemical-plants)) id)
             ((eq? id 'chitin-shard) 'pale-chitin)
             (else #f)))
 
@@ -125,7 +125,7 @@
     (define-record-type <furnishing>
       (make-furnishing kind x y)
       furnishing?
-      (kind furnishing-kind) ; table, shelf, bed, or signpost
+      (kind furnishing-kind) ; see furnishing-heights
       (x furnishing-x)
       (y furnishing-y))
 
@@ -135,7 +135,7 @@
         ((table) '(0.35))
         ((shelf) '(0.45 0.2))
         ((bed) '(0.225))
-        ((signpost) '())
+        ((signpost inscription campfire) '())
         (else (error "unknown furniture" kind))))
 
     ;; Height of what a thing set down at (x, y) comes to rest on; 0 is the floor.

@@ -4,7 +4,7 @@
   (export places find-place place-id place-kind place-name place-region region-name place-depth-count place-owner place-entrances
           level-name dungeon-levels dungeon-index
           entrance-location entrance-door-x entrance-door-y entrance-x entrance-y entrance-angle
-          location? dungeon-at settlement-at
+          location? dungeon-at place-around
           place-passages passage-outer passage-inner passage-lock passage-from)
   (import (scheme base) (scheme inexact) (ashmoor moor)
           (only (komodo world) entity-x entity-y entity-angle entity-prop))
@@ -159,17 +159,12 @@
                       (and (= (cdr x) 0) (not (eq? (place-kind p) 'settlement))))))))
 
     ;; The settlement around a spot, or else the location's own place.
-    (define (settlement-at location x y)
-      (define (around? p)
-        (and (eq? (place-kind p) 'settlement)
-             (let loop ((es (moor-entities 'settlement)))
-               (and (pair? es)
-                    (or (and (string=? (entity-prop (car es) 'name) (place-name p))
-                             (<= (+ (square (- x (entity-x (car es)))) (square (- y (entity-y (car es))))) (square (entity-prop (car es) 'radius))))
-                        (loop (cdr es)))))))
-      (or (and (equal? location '(cinderfell . 0))
-               (let loop ((ps places)) (and (pair? ps) (if (around? (car ps)) (car ps) (loop (cdr ps))))))
-          (find-place (car location))))
+    (define (place-around location x y)
+      (let ((e (and (equal? location '(cinderfell . 0)) (settlement-at x y))))
+        (or (and e
+                 (let loop ((ps places))
+                   (and (pair? ps) (if (string=? (entity-prop e 'name) (place-name (car ps))) (car ps) (loop (cdr ps))))))
+            (find-place (car location)))))
 
     ;; Where the door or stairs at cell (x, y) come out: the other end of their passage, or #f.
     (define (passage-from location x y)

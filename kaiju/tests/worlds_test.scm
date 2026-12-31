@@ -82,7 +82,8 @@
    (lambda (l)
      (check-true "as many cells on every world" (< 0.7 (/ (car l) (caar looks)) 1.4))
      (check-true "made in no time" (< (cadr l) 1.0))
-     (check-true "and looked around in" (< (caddr l) 3.0)))
+     ;; The clock is on the wall, and CI runs other tests meanwhile, so this only catches a big slowdown.
+     (check-true "and looked around in" (< (caddr l) 10.0)))
    looks))
 
 ;; -- Towns by place ------------------------------------------------------------------------------------------

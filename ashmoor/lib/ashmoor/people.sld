@@ -93,7 +93,7 @@
 
     ;; The place someone is from: the settlement around their home, or else the location's own.
     (define (person-settlement id)
-      (let ((home (person-home id))) (settlement-at (car home) (cadr home) (caddr home))))
+      (let ((home (person-home id))) (place-around (car home) (cadr home) (caddr home))))
 
     ;; Someone's entity in the world file, or #f.
     (define (moor-person id)

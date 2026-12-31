@@ -47,14 +47,15 @@
              (check-of (lambda (w) (world-put-entity! w (entity-with (first-of w 'house-door) 'y 107.5)))))
 (check-equal "a door that faces its own wall" '(("house-door 17 faces a wall or lava" 105.5 104.5 . 17))
              (check-of (lambda (w) (world-put-entity! w (entity-with (first-of w 'house-door) 'angle 270.0)))))
-(check-equal "two of someone" '(("it needs one person who is bosk" 106.5 107.5 . 529))
+(define next-id (+ 1 (apply max (map entity-id (vector->list (world-entities (moor-draft))))))) ; of the next thing added
+(check-equal "two of someone" `(("it needs one person who is bosk" 106.5 107.5 . ,next-id))
              (check-of (lambda (w) (world-add-entity! w 'person 106.5 107.5 0.0 0.0 '((id . bosk))))))
 ;; Walls off the north-east corner, on tiles shared with the game, so they are put back.
 (define (wall! w byte) (for-each (lambda (at) (world-cell-set! w 'tiles (car at) (cadr at) byte)) '((121 101) (121 102) (122 103))))
 (let ((problems (check-of (lambda (w)
                             (world-add-entity! w 'signpost 122.5 101.5 0.0 0.0 '((text . "Lost")))
                             (wall! w 35)))))
-  (check-equal "walled off" '(("signpost 529 cannot be reached" 122.5 101.5 . 529)
+  (check-equal "walled off" `((,(string-append "signpost " (number->string next-id) " cannot be reached") 122.5 101.5 . ,next-id)
                               ("2 tiles of ground cannot be reached" 122.5 101.5 . #f))
                problems))
 ;; Roads, water, marsh, and the rest are ground.

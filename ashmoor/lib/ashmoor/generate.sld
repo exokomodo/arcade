@@ -28,7 +28,7 @@
       '((name . text) (x . number) (y . number) (ground . tiles) (cliffs . tiles) (rough . number) (pools . tiles) (wet . number)
         (stones . tiles) (stony . number) (settlements . number) (dungeons . number) (places . number)
         (landmark . art) (landmarks . texts) (creatures . creatures) (lairs . number) (pack . number) (folk . texts)))
-    (define stop-fields '((name . text) (picture . art) (holds . things)))
+    (define stop-fields '((name . text) (rumor . text) (picture . art) (holds . things)))
 
     (define (all? ok? xs) (or (null? xs) (and (ok? (car xs)) (all? ok? (cdr xs)))))
     (define (tiles? s) (and (string? s) (< 0 (string-length s)) (all? char->tile (string->list s))))
@@ -410,13 +410,12 @@
                         (else (tile-put! x y (if (char=? c #\#) (first-byte r 'stones) (byte c)))))))
               (row-loop (cdr rows) (+ y 1))))
           at))
-      (define (landmark name x y radius) (list 'landmark name x y (list (cons 'name name) (cons 'radius radius))))
       (define (build! site)
         (let* ((kind (car site)) (r (vector-ref regions (list-ref site 4))) (name (cadr site))
                (at (draw-picture! (if (eq? kind 'landmark) (of r 'landmark) (cdr (assq kind pictures))) r (caddr site) (cadddr site)))
                (x (+ (car at) 0.5)) (y (+ (cdr at) 0.5)))
           (if (eq? kind 'landmark)
-              (landmark name x y 8)
+              (list 'landmark name x y (list (cons 'name name) '(radius . 8)))
               (list 'site name x y (list (cons 'use kind) (cons 'name name))))))
 
       ;; Is there a road within this many blocks?
@@ -467,7 +466,8 @@
             (do ((y (* by block) (+ y 1))) ((= y (* (+ by 1) block))) ; what rocks there were
               (do ((x (* bx block) (+ x 1))) ((= x (* (+ bx 1) block))) (tile-put! x y (first-byte r 'ground))))
             (let* ((stop (cdr (car left))) (at (draw-picture! (of stop 'picture) r bx by)))
-              (cons (landmark (string-append (car (car left)) " " (of stop 'name)) (+ (car at) 0.5) (+ (cdr at) 0.5) 5)
+              (cons (let ((name (string-append (car (car left)) " " (of stop 'name))))
+                      (list 'wayside name (+ (car at) 0.5) (+ (cdr at) 0.5) (list (cons 'name name) '(radius . 5) (cons 'rumor (of stop 'rumor)))))
                     (map (lambda (id spot)
                            (let ((x (+ (car at) (car spot))) (y (+ (cdr at) (cdr spot))))
                              (case id
@@ -551,7 +551,7 @@
           (values tiles (append built stops (place-lairs! (append known (landmark-spots stops))))))))
 
     (define (landmark-spots entities)
-      (map (lambda (e) (cons (caddr e) (cadddr e))) (filter (lambda (e) (eq? 'landmark (car e))) entities)))
+      (map (lambda (e) (cons (caddr e) (cadddr e))) (filter (lambda (e) (memq (car e) '(landmark wayside))) entities)))
 
     ;; ── Edits ──
 

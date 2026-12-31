@@ -40,14 +40,16 @@
       (append
        '((spawn 90 230 120) (person 235 190 120) (townsfolk 220 160 160) (guard 120 150 230) (house-door 170 110 60) (dungeon-entrance 190 80 220)
          (shelf 140 100 70) (table 160 120 80) (clutter 200 200 210) (gold 240 200 60) (potion 210 60 90) (signpost 240 220 90) (landmark 120 190 240)
-         (settlement 120 230 220) (site 250 250 120))
+         (settlement 120 230 220) (wayside 150 210 150) (inscription 190 190 180) (campfire 255 140 40) (plant 130 190 80)
+         (chest 230 190 60) (site 250 250 120))
        (map (lambda (k) (list (car k) 230 70 60)) creature-kinds)))
 
     (define labels
       (append
        '((spawn . "Game start") (person . "Person") (townsfolk . "Townsfolk") (guard . "Guard") (house-door . "House door")
          (dungeon-entrance . "Dungeon") (shelf . "Shelf") (table . "Table") (clutter . "Item") (gold . "Marks") (potion . "Potion")
-         (signpost . "Signpost") (landmark . "Landmark") (settlement . "Settlement")
+         (signpost . "Signpost") (landmark . "Landmark") (settlement . "Settlement") (wayside . "Small place")
+         (inscription . "Inscription") (campfire . "Campfire") (plant . "Plant") (chest . "Chest")
          (site . "Empty site"))
        (map (lambda (k) (cons (car k) (cadr k))) creature-kinds)))
 

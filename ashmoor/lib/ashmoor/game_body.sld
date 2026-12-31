@@ -3,7 +3,7 @@
 (define-library (ashmoor game_body)
   (export body-owner species-traits traits-of trait? daytime? breath-mult pace-mult blow-mult dazzle
           slick-chance absorb-chance quill-damage ember-damage knit-rate
-          arm-reach game-notice-range plain-notice-range witness-range stealth-range wake-range game-hearing)
+          arm-reach game-notice-range plain-notice-range witness-range stealth-range wake-range game-hearing game-asleep? dozing?)
   (import (scheme base) (ashmoor character) (ashmoor creature) (ashmoor people) (ashmoor game_state))
   (begin
     (define slick-chance 20)  ; percent of blows that slide off slick-skin
@@ -56,6 +56,19 @@
     (define (arm-reach g who) (if (trait? g who 'long-arms) long-arms-reach 0))
 
     (define wake-range 8) ; tiles at which creatures wake to a player in sight
+
+    ;; Whether a creature of the open moor is asleep where it lies. A fight or a loud step wakes it.
+    (define (game-asleep? g cr)
+      (and (creature-id cr) (creature-alive? cr) (not (creature-aggro? cr))
+           (sleeps-at? (creature-kind cr) (game-hours g))))
+
+    (define sleeper-hearing 3) ; tiles from which a step wakes a sleeper
+
+    ;; Whether a creature is asleep and too far off to notice the player.
+    (define (dozing? g cr)
+      (and (game-asleep? g cr)
+           (> (+ (square (- (creature-x cr) (game-px g))) (square (- (creature-y cr) (game-py g))))
+              (square sleeper-hearing))))
 
     ;; How far off, in tiles, the player is noticed by those who would notice someone walking
     ;; at range. Sneaking takes off 25%, and 60% more with a perfect skill; the veil does more.

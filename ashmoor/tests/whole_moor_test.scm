@@ -59,7 +59,7 @@
 (define (away e o) (sqrt (+ (square (- (entity-x e) (entity-x o))) (square (- (entity-y e) (entity-y o))))))
 (define (within xs e tiles) (keep (lambda (o) (<= (away e o) tiles)) xs))
 ;; ---- Something to stop for along every stretch of road ----
-(define landmarks (moor-entities 'landmark))
+(define landmarks (moor-entities 'landmark 'wayside))
 (define loot (moor-entities 'gold 'potion 'clutter))
 (define sights (map (lambda (e) (cons (entity-x e) (entity-y e))) (append landmarks settlements (moor-entities 'dungeon-entrance))))
 (define (near-sight? s x y) (<= (+ (square (- x (car s))) (square (- y (cdr s)))) 4096))
@@ -73,7 +73,8 @@
                (loop (+ i 1) last lonely)
                (let ((found (let find ((ss sights)) (and (pair? ss) (if (near-sight? (car ss) x y) (car ss) (find (cdr ss)))))))
                  (loop (+ i 1) (or found last) (if found lonely (cons (list x y) lonely)))))))))
-(define stops (keep (lambda (e) (= 5 (entity-prop e 'radius))) landmarks))
+;; Those that the generator put beside roads. The small places near Cinderfell are laid out by hand, some with creatures in them.
+(define stops (keep (lambda (e) (not (and (< 1088 (entity-x e) 1344) (< 1216 (entity-y e) 1472)))) (moor-entities 'wayside)))
 (check-true "many stops" (> (length stops) 100))
 (check-true "no two of one name" (distinct? (map (lambda (e) (entity-prop e 'name)) landmarks)))
 (for-each (lambda (e) (check-true (list (entity-prop e 'name) "holds something") (pair? (within loot e 1)))) stops)
@@ -95,7 +96,7 @@
                       (region-creatures r)))
           regions)
 (for-each (lambda (s) (check-equal (list "nothing hunts in" (entity-prop s 'name)) '() (map entity-id (within wild s 40)))) settlements)
-(for-each (lambda (s) (check-equal (list "or at" (entity-prop s 'name)) '() (map entity-id (within wild s 8)))) landmarks)
+(for-each (lambda (s) (check-equal (list "or at" (entity-prop s 'name)) '() (map entity-id (within wild s 8)))) (append stops (moor-entities 'landmark)))
 
 ;; ---- Settlements ----
 (define (residents id) (keep (lambda (p) (eq? id (place-id (person-settlement p)))) (people-ids)))

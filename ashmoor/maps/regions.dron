@@ -25,14 +25,20 @@
   ;   :folk                             whose the stops along its roads are. Each has at most one of each stop
   ; What stands beside a road that would otherwise go on for too long with nothing to stop for. The picture is as
   ; for :landmark, at most 7 by 7 to leave a way around it. What it :holds lies at the @: up to three of gold,
-  ; potion, and the clutter in lib/ashmoor/items.sld.
+  ; potion, and the clutter in lib/ashmoor/items.sld. The :rumor is what travelers say of it.
   :stops (
-    {:name "Camp" :picture (".#.#." "....." "..@.." "#...#") :holds (gold cup plate)}
-    {:name "Shrine" :picture ("..P.." ".#.#." "..@..") :holds (candle potion candle)}
-    {:name "Well" :picture (".###." ".#~#." ".#.#." "..@..") :holds (cup gold)}
-    {:name "Cairn" :picture ("..#.." ".###." "..I.." "..@..") :holds (gold candle)}
-    {:name "Hut" :picture ("hhhhh" "h...h" "h.@.h" "hh.hh") :holds (plate potion bottle)}
-    {:name "Forge" :picture ("##I##" "#...#" "#.@..") :holds (hammer tongs gold)}
+    {:name "Camp" :rumor "The ashes there are always warm, and nobody owns up to it."
+     :picture (".#.#." "....." "..@.." "#...#") :holds (gold cup plate)}
+    {:name "Shrine" :rumor "People leave a candle there and take a potion. The candles are winning."
+     :picture ("..P.." ".#.#." "..@..") :holds (candle potion candle)}
+    {:name "Well" :rumor "The water is good. The echo is not always yours."
+     :picture (".###." ".#~#." ".#.#." "..@..") :holds (cup gold)}
+    {:name "Cairn" :rumor "You add a stone when you pass. Nobody remembers who is under it."
+     :picture ("..#.." ".###." "..I.." "..@..") :holds (gold candle)}
+    {:name "Hut" :rumor "The door went years ago, and whoever lived there followed it."
+     :picture ("hhhhh" "h...h" "h.@.h" "hh.hh") :holds (plate potion bottle)}
+    {:name "Forge" :rumor "It has been cold for years, and you can still hear the hammer."
+     :picture ("##I##" "#...#" "#.@..") :holds (hammer tongs gold)}
   )
 
   :regions (
