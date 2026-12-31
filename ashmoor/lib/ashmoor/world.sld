@@ -2,9 +2,9 @@
 ;; Cell (x, y) spans [x, x+1) x [y, y+1); y grows southward.
 (define-library (ashmoor world)
   (export tile:floor tile:stone tile:house tile:cliff tile:door tile:stairs tile:shrine tile:moss
-          tile:locked-door tile:secret tile:stairs-down tile:house-door tile:road tile-set!
+          tile:locked-door tile:secret tile:stairs-down tile:house-door tile:road tile:water tile:marsh tile-set!
           make-world copy-world world? world-kind world-indoors? world-name world-w world-h world-spawn-x world-spawn-y world-spawn-angle
-          world-placements world-tiles tile-at solid? edge-height cell-height tile-height height-set!
+          world-placements world-tiles tile-at solid? ground-tile? ground-height edge-height cell-height tile-height height-set!
           world-max-height char->tile char->height parse-world generate-dungeon
           flood-distances reachable? world-explored explore! explored?)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor crypt))
@@ -21,7 +21,10 @@
     (define tile:secret 9)
     (define tile:stairs-down 10)
     (define tile:house-door 11) ; seen from either side
-    (define tile:road 12) ; open ground too
+    ;; Ground to walk on, besides tile:floor. Every tile from here up is ground.
+    (define tile:road 16)
+    (define tile:water 17) ; ponytail: shallow everywhere; swimming needs rules of its own
+    (define tile:marsh 18)
 
     (define pi (* 4 (atan 1)))
 
@@ -99,9 +102,17 @@
           (bytevector-u8-set! (%heights w) (+ cx (* cy (world-w w))) height)
           (%max-height-set! w (max height (world-max-height w))))))
 
+    (define (ground-tile? t) (or (= t tile:floor) (>= t tile:road)))
+
     (define (solid? w x y)
-      (let ((t (tile-at w x y)))
-        (not (or (= t tile:floor) (= t tile:road)))))
+      (not (ground-tile? (tile-at w x y))))
+
+    ;; How high up someone stands at (x, y): on the ground, or on top of a wall or roof.
+    ;; Nobody can stand on walls indoors, which reach the ceiling, or off the map.
+    (define (ground-height w x y)
+      (cond ((not (solid? w x y)) 0.0)
+            ((or (world-indoors? w) (not (in-bounds? w (cell x) (cell y)))) 1e30)
+            (else (inexact (tile-height w x y)))))
 
     ;; Automap memory: marks cells within radius of (x, y).
     (define (explore! w x y radius)
@@ -119,7 +130,6 @@
     (define (char->tile c)
       (case c
         ((#\.) tile:floor)
-        ((#\:) tile:road)
         ((#\# #\^ #\A) tile:cliff)
         ((#\h) tile:house)
         ((#\D) tile:house-door)
@@ -127,6 +137,9 @@
         ((#\B) tile:door)
         ((#\S #\I #\P #\T) tile:stone)
         ((#\m #\M) tile:moss)
+        ((#\=) tile:road)
+        ((#\~) tile:water)
+        ((#\,) tile:marsh)
         (else #f)))
 
     ;; How many stories tall such a character's wall is.

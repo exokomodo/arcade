@@ -50,7 +50,7 @@
           game-spellmake-note game-spellmake-row-kind game-spellmake-naming?
           game-spellmake-preview game-spellmake-price game-craft-spell!
           game-spell-cost game-cast-chance
-          game-mark game-location game-vault-time game-vault-z game-detect-time game-veil-time game-murmur-time
+          game-mark game-location game-vault-time game-vault-z game-airborne? game-detect-time game-veil-time game-murmur-time
           game-crypt-depth game-crypt-tier game-crypt-tier-name game-place-name
           game-tier-hp-scale game-creature-effective-max-hp
           game-locks game-traps game-secrets game-crypt-keys
@@ -881,10 +881,18 @@
       (let ((dx (- x (game-px g))) (dy (- y (game-py g))))
         (sqrt (+ (* dx dx) (* dy dy)))))
 
-    (define (in-front? g x y range cone)
-      (and (<= (distance g x y) range)
-           (<= (facing-delta g x y) cone)
-           (line-of-sight? (game-world g) (game-px g) (game-py g) x y)))
+    ;; Whether nothing stands between the player's eyes and something at (x, y), z tiles up.
+    (define (in-sight? g x y z)
+      (line-of-sight? (game-world g) (game-px g) (game-py g) x y
+                      (+ eye-height (game-vault-z g)) (+ eye-height z)))
+
+    ;; Whether something at (x, y), on the ground or as high up as given, is within range
+    ;; and cone of where the player faces, and in sight.
+    (define (in-front? g x y range cone . up)
+      (let ((z (if (pair? up) (car up) 0)))
+        (and (<= (+ (square (distance g x y)) (square (- z (game-vault-z g)))) (square range))
+             (<= (facing-delta g x y) cone)
+             (in-sight? g x y z))))
 
     (define (nearest xs dist)
       (let loop ((xs xs) (best #f) (best-d 1e30))
@@ -1280,9 +1288,7 @@
                (lambda (cr) (in-front? g (creature-x cr) (creature-y cr) target-reach 0.55)))
              (nearest-living
                (lambda (cr)
-                 (and (<= (distance g (creature-x cr) (creature-y cr)) 4.5)
-                      (line-of-sight? (game-world g) (game-px g) (game-py g)
-                                      (creature-x cr) (creature-y cr)))))))
+                 (in-front? g (creature-x cr) (creature-y cr) 4.5 pi)))))
         (else #f)))
 
     ;; Fire and poison deal their magnitude at once, then again each further second.
@@ -1514,8 +1520,7 @@
                           (threat? g cr)
                           (or (creature-aggro? cr)
                               (and (< (distance g (creature-x cr) (creature-y cr)) radius)
-                                   (line-of-sight? (game-world g) (game-px g) (game-py g)
-                                                   (creature-x cr) (creature-y cr))))))
+                                   (in-sight? g (creature-x cr) (creature-y cr) 0)))))
                    (loop (cdr cs)))))))
 
     (define (rest! g)
@@ -1749,7 +1754,7 @@
 
     ;; The loose item within reach that the player faces most squarely, or #f.
     (define (aimed-item g reach cone)
-      (nearest (filter (lambda (it) (in-front? g (item-x it) (item-y it) reach cone))
+      (nearest (filter (lambda (it) (in-front? g (item-x it) (item-y it) reach cone (item-z it)))
                        (near-items g reach))
                (lambda (it) (+ (facing-delta g (item-x it) (item-y it))
                                (* 0.2 (distance g (item-x it) (item-y it)))))))
@@ -1806,7 +1811,10 @@
              (ay (+ (game-py g) (* 0.9 (sin (game-angle g)))))
              (cx (exact (floor ax)))
              (cy (exact (floor ay)))
-             (t (tile-at (game-world g) ax ay))
+             ;; A door under the player's feet is out of reach.
+             (t (if (< (game-vault-z g) (ground-height (game-world g) ax ay))
+                    (tile-at (game-world g) ax ay)
+                    tile:floor))
              (fixture
                (cond (body (cons 'search body))
                     (corpse (cons 'harvest corpse))
@@ -2143,8 +2151,11 @@
     (define air-steer 1.5) ; tiles per second squared
     (define jump-fatigue 8)
 
+    (define (floor-z g) (footing (game-world g) (game-px g) (game-py g)))
+
     (define (airborne? g)
-      (or (> (game-vault-z g) 0.0) (> (%vault-vz g) 0.0)))
+      (or (> (%vault-vz g) 0.0) (> (game-vault-z g) (floor-z g))))
+    (define game-airborne? airborne?)
 
     ;; Sends the player height tiles up, on top of any rise already under way.
     (define (rise! g height)
@@ -2167,13 +2178,15 @@
         (%vx-set! g (* k (%vx g)))
         (%vy-set! g (* k (%vy g)))))
 
+    ;; Falls for h seconds, onto whatever is under the player now.
     (define (fall! g h)
-      (let ((z (+ (game-vault-z g) (* h (- (%vault-vz g) (* 0.5 gravity h)))))
+      (let ((under (floor-z g))
+            (z (+ (game-vault-z g) (* h (- (%vault-vz g) (* 0.5 gravity h)))))
             (vz (- (%vault-vz g) (* gravity h))))
         (cond
-          ((<= z 0.0)
-           (let ((height (+ (game-vault-z g) (/ (square (%vault-vz g)) (* 2 gravity)))))
-             (%vault-z-set! g 0.0)
+          ((<= z under)
+           (let ((height (- (+ (game-vault-z g) (/ (square (%vault-vz g)) (* 2 gravity))) under)))
+             (%vault-z-set! g under)
              (%vault-vz-set! g 0.0)
              (land! g height)))
           ((and (indoors? g) (> z ceiling-z))
@@ -2246,11 +2259,11 @@
                    (nvy (if (= t 1) goal-y (+ vy (* t (- goal-y vy)))))
                    (dx (* 0.5 h (+ vx nvx)))
                    (dy (* 0.5 h (+ vy nvy)))
-                   (p (move-with-collision (game-world g) x y dx dy))
+                   (p (move-with-collision (game-world g) x y dx dy (game-vault-z g)))
                    (moved (sqrt (+ (square (- (car p) x)) (square (- (cdr p) y))))))
-              (when air? (fall! g h))
               (%px-set! g (car p))
               (%py-set! g (cdr p))
+              (when air? (fall! g h))
               (%vx-set! g (if (and (= (car p) x) (not (= dx 0))) 0.0 nvx))
               (%vy-set! g (if (and (= (cdr p) y) (not (= dy 0))) 0.0 nvy))
               (set! dist (+ dist moved))
@@ -2298,7 +2311,7 @@
     ;; Flies one projectile for dt, in steps short enough that a slow frame cannot
     ;; carry it through its target or a wall, and that 30 and 60 frames per second
     ;; give the same path. Horrors' shots pass other horrors and strike only the
-    ;; player. Only arrows drop, and only they pass over things: spells strike
+    ;; player. Only arrows drop, and only they pass over creatures: spells strike
     ;; whatever stands in their way. False once it has struck something. Past the active
     ;; creatures a spell is spent, and an arrow flies on but strikes only the ground.
     (define (fly-projectile! g p dt)
@@ -2312,9 +2325,11 @@
                      (x (+ x0 (* step (vector-ref p 2))))
                      (y (+ y0 (* step (vector-ref p 3))))
                      (vz (vector-ref p 9))
-                     (z (if arrow? (+ z0 (* h (- vz (* 0.5 gravity h)))) z0))
+                     (z (+ z0 (* h (- vz (if arrow? (* 0.5 gravity h) 0)))))
                      (victim (if (enemy-projectile? p)
-                                 (and (< (distance g x y) 0.4) 'player)
+                                 (and (< (distance g x y) 0.4)
+                                      (< (abs (- z eye-height (game-vault-z g))) 0.8)
+                                      'player)
                                  (let find ((cs (if (active? g x y) (combatants-near g x y 0.5) '())))
                                    (cond ((null? cs) #f)
                                          ((and (creature-alive? (car cs))
@@ -2330,7 +2345,7 @@
                 (when arrow? (vector-set! p 9 (- vz (* gravity h))))
                 (cond (victim (projectile-hit! g p victim) #f)
                       ((and (solid? (game-world g) x y)
-                            (or (not arrow?) (indoors? g) (< z (tile-height (game-world g) x y))))
+                            (< z (ground-height (game-world g) x y)))
                        (when arrow? (stick-arrow! g p x0 y0 (max 0 z0)))
                        #f)
                       ((and arrow? (<= z 0)) (stick-arrow! g p x y 0) #f)
@@ -2373,7 +2388,8 @@
              (dx (/ (- (game-px g) (creature-x cr)) d))
              (dy (/ (- (game-py g) (creature-y cr)) d)))
         (%projectiles-set! g (cons (vector (creature-x cr) (creature-y cr)
-                                           dx dy kind speed cr 0.0 eye-height 0.0)
+                                           dx dy kind speed cr 0.0 eye-height
+                                           (* speed (/ (game-vault-z g) d)))
                                    (game-projectiles g)))))
 
     ;; Damage left after the traits of who, a character or a creature; kinds as in
@@ -2507,8 +2523,7 @@
         ((hymn)
          (emit-cue! g 'stagger)
          (when (and (<= (distance g (creature-x cr) (creature-y cr)) hymn-radius)
-                    (line-of-sight? (game-world g) (creature-x cr) (creature-y cr)
-                                    (game-px g) (game-py g)))
+                    (in-sight? g (creature-x cr) (creature-y cr) 0))
            (%shake-set! g 0.5)
            (when (take-blow! g cr (rng-int! (%rng g) 6 12)
                              '(magic) "'s hymn" "'s hymn rattles you for ")
@@ -2523,7 +2538,7 @@
         (do ((left (if (trait? g (game-character g) 'rooted) 0 (* (blow-mult g (game-character g)) amount))
                    (- left 0.1)))
             ((< left 0.05))
-          (let ((p (move-with-collision (game-world g) (game-px g) (game-py g) dx dy)))
+          (let ((p (move-with-collision (game-world g) (game-px g) (game-py g) dx dy (game-vault-z g))))
             (%px-set! g (car p))
             (%py-set! g (cdr p))))
         (explore! (game-world g) (game-px g) (game-py g) 3)))
@@ -2634,7 +2649,7 @@
               (when fleeing? (creature-scare! cr))
               (when (and person (person-hostile? person) (not lost?))
                 (person-face! person (+ (angle-to cr tx ty) (if fleeing? pi 0))))
-              (when (creature-update! cr (* dt (pace-mult g cr)) (game-world g) tx ty)
+              (when (creature-update! cr (* dt (pace-mult g cr)) (game-world g) tx ty (if (or prey hidden?) 0.0 (game-vault-z g)))
                 (cond
                   (prey
                    (emit-cue! g 'hit)

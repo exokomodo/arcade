@@ -2,9 +2,10 @@
 
 (define town (make-town))
 
-;; Walls seen along a ray from eye height, nearest first, as (distance tile side offset height).
+;; What is seen along a ray from eye height, nearest first: walls, as (distance tile side offset height),
+;; and tops, as (distance tile 2 far-distance height).
 (define (cast-in w eye limit x y dx dy)
-  (map vector->list (reverse (cast-ray w x y dx dy eye limit))))
+  (map vector->list (reverse (cast-ray w x y dx dy eye limit -1e30))))
 (define (cast x y dx dy) (car (cast-in town 0.5 64 x y dx dy)))
 
 ;; North from the spawn, the shrine's south face is at y = 108.
@@ -45,7 +46,19 @@
 (check-equal "nothing past the limit" '((9.5 1)) (seen (row '(10 1) '(30 8)) 0.5 25))
 (check-equal "an open ray sees nothing" '() (seen (row) 0.5 64))
 (check-equal "the map's edge is a cliff" '((99.5 2)) (seen (row) 0.5 200))
-(check-equal "from above, over a wall to one behind" '((9.5 1) (29.5 1)) (seen (row '(10 1) '(30 1)) 3.0 64))
+(check-equal "from above, over a wall to one behind, and their tops"
+             '((9.5 1) (9.5 1) (29.5 1) (29.5 1)) (seen (row '(10 1) '(30 1)) 3.0 64))
+(define (tops w eye limit)
+  (map (lambda (hit) (list (car hit) (list-ref hit 3) (list-ref hit 4)))
+       (let loop ((hits (cast-in w eye limit 0.5 0.5 1.0 0.0)))
+         (cond ((null? hits) '())
+               ((= 2 (caddr (car hits))) (cons (car hits) (loop (cdr hits))))
+               (else (loop (cdr hits)))))))
+(check-equal "a far roof is one surface" '((29.5 32.5 1)) (tops (row '(30 1) '(31 1) '(32 1)) 3.0 64))
+(check-equal "a near one is drawn cell by cell" '((4.5 5.5 1) (5.5 6.5 1)) (tops (row '(5 1) '(6 1)) 3.0 64))
+(check-equal "no top above the eye" '() (tops (row '(10 4)) 3.0 64))
+(check-equal "a tower hides the roof behind it" '() (tops (row '(10 4) '(20 1)) 3.0 64))
+(check-equal "the cliff around the map has a top" '((99.5 150 2)) (tops (row) 3.0 150))
 
 (check-true "clear sight to the square" (line-of-sight? town 111.5 113.5 111.5 108.5))
 (check-false "the shrine blocks sight" (line-of-sight? town 111.5 113.5 111.5 105.5))

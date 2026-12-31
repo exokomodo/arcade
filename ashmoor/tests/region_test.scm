@@ -81,7 +81,7 @@
               (and (= (vector-ref h 4) (car wall)) (= (vector-ref h 1) (cadr wall))
                    (<= (away (+ (car r) (* t (/ dx dist))) (+ (cdr r) (* t (/ dy dist))) (entity-x e) (entity-y e))
                        (+ (entity-prop e 'radius) 1)))))
-          (cast-ray land (car r) (cdr r) (/ dx dist) (/ dy dist) 0.5 48))))
+          (cast-ray land (car r) (cdr r) (/ dx dist) (/ dy dist) 0.5 48 -1e30))))
 
 (check-true "enough of them" (>= (length landmarks) 6))
 (for-each

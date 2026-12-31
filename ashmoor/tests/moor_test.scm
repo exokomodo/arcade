@@ -7,7 +7,7 @@
         (ashmoor rng) (ashmoor people) (ashmoor save)
         (only (ashmoor game_crypt) make-level level-creatures level-items level-world make-item)
         (only (ashmoor game_save) game->save-data encode-level apply-level-delta!)
-        (only (ashmoor game_state) %levels %levels-set! enter-world! creatures-near items-near people-near))
+        (only (ashmoor game_state) %levels %levels-set! enter-world! %vault-z-set! creatures-near items-near people-near))
 (include "ashmoor/main.scm")
 
 (define perf? (get-environment-variable "ASHMOOR_PERF"))
@@ -138,12 +138,14 @@
 (define frames (if perf? 61 3))
 (define (insert x xs) (if (or (null? xs) (<= x (car xs))) (cons x xs) (cons (car xs) (insert x (cdr xs)))))
 (define (frame-ms)
+  (when (> height 0) (%vault-z-set! game (inexact height)))
   (let ((start (current-jiffy)))
     (game-turn! game (/ 6.283 frames))
     (character-health-set! (game-character game) (max-health (game-character game)))
     (km-update 1/60)
     (km-draw)
     (ms-since start)))
+(define height 0) ; tiles up that each frame is seen from
 (define (median-frame spot)
   (go! (car spot) (cadr spot) 0.0)
   (frame-ms)
@@ -157,6 +159,18 @@
 (go! 1280.5 1280.5 0.0)
 (timed "first frame on the map" 1000 (km-update 1/60) (km-draw))
 (report! "a frame" (slowest-frame! #f) 8)
+(for-each
+  (lambda (view)
+    (set! height (car view))
+    (set! look-pitch (cadr view))
+    (report! (string-append "a frame from " (number->string height) " tiles up, looking "
+                            (if (< look-pitch 0) "down" "ahead"))
+             ;; ponytail: this map is denser than a moor will be, so roofs and pillars a few
+             ;; tiles below the eye cost a little more than the 8 ms that high views keep to.
+             (slowest-frame! #f) (if (>= height 30) 8 10)))
+  '((2 0) (2 -183) (10 0) (10 -183) (30 0) (30 -183) (320 0) (320 -183)))
+(set! height 0)
+(set! look-pitch 0)
 
 ;; Everything explored.
 (explore! moor 1280 1280 3)

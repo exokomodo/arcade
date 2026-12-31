@@ -82,8 +82,11 @@ An `into-the-crypt`-style modular room assembler makes a dungeon level from a se
 
 - **Size:** maps of 2,560×2,560 tiles are supported. Tiles, wall heights, and automap memory take one byte per tile each and stay in memory, so nothing is streamed.
 - **Lookup by area:** creatures, people, and items are kept in 16×16-tile buckets. Each frame looks only at the buckets near the player, so its cost depends on what is near and not on the size of the map.
-- **Wall heights:** every wall has a whole number of one-tile stories, 2 outdoors and 1 in dungeons and buildings unless `height-set!` says otherwise. A ray keeps going past a low wall to the taller ones that rise above it, so towers and cliffs show over ruins.
-- **Haze:** outdoors, haze thickens from 5 tiles away. Over the last 16 of the 64 tiles drawn, walls, creatures, and items fade to nothing, so none of them pop in.
+- **Wall heights:** every wall has a whole number of one-tile stories, 2 outdoors and 1 in dungeons and buildings unless `height-set!` says otherwise. A ray keeps going past a wall to whatever rises above it or, for a viewer higher up, lies behind it: towers and cliffs over ruins, and roofs and cliff tops from above. People, creatures, and items behind a wall are cut off at its top.
+- **Standing on things:** outdoors, the player passes over anything no higher than their feet, and lands and stands on walls, roofs, and cliffs. Walking off an edge starts a fall. Walls in dungeons and buildings reach the ceiling, and nobody can leave the map.
+- **Ground:** `tile:road`, `tile:water`, and `tile:marsh` are walked on like open floor, and have their own colors up close, from afar, and (roads and water) on the automap.
+- **The far land:** one picture with a pixel for each 4×4 block of tiles shows roads, water, regions, and settlements as flat colors. `komodo` draws it as a mesh under the rest of the view, so it costs no script time. It is painted when the player first comes to a map.
+- **Haze:** outdoors, haze thickens from 5 to 23 tiles away on the ground, and starts 30% farther off for each tile the player is up, which is about 2,200 tiles from 320 up. Over the last 16 of the 64 tiles drawn in detail, walls, creatures, and items fade into the far land, so none of them pop in.
 - **Creatures:** only those within 24 tiles of the player update. The rest keep their state, and poison on them waits too. A shot is spent once it is 24 tiles from the player.
 - **Automap:** a map too large to fit pans with the player, and `-` and `=` zoom from 55 tiles across out to the whole map. The wider views are pictures with a pixel for each 4×4 or 16×16 block of tiles, repainted only around the player.
 
@@ -359,7 +362,7 @@ Opening a menu or conversation releases the mouse automatically, and closing it 
 | `(ashmoor world)` | Tile maps, wall heights, Cinderfell ASCII layout, `generate-dungeon` wrapper over `(ashmoor crypt)`, flood fill, and automap memory |
 | `(ashmoor grid)` | Creatures and items sorted into areas of the map, to find those near a spot |
 | `(ashmoor place)` | Table of exteriors, towns, dungeons, and interiors by ID, with their entrances, passages, and depth counts |
-| `(ashmoor raycast)` | DDA ray casting (every visible wall along a ray, with its distance, face, texture coordinate, and height) and line of sight |
+| `(ashmoor raycast)` | DDA ray casting (every visible wall and roof along a ray, with its distance, face, texture coordinate, and height) and line of sight |
 | `(ashmoor lighting)` | Perspective floor bands, deterministic wall sconce placement, and light pools that walls block |
 | `(ashmoor character)` | 10 races, 6 birthsigns, 17 skills, 6 preset classes, custom class builder, use-based progress, and leveling |
 | `(ashmoor game_body)` | What species traits do to the player and to people: breath, pace, sight, hearing, reach |
@@ -400,7 +403,7 @@ Epic #56 built the systems described above: modular crypts, directional combat, 
 6. **The open moor:** Large outdoor maps (#162), support for the full-size map (#203), and the first region with two dungeons (#163) are done. Next come reasons to wander (#188). Then the full-size map's generator (#204), the remaining regions (#164), and the full set of settlements and dungeons (#205).
 7. **People, buildings, and crime:** Townsfolk as people (#190, done), species (#191, done) and their attitudes (#193, done), shared dialogue (#192, done), guilds (#197, #198), interiors (#194, done), loose items (#195, done), theft (#170), and bounties (#196).
 8. **Morrowind systems:** Spoken directions and paid travel (#168), danger by region and fixed unique loot (#169), persuasion and trainers (#171), and books, enchanting, wear, and routines (#172).
-9. **Leaping across the moor:** Seeing over and standing on walls, roofs, and cliffs (#206), then the charged jump (#207).
+9. **Leaping across the moor:** Seeing over and standing on walls, roofs, and cliffs (#206, complete), then the charged jump (#207).
 
 ---
 
