@@ -2,13 +2,15 @@
 
 A first-person RPG on a volcanic moor, written in `summa/scheme` for the Komodo engine. It's a spiritual successor to *The Elder Scrolls II: Daggerfall* and *III: Morrowind*: skills improve by use, quests advance through a journal, conversation uses keyword topics, and dungeons are seeded and procedurally generated.
 
-See [`DESIGN.md`](DESIGN.md) for the pillars, systems, and roadmap.
+See [`DESIGN.md`](DESIGN.md) for the pillars, systems, and roadmap, including the open moor that is planned but not built yet.
 
 ## Play
 
 ```bash
-bazel run //ashmoor
+bazel run -c opt //ashmoor
 ```
+
+Keep the `-c opt`: a town frame takes about 4.3 ms of script time in an optimized build and about 14 ms without it.
 
 Type an optional seed on the title screen, then build your outlander across three columns: **Class** (6 presets, or **+ Custom Class** to build your own), **Race** (5 weird moor lineages), and **Birthsign** (6 trade-off constellations). Default selection remains **Ashguard / Ashlander / The Wanderer**.
 
