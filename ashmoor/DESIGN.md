@@ -91,6 +91,13 @@ Vel Aruun Barrow is currently generated from each run's seed by an `into-the-cry
   - **Custom Class:** `make-custom-class` validates distinct major/minor skills, two distinct favored attributes, and an inferred or chosen specialization. The chargen creator asks for exactly three majors and two minors.
 - **Derived stats & leveling:** Health starts at (Strength + Endurance) / 2 (plus birthsign health modifier) and grows by Endurance / 10 per level. Magicka is Intelligence × birthsign multiplier. Fatigue is Strength + Willpower + Agility + Endurance. Ten major/minor increases ready a level-up on rest, letting you raise three attributes with ×1–×5 multipliers (Luck stays ×1).
 
+### Jumping (`(ashmoor game)`)
+
+- **Height:** `0.2 + 0.008 × Acrobatics + 0.002 × Strength` tiles, lowered by the same load that slows walking, ×1.5 with `jump-bonus` and ×2 with `high-jump`. *Icarian Vault* adds 0.9 tiles per 100 magnitude, whether cast before or during the jump.
+- **Air control:** The player keeps their takeoff velocity, so a sprinting jump goes farther, and sprinting costs nothing in the air; input nudges it by 1.5 tiles/s². Barrow ceilings stop the rise at 0.4 tiles.
+- **Cost & practice:** 8 fatigue and a little Acrobatics practice per jump.
+- **Falls:** Each tile fallen past `1.5 + 0.025 × Acrobatics` costs 12 health. `fragile-landing` costs 3 more on every landing.
+
 ### Directional & Charged Combat (`(ashmoor combat)`)
 
 Melee follows Morrowind: the player's skill decides whether a blow lands. Animation and feedback make each swing feel physical, whatever the roll.
@@ -176,32 +183,34 @@ Dialogue stays keyword-topic based with Personality/reputation-gated lines, and 
 
 The Hearth Shrine in the square grants **Hearth's Warmth** once every 12 in-game hours: it clears trap statuses and alchemy side effects, refills health and fatigue (and magicka, unless `stunted-magicka`), and raises a ward of +5 armor for 90 seconds, or +12 for 240 seconds once the Ember Reliquary is back. Saves keep the hour of the last blessing as the optional character key `blessed-at`. Windows glow from dusk to dawn, and townsfolk sway in the picture only: the game's positions never change.
 
-Each of the six faction quests has a shrine in Vel Aruun Barrow: *The Cold Brazier* and *The Gilded Maw* at depth 1, *The Unquiet Bell* and *The Salt Lantern* at depth 2, *The Living Hilt* and *The Drowned Choir* at depth 3. A shrine's cell is fixed by the seed; it glows in the world and shows as a cyan and gold diamond on the automap from acceptance until the player burns, spares, or harvests what is there. The choice is final and moves the quest to stage 20; reporting to the faction's townsperson pays the reward and moves it to stage 30. Saves store an unreported choice as quest code 21–23 (burn, spare, harvest), and a finished quest as 31–33.
+Each of the six faction quests has a shrine in Vel Aruun Barrow: *The Cold Brazier* and *The Gilded Maw* at depth 1, *The Unquiet Bell* and *The Salt Lantern* at depth 2, *The Living Hilt* and *The Drowned Choir* at depth 3. A quest names its level and an anchor on it (`shrine-1` or `shrine-2`), never coordinates; every dungeon level also anchors its `boss-room`. The anchor's cell is fixed by the seed; it glows in the world and shows as a cyan and gold diamond on the automap from acceptance until the player burns, spares, or harvests what is there. The choice is final and moves the quest to stage 20; reporting to the faction's townsperson pays the reward and moves it to stage 30. Saves store an unreported choice as quest code 21–23 (burn, spare, harvest), and a finished quest as 31–33.
 
 ### Persistent Atomic Saves (`(ashmoor save)`)
 
-Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versioned, strictly validated s-expression envelope (`save-version` = 2):
+Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versioned, strictly validated s-expression envelope (`save-version` = 3):
 
 ```scheme
 (ashmoor-save
-  (version 2)
+  (version 3)
   (seed <nonneg-int>)
-  (location <symbol-or-nonempty-string>)
+  (location (<place-id> . <depth>))
   (x <nonneg-real>) (y <nonneg-real>) (angle <finite-real>) (hours <nonneg-real>)
   (character <race/birthsign/class/level/attributes/skills/increases/vitals/gold/custom spells/factions>)
   (inventory <items>)
   (organs <organ-id . count alist>)
   (weapons <grafted and standard weapon records>)
-  (mark <#f or (location x y angle [depth])>)
+  (mark <#f or (location x y angle) alist>)
   (quest-stage <nonneg-int>)
   (journal <(hours . text) entries>)
   (kills <nonneg-int>) (potions <nonneg-int>) (reliquary? <boolean>)
-  (crypts <(depth . delta) alist, depths 1-3>))
+  (crypts <(location . delta) alist>))
 ```
 
+- **Locations:** a location pairs an ID from the `(ashmoor place)` table with a depth: 0 in the open, 1 and up in a dungeon, as in `(cinderfell . 0)` and `(vel-aruun . 2)`. Positions are measured within that level. A save naming an unknown place or depth is refused.
 - **Crypt deltas:** crypts regenerate from the seed, so each built level saves only what changed: `slain` creatures (index, corpse position, harvested), `opened` locks, `traps` (detected, disarmed, triggered), revealed `secrets`, the `items` still on the floor, and the `explored` automap as run lengths. Living creatures return to their posts at full health.
 - **Exact potions and growth:** brewed potions save their full recipe results, and characters save the skill increases that drive level-up multipliers.
-- **Version 1 files:** these still load and are written back as version 2. Their crypts are generated afresh, their potions are recomputed at the character's current alchemy skill, and their increases are estimated from skills gained since creation.
+- **Version 1 and 2 files:** these still load and are written back as version 3. Their one barrow becomes Vel Aruun, and town positions and Marks keep their coordinates within Cinderfell.
+- **Version 1 files:** their crypts are generated afresh, their potions are recomputed at the character's current alchemy skill, and their increases are estimated from skills gained since creation.
 
 - **Safe write staging:** `summa`'s R7RS `(scheme file)` provides `file-exists?`, `delete-file`, and `call-with-{input,output}-file` (without `rename-file`). `write-save-file!` validates and serializes the payload in memory, writes it to `<path>.tmp`, reads `<path>.tmp` back to verify integrity, replaces `<path>` only after verification succeeds, and cleans up `<path>.tmp`.
 - **Fail-safe reads:** `read-save-file` and `sexp->save` catch errors and reject missing, empty, truncated, trailing-garbage, wrong-version, duplicate/missing/unknown-key, or out-of-range files by returning `#f` without crashing.
@@ -215,7 +224,8 @@ Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versi
 | `W` `S` / `↑` `↓` | Walk forward / back (also picks **thrust**) |
 | `A` `D` | Strafe (also picks **slash**) |
 | Mouse / `←` `→` | Look (once mouse is captured) / turn |
-| Left click / `Space` | Capture mouse; tap or hold-to-charge directional strike (`chop` / `slash` / `thrust`) |
+| `Space` | Jump |
+| Left click | Capture mouse; tap or hold-to-charge directional strike (`chop` / `slash` / `thrust`) |
 | Left click *(in menus)* | Choose rows, tabs, arrows, and buttons, or a colored keyword in a reply |
 | Hover / double-click / drag *(in inventory)* | Compare an item with what is worn / equip, unequip, or drink it / move it onto or off the paper doll |
 | Scroll wheel / `[` `]` | Previous / next spell; in menus the wheel scrolls long lists |
@@ -226,7 +236,7 @@ Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versi
 | `R` | Rest (8 hours; restores stats and triggers level-up if ready) |
 | `J` / `C` / `M` | Journal / character sheet / automap |
 | `O` / `L` | Quick-save / quick-load via `(ashmoor save)` |
-| `Space` / `Shift` *(planned)* | Jump, or hold to charge a leap / sprint; left click alone attacks |
+| `Shift` | Hold while moving forward to sprint |
 | `Esc` | Release mouse; when free, open pause menu |
 
 Opening a menu or conversation releases the mouse automatically, and closing it resumes mouse look. After `Esc` releases the mouse, click inside the view to recapture look.
@@ -240,6 +250,7 @@ Opening a menu or conversation releases the mouse automatically, and closing it 
 | `(ashmoor rng)` | Seeded PRNG driving deterministic gameplay and dungeon generation |
 | `(ashmoor crypt)` | Modular 7×7 room templates, typed N/E/S/W sockets, 90° rotations, BFS assembly, loops, sealing, and sanctum placement |
 | `(ashmoor world)` | Tile maps, Cinderfell ASCII layout, `generate-dungeon` wrapper over `(ashmoor crypt)`, flood fill, and automap memory |
+| `(ashmoor place)` | Table of exteriors, towns, and dungeons by ID, with their entrances and depth counts |
 | `(ashmoor raycast)` | DDA ray casting (perpendicular distances, faces, texture coordinates) and line of sight |
 | `(ashmoor lighting)` | Perspective floor bands, deterministic wall sconce placement, and light pools that walls block |
 | `(ashmoor character)` | 5 races, 6 birthsigns, 17 skills, 6 preset classes, custom class builder, use-based progress, and leveling |
@@ -250,7 +261,7 @@ Opening a menu or conversation releases the mouse automatically, and closing it 
 | `(ashmoor creature_art)` | Walk, attack, hurt, and corpse pixel art for every creature |
 | `(ashmoor dialogue)` | Keyword topics, quest stages, journal entries, and word wrapping |
 | `(ashmoor save)` | Versioned s-expression save schema, strict validation, and staged `$HOME/.ashmoor-save.scm` I/O |
-| `(ashmoor game_crypt)` | Crypt level record, tier creature and loot scaling, and seeded lock, trap, secret, and quest site placement |
+| `(ashmoor game_crypt)` | Crypt level record, tier creature and loot scaling, and seeded lock, trap, secret, and anchor placement |
 | `(ashmoor game_state)` | Mutable session record, its accessors, and helpers shared by the `game` libraries |
 | `(ashmoor game_trade)` | Prices, shops, inventory, organ alchemy, spellmaking, grafting, and their menu keys |
 | `(ashmoor game_save)` | Encodes and restores sessions as `(ashmoor save)` data |
