@@ -325,7 +325,7 @@
                  ((spawn) "Start")
                  ((person house-door) (entity-prop e 'id))
                  ((dungeon-entrance) (entity-prop e 'to))
-                 ((townsfolk landmark settlement site) (entity-prop e 'name))
+                 ((townsfolk landmark settlement wayside site) (entity-prop e 'name))
                  ((signpost inscription) (entity-prop e 'text))
                  (else #f)))
          (what (if (symbol? what) (symbol->string what) what))

@@ -38,7 +38,7 @@
                              (ed-import-rect ed) (ed-save-rival-rect ed))
                        (map (lambda (s) (starmap-body-rect sm 0.0 s)) '(0 1 2 3 4 5))
                        (map (lambda (s) (starmap-list-rect sm s)) '(0 5))
-                       (map (lambda (s) (molt-stage-rect mo s)) '(2 6)) (map (lambda (i) (molt-card-rect mo i)) '(0 2))
+                       (map (lambda (s) (molt-stage-rect mo s)) '(2 9)) (map (lambda (i) (molt-card-rect mo i)) '(0 2))
                        (list (molt-respec-rect mo))
                        (map (lambda (row) (comfort-row-rect w h row)) '(0 11))))))
  '(1280.0 960.0) '(720.0 540.0))

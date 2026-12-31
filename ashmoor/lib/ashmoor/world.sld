@@ -2,9 +2,10 @@
 ;; Cell (x, y) spans [x, x+1) x [y, y+1); y grows southward.
 (define-library (ashmoor world)
   (export tile:floor tile:stone tile:house tile:cliff tile:door tile:stairs tile:shrine tile:moss
-          tile:locked-door tile:secret tile:stairs-down tile:house-door tile:road tile:water tile:marsh tile-set!
-          make-world copy-world world? world-kind world-indoors? world-name world-w world-h world-spawn-x world-spawn-y world-spawn-angle
-          world-placements world-tiles tile-at solid? ground-tile? ground-height edge-height cell-height tile-height height-set!
+          tile:locked-door tile:secret tile:stairs-down tile:house-door tile:road tile:water tile:marsh
+          tile:ash tile:heath tile:sand tile:glass tile:lava tile-set!
+          make-world make-land copy-world world? world-kind world-indoors? world-name world-w world-h world-spawn-x world-spawn-y world-spawn-angle
+          world-placements world-tiles tile-at solid? ground-tile? bare-ground ground-height edge-height cell-height tile-height height-set!
           world-max-height char->tile char->height parse-world generate-dungeon
           flood-distances reachable? world-explored explore! explored?)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor crypt))
@@ -25,6 +26,11 @@
     (define tile:road 16)
     (define tile:water 17) ; ponytail: shallow everywhere; swimming needs rules of its own
     (define tile:marsh 18)
+    (define tile:ash 19)
+    (define tile:heath 20)
+    (define tile:sand 21)
+    (define tile:glass 22) ; black, and left by old eruptions
+    (define tile:lava 23)  ; burns whoever stands in it
 
     (define pi (* 4 (atan 1)))
 
@@ -53,6 +59,10 @@
       (let ((stories (default-height kind)))
         (%make-world kind name w h tiles (make-bytevector (* w h) stories) stories
                      (make-bytevector (* w h) 0) sx sy angle placements)))
+
+    ;; An outdoor map whose walls have these heights, none over tallest.
+    (define (make-land name w h tiles heights tallest sx sy angle)
+      (%make-world 'town name w h tiles heights tallest (make-bytevector (* w h) 0) sx sy angle '()))
 
     ;; The same place, unexplored. Changing either world's tiles leaves the other alone.
     (define (copy-world w)
@@ -104,6 +114,17 @@
 
     (define (ground-tile? t) (or (= t tile:floor) (>= t tile:road)))
 
+    ;; The ground that covers the land around (x, y): what is there, or else the nearest that is no road.
+    (define (bare-ground w x y)
+      (define (bare? t) (and (ground-tile? t) (not (= t tile:road))))
+      (let ring ((r 0))
+        (if (> r 8)
+            tile:floor
+            (let try ((spots (list (cons r 0) (cons (- r) 0) (cons 0 r) (cons 0 (- r)))))
+              (cond ((null? spots) (ring (+ r 1)))
+                    ((bare? (tile-at w (+ x (caar spots)) (+ y (cdar spots)))) (tile-at w (+ x (caar spots)) (+ y (cdar spots))))
+                    (else (try (cdr spots))))))))
+
     (define (solid? w x y)
       (not (ground-tile? (tile-at w x y))))
 
@@ -140,6 +161,11 @@
         ((#\=) tile:road)
         ((#\~) tile:water)
         ((#\,) tile:marsh)
+        ((#\:) tile:ash)
+        ((#\') tile:heath)
+        ((#\;) tile:sand)
+        ((#\`) tile:glass)
+        ((#\%) tile:lava)
         (else #f)))
 
     ;; How many stories tall such a character's wall is.

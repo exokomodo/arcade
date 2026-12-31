@@ -3,18 +3,17 @@
 (define-library (kaiju solar)
   (export solar-bodies solar-body-count solar-body-ref
           planet->solar-idx solar->planet-idx
-          body? body-name body-radius body-leave-height body-arrive-height body-nutrition
+          body? body-name body-radius body-leave-height body-arrive-height
           body-look body-atmosphere body-theme body-orbit-radius body-orbit-speed body-ring-color
           can-leave-body? can-visit-body? reachable-destinations route-trip-length route-seed
           star-map-positions next-destination)
   (import (scheme base) (scheme inexact) (only (kaiju sphere) leave-height arrive-height) (only (kaiju world) home-look))
   (begin
     (define-record-type <solar-body>
-      (make-body name radius nutrition look atmosphere theme orbit-radius orbit-speed orbit-phase)
+      (make-body name radius look atmosphere theme orbit-radius orbit-speed orbit-phase)
       body?
       (name body-name)
       (radius body-radius)
-      (nutrition body-nutrition) ; how much food there is worth, which paces growth
       (look body-look)
       (atmosphere body-atmosphere)
       (theme body-theme)
@@ -60,12 +59,12 @@
     ;; can leave it, is an eightieth of the next one's.
     (define solar-bodies
       (vector
-       (make-body "MOON"     4000.0 1.15 moon-look    '#(146 154 172) 'moon      0.22 0.42 0.35)
-       (make-body "HOME"    10000.0 1.0  home-look    '#(60 110 190)  'temperate 0.38 0.28 1.65)
-       (make-body "PELAGIA" 100000.0 0.82 pelagia-look '#(64 178 196)  'ocean     0.56 0.19 3.10)
-       (make-body "EMBER"   1e6 0.82 ember-look   '#(200 110 70)  'volcanic  0.73 0.13 4.45)
-       (make-body "FROST"   1e7      0.62 frost-look   '#(110 170 210) 'glacial   0.86 0.09 5.65)
-       (make-body "SLEEPER" 1e8      0.62 sleeper-look '#(150 84 110)  'living    0.98 0.05 0.90)))
+       (make-body "MOON"     4000.0 moon-look    '#(146 154 172) 'moon      0.22 0.42 0.35)
+       (make-body "HOME"    10000.0 home-look    '#(60 110 190)  'temperate 0.38 0.28 1.65)
+       (make-body "PELAGIA" 100000.0 pelagia-look '#(64 178 196)  'ocean     0.56 0.19 3.10)
+       (make-body "EMBER"   1e6 ember-look   '#(200 110 70)  'volcanic  0.73 0.13 4.45)
+       (make-body "FROST"   1e7 frost-look   '#(110 170 210) 'glacial   0.86 0.09 5.65)
+       (make-body "SLEEPER" 1e8 sleeper-look '#(150 84 110)  'living    0.98 0.05 0.90)))
 
     (define (solar-body-count) (vector-length solar-bodies))
 

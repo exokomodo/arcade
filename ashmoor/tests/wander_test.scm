@@ -26,7 +26,7 @@
 (define size (world-w land))
 (define walk (flood-distances land (cell (world-spawn-x land)) (cell (world-spawn-y land))))
 (define (reached? x y) (>= (vector-ref walk (+ (cell x) (* (cell y) size))) 0))
-(define sites (moor-entities 'site))
+(define sites (moor-entities 'wayside))
 (define plants (moor-entities 'plant))
 (define travelers
   (keep (lambda (e) (not (settlement-at (entity-x e) (entity-y e)))) (moor-entities 'townsfolk)))
@@ -42,7 +42,7 @@
     (check-true (list (name s) "has something to take, read, fight, or talk to")
                 (or (any? (lambda (e) (here? (entity-x e) (entity-y e))) things)
                     (any? (lambda (c) (here? (creature-x c) (creature-y c))) (wild-creatures))))
-    (check-equal (list (name s) "is all its own") s (place-at (entity-x s) (entity-y s) 'settlement 'landmark 'site)))
+    (check-equal (list (name s) "is all its own") s (place-at (entity-x s) (entity-y s) 'settlement 'landmark 'wayside)))
   sites)
 (for-each (lambda (e) (check-true (list (entity-kind e) (entity-id e) "can be walked to") (reached? (entity-x e) (entity-y e))))
           things)
@@ -199,7 +199,7 @@
                         (any? (lambda (s)
                                 (contains? text (string-append (name s) " lies to the "
                                                                (compass (- (entity-x s) (entity-x e)) (- (entity-y s) (entity-y e))) ".")))
-                              (moor-entities 'site 'landmark)))))
+                              (moor-entities 'wayside 'landmark)))))
         '(nearby latest-rumor))
       (check-false (list (name e) "says nothing of living in town")
                    (contains? (npc-topic-response id 'my-name 0) "of Cinderfell"))))

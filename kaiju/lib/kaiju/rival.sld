@@ -133,8 +133,8 @@
       (* (case kind ((claw) 8.0) ((tail) 11.0) ((stomp) 14.0) (else 11.0)) (relative h player 0.5 1.6)))
     ;; Damage to a rival from a player's hit of `power`.
     (define (blow power player h) (* 5.5 power (relative player h 0.5 2.5)))
-    ;; Eating a beaten rival multiplies height by this.
-    (define (reward h player) (+ 1.0 (* 0.25 (relative h player 0.1 1.5))))
+    ;; What eating a beaten rival is worth, next to one of the player's size.
+    (define (reward h player) (relative h player 0.1 1.5))
 
     ;; Returns #t if this finishes it.
     (define (rival-hurt! r damage now)

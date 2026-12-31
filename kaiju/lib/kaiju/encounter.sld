@@ -427,10 +427,5 @@
 
     (define (encounter-hurl-damage enc) (species-hurl-damage (encounter-species enc)))
 
-    ;; Devouring a defeated space kaiju returns (values height-mult bonus-meal).
-    (define (encounter-reward enc player-height)
-      (let* ((taper (+ 0.75 (* 0.25 (min 1.0 (/ 500.0 (max 8.0 player-height))))))
-             (size (encounter-size enc))
-             (height-mult (+ 1.0 (* (min 0.40 (* 0.13 size)) taper)))
-             (bonus-meal (min 0.10 (* 0.032 size taper))))
-        (values height-mult bonus-meal)))))
+    ;; What devouring a defeated space kaiju is worth, next to a usual one: from 0.5 to 1.5.
+    (define (encounter-reward enc) (max 0.5 (min 1.5 (/ (encounter-size enc) 2.0))))))

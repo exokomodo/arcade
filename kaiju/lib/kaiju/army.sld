@@ -3,7 +3,7 @@
   (export make-unit unit-kind unit-up unit-heading unit-altitude unit-step! unit-size unit-ground?
           unit->list list->unit
           unit-hp unit-max-hp unit-hurt! unit-windup unit-attack stomp-radius
-          wanted-units pick-kind spawn-kind hit-damage height-after-defeat)
+          wanted-units pick-kind spawn-kind hit-damage)
   (import (scheme base) (scheme inexact) (kaiju sphere))
   (begin
     (define-record-type <unit>
@@ -149,10 +149,4 @@
                       (and (not (and water? (eq? kind 'tank))) kind))))))
     ;; Out of 100.
     (define (hit-damage kind height)
-      (let ((s (stats kind))) (* (vector-ref s 4) (min 1.0 (sqrt (/ (* (natural-size) (vector-ref s 5)) height))))))
-
-    (define (height-after-defeat height)
-      (let loop ((floor-height min-height) (stages '(25.0 80.0 250.0 800.0 2500.0 12500.0 125000.0 1.25e6 12.5e6)))
-        (if (and (pair? stages) (>= height (car stages)))
-            (loop (car stages) (cdr stages))
-            (max floor-height (* 0.8 height)))))))
+      (let ((s (stats kind))) (* (vector-ref s 4) (min 1.0 (sqrt (/ (* (natural-size) (vector-ref s 5)) height))))))))

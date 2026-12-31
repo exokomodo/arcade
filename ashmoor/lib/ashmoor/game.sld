@@ -112,7 +112,7 @@
     ;; The settlement, landmark, or small place outdoors that the player is at, or #f. Leaping
     ;; over one is not finding it.
     (define (spot-here g)
-      (and (not (indoors? g)) (not (%leap g)) (place-at (game-px g) (game-py g) 'settlement 'landmark 'site)))
+      (and (not (indoors? g)) (not (%leap g)) (place-at (game-px g) (game-py g) 'settlement 'landmark 'wayside)))
 
     ;; Names a place the first time the player comes to it, and marks it on the map for good.
     (define (discover! g)
@@ -123,7 +123,7 @@
 
     ;; The entities of the places the player has found.
     (define (game-found-places g)
-      (filter (lambda (e) (memv (entity-id e) (%found g))) (moor-entities 'settlement 'landmark 'site)))
+      (filter (lambda (e) (memv (entity-id e) (%found g))) (moor-entities 'settlement 'landmark 'wayside)))
 
     ;; Plants
 
@@ -2216,7 +2216,7 @@
             (check-step-traps! g))
           (update-projectiles! g dt)
           (update-dots! g dt)
-          (update-bile-burn! g dt)
+          (update-burns! g dt)
           (tend-people! g dt)
           (mutter! g dt)
           (unless (indoors? g)
@@ -2661,12 +2661,20 @@
           (let ((c (game-character g)))
             (character-fatigue-set! c (max (character-fatigue c) (* 1/4 (max-fatigue c))))))))
 
-    (define (update-bile-burn! g dt)
+    (define (in-lava? g)
+      (and (= tile:lava (tile-at (game-world g) (game-px g) (game-py g))) (<= (game-vault-z g) 0)))
+
+    ;; Burns from bile, and from lava, which goes on burning for a while after one steps out of it.
+    (define (update-burns! g dt)
+      (when (in-lava? g)
+        (when (<= (%bile-ticks g) 0) (say! g "The lava burns you!"))
+        (%bile-ticks-set! g (max 3 (%bile-ticks g))))
       (when (> (%bile-ticks g) 0)
         (let ((timer (- (%bile-timer g) dt)))
           (if (<= timer 0.0)
               (begin
-                (hurt! (game-character g) 1)
+                (hurt! (game-character g) (if (in-lava? g) (resist-damage (game-character g) 6 '(fire)) 1))
+                (%hurt-set! g 0.3)
                 (%bile-ticks-set! g (- (%bile-ticks g) 1))
                 (%bile-timer-set! g (+ timer 0.8)))
               (%bile-timer-set! g timer)))))

@@ -157,10 +157,10 @@
                ((settlement) (place-name (home-place id)))
                ((region) (region-name (place-region (home-place id))))
                ((sights)
-                (let ((es (sights-from id 'site 'landmark)))
+                (let ((es (sights-from id 'wayside 'landmark)))
                   (string-append (way-to-entity id (car es)) " " (way-to-entity id (cadr es)))))
                ((hearsay)
-                (let ((e (car (sights-from id 'site))))
+                (let ((e (car (sights-from id 'wayside))))
                   (string-append (way-to-entity id e) " " (entity-prop e 'rumor))))
                (else (directions id))))))
 

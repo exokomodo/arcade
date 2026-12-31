@@ -16,7 +16,7 @@
         (else (filter keep? (cdr xs)))))
 (define (names-place? text)
   (or (any? (lambda (p) (contains? text (place-name p))) places)
-      (any? (lambda (e) (contains? text (entity-prop e 'name))) (moor-entities 'site 'landmark))))
+      (any? (lambda (e) (contains? text (entity-prop e 'name))) (moor-entities 'wayside 'landmark))))
 (define (refused? row) (guard (e (#t #t)) (add-line! row) #f))
 (define (ask npc topic . feelings) (apply npc-topic-response npc topic 0 feelings))
 

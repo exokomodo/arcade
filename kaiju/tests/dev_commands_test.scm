@@ -37,7 +37,7 @@
 (height! 2)
 (check-equal "stage 1" 1 (open-stage))
 (unlock! #t)
-(check-equal "opens stage 6" 6 (open-stage))
+(check-equal "opens every stage" 9 (open-stage))
 (set! molt-stage 6)
 (check-true "with its perks" (choose-molt-perk! 0))
 (unlock! #f)

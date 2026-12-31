@@ -10,7 +10,7 @@
 (km-init)
 (start-run! game 42 (car classes))
 (define spot
-  (car (filter (lambda (e) (string=? (entity-prop e 'name) "Peddler's Rest")) (moor-entities 'site))))
+  (car (filter (lambda (e) (string=? (entity-prop e 'name) "Peddler's Rest")) (moor-entities 'wayside))))
 (game-teleport! game (- (entity-x spot) 8) (entity-y spot) 0.0)
 (game-update! game 1/30 0 0 0)
 (check-false "not before it is found" (drawn? "Peddler's Rest"))

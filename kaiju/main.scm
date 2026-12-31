@@ -1,6 +1,6 @@
 ;; Kaiju prototype: walk around a small round planet, seen from behind, and grow.
 ;; Rules and numbers come from the design tickets (exokomodo/arcade#4). Lengths are in meters.
-(import (scheme base) (scheme char) (scheme inexact) (scheme sort) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju growth) (kaiju army) (kaiju rival)
+(import (scheme base) (scheme char) (scheme inexact) (scheme sort) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju growth) (kaiju stages) (kaiju army) (kaiju rival)
         (kaiju space) (kaiju build) (kaiju campaign) (kaiju save) (kaiju moment) (kaiju starts)
         (rename (kaiju solar) (body-radius solar-body-radius))
         (kaiju encounter)
@@ -99,7 +99,7 @@
 (define (center-free-view!)
   (when free-view (set! free-view (vector frame (vector-ref free-view 1) (vector-ref free-view 2) (* 0.35 height)))))
 ;; The stage that parts and perks unlock by.
-(define (open-stage) (if all-unlocked? 6 (stage-of height)))
+(define (open-stage) (if all-unlocked? stage-count (stage-of height)))
 
 (define (set-foot-on! i)
   (let ((p (vector-ref planets i)))
@@ -170,6 +170,9 @@
 (define flames '())
 (define next-fire-sound 0.0)
 (define meal 0.0)              ; growth still being digested
+(define gained 0.0)            ; what the last few bites and rewards gave, as a share of the stage
+(define gained-at -100.0)      ; when the last of them came
+(define molted-at -100.0)      ; when the last stage began
 (define health 100.0)
 (define hurt-at -100.0)        ; when the kaiju was last hit
 (define alert 0.0)             ; 0 to 5
@@ -503,7 +506,9 @@
          (p (if (and (pair? rest) (pair? (cdr rest))) (cadr rest) here))
          (q (find-quest qid))
          (completed? (advance-quest! prog qid delta p)))
-    (when completed? (set! campaign (campaign-add campaign 'quests 1)))
+    (when completed?
+      (set! campaign (campaign-add campaign 'quests 1))
+      (claim-reward! 'mission 1.0)) ; world quests stand in for missions until #228
     (when (and completed? q)
       (let ((stance (bonus-ref (planet-affinity prog p) 'stance)))
         (say! (string-append "QUEST COMPLETE: " (quest-title q)
@@ -564,9 +569,8 @@
 ;; The spot `meters` in front of the kaiju.
 (define (ahead meters) (frame-up (frame-walk frame (sin facing) (cos facing) (/ meters feet))))
 
-;; Asked often, so this looks at the one slot that can hold the perk instead of adding up all bonuses.
-(define (world-eater?)
-  (let ((p (stage-perk prog 6))) (and p (bonus-ref (perk-effects p) 'world-eater))))
+;; Asked often, so this looks for the one perk instead of adding up all bonuses.
+(define (world-eater?) (perk-picked-slot prog 'world-eater))
 ;; The tallest thing it can eat.
 (define (tallest-food) (* (if (world-eater?) eater-crush (tuned 'crush-ratio)) height))
 (define (food? t) (and (<= (thing-height t) (tallest-food)) (not (thing-fixed? t))))
@@ -654,12 +658,24 @@
     (feed! (* share (volume node)))))
 
 (define (feed! amount)
-  (let* ((scale (* (mastery-bonus prog 'feast) (prog-mult 'growth) (body-nutrition (solar-body-ref (planet->solar-idx here)))))
-         ;; Meals are worth as much on every world.
-         (gain (meal-growth (/ height (natural-size)) (/ amount (expt (natural-size) 3)) scale)))
-    (swallow-meal! gain)
-    (unless down-until (set! health (min 100.0 (+ health (min 3.0 (* 150.0 gain))))))))
-(define (swallow-meal! gain) (set! meal (add-meal meal (* growth-rate gain))))
+  (swallow-meal! (meal-growth height amount (appetite)))
+  (unless down-until (set! health (min 100.0 (+ health (min 3.0 (* 0.5 (portions height amount))))))))
+(define (appetite) (* (mastery-bonus prog 'feast) (prog-mult 'growth)))
+(define (swallow-meal! gain)
+  (let ((before meal))
+    (set! meal (add-meal meal (* growth-rate gain) height))
+    (note-gain! (growth->share (- meal before) height))))
+;; Bites in quick succession add up on the HUD.
+(define gain-seconds 2.5)
+(define (note-gain! share)
+  (set! gained (+ share (if (gain-shown?) gained 0.0)))
+  (set! gained-at now))
+(define (gain-shown?) (< (- now gained-at) gain-seconds))
+;; A big reward: growth at once. `scale` is how much of the usual one.
+(define (claim-reward! kind scale)
+  (let ((mult (reward-growth kind height scale)))
+    (note-gain! (growth->share (log mult) height))
+    (set! height (grow height mult))))
 (define (cause-trouble! amount)
   (set! trouble-at now)
   (set! alert (min 5.0 (+ alert (* amount (stats-alert-rate player-stats) (prog-mult 'alert-rate))))))
@@ -741,7 +757,7 @@
            (cause-trouble! 0.12)
            (feed! (* 0.4 (expt (unit-size (car us)) 3.0)))
            (when (eq? (unit-kind (car us)) 'mech)
-             (set! height (grow height mech-growth))
+             (claim-reward! 'mech 1.0)
              (set! shake 0.6)
              (say! "The giant mech falls! You feast on the wreck and grow." 4.0))
            (loop (cdr us) keep #t)))))
@@ -1044,10 +1060,10 @@
     (play-sfx! 'roar roar-sound 0.8 0.7 "[ROAR]")
     (say! (string-append (rival-title "Your rival") " falls! Walk over it to devour it.") 5.0)))
 
-;; The Prime Progenitor waits on Frost, behind its warden, for a kaiju at Stage 6. Anything that can get there is.
+;; The Prime Progenitor waits on Frost, behind its warden, for a kaiju in that stage. Anything that can get there is.
 (define frost 2)
 (define (progenitor-due?)
-  (and (not yard) (= here frost) (= (stage-of height) 6) (campaign-marked? campaign 'rulers frost) (not (campaign-ref campaign 'won))))
+  (and (not yard) (= here frost) (>= height (stage-start 'frost)) (campaign-marked? campaign 'rulers frost) (not (campaign-ref campaign 'won))))
 ;; A planet's ruler turns up until it has fallen once. After that, strays move in.
 (define (next-apex)
   (cond ((progenitor-due?) prime-progenitor)
@@ -1106,7 +1122,10 @@
   (set! next-rival (+ now seconds)))
 
 (define (devour-rival!)
-  (set! height (grow height (devour-growth (reward (rival-height rival) height) (prog-mult 'rival-reward))))
+  ;; A planet's own ruler, and the Prime Progenitor, can only be devoured once.
+  (if (rival-apex rival)
+      (claim-reward! 'ruler 1.0)
+      (claim-reward! 'rival (* (reward (rival-height rival) height) (prog-mult 'rival-reward))))
   (set! health 100.0)
   (set! bite-until (+ now 0.2))
   (puff! (scale (rival-up rival) rival-feet) (* 0.7 (rival-height rival)))
@@ -1558,14 +1577,14 @@
                 (cond ((null? rs) out)
                       ((gone? (car rs)) (loop (cdr rs) out))
                       (else (loop (cdr rs) (cons (car rs) out)))))))
-(define (feed-on-rock! growth)
-  (swallow-meal! (* growth (mastery-bonus prog 'feast) (prog-mult 'growth)))
+(define (feed-on-rock!)
+  (swallow-meal! (rock-growth height (appetite)))
   (unless down-until (set! health (min 100.0 (+ health 1.0)))))
 (define (eat-rock! r)
   (set! bite-until (+ now 0.2))
   (play! eat-sound 0.3)
   (puff! (rock-point r) (* 1.2 height (rock-size r)))
-  (feed-on-rock! rock-growth))
+  (feed-on-rock!))
 (define (break-rock! r)
   (debris! 7 (rock-point r) (* 0.3 height (rock-size r)) (rock-color r) #f)
   (puff! (rock-point r) (* 1.4 height (rock-size r))))
@@ -1665,18 +1684,14 @@
               (ey (encounter-y space-enc))
               (er (flight-scale (encounter-size space-enc)))
               (sp-name (species-display-name (encounter-species space-enc))))
-          (call-with-values (lambda () (encounter-reward space-enc height))
-            (lambda (h-mult b-meal)
-              (let ((rm (prog-mult 'rival-reward)))
-                (set! height (grow height (devour-growth h-mult rm)))
-                (swallow-meal! (* b-meal rm)))
-              (set! health 100.0)
-              (set! bite-until (+ now 0.25))
-              (puff! (flight-point ex ey) (* 1.6 height er))
-              (play! eat-sound 0.85 0.65)
-              (say! (string-append "Devoured " sp-name "! You surge with cosmic growth.") 5.0)
-              (set! space-enc #f)
-              (set! space-enc-event #f)))))
+          (claim-reward! 'space-kaiju (* (encounter-reward space-enc) (prog-mult 'rival-reward)))
+          (set! health 100.0)
+          (set! bite-until (+ now 0.25))
+          (puff! (flight-point ex ey) (* 1.6 height er))
+          (play! eat-sound 0.85 0.65)
+          (say! (string-append "Devoured " sp-name "! You surge with cosmic growth.") 5.0)
+          (set! space-enc #f)
+          (set! space-enc-event #f)))
       ;; Retreat cleanup once well behind the player.
       (when (and space-enc
                  (eq? (encounter-mood space-enc) 'retreat)
@@ -1718,7 +1733,7 @@
             (if (struck? (flight-side hx) (flight-front hy) (flight-scale hr))
                 (begin
                   (puff! (flight-point hx hy) (* 1.3 height (flight-scale hr)))
-                  (feed-on-rock! rock-growth)
+                  (feed-on-rock!)
                   (play-sfx! 'asteroid asteroid-sound 0.45 1.0 "[ASTEROID]")
                   (loop (cdr hs) out))
                 (loop (cdr hs) (cons h out))))))))
@@ -1759,7 +1774,7 @@
    (lambda (r)
      (and (not (eq? (rock-kind r) 'big))
           (struck? (rock-side r) (rock-front r) (rock-size r))
-          (begin (break-rock! r) (feed-on-rock! rock-growth) (play-sfx! 'asteroid asteroid-sound 0.45 1.0 "[ASTEROID]") #t)))))
+          (begin (break-rock! r) (feed-on-rock!) (play-sfx! 'asteroid asteroid-sound 0.45 1.0 "[ASTEROID]") #t)))))
 
 ;; How far around the kaiju the things in a town matter, and when it is too big to care for street lamps
 ;; or for one house at a time.
@@ -1793,6 +1808,7 @@
                                      (else (* 5.0 room)))
                                0.1)
                             (+ level 1)))
+             (outgrew-planet? (> (* 2.0 height) (planet-radius)))
              (seen '()))
         (visit-world world
                      (if near? (frame-up (frame-walk frame 0.0 1.0 (/ (* 0.09 d) (planet-radius)))) (frame-up frame))
@@ -1804,10 +1820,11 @@
         (set! seen (append (town-around-here) seen))
         (for-each (lambda (n)
                     (let ((t (node-thing n)))
-                      ;; Nothing grows back in front of the camera.
+                      ;; Nothing grows back close by or in front of the camera, unless the kaiju is so
+                      ;; large that this would be the whole planet, and leave it nothing to eat.
                       (when (and (thing-eaten? t) (> (- now (thing-eaten? t)) regrow-seconds)
-                                 (> (distance-to n) (* 2.0 height))
-                                 (not (and cam (on-screen? (thing-point n 0.0) (max (thing-full-height t) (node-size n))))))
+                                 (or outgrew-planet? (> (distance-to n) (* 2.0 height)))
+                                 (not (and cam (not outgrew-planet?) (on-screen? (thing-point n 0.0) (max (thing-full-height t) (node-size n))))))
                         (node-revive! n)
                         (thing-changed! n))))
                   seen)
@@ -1914,6 +1931,8 @@
   (set! next-fire-sound 0.0)
   (set! next-shot-sound 0.0)
   (set! subtitle-until -100.0)
+  (set! gained-at -100.0)
+  (set! molted-at -100.0)
   (set! split-budget 100000)
   (if flight (set! things '()) (look-around!)))
 
@@ -1987,6 +2006,8 @@
   (set! victory-open? #f)
   (set! pause-open? #f)
   (set! hatched-at -100.0)
+  (set! gained-at -100.0)
+  (set! molted-at -100.0)
   (set! breath-use-acc 0.0)
   (release-latches!)
   (set! units '())
@@ -2250,23 +2271,10 @@
   (set! camera-h (ease camera-h height (tuned 'camera-size-ease) dt))
   (mouse-look!)
   (unless flight (turn-view! (* 1.6 (comfort-turn-speed comfort) dt (key-axis 113 114)))) ; Q and R
-  (call-with-values (lambda () (digest meal (* growth-rate dt)))
+  (call-with-values (lambda () (digest meal (* growth-rate dt) height))
     (lambda (growth left)
       (set! meal left)
       (set! height (grow height (+ 1.0 growth)))))
-  (let ((st (stage-of height)))
-    (when (> st last-stage)
-      (set! last-stage st)
-      (if (and (>= st 2) (<= st 6) (not (stage-perk prog st)))
-          (say! (string-append "STAGE " (whole st) "! Press P to choose a Molt Perk, C to edit."
-                               ;; Nothing else would point the way to the ending.
-                               (if (and (= st 6) (not (= here frost)) (not (campaign-ref campaign 'won)))
-                                   " Something calls from FROST." ""))
-                5.0)
-          (say! (string-append "STAGE " (whole st) "! Budget " (whole (stage-budget st)) " - press C to edit your kaiju.") 5.0))
-      (autosave!))
-    (when (< st last-stage)
-      (set! last-stage st)))
   (when (and down-until (> now down-until)) (wake-up!))
   (unless (or down-until flight)
     (walk! dt)
@@ -2305,8 +2313,33 @@
                 (cond ((null? ps) out)
                       ((> (- now (vector-ref (car ps) 1)) 0.6) (loop (cdr ps) out))
                       (else (loop (cdr ps) (cons (car ps) out))))))
+  ;; Last, so that no other message in this frame hides a molt's.
+  (let ((st (stage-of height)))
+    (when (> st last-stage) (molt! st))
+    (set! last-stage st))
   (when yard (step-yard! dt))
   (update-camera! dt))
+
+;; A new stage. The old skin bursts off, wounds close, and everything around feels it.
+(define (molt! stage)
+  (set! molted-at now)
+  (set! health 100.0)
+  (set! shake 1.0)
+  (freeze!)
+  (let ((hide (vector-ref (build-skin player-build) 0)))
+    (puff! (body-point) (* 1.2 height) hide)
+    (debris! 24 (body-point) (* 0.12 height) hide (if flight #f feet)))
+  (play-sfx! 'roar roar-sound 0.9 0.6 "[MOLT]")
+  (say! (string-append "MOLT! STAGE " (whole stage) ": " (stage-title stage) ". "
+                       (if (stage-perk prog stage) "C to edit." "Press P to choose a Molt Perk, C to edit.")
+                       ;; Nothing else would point the way to the ending.
+                       (if (and (eq? (stage-named stage) 'frost) (not (= here frost)) (not (campaign-ref campaign 'won)))
+                           " Something calls from FROST." ""))
+        5.0)
+  (autosave!))
+(define (stage-title stage) (string-upcase (symbol->string (stage-named stage))))
+;; How far the flash of a molt has faded, from 1 to 0.
+(define (molt-glow) (clamp (- 1.0 (/ (- now molted-at) 1.2)) 0.0 1.0))
 
 ;; -- Landmarks --------------------------------------------------------------------------------
 
@@ -2321,6 +2354,7 @@
          (found (string-append "DISCOVERED: " (landmark-name lm) "!")))
     (set! woken (cons (cons lm now) (remove-faded woken)))
     (play-sfx! 'chime chime-sound 0.5 1.0 "[CHIME]")
+    (claim-reward! 'discovery 1.0)
     ;; Finishing the quest has its own message.
     (unless (and open? (advance-world-quest! qid))
       (say! (if open?
@@ -2410,6 +2444,8 @@
            (al (exact (round (apply-flash comfort raw-al)))))
       (when (> al 0)
         (km/rect 0 0 (km/width) (km/height) 150 20 20 al))))
+  (let ((al (exact (round (apply-flash comfort (* 210.0 (molt-glow)))))))
+    (when (> al 0) (km/rect 0 0 (km/width) (km/height) 255 246 214 al)))
   (when flight
     (draw-speed-lines!)
     (draw-destination!)

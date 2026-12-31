@@ -1,5 +1,6 @@
 ;; Older saves are converted: v3 made locations (place . depth), v4 added people, v5 says
-;; whether dungeons are generated from the run's seed, and v6 put the moor around Cinderfell.
+;; whether dungeons are generated from the run's seed, v6 put a region around
+;; Cinderfell, and v7 the rest of the moor.
 (import (scheme base) (scheme cxr) (scheme file) (scheme process-context) (scheme write) (check)
         (ashmoor character) (ashmoor creature) (ashmoor people) (ashmoor save) (ashmoor world) (ashmoor moor) (ashmoor game_crypt) (ashmoor game))
 
@@ -27,9 +28,9 @@
 ;; ---- 1. A real v2 file ----
 (let ((d (sexp->save v2)))
   (check-true "v2 parses" (save-data? d))
-  (check-equal "becomes v6" 6 (save-data-version d))
+  (check-equal "becomes v7" 7 (save-data-version d))
   (check-equal "location" '(vel-aruun . 2) (save-data-location d))
-  (check-equal "mark" '((location . (cinderfell . 0)) (x . 105.5) (y . 106.25) (angle . 1.5707963267948966))
+  (check-equal "mark" '((location . (cinderfell . 0)) (x . 1193.5) (y . 1322.25) (angle . 1.5707963267948966))
                (save-data-mark d))
   (check-equal "crypts are the barrow's"
                (map (lambda (e) (cons (cons 'vel-aruun (car e)) (cdr e))) (field v2 'crypts))
@@ -44,8 +45,8 @@
   (check-equal "y" (field v2 'y) (game-py g))
   (check-false "the kill stands" (creature-alive? (cadr (game-creatures g))))
   (check-true "saves" (game-save! g save-file))
-  (check-true "loads as v6" (game-load! g2 save-file))
-  (check-equal "v6 round trip" (save->sexp (game->save-data g)) (save->sexp (game->save-data g2)))
+  (check-true "loads as v7" (game-load! g2 save-file))
+  (check-equal "v7 round trip" (save->sexp (game->save-data g)) (save->sexp (game->save-data g2)))
   (game-set-creatures! g2 '())
   (let ((c (game-character g2)))
     (let loop ((n 0))
@@ -57,7 +58,7 @@
         (loop (+ n 1)))))
   (check-equal "Recall returns to town" '(cinderfell . 0) (game-location g2))
   (check-true "in the town's world" (eq? (game-world g2) (game-town g2)))
-  (check-equal "at the marked spot" '(105.5 106.25) (list (game-px g2) (game-py g2)))
+  (check-equal "at the marked spot" '(1193.5 1322.25) (list (game-px g2) (game-py g2)))
   (check-equal "town items, not the crypt's"
                (map item-kind (game-items (let ((g (make-game))) (start-run! g 42 (car classes)) g)))
                (map item-kind (game-items g2)))
@@ -91,12 +92,13 @@
     (let ((g (make-game)))
       (check-true "town save loads" (game-load! g save-file))
       (check-equal "in town" '(cinderfell . 0) (game-location g))
-      (check-equal "same spot" '(103.25 112.75) (list (game-px g) (game-py g)))))
+      (check-equal "same spot" '(1191.25 1328.75) (list (game-px g) (game-py g)))))
   (list v1 v2))
 
 ;; ---- 3. Runs from before v5 keep the dungeons their seed made ----
-(define v6 (save->sexp (sexp->save v2)))
-(define v5 (swap v6 'version 5)) ; the barrow is where it was, so only a Mark in town would differ
+(define v7 (save->sexp (sexp->save v2)))
+(define v6 (swap v7 'version 6))
+(define v5 (swap v7 'version 5)) ; the barrow is where it was, so only a Mark in town would differ
 (define v4 (without (swap v5 'version 4) 'shifting?))
 (define v3 (without (swap v4 'version 3) 'people))
 (for-each
@@ -122,22 +124,43 @@
                          (cons 'explored (flags->runs bits))))
          (d (sexp->save (swap old 'crypts level))))
     (check-true "a v5 save in town parses" d)
-    (check-equal "the player" '(103.25 112.75) (list (save-data-x d) (save-data-y d)))
-    (check-equal "the mark" '(105.5 106.25)
+    (check-equal "the player" '(1191.25 1328.75) (list (save-data-x d) (save-data-y d)))
+    (check-equal "the mark" '(1193.5 1322.25)
                  (map (lambda (k) (cdr (assq k (save-data-mark d)))) '(x y)))
-    (check-equal "people in town, and nobody else" (list (person 'ilsa 109.5 104.5 '(cinderfell . 0)) (person 'orlo 9.5 4.5 '(vel-aruun . 1)))
+    (check-equal "people in town, and nobody else" (list (person 'ilsa 1197.5 1320.5 '(cinderfell . 0)) (person 'orlo 9.5 4.5 '(vel-aruun . 1)))
                  (save-data-people d))
-    (let* ((moved (cdar (save-data-crypts d))) (seen (make-bytevector (* 256 256) 0)))
-      (check-equal "things on the ground" '((gold 104.5 112.5 7)) (cdr (assq 'items moved)))
+    (let* ((moved (cdar (save-data-crypts d))) (seen (make-bytevector (* 2560 2560) 0)))
+      (check-equal "things on the ground" '((gold 1192.5 1328.5 7)) (cdr (assq 'items moved)))
       (runs->flags! (cdr (assq 'explored moved)) seen)
-      (check-equal "what was explored" 1 (bytevector-u8-ref seen (+ 103 (* 256 112))))
+      (check-equal "what was explored" 1 (bytevector-u8-ref seen (+ 1191 (* 2560 1328))))
       (check-equal "and nothing more" 1
-                   (let count ((i 0) (n 0)) (if (= i (* 256 256)) n (count (+ i 1) (+ n (bytevector-u8-ref seen i)))))))
+                   (let count ((runs (cdr (assq 'explored moved)))) (if (or (null? runs) (null? (cdr runs))) 0 (+ (cadr runs) (count (cddr runs)))))))
     (check-equal "a mark underground stays put" '(5.5 6.25)
                  (let ((m (save-data-mark (sexp->save (swap old 'mark (mark-at '(location . (vel-aruun . 1))))))))
                    (map (lambda (k) (cdr (assq k m))) '(x y))))))
 
-;; ---- 5. Bad files are refused ----
+;; ---- 5. v6 measured it from the corner of the region ----
+(let* ((bits (make-bytevector (* 256 256) 0))
+       (delta (lambda (runs) (in-town '(slain (42 57.5 134.5 #f)) '(opened) '(traps) '(secrets) '(items (gold 200.5 90.5 7))
+                                      '(taken 9) (cons 'explored runs)))))
+  (bytevector-u8-set! bits (+ 214 (* 256 52)) 1)
+  (write-sexp! (swap (swap (swap (swap v6 'location '(cinderfell . 0)) 'x 214.5) 'y 52.5) 'crypts (delta (flags->runs bits))))
+  (let ((g (make-game)) (g2 (make-game)))
+    (check-true "a v6 save loads" (game-load! g save-file))
+    (check-equal "at Skarn Kiln" "Skarn Kiln" (game-place-name g))
+    (check-equal "on its road" '(1302.5 1268.5 #t)
+                 (list (game-px g) (game-py g) (= tile:road (tile-at (game-world g) (game-px g) (game-py g)))))
+    (check-true "having explored it" (explored? (game-world g) 1302 1268))
+    (check-equal "gold lies where it fell" '((1288.5 1306.5))
+                 (map (lambda (it) (list (item-x it) (item-y it))) (filter (lambda (it) (eq? 'gold (item-kind it))) (game-items g))))
+    (check-equal "the dead lie where they fell" '((42 1145.5 1350.5))
+                 (map (lambda (c) (list (creature-id c) (creature-x c) (creature-y c)))
+                      (filter (lambda (c) (not (creature-alive? c))) (game-creatures g))))
+    (check-true "saves again" (game-save! g save-file))
+    (check-true "and loads" (game-load! g2 save-file))
+    (check-equal "without moving twice" 1302.5 (game-px g2))))
+
+;; ---- 6. Bad files are refused ----
 (define delta (cdar (field v5 'crypts)))
 (for-each
   (lambda (c) (check-false (car c) (sexp->save (cdr c))))
