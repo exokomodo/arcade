@@ -159,7 +159,7 @@
       (blocking? game-blocking? %blocking-set!)
       (block-time game-block-time %block-time-set!)
       (strike-kind game-strike-kind %strike-kind-set!)
-      (vault-z game-vault-z %vault-z-set!)
+      (vault-z game-vault-z %vault-z-set!) ; tiles off the ground, however the player left it
       (vault-vz %vault-vz %vault-vz-set!)
       (vault-time game-vault-time %vault-time-set!)
       (detect-time game-detect-time %detect-time-set!)
@@ -395,7 +395,9 @@
 
     (define (halt! g)
       (%vx-set! g 0.0)
-      (%vy-set! g 0.0))
+      (%vy-set! g 0.0)
+      (%vault-z-set! g 0.0)
+      (%vault-vz-set! g 0.0))
 
     ;; A saved or marked spot can be wall if the crypt's layout has changed since;
     ;; the player lands at the stairs instead.
@@ -500,7 +502,7 @@
     (define buff-default-mags
       (list (cons game-detect-time 20) (cons game-veil-time 35)
             (cons game-beckon-time 12) (cons game-feather-time 30)
-            (cons game-swift-time 0)))
+            (cons game-swift-time 0) (cons game-vault-time 40)))
 
     (define (buff-mag g timer)
       (cdr (or (assq timer (%buff-mags g)) (assq timer buff-default-mags))))))
