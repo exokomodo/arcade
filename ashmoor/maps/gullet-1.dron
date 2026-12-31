@@ -1,0 +1,232 @@
+^World {
+  :width 22
+  :height 31
+  :layers {:tiles (
+      "mmmmmmmmmmmmmmmmmmmmmm"
+      "mm...mmmmmmm....mmmmmm"
+      "m<....mmmm...,,..mmmmm"
+      "mm.....mm..,,mm,..mmmm"
+      "mmmmm.....,,mmmm,..mmm"
+      "mmmmmm...,,mmmmmm,..mm"
+      "mmmmmmmmmmmmmmmmm,..mm"
+      "mm...mmmmmmmmmmm,,..mm"
+      "m.....mmmmmmm..,,..mmm"
+      "mm....,,.....,,,.mmmmm"
+      "mmmm...,,,..,,..mmmmmm"
+      "mmmm..mmmmmmmmmmmmmmmm"
+      "mmm..,mmmm....mmmmmmmm"
+      "mm..,,mm...~~..mmm..mm"
+      "mm..,mmm..~~~~..m...mm"
+      "mm..,,mm.~~~~~~.....mm"
+      "mmm..,,...~~~...mm.mmm"
+      "mmmm..,,...~~..mmm.mmm"
+      "mmmmmm........+mmmmmmm"
+      "mmmmmmmmm...mmmmmmmmmm"
+      "mmmmmmmmm,.mmmmm?mmmmm"
+      "mmmm...mm,,.mmm...mmmm"
+      "mmm.......,,.......mmm"
+      "mmmm...mmm..,,....mmmm"
+      "mmmmmmmmmmmm.,,..mmmmm"
+      "mmmmmmmmmmmmm.,..mmmmm"
+      "mmmmmmmmmmmmm..mmmmmmm"
+      "mmmmmmmmmmm..,.mmmmmmm"
+      "mmmmmmmmmm..,..mmmmmmm"
+      "mmmmmmmmmm.....mmmmmmm"
+      "mmmmmmmmmmmm>mmmmmmmmm"
+    )}
+  :entities (
+    {
+      :id 1
+      :kind spawn
+      :x 2.5
+      :y 2.5
+      :z 0.0
+      :angle 0.0
+      :props {:name "Wet Stair"}
+    }
+    {
+      :id 2
+      :kind stairs-down
+      :x 12.5
+      :y 30.5
+      :z 0.0
+      :angle -90.0
+    }
+    {
+      :id 3
+      :kind anchor
+      :x 11.5
+      :y 28.5
+      :z 0.0
+      :angle 0.0
+      :props {:name boss-room}
+    }
+    {
+      :id 4
+      :kind anchor
+      :x 2.5
+      :y 8.5
+      :z 0.0
+      :angle 0.0
+      :props {:name shrine-1}
+    }
+    {
+      :id 5
+      :kind anchor
+      :x 4.5
+      :y 22.5
+      :z 0.0
+      :angle 0.0
+      :props {:name shrine-2}
+    }
+    {
+      :id 6
+      :kind sunken-thrall
+      :x 18.5
+      :y 6.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 7
+      :kind sunken-thrall
+      :x 11.5
+      :y 10.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 8
+      :kind sunken-thrall
+      :x 3.5
+      :y 14.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 9
+      :kind sunken-thrall
+      :x 13.5
+      :y 16.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 10
+      :kind sunken-thrall
+      :x 9.5
+      :y 17.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 11
+      :kind sunken-thrall
+      :x 15.5
+      :y 22.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 12
+      :kind gold
+      :x 5.5
+      :y 23.5
+      :z 0.0
+      :angle 0.0
+      :props {:amount 21}
+    }
+    {
+      :id 13
+      :kind potion
+      :x 18.5
+      :y 17.5
+      :z 0.0
+      :angle 0.0
+      :props {:amount 1}
+    }
+    {
+      :id 14
+      :kind crypt-key
+      :x 11.5
+      :y 18.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 15
+      :kind arrow
+      :x 16.5
+      :y 25.5
+      :z 0.0
+      :angle 0.0
+      :props {
+        :id bone-arrow
+        :amount 6
+      }
+    }
+    {
+      :id 16
+      :kind organ
+      :x 17.5
+      :y 22.5
+      :z 0.0
+      :angle 0.0
+      :props {:id coiled-tendril}
+    }
+    {
+      :id 17
+      :kind clutter
+      :x 8.5
+      :y 4.5
+      :z 0.0
+      :angle 0.0
+      :props {:id bottle}
+    }
+    {
+      :id 18
+      :kind locked-door
+      :x 14.5
+      :y 18.5
+      :z 0.0
+      :angle 0.0
+      :props {
+        :level 30
+        :gold 37
+        :potion 1
+      }
+    }
+    {
+      :id 19
+      :kind chest
+      :x 18.5
+      :y 14.5
+      :z 0.0
+      :angle 0.0
+      :props {
+        :level 26
+        :gold 33
+        :armor moor-hide-greaves
+        :organ rib-knuckle
+      }
+    }
+    {
+      :id 20
+      :kind maw-snare
+      :x 10.5
+      :y 9.5
+      :z 0.0
+      :angle 0.0
+      :props {:level 25}
+    }
+    {
+      :id 21
+      :kind secret
+      :x 16.5
+      :y 20.5
+      :z 0.0
+      :angle 0.0
+      :props {:hint "This part of the wall swallows when you are not looking at it."}
+    }
+  )
+}

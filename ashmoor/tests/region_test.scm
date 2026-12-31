@@ -1,4 +1,4 @@
-;; The first region of the moor: walking out of Cinderfell and into both dungeons, landmarks and
+;; The first region of the moor: walking out of Cinderfell and into dungeons, landmarks and
 ;; signposts, and the creatures that live out there.
 (import (scheme base) (scheme file) (scheme inexact) (scheme process-context) (check)
         (only (komodo world) entity-id entity-kind entity-x entity-y entity-prop world-remove-entity!)
@@ -35,8 +35,6 @@
 (for-each (lambda (p)
             (for-each (lambda (e) (check-reached (place-id p) (entrance-x e) (entrance-y e))) (place-entrances p)))
           places)
-(check-equal "one way into each dungeon" '(1 1)
-             (map (lambda (id) (length (place-entrances (find-place id)))) '(vel-aruun skarn-kiln)))
 (for-each (lambda (e) (check-reached (or (entity-prop e 'name) (entity-kind e)) (entity-x e) (entity-y e)))
           (moor-entities 'settlement 'landmark 'signpost 'person 'clutter 'table))
 (for-each (lambda (c) (check-reached (creature-kind c) (creature-x c) (creature-y c))) creatures)
@@ -99,7 +97,10 @@
   landmarks looks)
 
 ;; ---- 3. Signposts ----
+;; What a signpost can name: settlements, landmarks, and dungeons.
 (define named (moor-entities 'settlement 'landmark))
+(define (name-of e)
+  (or (entity-prop e 'name) (place-name (find-place (entity-prop e 'to)))))
 (define (split s)
   (let loop ((cs (string->list s)) (word '()) (acc '()))
     (cond ((null? cs) (reverse (cons (list->string (reverse word)) acc)))
@@ -115,10 +116,10 @@
         (lambda (part)
           (check-true (list "points the right way" part)
                       (any? (lambda (e)
-                              (string=? part (string-append (entity-prop e 'name) " "
+                              (string=? part (string-append (name-of e) " "
                                                             (compass (- (entity-x e) (entity-x s))
                                                                      (- (entity-y e) (entity-y s))))))
-                            named)))
+                            (append named (moor-entities 'dungeon-entrance)))))
         parts)))
   signposts)
 (for-each

@@ -1003,10 +1003,12 @@
     (define (y-of height dist) (- horizon (* (- height eye) (/ focal (max dist 0.05)))))
     ;; How far away the highest part of a hit is, on the screen, and where.
     (define (end-of h) (vector-ref h (if (= (vector-ref h 2) 2) 3 0)))
-    (define (top-of h) (if outside? (y-of (vector-ref h 4) (end-of h)) -1e30))
+    ;; Walls indoors reach the ceiling.
+    (define (top-of h) (if (or outside? (= (vector-ref h 2) 2)) (y-of (vector-ref h 4) (end-of h)) -1e30))
     ;; The (r g b a) of something flat, dist away, with shade of its color's light.
     (define (flat-color tile shade dist)
-      (let ((color (land-color tile)) (haze (* 0.85 (haze-at dist range))) (n (* light shade)))
+      (let ((color (land-color tile)) (haze (if outside? (* 0.85 (haze-at dist range)) 0))
+            (n (if outside? (* light shade) (/ (* shade flicker) (+ 1 (* falloff dist dist))))))
         (list (int (lerp (* n (car color)) (car fog) haze))
               (int (lerp (* n (cadr color)) (cadr fog) haze))
               (int (lerp (* n (caddr color)) (caddr fog) haze))
@@ -1087,7 +1089,7 @@
     (vector-fill! flat-colors #f)
     (let loop ((c 0) (fog-rects '()))
       (if (= c columns)
-          (when outside? (km/draw-rects-instanced fog-rects))
+          (km/draw-rects-instanced fog-rects) ; in a dungeon, only its water and mud
           (let* ((x (* c col-w))
                  (cam (- (/ (* 2 (+ x (/ col-w 2.0))) screen-w) 1))
                  (rdx (+ dx (* plx cam))) (rdy (+ dy (* ply cam))))

@@ -102,6 +102,13 @@
       (list (make-place 'cinderfell 'town "Cinderfell" 'ashmoor 0 '() '()) ; and all of the moor around it
             (dungeon 'vel-aruun "Vel Aruun Barrow" "Sunken Ossuary" "Whispering Catacombs" "Abyssal Nave")
             (dungeon 'skarn-kiln "Skarn Kiln" "Cold Flues" "Drowned Hearth")
+            (dungeon 'anvil-delve "Anvil Delve" "Upper Workings" "Dropped Seam")
+            (dungeon 'mossback-den "Mossback Den" "Green Burrow")
+            (dungeon 'tollhouse "Nobody's Tollhouse" "Long Table")
+            (dungeon 'gullet "The Gullet" "Wet Stair" "Second Stomach" "Quiet End")
+            (dungeon 'fourth-sister "The Fourth Sister" "Set for Four")
+            (dungeon 'marrow-stair "The Marrow Stair" "First Knuckle" "Second Knuckle" "Third Knuckle" "Marrow")
+            (dungeon 'drowned-lamps "The Drowned Lamps" "Settling Tanks" "Lamp Room")
             (interior 'ilsa-house "Ilsa's House" 1
                       (make-passage (street 'ilsa-door) (end 'ilsa-house 1 4 6 0 -1) #f))
             (interior 'orlo-house "Orlo's Workshop" 2

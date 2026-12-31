@@ -19,7 +19,8 @@
        (list '(spawn (name . text)) ; where a new game starts
             '(person (id ilsa orlo mirella barnaby))
             '(house-door (id ilsa-door orlo-door mirella-door barnaby-door barnaby-back-door)) ; the same
-            '(dungeon-entrance (to vel-aruun skarn-kiln)) ; stands on the door, facing the way out
+            '(dungeon-entrance (to vel-aruun skarn-kiln anvil-delve mossback-den tollhouse gullet fourth-sister
+                                   marrow-stair drowned-lamps)) ; stands on the door, facing the way out
             '(settlement (name . text) (radius . number)) ; the screen names it this near, in tiles
             '(landmark (name . text) (radius . number)) ; the same, on open ground beside it
             '(signpost (text . text)) ; "Skarn Kiln east, Cinderfell west"
