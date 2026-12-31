@@ -278,7 +278,7 @@
 (define (flame-outline at len-m wid-m)
   (let ((side (lambda (way y) (at (* way wid-m (+ 0.12 (* 0.3 (- y 0.4)))) y)))
         (far (* 2.0 len-m)) (tip-x (* 0.32 len-m wid-m)) (tip-y (* 2.3 len-m)))
-    (list (side -1.0 0.4) (side -1.0 far) (at (- tip-x) tip-y) (at 0.0 (* flame-length len-m))
+    (list (side -1.0 0.4) (side -1.0 far) (at (- tip-x) tip-y) (at 0.0 (* (flame-length) len-m))
           (at tip-x tip-y) (side 1.0 far) (side 1.0 0.4) (side -1.0 0.4))))
 
 ;; The ground an attack is about to hit lights up during the warning.
@@ -289,11 +289,11 @@
            (spot (lambda (x y) (cons (* h x) (* h y)))))
       (draw-zone! (rival-frame rival)
                   (case kind
-                    ((claw) (zone-circle (* h claw-ahead) (* h claw-reach)))
-                    ((tail) (zone-circle 0.0 (* h tail-reach)))
+                    ((claw) (zone-circle (* h (claw-ahead)) (* h (claw-reach))))
+                    ((tail) (zone-circle 0.0 (* h (tail-reach))))
                     ((stomp) (zone-circle 0.0 (* h stomp-reach)))
                     (else (flame-outline spot len-m wid-m)))
-                  (spot 0.0 (case kind ((claw) claw-ahead) ((tail stomp) 0.0) (else (* 1.3 len-m))))
+                  (spot 0.0 (case kind ((claw) (claw-ahead)) ((tail stomp) 0.0) (else (* 1.3 len-m))))
                   (* 0.03 h) (exact (round (+ 50 (* 110 ready)))) #(255 130 90)))))
 
 (define (draw-rival-health!)

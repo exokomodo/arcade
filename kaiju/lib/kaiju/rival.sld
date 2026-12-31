@@ -120,8 +120,8 @@
     (define (strike-hits? kind side front lift radius . fire-mults)
       (case kind
         ((claw) (and (< lift clears-swipe)
-                     (< (sqrt (+ (square side) (square (- front claw-ahead)))) (+ claw-reach radius))))
-        ((tail) (and (< lift clears-swipe) (< (sqrt (+ (square side) (square front))) (+ tail-reach radius))))
+                     (< (sqrt (+ (square side) (square (- front (claw-ahead))))) (+ (claw-reach) radius))))
+        ((tail) (and (< lift clears-swipe) (< (sqrt (+ (square side) (square front))) (+ (tail-reach) radius))))
         ((stomp) (and (< lift clears-swipe) (< (sqrt (+ (square side) (square front))) (+ stomp-reach radius))))
         (else (and (< lift clears-fire) (if (pair? fire-mults)
                       (in-flames-scaled? side front radius (car fire-mults) (cadr fire-mults))

@@ -1,4 +1,4 @@
-load("//:defs.bzl", "CONSOLE_FRAMES", "CONSOLE_STATE", "komodo_cartridge", "komodo_command", "komodo_scheme_test", "komodo_smoke_test")
+load("//:defs.bzl", "komodo_cartridge", "komodo_command", "komodo_scheme_test", "komodo_smoke_test")
 
 # The engine's world editor, with the few additions in editor.patch that Ashmoor needs: moving the
 # camera, saving through the game's own checks, picking by picture, and more buttons.
@@ -135,17 +135,22 @@ komodo_smoke_test(
     ]
 ]
 
-# Opens the ~ console, runs lines in it, closes it, and checks that the game carries on.
+# Opens the ~ console, runs lines in it, closes it, and checks that the game carries on. The replay is
+# //:tests/console.dron without the call to (editor), which Ashmoor defines and editor_smoke_test types.
 komodo_smoke_test(
     name = "console_smoke_test",
     size = "small",
     srcs = [":lib"],
     entry = "main.scm",
-    expected_dron_substrings = CONSOLE_STATE,
-    frames = CONSOLE_FRAMES,
+    expected_dron_substrings = [
+        ":console-libraries #t",
+        ":console-opened-at 3",
+        ":console-updated-at 13",
+    ],
+    frames = 41,
     height = 540,
     lib_paths = ["lib"],
-    replay = "//:tests/console.dron",
+    replay = "tests/console.dron",
     width = 960,
 )
 

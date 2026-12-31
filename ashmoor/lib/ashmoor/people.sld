@@ -120,6 +120,7 @@
                  (lessons (mysticism . 60) (alteration . 50) (destruction . 45)) (level . 6)
                  (disposition . 50) (response . flee) (carries (gold . 25)))
         ;; One of each species not yet in town, with placeholder names and no lines of their own.
+        ;; Each lives in their people's quarter; see maps/species.dron.
         (bosk (name . "Bosk") (species . spore-folk) (guild . #f) (rank . 0)
               (home . moor) (services) (lessons) (level . 4)
               (disposition . 50) (response . flee) (carries (gold . 8)))
@@ -127,7 +128,7 @@
               (home . moor) (services) (lessons) (level . 9)
               (disposition . 50) (response . fight) (carries (gold . 20)))
         (tansy (name . "Tansy Quill") (species . thornback) (guild . #f) (rank . 0)
-               (home . moor) (services) (lessons) (level . 5)
+               (home . moor) (services buy-potion) (lessons) (level . 5)
                (disposition . 50) (response . fight) (carries (gold . 14)))
         (yarrick (name . "Yarrick Longshank") (species . marsh-loper) (guild . #f) (rank . 0)
                  (home . moor) (services) (lessons) (level . 6)

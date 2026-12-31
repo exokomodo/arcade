@@ -6,13 +6,13 @@
           sprint-speed walk-speed stride-rate jump-speed escape-speed fall-step fall-seconds air-rate-for stage-of
           aim-camera orbit-eye make-camera jolt-camera
           camera-eye camera-right camera-up camera-forward project)
-  (import (scheme base) (scheme inexact))
+  (import (scheme base) (scheme inexact) (kaiju tuning))
   (begin
     (define pi (acos -1.0))
     ;; The kaiju's height: from a man's to about 21 Earths'.
     (define min-height 1.8)
     (define max-height 267e6)
-    (define gravity 10.0) ; at every world's surface, whatever its size
+    (define (gravity) (tuned 'gravity)) ; at every world's surface, whatever its size
     ;; The planet everything here is about.
     ;; ponytail: one at a time. Pass the radius around if two are ever live at once.
     (define radius 10000.0)
@@ -72,15 +72,15 @@
               (else (let ((high (car rest)))
                       (* (cdr low) (expt (/ (cdr high) (cdr low))
                                          (/ (log (/ height (car low))) (log (/ (car high) (car low)))))))))))
-    (define (sprint-speed height) (* height (sprint-bodies height)))
-    (define (walk-speed height) (* 0.4 (sprint-speed height)))
+    (define (sprint-speed height) (* height (tuned 'sprint-scale) (sprint-bodies height)))
+    (define (walk-speed height) (* (tuned 'walk-share) (sprint-speed height)))
     ;; Radians a second its legs swing through at `pace` body heights a second. Fast runners take
     ;; longer strides, or small kaiju would be a blur.
     (define (stride-rate pace) (/ (* 5.0 pace) (+ 1.0 (/ pace 6.0))))
 
     ;; Launch speed for a jump of `bodies` body heights, if gravity never weakened.
-    (define (jump-speed height bodies) (sqrt (* 2.0 gravity bodies height)))
-    (define (gm) (* gravity radius radius))
+    (define (jump-speed height bodies) (sqrt (* 2.0 (gravity) bodies height)))
+    (define (gm) (* (gravity) radius radius))
     (define (escape-speed r) (sqrt (/ (* 2.0 (gm)) r)))
 
     ;; One velocity-Verlet step of radial fall. Returns new radius and speed.
