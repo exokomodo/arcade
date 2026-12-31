@@ -135,7 +135,7 @@
         ((table) '(0.35))
         ((shelf) '(0.45 0.2))
         ((bed) '(0.225))
-        ((signpost inscription campfire) '())
+        ((signpost inscription campfire locker) '())
         (else (error "unknown furniture" kind))))
 
     ;; Height of what a thing set down at (x, y) comes to rest on; 0 is the floor.

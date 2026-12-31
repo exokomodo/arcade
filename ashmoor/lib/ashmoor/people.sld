@@ -1,7 +1,7 @@
 ;; Everyone who can be met, by ID. A row of the table is all it takes to add someone.
 ;; A <person> is one of them in a running game, with a creature for a body.
 (define-library (ashmoor people)
-  (export add-person! sync-townsfolk! people-ids person-name person-species person-guild person-rank person-home person-settlement
+  (export add-person! sync-townsfolk! people-ids person-name person-species person-guild person-rank person-home person-outdoors person-settlement
           person-guard? person-services person-lessons person-level person-disposition person-response
           services service? service-title service-action
           make-people person-id person-body person-angle person-face!
@@ -17,6 +17,7 @@
         (buy-potion "Buy Mending Potion" buy-potion)
         (brew-alchemy "Brew Organ Draught" open-alchemy)
         (open-spellmake "Craft Custom Spell" open-spellmake)
+        (guild-stores "Guild Stores" guild-stores) ; for members; see (ashmoor game_guild)
         ;; Each settlement they go to is listed instead of this; see destinations in (ashmoor game_social).
         (travel "Travel" #f)))
     (define (service? id) (and (assq id services) #t))
@@ -93,9 +94,17 @@
               (list '(cinderfell . 0) (entity-x e) (entity-y e) (degrees->radians (entity-angle e))))
             home)))
 
+    ;; (location x y) of someone's home as seen from the moor: the front door, if they live in a
+    ;; building that the world file put there.
+    (define (person-outdoors id)
+      (let* ((home (person-home id)) (door (place-door (find-place (car (car home))))))
+        (if door
+            (list '(cinderfell . 0) (entity-x door) (entity-y door))
+            home)))
+
     ;; The place someone is from: the settlement around their home, or else the location's own.
     (define (person-settlement id)
-      (let ((home (person-home id))) (place-around (car home) (cadr home) (caddr home))))
+      (let ((home (person-outdoors id))) (place-around (car home) (cadr home) (caddr home))))
 
     ;; Someone's entity in the world file, or #f.
     (define (moor-person id)
@@ -150,7 +159,62 @@
                (home . moor) (services) (lessons) (level . 6)
                (disposition . 50) (response . fight) (carries (gold . 16)))))
 
-    ;; The world file's townsfolk and guards, as rows of the table. Call it again when the file changes.
+    ;; Who keeps each guild's hall in a settlement: its head, who mostly stays by the hearth, someone
+    ;; who minds the stores, and someone new, upstairs. Each is (id name species rank (service ...)
+    ;; (lesson ...) level response). They are only there while the world file has the hall.
+    (define hall-staff
+      '((hearth-keepers cinderfell
+         (orla "Hearth-Warden Orla" ashlander 4 () ((restoration . 75) (block . 65)) 16 fight)
+         (wick "Wick Tallow" lantern-child 2 (guild-stores) ((restoration . 35)) 6 flee)
+         (cole "Cole Banks" thornback 1 () () 4 fight))
+        (hearth-keepers hushwick
+         (edda "Cairn-Mother Edda" quarry-kin 4 () ((blade . 65) (armor . 60)) 17 fight)
+         (sorrel "Sorrel Keep" harkener 2 (guild-stores) ((athletics . 40)) 6 flee)
+         (bram "Bram Stile" marsh-loper 1 () () 4 flee))
+        (graft-guild cinderfell
+         (vex "Chirurgeon Vex" hollow-kin 4 () ((grafting . 85) (alchemy . 75)) 15 fight)
+         (nib "Nib" spore-folk 2 (guild-stores) ((alchemy . 35)) 5 flee)
+         (tully "Tully Splint" ashlander 1 () () 4 flee))
+        (graft-guild brinehook
+         (marl "Mother Marl" tide-born 4 () ((short-blade . 70) (grafting . 65)) 16 fight)
+         (pinch "Pinch" marsh-loper 2 (guild-stores) ((mercantile . 40)) 6 flee)
+         (osk "Osk Rendle" quarry-kin 1 () () 7 fight))
+        (deep-watchers cinderfell
+         (soren "Lamplighter Soren" lantern-child 4 () ((mysticism . 85) (illusion . 70)) 14 flee)
+         (taper "Taper Lune" harkener 2 (guild-stores) ((alteration . 35)) 5 flee)
+         (dov "Dov Inkstain" tide-born 1 () () 4 flee))
+        (deep-watchers hushwick
+         (hark "Hark Nine-Bells" harkener 4 () ((mysticism . 65) (spear . 60)) 15 fight)
+         (mim "Mim" spore-folk 2 (guild-stores) ((illusion . 40)) 5 flee)
+         (perrin "Perrin Low" thornback 1 () () 5 fight))))
+
+    ;; Where the three stand, as (floor x y angle).
+    (define hall-spots '((1 2.5 3.6 1.57) (1 7.5 2.5 1.57) (2 8.5 5.0 0.0)))
+
+    ;; Rows for the staff of every hall on the map. A second hall of a guild in one settlement has none.
+    (define (staff-rows)
+      (let loop ((es (moor-entities 'building)) (manned '()))
+        (if (null? es)
+            '()
+            (let* ((e (car es))
+                   (town (place-id (place-around '(cinderfell . 0) (entity-x e) (entity-y e))))
+                   (staff (and (eq? (entity-prop e 'plan) 'guild-hall)
+                               (let find ((rows hall-staff))
+                                 (cond ((null? rows) #f)
+                                       ((and (eq? (car (car rows)) (entity-prop e 'owner)) (eq? (cadr (car rows)) town)) (car rows))
+                                       (else (find (cdr rows))))))))
+              (if (and staff (settlement-at (entity-x e) (entity-y e)) (not (memq staff manned)))
+                  (append (map (lambda (p spot)
+                                 (let ((field (lambda (i) (list-ref p i))))
+                                   `(,(field 0) (name . ,(field 1)) (species . ,(field 2)) (guild . ,(car staff)) (rank . ,(field 3))
+                                                (home ,(cons (place-id (entity-place e)) (car spot)) ,@(cdr spot))
+                                                (services ,@(field 4)) (lessons ,@(field 5)) (level . ,(field 6)) (disposition . 50)
+                                                (response . ,(field 7)) (carries (gold . ,(* 6 (field 3)))))))
+                               (cddr staff) hall-spots)
+                          (loop (cdr es) (cons staff manned)))
+                  (loop (cdr es) manned))))))
+
+    ;; The world file's townsfolk, guards, and guild halls' staff, as rows of the table. Call it again when the file changes.
     (define townsfolk '()) ; their IDs
     (define (sync-townsfolk!)
       (set! table (let loop ((rows table))
@@ -182,7 +246,8 @@
                            (services) (lessons) (level . ,(entity-prop e 'level)) (disposition . 50)
                            (response . fight) (carries (gold . ,(+ 4 (entity-prop e 'level)))) (duty . guard)))
                    id))
-               (moor-entities 'guard)))))
+               (moor-entities 'guard))
+          (map (lambda (row) (add-person! row) (car row)) (staff-rows)))))
     (sync-townsfolk!)
 
     ;; In a running game

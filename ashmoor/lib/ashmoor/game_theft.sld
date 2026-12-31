@@ -6,7 +6,7 @@
   (import (scheme base) (scheme inexact) (ashmoor raycast) (ashmoor character) (ashmoor creature) (ashmoor factions)
           (ashmoor people) (ashmoor place) (ashmoor dungeon_interact)
           (only (komodo world) entity-prop)
-          (ashmoor game_crypt) (ashmoor game_law) (ashmoor game_state) (ashmoor game_body) (ashmoor game_social) (ashmoor game_trade))
+          (ashmoor game_crypt) (ashmoor game_law) (ashmoor game_state) (ashmoor game_body) (ashmoor game_social) (ashmoor game_trade) (ashmoor game_guild))
   (begin
     (define theft-offense -20) ; to an owner's liking, or a guild's reputation, which counts half
     (define sight-limit 14)    ; tiles; nobody notices the player from farther
@@ -64,9 +64,11 @@
       (let ((p (and owner (game-person g owner))))
         (and (or (not p) (person-alive? p)) owner)))
 
-    ;; Whose chest or barrel this is: that of whoever owns the building.
+    ;; Whose chest or barrel this is: that of whoever owns the building. A guild's
+    ;; members share its supplies, so to them it is nobody's.
     (define (container-owner g le)
       (and (not (eq? (lock-kind (lock-entry-lock le)) 'door))
+           (not (shares-supplies? g))
            (owner-now g (place-owner (find-place (car (game-location g)))))))
 
     ;; Crimes
@@ -104,12 +106,16 @@
     ;; Call after the player strikes, or strikes at, a person.
     (define (commit-violence! g p)
       (let ((id (person-id p)))
-        (cond ((not (person-alive? p)) (commit-crime! g 'murder (string-append "kill " (person-name id)) p))
+        (cond ((not (person-alive? p))
+               (when (commit-crime! g 'murder (string-append "kill " (person-name id)) p)
+                 (offend-guild! g (person-guild id))))
               ((memq id (%assaulted g)) #f)
               ((commit-crime! g 'assault (string-append "attack " (person-name id)) p)
-               (%assaulted-set! g (cons id (%assaulted g)))))))
+               (%assaulted-set! g (cons id (%assaulted g)))
+               (offend-guild! g (person-guild id))))))
 
-    ;; Trespass: forcing the door of someone's house, or being in it when the door should be locked.
+    ;; Trespass: forcing the door of someone's house, or being in it when the door should be locked,
+    ;; or anywhere in a guild's hall that takes a higher rank.
     (define trespass-interval 12) ; hours before the same house can count again
 
     (define (trespass! g place)
@@ -117,11 +123,17 @@
         (when (and (owner-now g (place-owner place))
                    (not (and last (eq? (car last) (place-id place)) (< (- (game-hours g) (cdr last)) trespass-interval)))
                    (commit-crime! g 'trespass "trespass"))
-          (%trespassed-set! g (cons (place-id place) (game-hours g))))))
+          (%trespassed-set! g (cons (place-id place) (game-hours g)))
+          (when (memq (place-owner place) faction-ids) (offend-guild! g (place-owner place) 'slight)))))
 
     (define (check-trespass! g)
-      (let* ((place (find-place (car (game-location g)))) (locked (filter passage-lock (place-passages place))))
-        (when (and (pair? locked) (shut-at? (car (passage-lock (car locked))) (game-hours g)))
+      (let ((place (find-place (car (game-location g)))))
+        (when (any? (lambda (w)
+                      (let ((hours (car (passage-lock w))))
+                        (if (integer? hours)
+                            (and (equal? (entrance-location (passage-inner w)) (game-location g)) (barred? g hours))
+                            (shut-at? hours (game-hours g)))))
+                    (filter passage-lock (place-passages place)))
           (trespass! g place))))
 
     ;; Call once something of an owner's is in the player's hands. If anyone saw or heard, the owner knows.
@@ -131,6 +143,7 @@
           (if (memq owner faction-ids)
               (adjust-rep! (game-factions g) owner theft-offense)
               (change-liking! g owner theft-offense))
+          (offend-guild! g (if (memq owner faction-ids) owner (person-guild owner)))
           (unless seen? (say! g (string-append (person-name (person-id (car heard-by))) " hears you steal!"))))))
 
     (define (face-player! g p)
@@ -154,7 +167,8 @@
            (change-liking! g id theft-offense)
            (face-player! g p)
            (say! g (string-append name " catches you with a hand in their pocket!"))
-           (commit-crime! g 'theft "steal"))
+           (commit-crime! g 'theft "steal")
+           (offend-guild! g (person-guild id)))
           (else
            (let ((loot (collect-loot! g (creature-empty! b) id)))
              (cond

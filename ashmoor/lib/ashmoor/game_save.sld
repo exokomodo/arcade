@@ -53,7 +53,17 @@
                                     ((harvest) (+ stge 3))
                                     (else stge))))
                        (loop (cdr qs) (cons (cons q-key code) acc)))))))
-        (append f-entries q-entries)))
+        ;; Only guilds that something has happened with, and duties that someone has taken.
+        (append f-entries q-entries
+                (map (lambda (fid) (cons (standing-key fid)
+                                         (+ (* 10 (- 2 (amends-left fst fid)))
+                                            (case (faction-standing fst fid) ((good) 0) ((suspended) 1) (else 2)))))
+                     (filter (lambda (fid) (not (and (eq? (faction-standing fst fid) 'good) (= (amends-left fst fid) 2)))) faction-ids))
+                (map (lambda (d) (cons (duty-key d) (duty-code fst d)))
+                     (filter (lambda (d) (> (duty-code fst d) 0)) duties)))))
+
+    (define (standing-key fid) (string->symbol (string-append (symbol->string fid) "-standing")))
+    (define (duty-key d) (string->symbol (string-append "duty-" (symbol->string (duty-id d)))))
 
     (define (weapon->alist w equipped?)
       (list (cons 'id (weapon-id w))
@@ -357,6 +367,8 @@
                            (cons 'arrow (%arrow-choice g))
                            (cons 'found (%found g))
                            (cons 'gathered (%gathered g))
+                           (cons 'supplies (%supplies g))
+                           (cons 'chests (map (lambda (c) (cons (car c) (map encode-item (cdr c)))) (%chests g)))
                            (cons 'stolen (encode-stolen (%stolen g)))
                            (cons 'bounties (%bounties g))))
                    (cur-wid (weapon-id (game-weapon g)))
@@ -578,7 +590,16 @@
                 (when rp
                   (let ((target (clamp (- (cdr rp) 100) -100 100)))
                     (adjust-rep! fst fid (- target (faction-rep fst fid)))))))
-            faction-ids))
+            faction-ids)
+          ;; 4. Standing goes last, because the replay above needs good standing.
+          (for-each
+            (lambda (fid)
+              (let ((p (assq (standing-key fid) fac-alist)))
+                (when p
+                  (restore-standing! fst fid (case (modulo (cdr p) 10) ((0) 'good) ((1) 'suspended) (else 'expelled))
+                                     (quotient (cdr p) 10)))))
+            faction-ids)
+          (for-each (lambda (d) (let ((p (assq (duty-key d) fac-alist))) (when p (restore-duty! fst d (cdr p))))) duties))
         fst))
 
     (define (game-load! g . opt-path)
@@ -663,6 +684,9 @@
                 (%standings-set! g (let ((p (assq 'standings char-alist))) (if p (cdr p) '())))
                 (%found-set! g (let ((p (assq 'found char-alist))) (if p (cdr p) '())))
                 (%gathered-set! g (let ((p (assq 'gathered char-alist))) (if p (cdr p) '())))
+                (%supplies-set! g (let ((p (assq 'supplies char-alist))) (if p (cdr p) '())))
+                (%chests-set! g (map (lambda (row) (cons (car row) (filter (lambda (it) it) (map (lambda (it) (decode-item c it)) (cdr row)))))
+                                     (let ((p (assq 'chests char-alist))) (if p (cdr p) '()))))
                 (%stolen-set! g (let ((p (assq 'stolen char-alist))) (if p (decode-stolen c (cdr p)) '())))
                 (%bounties-set! g (let ((p (assq 'bounties char-alist))) (if p (cdr p) '())))
                 (%assaulted-set! g '())

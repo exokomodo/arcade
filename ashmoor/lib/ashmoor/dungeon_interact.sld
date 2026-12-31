@@ -3,7 +3,7 @@
 ;; Note: named (ashmoor dungeon_interact) with an underscore because Summa Scheme
 ;; maps library name components verbatim to .sld paths without hyphen conversion.
 (define-library (ashmoor dungeon_interact)
-  (export lock-kinds make-lock lock? lock-kind lock-level lock-key-id lock-opened? restore-opened!
+  (export lock-kinds make-lock lock? lock-kind lock-level lock-key-id lock-opened? restore-opened! restore-closed!
           lockpick-chance try-unlock-key! try-pick-lock!
           unlatch-chance try-unlatch-spell!
           trap-kinds make-trap trap? trap-kind trap-level
@@ -71,6 +71,11 @@
     (define (restore-opened! lock)
       (require-lock lock)
       (%lock-opened-set! lock #t))
+
+    ;; Shuts and locks it again.
+    (define (restore-closed! lock)
+      (require-lock lock)
+      (%lock-opened-set! lock #f))
 
     (define (try-unlock-key! lock key-id)
       (require-lock lock)

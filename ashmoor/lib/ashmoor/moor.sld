@@ -37,7 +37,7 @@
             (list 'dungeon '(name . text) (cons 'theme (map car dungeon-themes)) '(seed . #(0 999999 1))
                   '(levels . #(1 4 1)) '(danger . #(1 3 1)))
             ;; The same for a building, laid out as one of these is until it is baked.
-            '(building (name . text) (plan ilsa-house orlo-house mirella-house)
+            '(building (name . text) (plan ilsa-house orlo-house mirella-house guild-hall)
                        (owner none ilsa orlo mirella barnaby hearth-keepers graft-guild deep-watchers))
             '(shelf)
             '(table)

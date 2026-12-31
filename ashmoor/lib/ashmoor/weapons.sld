@@ -2,7 +2,7 @@
 ;; modular organ parts, grafting rules, and 16x24 ASCII pixel-art sprites.
 (define-library (ashmoor weapons)
   (export weapon-skills living-traits
-          organ-parts shop-weapons relics starting-weapon plain-weapon weapon-palette
+          organ-parts shop-weapons guild-weapons relics starting-weapon plain-weapon weapon-palette
           make-organ-part organ-part?
           organ-part-id organ-part-name organ-part-category organ-part-title organ-part-desc
           organ-part-chop-mod organ-part-slash-mod organ-part-thrust-mod
@@ -249,6 +249,34 @@
                      6.2 1.0 4.5 120 '(siphon bleed)
                      'coiled-tendril 'rib-spine 'none)))
 
+    ;; Made by the guilds for their own, and sold only in their halls; see (ashmoor game_guild).
+    (define guild-weapons
+      (list
+        (make-weapon 'cairn-maul "Cairn Maul" 'blunt
+                     '(9 . 19) '(5 . 11) '(2 . 6)
+                     1.4 0.9 11.0 210 '(bleed)
+                     'brass-shrine 'ash-iron 'none)
+        (make-weapon 'archons-coal "Archon's Coal" 'blade
+                     '(8 . 21) '(8 . 20) '(5 . 13)
+                     1.65 1.05 8.5 320 '(caustic siphon)
+                     'brass-shrine 'ash-iron 'ichor-sac)
+        (make-weapon 'bedside-manner "Bedside Manner" 'short-blade
+                     '(4 . 9) '(5 . 11) '(5 . 13)
+                     1.2 1.5 2.5 200 '(bleed)
+                     'rib-knuckle 'serrated-mandible 'none)
+        (make-weapon 'second-opinion "The Second Opinion" 'short-blade
+                     '(5 . 11) '(6 . 13) '(8 . 16)
+                     1.25 1.5 3.0 330 '(leech bleed)
+                     'gaping-maw 'serrated-mandible 'ichor-sac)
+        (make-weapon 'plumb-line "Plumb Line" 'spear
+                     '(2 . 6) '(3 . 8) '(8 . 19)
+                     2.35 1.05 7.0 210 '(true-sight)
+                     'coiled-tendril 'rib-spine 'none)
+        (make-weapon 'deep-sounding "The Deep Sounding" 'marksman
+                     '(1 . 4) '(2 . 6) '(10 . 20)
+                     6.4 1.05 4.5 320 '(true-sight whisper)
+                     'coiled-tendril 'rib-spine 'vitreous-eye)))
+
     ;; One of a kind. Each lies in one dungeon's map and is never sold.
     (define relics
       (list
@@ -286,7 +314,7 @@
                      'gaping-maw 'ash-iron 'vitreous-eye)))
 
     (define (find-weapon id)
-      (let loop ((ws (append shop-weapons relics)))
+      (let loop ((ws (append shop-weapons guild-weapons relics)))
         (cond ((null? ws) #f)
               ((eq? (weapon-id (car ws)) id) (car ws))
               (else (loop (cdr ws))))))

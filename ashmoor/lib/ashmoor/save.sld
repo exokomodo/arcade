@@ -163,7 +163,7 @@
              max-health health max-magicka magicka max-fatigue fatigue gold))
 
     (define character-optional-keys
-      '(skill-xp level-progress increases spells traits factions blessed-at topics dispositions standings arrow stolen bounties found gathered))
+      '(skill-xp level-progress increases spells traits factions blessed-at topics dispositions standings arrow stolen bounties found gathered supplies chests))
 
     (define (valid-character? ch)
       (and (alist-keys-valid? ch character-required-keys character-optional-keys)
@@ -208,6 +208,14 @@
                (all? pos-int? (alist-ref ch 'found)))
            (or (not (alist-has? ch 'gathered)) ; absent before plants grew
                (all? (lambda (p) (and (pair? p) (pos-int? (car p)) (nonneg-real? (cdr p)))) (alist-ref ch 'gathered)))
+           (or (not (alist-has? ch 'supplies)) ; this and the next absent before guild halls
+               (all? (lambda (s) (and (pair? s) (list? (car s)) (= (length (car s)) 3) (nonneg-real? (cdr s))
+                                      (pair? (car (car s))) (all? nonneg-int? (cdr (car s)))))
+                     (alist-ref ch 'supplies)))
+           (or (not (alist-has? ch 'chests))
+               (let ((cs (alist-ref ch 'chests)))
+                 (and (valid-alist? cs)
+                      (all? (lambda (c) (and (list? (cdr c)) (all? valid-item? (cdr c)))) cs))))
            (or (not (alist-ref ch 'arrow)) ; absent before arrows ran out, or #f when none is picked
                (symbol? (alist-ref ch 'arrow)))
            (or (not (alist-has? ch 'stolen)) ; absent before theft
