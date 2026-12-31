@@ -16,6 +16,7 @@
     (food-height 0.3 0.3 0.3)
     (food-bulk 0.3 0.3 0.3)
     (growth-perks 0 0 0)
+    (points-a-minute 0.0 0.0 0.0)
     (travel-minutes 5.0 5.0 5.0)
     ((share mission) 1.0 1.0 1.0) ((minutes mission) 10.0 10.0 10.0)
     ((share race) 0.0 0.5 1.0) ((minutes race) 5.0 5.0 5.0)))

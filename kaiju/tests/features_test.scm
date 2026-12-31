@@ -1138,6 +1138,7 @@
   (reset-sandbox!)
   (set! comfort (make-comfort))
   (set! muted? #f)
+  (teach!)
   (run! 0.05 '()))
 
 (fresh-comfort!)

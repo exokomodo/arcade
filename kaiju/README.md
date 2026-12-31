@@ -16,17 +16,18 @@ Pass `-- --seed 3` for a different solar system seed. The default build works to
 | `W` `A` `S` `D` | Walk the way the camera faces (or swim where you look, brake, and swim sideways in space) |
 | `Shift` | Run on the ground, and up walls / stroke hard in space, from Pelagia on |
 | `Q` / `R` | Turn the view (scaled by Comfort turn speed), or bank it in space |
-| `Space` | Jump (tap for a hop, hold up to 1s for higher, even at a run; hold in midair to glide; on a wall, jump off it; roll or kick off a rock in space) |
-| `X` | Dodge on the ground, or dash in midair, once a jump, the way you steer. From about 17 m tall, charge along the ground with `Shift` held. On a wall, dash sideways along it with `A` or `D`, or else away from it. In space, dive to the spot on a world you look at |
+| `Space` | Jump (tap for a hop, hold up to 1s for higher, even at a run; hold in midair to [glide](#moves-p); on a wall, jump off it; roll or kick off a rock in space) |
+| `X` | Dodge on the ground, the way you steer. Once learned, dash in midair, once a jump, or charge along the ground with `Shift` held. On a wall, dash sideways along it with `A` or `D`, or else away from it. In space, dive to the spot on a world you look at |
 | `Z` or middle click | [Lock on](#fighting) to an enemy, or stop. On a wall, `Z` lets go of it |
 | Click or `F` | [Light attack](#fighting) where the camera points |
 | Right click or `Y` | Heavy attack. In the air, slam down. In space, right click breathes |
-| `1` – `5` | Change arms: claws, crushers, scythes, whip, twin pairs |
-| `E` | Breathe fire/frost/plasma/acid where the camera points, while the gauge lasts. Let go to recharge |
+| `1` – `5` | Change arms: claws, crushers, scythes, whip, twin pairs, as you learn them |
+| `U` | Roar, once you have taken that from Home's ruler |
+| `E` | Once learned, breathe fire/frost/plasma/acid where the camera points, while the gauge lasts. Let go to recharge |
 | `T` | [Pick up](#picking-things-up) what is in front of you, devour a rival that is nearly beaten, or throw what you hold where the camera points, in space too |
-| `H` | Wear the car you hold as fists, or ride the bus, tram, or train. Again to pull the fists apart, or pick the ride back up |
+| `H` | Wear the car you hold as fists, or ride the bus, tram, or train. At a run, ride the car too. Again to pull the fists apart, or pick the ride back up |
 | `C` or `Tab` | Open the Kaiju Editor (shape, parts, paint, presets, build codes) |
-| `P` | Open Molt Perks & Progression (perks, skill mastery, world quests, planet affinity) |
+| `P` | Open Moves and Molt Perks & Progression (moves, perks, skill mastery, world quests, planet affinity) |
 | `N` | Open the Star Map to pick your next planetary destination |
 | `G` | Toggle the orthographic globe minimap |
 | `V` | Reopen the victory summary, once you have won |
@@ -86,7 +87,7 @@ A gold ring and beam mark where a mission starts, and so does an orange square o
 
 A mission is a few steps: get somewhere, eat, destroy, or beat something, protect a place, hold out, or get away. The panel at the top shows the step, how far along it is, and the time left. The beam moves to where it leads. You never say a word: the story comes over the radio, in the news, and from what people shout.
 
-Each step is a checkpoint, and is saved. If you go down, run out of time, or lose what you protect, you are back at the last one within a few seconds, and you don't lose growth. Loading a save goes back to it too. Finishing a mission gives growth, once, and points to spend on moves when there are moves to learn. `P` shows how many you have. `Esc` and `LEAVE MISSION` gives up on one, and so does leaving the planet. It starts over from its place.
+Each step is a checkpoint, and is saved. If you go down, run out of time, or lose what you protect, you are back at the last one within a few seconds, and you don't lose growth. Loading a save goes back to it too. Finishing a mission gives growth, once, and points to spend on [moves](#moves-p). `P` shows how many you have. `Esc` and `LEAVE MISSION` gives up on one, and so does leaving the planet. It starts over from its place.
 
 To add one, add it to the list in [`lib/kaiju/mission.sld`](lib/kaiju/mission.sld), which describes the parts. `mission_walk_test` then plays it from start to end.
 
@@ -109,8 +110,8 @@ While you hold something, dots show the way it would fly and a ring where it wou
 What else it does depends on its shape:
 
 - **Long things**, such as lampposts, trees, and towers: click to swing them as a club. The third swing and a heavy one go all the way around, and knock cars and people flying.
-- **Cars and vans:** `H` tears one in two, a half on each fist. `T` throws both.
-- **Buses, trams, and trains:** `H` flattens one to ride like a board, faster than you can sprint. Taking hold of a wall puts it back in your hands.
+- **Cars and vans:** `H` tears one in two, a half on each fist. `T` throws both. Once you have learned to ride, `H` at a run flattens it into a board instead.
+- **Buses, trams, and trains:** once you have learned to ride, `H` flattens one to ride like a board, faster than you can sprint. Taking hold of a wall puts it back in your hands.
 - **Flat things**, such as doors and slabs: a shield, for as long as you hold them. It stops most of what comes from the front, except while you hit with it.
 - **People and animals:** click to eat them, if you are big enough.
 - **[Weak](#fighting) enemies:** click to eat them for health.
@@ -122,13 +123,13 @@ Everything you use wears out, as the bar under its name shows, and then breaks. 
 
 Light and heavy attacks chain into combos, as long as you don't pause between them. Light ones run through your arms' own string. A heavy one ends it, and what it does depends on how many light ones came first: a smash, a spin, or a launch that knocks enemies into the air.
 
-`1` to `5` change your arms, even in the middle of a combo:
+`1` to `5` change your arms, even in the middle of a combo. All but the claws have to be [learned](#moves-p):
 
 | Arms | Good for | Light attacks | Launch with | From |
 | --- | --- | --- | --- | --- |
 | Claws | Speed | Claw, claw, spin | Light, light, heavy | Stage 1 |
-| Crushers | Tanks, ships, mechs, and rulers | Claw, claw, smash | Light, heavy | Stage 2 |
-| Scythes | Groups: wide cuts and spins | Claw, claw, spin, spin | Light, light, heavy | Stage 1 |
+| Crushers | Tanks, ships, mechs, and rulers | Claw, claw, smash | Light, heavy | Stage 1 |
+| Scythes | Groups: wide cuts and spins | Claw, claw, spin, spin | Light, light, heavy | Stage 2 |
 | Whip | Reach: cracks at an enemy up to 2.6 body heights ahead | Claw, claw, claw, spin | Light, heavy | Stage 2 |
 | Twin pairs | Long, fast strings | Four claws, spin | Light, light, heavy | Stage 3 |
 
@@ -143,7 +144,7 @@ Rivals and rulers fight by the same rules. They follow up a claw with the combo 
 
 ## Moving
 
-Every move leads into the next:
+Every move leads into the next. Gliding and dashing have to be [learned](#moves-p) first:
 
 - **Sprint:** builds to full speed in just under a second, 22 m/s at 1.8 m. Stopping and turning take a moment too. At a run you vault anything up to about your own height, and knock down small trees, animals, and cars.
 - **Jump:** charging and leaping keep your running speed, and so does letting go of the keys in midair. A press just before landing or just after leaving an edge still counts. Hold `Space` into a landing to charge the next jump.
@@ -155,12 +156,47 @@ Every move leads into the next:
 - **Slam:** a heavy attack in midair dives, from any height.
 - **Land:** no fall hurts. One from more than 12 body heights, or a slam, cracks the ground. Hold a direction as you land, or press one within half a second, to roll out into a run.
 
+## Moves (`P`)
+
+You hatch able to sprint, run up walls, jump, slam, claw, grab, throw, and eat. The other 25 moves are learned along the way: about every 45 minutes on Home, and at least two more in each later stage. `P` opens the list, and `Tab` switches between it and your perks. Pick a move with `W` `A` `S` `D` or a click, and press `Enter` or click again to learn it.
+
+Points pay for them. The first missions give 10 and 15, a world quest 30, devouring a ruler 40, a rival or space kaiju 20, and a giant mech 15. Anything else in the army gives up to half a point, and less as you outgrow it. A few moves can't be bought: only a ruler has them, and you take them by devouring it. The line under your arms shows your points and the next move to save up for.
+
+| Move | Stage | Price | How | What it opens |
+| --- | --- | --- | --- | --- |
+| Air Dash | 1 | 10 | `X` in midair, once a jump | Route: roofs across the wider streets |
+| Glide | 1 | 15 | Hold `Space` while falling | Route: from a tower's top to the next district |
+| Crushers | 1 | 16 | `2` to wear them | Enemy: tanks, which shrug off claws |
+| Ride | 1 | 18 | `H` with a car at a run, or with a bus, tram, or train | Activity: racing through traffic on a flattened car |
+| Breath | 2 | 18 | Hold `E` | Enemy: helicopters, and whatever else keeps out of reach |
+| Scythes | 2 | 18 | `3` to wear them | Enemy: crowds of them, cut down in one sweep |
+| Wall Dash | 2 | 18 | `X` on a wall, with `A` or `D` | Route: around a tower without coming down |
+| Whip | 2 | 18 | `4` to wear it | Enemy: what keeps its distance |
+| Longer Combos | 3 | 20 | Two more light attacks in every string | Enemy: rivals, held in place for longer |
+| Twin Pairs | 3 | 25 | `5` to wear them | Enemy: other kaiju, blow for blow |
+| Shoulder Charge | 3 | 22 | Dash into a building, or `X` at a sprint on the ground | Route: straight through a block, however tall |
+| Launching Slam | 3 | 18 | Any slam | Enemy: whole columns, thrown off their tracks |
+| Second Dash | 4 | 50, or eat Selene | `X` again in midair | Route: over a valley in one jump |
+| Rebound | 4 | 75 | Hold `Space` through a slam | Route: leap after leap across the wilds |
+| Tyrant's Roar | 4 | eat Gorrak | `U`, every 8 seconds | Enemy: barrages, which it blows away along with whoever fired |
+| Wave Runner | 5 | 100 | Run on the sea | Route: the open water between islands |
+| Riptide | 5 | eat Thalassor | Slam into the sea | Enemy: fleets, thrown out of the water |
+| Firestorm | 6 | 110 | Hold `E`: it reaches further and wider | Enemy: rivals who breathe back |
+| Eruption | 6 | eat Cindermaw | Any smash or launch on the ground | Enemy: packs, burned on every side |
+| Cliff Runner | 7 | 120 | Run up any wall | Route: up the frozen giants before they shake you off |
+| Deep Chill | 7 | eat Hoarfang | Hold `E`: any breath slows a rival | Enemy: the Prime Progenitor |
+| Slip | 8 | 100 | Dash or dodge into what won't break | Route: through ridges that close in behind you |
+| Slow Blink | 8 | 120 | Dodge a blow as it lands | Enemy: what its body sends, slowed for 3 seconds |
+| Comet Dive | 9 | 100 | Roll into an asteroid | Route: straight through the thickest rocks |
+| Gravity Jaws | 9 | 130 | Swim near rocks small enough to eat | Activity: grazing on rocks at full speed |
+
+Second Dash and Slip build on Air Dash, and Firestorm and Deep Chill on Breath, so those have to come first when you buy them. A body hatched with other arms than claws, as in New Game+, already knows how to use them.
 ### Getting heavy
 
-You have every move at every size, but from about 6 m they start to feel heavier. It takes longer to reach a sprint, stop, and turn, strides get longer, and shorter falls land hard.
+Moves work at every size, but from about 6 m they start to feel heavier. It takes longer to reach a sprint, stop, and turn, strides get longer, and shorter falls land hard.
 
 - **Footsteps** shake the ground more and more. From about 40 m they also break walls next to your feet.
-- **Dash:** shorter and slower for its size. From about 17 m it is a shoulder charge that goes through buildings instead of up them. On the ground, sprint and press `X`; it needs a second's rest in between. Without `Shift`, `X` still dodges.
+- **Dash:** shorter and slower for its size. Once you learn Shoulder Charge, it goes through buildings instead of up them. On the ground, sprint and press `X`; it needs a second's rest in between. Without `Shift`, `X` still dodges.
 - **Slam:** rolls on as a shockwave, four body heights out from 40 m. It takes the tops off buildings and flattens the rest, which you can still eat.
 - **Wall run:** first houses, then towers, then the mountains of bigger worlds.
 - **Small things:** you step over anything below your knee, and thin masts snap when you walk into them, however tall.
@@ -168,7 +204,7 @@ You have every move at every size, but from about 6 m they start to feel heavier
 
 ## Rulers, the Prime Progenitor & New Game+
 
-The first rival on each planet is its ruler, with its own build, size, and a nameplate while you fight: Gorrak (Home), Cindermaw (Ember), Hoarfang (Frost), Selene (Moon), and Thalassor (Pelagia). A ruler keeps coming back until you beat it. After that, unnamed strays move in. Devouring a ruler gives 15% of the stage, finishing a world quest 8%, and reaching a landmark for the first time 2%.
+The first rival on each planet is its ruler, with its own build, size, and a nameplate while you fight: Gorrak (Home), Cindermaw (Ember), Hoarfang (Frost), Selene (Moon), and Thalassor (Pelagia). A ruler keeps coming back until you have beaten it and have its [move](#moves-p). After that, unnamed strays move in. Devouring a ruler gives 15% of the stage, finishing a world quest 8%, and reaching a landmark for the first time 2%.
 
 Beat Hoarfang on Frost and the **Prime Progenitor** wakes, for a kaiju at Stage 7 (125 km), which anything big enough to get there is. Its health sets its phase:
 
@@ -176,7 +212,7 @@ Beat Hoarfang on Frost and the **Prime Progenitor** wakes, for a kaiju at Stage 
 2. Below 50%, enraged: shorter warnings, and stomps that send a shockwave all around it. Jump over them.
 3. Below 25%, desperate: shorter warnings still, and hardly a pause between attacks.
 
-If it beats you, or you load a save, the fight starts over. Devour it to win. The victory summary shows your time, planets, quests, kills, height, and build code, and offers **Keep Roaming** or **New Game+**: a new 1.8 m hatchling in another solar system that keeps your build, parts, and paint, while perks, mastery, and quests start over. The finished run stays saved until you save, molt, or land in the new one, so `L` returns to it.
+If it beats you, or you load a save, the fight starts over. Devour it to win. The victory summary shows your time, planets, quests, kills, height, and build code, and offers **Keep Roaming** or **New Game+**: a new 1.8 m hatchling in another solar system that keeps your build, parts, and paint, while moves, perks, mastery, and quests start over. The finished run stays saved until you save, molt, or land in the new one, so `L` returns to it.
 
 ## Pause Menu (`Esc`)
 
@@ -192,7 +228,7 @@ If it beats you, or you load a save, the fight starts over. Devour it to win. Th
 | Leave Mission | `Q` | No, and only during one |
 | Reset Run | `R` twice | Yes |
 
-Resetting hatches a new 1.8 m kaiju at home in the same solar system and clears growth, build, perks, mastery, and quests. It doesn't touch your comfort settings, and your save file stays until you next save, molt, or land.
+Resetting hatches a new 1.8 m kaiju at home in the same solar system and clears growth, build, moves, perks, mastery, and quests. It doesn't touch your comfort settings, and your save file stays until you next save, molt, or land.
 
 The scale comparison chart stands your kaiju next to the eight familiar sizes nearest its own, and the radius of the planet you're on. They run from a man to the Earth, Jupiter, and the way to Earth's moon. Bars are true to scale. The chart zooms out as you grow, and bars with stripes near the top are taller than the chart.
 
@@ -207,7 +243,7 @@ Everything in it is also a command, listed by `(help)`. A bad argument gets a me
 | Start | `(start! 'skyline)` begins at a stage; `(snapshot! "name")` and `(restore! "name")`, with a box and buttons in the menu; `(mission! 'first-night)` starts any mission, `(skip-step!)` finishes the step under way, and `(finish-mission! 'first-night)` finishes one |
 | Size | `(height! 900)` in meters |
 | Place | `(go! 'ember)` for a planet, a part of the capital such as `'downtown` or `'long-dock`, a landmark such as `'magma-well`, or `'start`; `(town! 3)` for a town on this planet; `(yard!)` for the [test yard](#test-yard-yard) |
-| Kaiju | `(god! #t)`, `(breath! #t)`, `(unlock! #t)`, `(growth! 10)` from 1 to 100, `(load-dev!)` |
+| Kaiju | `(god! #t)`, `(breath! #t)`, `(unlock! #t)`, `(learn! 'glide #t)` to grant a move or `#f` to remove it, `(points! 50)`, `(growth! 10)` from 1 to 100, `(load-dev!)` |
 | World | `(drop! 'car)` puts something to pick up in front of you, `(topple!)` brings down the nearest building over 10 m tall, `(rebuild!)` puts back all that is broken on this planet, `(freeze-enemies! #t)`, `(alert! 5)`, which also reports where you are, `(spawn! 'tank 50)`, `(spawn-distance! 50)` for the menu's spawn buttons, `(people! 150)` and `(vehicles! 60)` for the fewest kept around you in the capital (towns get a third) |
 | Time | `(pause! #t)` stays paused with the menu closed, `(step! 1)`, `(speed! 0.5)` from 0.1 to 8 |
 | View | `(free-camera! #t)`, `(shapes! #t)`, `(hit-areas! #t)`, `(frame-time! #t)`, `(draw-count! #t)` |
@@ -221,7 +257,7 @@ The first change marks the run, and `DEV RUN` shows in the bottom left corner. A
 
 ### Starts & Snapshots
 
-`(starts)` lists the stages you can begin at: `street`, `rooftops`, `skyline`, `giant`, `pelagia`, `ember`, `frost`, `sleeper`, and `space`. Each starts a new run in the same solar system, just as tall as that stage begins, with a body, perks, and skill mastery to match. To launch straight into one:
+`(starts)` lists the stages you can begin at: `street`, `rooftops`, `skyline`, `giant`, `pelagia`, `ember`, `frost`, `sleeper`, and `space`. Each starts a new run in the same solar system, just as tall as that stage begins, with a body, moves, perks, and skill mastery to match. To launch straight into one:
 
 ```bash
 bazel run -c opt //kaiju -- --eval "(start! 'skyline)"
@@ -320,7 +356,9 @@ Audio includes element-matched breath sounds (`fire`, `frost`, `plasma`, `acid`)
 
 Press `J` to switch between three save slots (shown in the bottom bar), `O` to save, and `L` to load. Slot 1 is `~/.kaiju-save.scm`; slots 2 and 3 are `~/.kaiju-save-2.scm` and `~/.kaiju-save-3.scm`. Writes are staged in a `.tmp` file for crash recovery. Reaching a new stage (a molt), landing on a planet, reaching a mission checkpoint, finishing a mission, and winning autosave to the active slot.
 
-A save holds your seed, planet, height, health, build, eaten-object log, skill mastery, Molt Perks, world quests, discovered landmarks, comfort settings, and campaign record (total time and time per stage, planets, quests, kills, fallen rulers, victory), and what is broken in the cities of every planet. Loose rubble isn't kept, and past 4,096 damaged buildings the oldest damage is dropped. It also holds finished missions and the last checkpoint. It has room for learned moves and eaten planets, which stay empty until the game has them. A damaged or out-of-range save is refused and leaves the current game untouched.
+A save holds your seed, planet, height, health, build, eaten-object log, skill mastery, Molt Perks, world quests, discovered landmarks, comfort settings, and campaign record (total time and time per stage, planets, quests, kills, fallen rulers, victory, moves, and points), and what is broken in the cities of every planet. Loose rubble isn't kept, and past 4,096 damaged buildings the oldest damage is dropped. It also holds finished missions and the last checkpoint. It has room for eaten planets, which stay empty until the game has them. A damaged or out-of-range save is refused and leaves the current game untouched.
+
+Saves from before there were moves to learn keep every move up to the stage they have reached.
 
 Saves from versions 1 and 2 can't continue. Press `L` on one and the game says so, and pressing `L` again starts a new run with its body. The old file is kept until you press `O` to save over it. Until then nothing autosaves to that slot, and New Game+ asks you to save first.
 
@@ -353,7 +391,7 @@ To make a stage longer or shorter, change its row in [`lib/kaiju/stages.sld`](li
 - [`lib/kaiju/attack.sld`](lib/kaiju/attack.sld): fire/element gauge, flame cone, reach, jump strength, and aiming.
 - [`lib/kaiju/stages.sld`](lib/kaiju/stages.sld): the nine stages, and every number that sets how long they take.
 - [`lib/kaiju/growth.sld`](lib/kaiju/growth.sld): what food and big rewards are worth, and how fast food is digested.
-- [`lib/kaiju/pacing.sld`](lib/kaiju/pacing.sld): how long the campaign takes, and the assumptions behind that.
+- [`lib/kaiju/pacing.sld`](lib/kaiju/pacing.sld): how long the campaign takes, when each move is learned, and the assumptions behind that.
 - [`lib/kaiju/army.sld`](lib/kaiju/army.sld): police, military units, and special hunters, which of them suit your size and deeds, how they move and attack, and damage.
 - [`lib/kaiju/hunt.sld`](lib/kaiju/hunt.sld): being unseen, searched for, or seen, how far everyone can see, and which station or base sends help.
 - [`lib/kaiju/mission.sld`](lib/kaiju/mission.sld): the missions, their steps, and when a step is finished or failed.
@@ -364,7 +402,8 @@ To make a stage longer or shorter, change its row in [`lib/kaiju/stages.sld`](li
 - [`lib/kaiju/save.sld`](lib/kaiju/save.sld): atomic save/load serialization, `KJ1-...` build sharing codes, and the local rival pool.
 - [`lib/kaiju/solar.sld`](lib/kaiju/solar.sld): 6-body solar system catalog, nutrition, orbital positions, where the worlds are in open space, planetary ring colors, and route helpers.
 - [`lib/kaiju/encounter.sld`](lib/kaiju/encounter.sld): cosmic space kaiju encounters (`Void Stalker`, `Nebula Leviathan`, `Moon Wurm`).
-- [`lib/kaiju/progression.sld`](lib/kaiju/progression.sld): skill mastery, Stage 2–6 Molt Perks, world quests, and planet affinity.
+- [`lib/kaiju/powers.sld`](lib/kaiju/powers.sld): the moves to learn, what each costs and opens, and what gives points. To add one, add a row to `moves`, and ask `(knows? 'name)` in `main.scm`.
+- [`lib/kaiju/progression.sld`](lib/kaiju/progression.sld): skill mastery, Stage 2–9 Molt Perks, world quests, and planet affinity.
 - [`lib/kaiju/map.sld`](lib/kaiju/map.sld): orthographic globe projection, biomes, seeded landmarks, and minimap markers.
 - [`lib/kaiju/monument.sld`](lib/kaiju/monument.sld): landmark monument shapes, colors, sizing, horizon culling, and wake distance.
 - [`lib/kaiju/comfort.sld`](lib/kaiju/comfort.sld): comfort/accessibility scales, toggles, hold-or-toggle input, and reduced motion.

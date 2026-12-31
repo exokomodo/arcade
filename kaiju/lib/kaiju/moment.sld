@@ -12,7 +12,7 @@
     (define positive? (lambda (x) (and (number? x) (> x 0.0))))
     (define (whole high) (lambda (x) (and (exact-integer? x) (<= 0 x high))))
     (define planet? (whole 5))
-    (define (one-of . xs) (lambda (x) (and (memq x xs) #t)))
+    (define (one-of . xs) (lambda (x) (and (memv x xs) #t)))
     (define (maybe ok?) (lambda (x) (or (not x) (ok? x))))
     (define (every? ok? xs) (or (null? xs) (and (ok? (car xs)) (every? ok? (cdr xs)))))
     (define (list-of ok?) (lambda (x) (and (list? x) (every? ok? x))))
@@ -63,8 +63,9 @@
               space-enc-hurt-at
               cam-look hurry pace-share spaciness space-pull
               rival-feet rival-fell next-rival rival-slow-until player-slow-until))
-       (map (lambda (name) (cons name boolean?)) '(airborne? perched? escaping? gliding? landed-hit? dashed? jump-was-down? sewer?))
+       (map (lambda (name) (cons name boolean?)) '(airborne? perched? escaping? gliding? landed-hit? jump-was-down? sewer?))
        (list
+        (cons 'dashed? (one-of #f #t 'twice))
         (cons 'body-h height?)
         (cons 'camera-h height?)
         (cons 'feet positive?)

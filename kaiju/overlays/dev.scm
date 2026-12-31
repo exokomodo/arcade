@@ -237,8 +237,15 @@
            '(flag) (lambda () god?) (lambda (on?) (set! god? on?)))
 (dev-entry breath! "(breath! #t)" "KAIJU" "Endless breath" "never run out of breath"
            '(flag) (lambda () endless-breath?) (lambda (on?) (set! endless-breath? on?) (when on? (set! fire full-gauge))))
-(dev-entry unlock! "(unlock! #t)" "KAIJU" "Everything unlocked" "have every part and perk to choose from"
+(dev-entry unlock! "(unlock! #t)" "KAIJU" "Everything unlocked" "know every move, and have every part and perk to choose from"
            '(flag) (lambda () all-unlocked?) (lambda (on?) (set! all-unlocked? on?)))
+(dev-entry learn! "(learn! 'glide #t)" "KAIJU" "Moves (+ learns, - forgets)" "learn a move, or forget it with #f"
+           (list (choice-arg (lambda () (map move-id moves))) 'flag) #f
+           (lambda (id on?) (if on? (set! campaign (campaign-mark campaign 'moves id)) (forget! id)))
+           (lambda () (map (lambda (id) (let ((on? (knows-move? campaign id))) (list (string-append (if on? "- " "+ ") (move-title id)) id (not on?)))) (map move-id moves))))
+(dev-entry points! "(points! 50)" "KAIJU" "Points" "have this many points to buy moves with"
+           (list (number-arg 0 999 'whole)) points-now
+           (lambda (n) (set! campaign (campaign-add campaign 'points (- n (campaign-ref campaign 'points))))))
 (dev-entry growth! "(growth! 10)" "KAIJU" "Growth" "grow this many times as fast, from 1 to 100"
            (list (number-arg 1 100 'linear 1.0)) (lambda () growth-rate) (lambda (x) (set! growth-rate (inexact x))))
 (dev-entry load-dev! "(load-dev!)" "KAIJU" "Dev save" "load the save that marked runs write"
@@ -528,7 +535,7 @@
            (ring! (lambda (at y radius r g b) (draw-outline! (ring-outline at y radius 24) r g b))))
       (let-values (((ahead-of reach) (strike-spot (style) 'right (foe-gap)))) (ring! at ahead-of (* reach (stats-claw-reach player-stats)) 255 220 90))
       (ring! at 0.0 (* (spin-reach (style)) (stats-tail-reach player-stats)) 255 220 90)
-      (draw-outline! (flame-outline at (stats-breath-length player-stats) (stats-breath-width player-stats)) 255 160 60)
+      (draw-outline! (flame-outline at (breath-long) (breath-wide)) 255 160 60)
       (ring! at 0.0 (* (tuned 'slam-range) (stats-slam-reach player-stats)) 255 220 90)
       (ring! at 0.0 (/ (swallow-reach) height) 90 230 120)
       (ring! at 0.65 (/ (swallow-reach) height) 90 230 120))

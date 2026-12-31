@@ -123,7 +123,8 @@
    '(claws tail leap feast)))
 
 ;; -- Molt perks catalog and deterministic choices ----------------------------------------
-(check-equal "catalog has 12 perks" 12 (length perk-catalog))
+(check-equal "catalog has 15 perks" 15 (length perk-catalog))
+(for-each (lambda (n) (check-true "every molt has a new one to offer" (memv n (map perk-min-stage perk-catalog)))) '(2 3 4 5 6 7 8 9))
 (check-true "perk ids are unique" (unique-list? (perk-ids perk-catalog)))
 (check-false "unknown perk lookup returns #f" (find-perk 'nonexistent-perk))
 (for-each
@@ -132,7 +133,7 @@
    (check-true "perk found by id" (eq? pk (find-perk (perk-id pk))))
    (check-true "perk name non-empty" (> (string-length (perk-name pk)) 0))
    (check-true "perk summary non-empty" (> (string-length (perk-summary pk)) 0))
-   (check-true "perk min-stage in 2..6" (and (>= (perk-min-stage pk) 2) (<= (perk-min-stage pk) 6)))
+   (check-true "perk min-stage in 2..9" (<= 2 (perk-min-stage pk) 9))
    (check-true "perk has effects" (pair? (perk-effects pk))))
  perk-catalog)
 

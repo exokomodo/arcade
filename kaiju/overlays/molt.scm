@@ -1,10 +1,14 @@
-;; Molt perks and progression (P). Included by main.scm.
+;; Molt perks and progression, and the moves to learn (P). Included by main.scm.
 
 ;; The layout for the window as it is now.
 (define (molt-layout) (molt-layout-in (inexact (km/width)) (inexact (km/height))))
 (define (molt-stage-rect s) (molt-stage-rect-in (molt-layout) s))
 (define (molt-respec-rect) (molt-respec-rect-in (molt-layout)))
 (define (molt-card-rect i) (molt-card-rect-in (molt-layout) i))
+(define (molt-tab-rect) (molt-tab-rect-in (molt-layout)))
+(define (move-rect i) (move-rect-in (molt-layout) i (length moves)))
+(define moves-page? #f)
+(define move-pick 0) ; in the order of `moves`
 
 (define (next-unpicked-molt-stage)
   (let ((top (open-stage)))
@@ -18,6 +22,10 @@
 (define (open-molt!)
   (set! molt-stage (next-unpicked-molt-stage))
   (set! molt-open? #t)
+  ;; It opens on whatever there is to pick.
+  (let ((m (next-move campaign (open-stage))))
+    (set! moves-page? (and (or (< (open-stage) 2) (stage-perk prog molt-stage) (and m (eq? 'ready (move-state campaign m (open-stage))))) #t))
+    (when m (set! move-pick (- (length moves) (length (memq m moves))))))
   (set! charge 0.0)
   (set! move #f)
   (set! queued #f))
@@ -40,6 +48,29 @@
               ok?)))))
 
 (define (update-molt! dt)
+  (define tab (molt-tab-rect))
+  (if (or (km/key-pressed? 9) ; Tab
+          (and (km/mouse-pressed? 0) (in-rect? (km/mouse-x) (km/mouse-y) (vector-ref tab 0) (vector-ref tab 1) (vector-ref tab 2) (vector-ref tab 3))))
+      (set! moves-page? (not moves-page?))
+      (if moves-page? (update-moves-page!) (update-perks-page!))))
+
+;; WASD or a click picks a move, and Enter or another click buys it.
+(define (update-moves-page!)
+  (define count (length moves))
+  (define (buy-picked!) (buy! (move-id (list-ref moves move-pick))))
+  (define (pick-by! step) (when (<= 0 (+ move-pick step) (- count 1)) (set! move-pick (+ move-pick step))))
+  (when (km/key-pressed? 97) (pick-by! -1))
+  (when (km/key-pressed? 100) (pick-by! 1))
+  (when (km/key-pressed? 119) (pick-by! (- move-columns)))
+  (when (km/key-pressed? 115) (pick-by! move-columns))
+  (when (km/key-pressed? 13) (buy-picked!))
+  (when (km/mouse-pressed? 0)
+    (do ((i 0 (+ i 1))) ((= i count))
+      (let ((r (move-rect i)))
+        (when (in-rect? (km/mouse-x) (km/mouse-y) (vector-ref r 0) (vector-ref r 1) (vector-ref r 2) (vector-ref r 3))
+          (if (= i move-pick) (buy-picked!) (set! move-pick i)))))))
+
+(define (update-perks-page!)
   (define mx (km/mouse-x))
   (define my (km/mouse-y))
   (define click? (km/mouse-pressed? 0))
@@ -69,6 +100,50 @@
                   (choose-molt-perk! i)))))))))
 
 (define (draw-molt!)
+  (if moves-page? (draw-moves-page!) (draw-perks-page!))
+  (let* ((r (molt-tab-rect)) (x (vector-ref r 0)) (y (vector-ref r 1)) (w (vector-ref r 2)) (h (vector-ref r 3)))
+    (km/rect x y w h 36 44 62 255)
+    (km/rect-lines x y w h 1.2 90 112 146 255)
+    (ed-text-cx (if moves-page? "PERKS (TAB)" "MOVES (TAB)") (+ x (* 0.5 w)) (+ y (* 0.5 h)) 1.0 220 228 242)))
+
+(define (draw-moves-page!)
+  (define lay (molt-layout))
+  (define px (vector-ref lay 2))
+  (define py (vector-ref lay 3))
+  (define pw (vector-ref lay 4))
+  (define bottom (+ py (vector-ref lay 5)))
+  (define h (vector-ref lay 1))
+  (km/clear 8 12 22)
+  (km/rect px py pw (vector-ref lay 5) 16 22 36 244)
+  (km/rect-lines px py pw (vector-ref lay 5) 1.8 82 110 150 255)
+  (km/text (string-append "MOVES - " (whole (points-now)) " POINTS") (+ px 20.0) (+ py 18.0) 2.0 255 232 178)
+  (let loop ((ms moves) (i 0))
+    (when (pair? ms)
+      (let* ((m (car ms)) (r (move-rect i)) (x (vector-ref r 0)) (y (vector-ref r 1)) (w (vector-ref r 2)) (tall (vector-ref r 3))
+             (state (if (knows? (move-id m)) 'known (move-state campaign m (open-stage)))) (open? (memq state '(known ready points))))
+        (case state
+          ((known) (km/rect x y w tall 34 62 46 255))
+          ((ready) (km/rect x y w tall 84 66 26 255))
+          (else (km/rect x y w tall (if open? 34 22) (if open? 44 26) (if open? 62 38) 255)))
+        (km/rect-lines x y w tall (if (= i move-pick) 2.4 1.0) (if (= i move-pick) 255 72) (if (= i move-pick) 214 92) (if (= i move-pick) 90 124) 255)
+        (ed-text-cx (string-upcase (move-name m)) (+ x (* 0.5 w)) (+ y (* 0.34 tall)) 1.0 (if open? 244 140) (if open? 240 148) (if open? 228 162))
+        (ed-text-cx (case state
+                      ((known) "LEARNED")
+                      ((stage) (string-append "STAGE " (whole (move-stage m))))
+                      ((ruler) "EAT A RULER")
+                      (else (string-append (whole (move-cost m)) " POINTS")))
+                    (+ x (* 0.5 w)) (+ y (* 0.7 tall)) 1.0
+                    (case state ((known) 150) ((ready) 255) (else 150)) (case state ((known) 232) ((ready) 214) (else 164)) (case state ((known) 160) ((ready) 100) (else 186))))
+      (loop (cdr ms) (+ i 1))))
+  (let ((m (list-ref moves move-pick)))
+    (km/text (string-append (string-upcase (move-name m)) ": " (move-how m) ".") (+ px 20.0) (- bottom 84.0) 1.3 255 236 190)
+    (km/text (string-append (case (move-opens m) ((route) "OPENS A ROUTE: ") ((activity) "OPENS SOMETHING TO DO: ") (else "GOOD AGAINST: ")) (move-opening m) ".")
+             (+ px 20.0) (- bottom 62.0) 1.2 168 208 236)
+    (km/text (if (knows? (move-id m)) "Learned." (lesson-text m)) (+ px 20.0) (- bottom 40.0) 1.2 200 208 222))
+  (km/rect 0 (- h 30.0) (vector-ref lay 0) 30.0 8 12 22 195)
+  (km/text "WASD or click to pick  ENTER or click again to learn  TAB perks  P/ESC close" 16 (- h 21.0) 1.35 200 208 222))
+
+(define (draw-perks-page!)
   (let* ((lay (molt-layout))
          (w (vector-ref lay 0))
          (h (vector-ref lay 1))
@@ -139,7 +214,7 @@
            (sec-h (- (+ py ph -40.0) sec-y)))
       (km/rect (+ px 20.0) sec-y half-w sec-h 14 18 30 235)
       (km/rect-lines (+ px 20.0) sec-y half-w sec-h 1.0 64 84 116 255)
-      (km/text (string-append "SKILL MASTERY   " (string-upcase (count-text (points-earned (campaign-ref campaign 'missions)) "move point"))) (+ px 32.0) (+ sec-y 12.0) 1.2 255 224 162)
+      (km/text (string-append "SKILL MASTERY   " (string-upcase (count-text (points-now) "move point"))) (+ px 32.0) (+ sec-y 12.0) 1.2 255 224 162)
       (let loop ((sks skill-list) (idx 0))
         (when (pair? sks)
           (let* ((sk (car sks))
@@ -183,5 +258,5 @@
               (km/text (quest-description q) (+ qx 12.0) (+ ry 13.0) 0.85 154 172 198)
               (loop (cdr qs) (+ idx 1)))))))
     (km/rect 0 (- h 30.0) w 30.0 8 12 22 195)
-    (km/text "1/2/3 or click card to pick perk  S2-S9 switch slot  R respec  P/ESC close"
+    (km/text "1/2/3 or click card to pick perk  S2-S9 switch slot  R respec  TAB moves  P/ESC close"
              16 (- h 21.0) 1.35 200 208 222)))

@@ -107,7 +107,7 @@
     ;; Places in the capital are on its plan. It hatches at (-302 -163).
     (define listed
       (list
-       (make-mission 'first-night "First Night" 0 'street '(-323.6 -163.2) #f 1
+       (make-mission 'first-night "First Night" 0 'street '(-323.6 -163.2) #f 10
          '((eat "EAT 3 THINGS SMALLER THAN YOU" (count 3)
                 (lines ((radio "Any unit near Old Town, we have a noise complaint. Something in the alleys.")
                         (radio "Caller says it came up through a cellar floor. Probably a gas leak."))))
@@ -119,7 +119,7 @@
                            (radio "Keep eyes on him. He can't hide up there all night.")))))
          '((news "Police say last night's disturbance in Old Town was an escaped animal.")
            (news "The gas company denies that there was a leak.")))
-       (make-mission 'the-empty-shell "The Empty Shell" 0 'street '(-257.1 -330.0) 'first-night 2
+       (make-mission 'the-empty-shell "The Empty Shell" 0 'street '(-257.1 -330.0) 'first-night 15
          '((reach "GET BACK TO WHERE YOU HATCHED" (at (-302.5 -163.2)) (seconds 90.0)
                   (lines ((news "Workers have found the shell of an old boiler under a house in Old Town.")
                           (radio "Truck is on its way. They want that thing out of the cellar tonight."))))
