@@ -210,7 +210,7 @@
         (set! horizon (+ horizon (int (* 24 shake (sin (* 60 shake)))) (int (round (view-bob))))))
       (update-sway! dt))
     (for-each play-audio-cue! (game-drain-audio-cues! game))
-    (when (and (eq? (game-state game) 'explore) (> (game-crypt-depth game) 0))
+    (when (and (eq? (game-state game) 'explore) (> (dungeon-depth) 0))
       (let ((dc (drone-step! crypt-drone dt)))
         (when dc (play-audio-cue! dc))))
     (for-each (lambda (s) (ash-update! s dt)) ash)
@@ -418,6 +418,14 @@
     ".bBBBBBBBBBBBBb." ".bBBBBBBBBBBBBb." ".kBBBBBBBBBBBBk." "..kkkkkkkkkkkk.."
     "................" "................"))
 
+(define art-barrel
+  '("...bbbbbb..." "..bBBBBBBb.." ".mmmmmmmmmm." ".bbBbbbbBbb." "bbbBbbbbBbbb" "bbbBbbbbBbbb"
+    "mmmmmmmmmmmm" "bbbBbbbbBbbb" "bbbBbbbbBbbb" ".bbBbbbbBbb." ".mmmmmmmmmm." "..BBBBBBBB.."))
+
+(define art-barrel-open
+  '("...bbbbbb..." "..bkkkkkkb.." ".mbkkkkkkbm." ".bbbbbbbbbb." "bbbBbbbbBbbb" "bbbBbbbbBbbb"
+    "mmmmmmmmmmmm" "bbbBbbbbBbbb" "bbbBbbbbBbbb" ".bbBbbbbBbb." ".mmmmmmmmmm." "..BBBBBBBB.."))
+
 (define art-trap-maw-snare
   '("................" "................" "....krr..rrk...." "..rRwkwkkwkwRr.."
     ".RkpkkkkkkkkpkR." ".rRkwkwkkwkwRr.." "..rRrrrrrrrrRr.." "...kkkkkkkkkk..."
@@ -524,6 +532,15 @@
         ((= (modulo x 6) 3) (scale-rgb n 55 36 22))
         (else (scale-rgb n 112 76 46))))
 
+(define (house-door-shade x y n)
+  (cond ((or (< x 6) (> x 25) (< y 4)) (if (or (< x 3) (> x 28) (< y 3)) (scale-rgb n 85 58 36) (scale-rgb n 205 192 168)))
+        ((and (<= 21 x 22) (<= 17 y 18)) (scale-rgb n 215 175 65))
+        ((= (modulo x 5) 0) (scale-rgb n 60 38 24))
+        (else (scale-rgb n 125 82 48))))
+
+(define (house-door-stories x y n)
+  (if (< y 32) (house-shade x y n) (house-door-shade x (- y 32) n)))
+
 (define (stairs-shade x y n)
   (if (< (modulo y 6) 2) (scale-rgb n 150 145 135) (scale-rgb n 85 80 75)))
 
@@ -615,7 +632,8 @@
             (paint-texture (tiled moss-shade))
             (paint-texture (tiled locked-door-shade))
             (paint-texture (tiled secret-wall-shade))
-            (paint-texture (tiled stairs-down-shade))))
+            (paint-texture (tiled stairs-down-shade))
+            (paint-texture house-door-stories)))
   (set! window-glow-tex (paint-window-glow))
   (set! person-arts
     (map (lambda (entry)
@@ -637,6 +655,8 @@
           (cons 'sconce (art->texture art-sconce))
           (cons 'chest-locked (art->texture art-chest-locked))
           (cons 'chest-open (art->texture art-chest-open))
+          (cons 'barrel (art->texture art-barrel))
+          (cons 'barrel-open (art->texture art-barrel-open))
           (cons 'trap-maw-snare (art->texture art-trap-maw-snare))
           (cons 'trap-ichor-vent (art->texture art-trap-ichor-vent))
           (cons 'trap-whisper-eye (art->texture art-trap-whisper-eye))))
@@ -671,7 +691,10 @@
 
 ;; Light
 
-(define (outdoors?) (not (eq? (world-kind (game-world game)) 'dungeon)))
+(define (outdoors?) (not (world-indoors? (game-world game))))
+
+;; How deep in a dungeon the player is; 0 anywhere else, floors of a building included.
+(define (dungeon-depth) (if (game-crypt-tier game) (game-crypt-depth game) 0))
 
 ;; 1 at noon, 0.3 at midnight.
 (define (daylight)
@@ -774,7 +797,7 @@
 
 ;; Warm amber, then mossy sickly green, then cold eldritch cyan.
 (define (sconce-tint)
-  (let ((d (game-crypt-depth game)))
+  (let ((d (dungeon-depth)))
     (cond ((>= d 3) '(0.3 0.85 1.0)) ((= d 2) '(0.55 1.0 0.35)) (else ember-tint))))
 
 ;; Rebuilt when the world changes or the Ember Reliquary is taken.
@@ -856,7 +879,7 @@
          (light (if outside? (daylight) 1.0))
          (fog (map int (sky-horizon light)))
          (flicker (+ 0.93 (* 0.07 (sin (* 11 (km/time))))))
-         (depth-lvl (game-crypt-depth game))
+         (depth-lvl (dungeon-depth))
          (falloff (crypt-falloff depth-lvl))
          (red (cond (outside? 255) ((>= depth-lvl 3) 180) ((= depth-lvl 2) 195) (else 255)))
          (green (cond (outside? 255) ((>= depth-lvl 3) 205) ((= depth-lvl 2) 225) (else 215)))
@@ -1024,8 +1047,10 @@
           (let* ((le (car ls))
                  (l (lock-entry-lock le)))
             (loop (cdr ls)
-                  (if (eq? (lock-kind l) 'chest)
-                      (cons (list (if (lock-opened? l) 'chest-open 'chest-locked)
+                  (if (not (eq? (lock-kind l) 'door))
+                      (cons (list (if (eq? (lock-kind l) 'chest)
+                                      (if (lock-opened? l) 'chest-open 'chest-locked)
+                                      (if (lock-opened? l) 'barrel-open 'barrel))
                                   (lock-entry-x le) (lock-entry-y le)
                                   0.38 0 0 0.0 #f #t #t #f)
                             acc)
@@ -1459,10 +1484,11 @@
       (text wline x (- by (* 34 s)) (* 1.15 s) 225 205 165 220)
       (text-center sline (- screen-h (* 32 s)) (* 1.2 s) 160 215 245 235)))
   (let* ((s (ui-scale))
-         (loc-label (if (> (game-crypt-depth game) 0)
+         (loc-label (if (> (dungeon-depth) 0)
                         (string-append (game-crypt-tier-name game)
-                                       " (Depth " (number->string (game-crypt-depth game)) ")")
-                        (world-name (game-world game))))
+                                       " (Depth " (number->string (dungeon-depth)) ")")
+                        (string-append (world-name (game-world game))
+                                       (if (game-quarter game) (string-append ", " (game-quarter game)) ""))))
          (where (string-append loc-label "   " (hours->clock (game-hours game)))))
     (text where (- screen-w (* 12 s) (* 6 (* 1.2 s) (string-length where)))
           (- screen-h (* 32 s)) (* 1.2 s) 230 210 160 220)
@@ -1617,16 +1643,16 @@
       (and (explored? w x y)
            (let ((t (tile-at w x y)))
              (cond ((= t tile:floor) map-ground)
-                   ((or (= t tile:door) (= t tile:stairs)) '(230 140 40 255))
+                   ((or (= t tile:door) (= t tile:house-door) (= t tile:stairs)) '(230 140 40 255))
                    ((= t tile:stairs-down) '(70 215 225 255))
                    ((= t tile:locked-door) '(235 195 60 255))
                    ((and (= t tile:secret) detect?) '(180 105 235 255))
                    (else map-wall)))))
     (km/rect (- left 6) (- top 6) (+ 12 (* cell shown-w)) (+ 12 (* cell shown-h)) 30 24 18 220)
     (km/rect-lines (- left 6) (- top 6) (+ 12 (* cell shown-w)) (+ 12 (* cell shown-h)) 1 200 170 120 220)
-    (let ((label (if (> (game-crypt-depth game) 0)
+    (let ((label (if (> (dungeon-depth) 0)
                      (string-append (game-crypt-tier-name game)
-                                    " (D" (number->string (game-crypt-depth game)) ")")
+                                    " (D" (number->string (dungeon-depth)) ")")
                      (string-append (world-name w) (if (pair? (cdr (map-spans w))) "   - = zoom" "")))))
       (text label (- left 4) (- top (* 16 s)) (* 1.0 s) 235 215 170 235))
     (if picture
@@ -1651,11 +1677,11 @@
                           (if (< x (+ x1 shown-w))
                               (cells (+ x 1) x c acc)
                               (rows (+ y 1) acc))))))))))
-    ;; Explored locked chests and detected active traps
+    ;; Explored chests and barrels not yet opened, and detected active traps
     (for-each
       (lambda (le)
         (let ((l (lock-entry-lock le)))
-          (when (and (eq? (lock-kind l) 'chest)
+          (when (and (not (eq? (lock-kind l) 'door))
                      (not (lock-opened? l))
                      (shown? (lock-entry-x le) (lock-entry-y le))
                      (explored? w (int (lock-entry-x le)) (int (lock-entry-y le))))
@@ -1724,7 +1750,7 @@
         (gradient 0 horizon (sky-top light) (sky-horizon light) 16)
         (draw-volcano light)
         (draw-town-floor light))
-      (let ((d (game-crypt-depth game)))
+      (let ((d (dungeon-depth)))
         (cond ((>= d 3)
                (gradient 0 horizon '(12 14 24) '(3 4 8) 10))
               ((= d 2)
@@ -2601,6 +2627,15 @@
           (text (string-append "Rep " (number->string rep) "   Disp " (number->string disp))
                 (+ px (* 400 s)) fy (* 1.08 s) 210 210 190 255))
         (loop (cdr fids) (+ fy (* 16 s)))))
+    ;; What each species makes of the player, in two columns of five
+    (text "STANDING" (+ px (* 556 s)) (+ py (* 284 s)) (* 1.2 s) 240 200 120 255)
+    (let loop ((rs races) (i 0))
+      (when (pair? rs)
+        (let ((x (+ px (* (+ 556 (* 130 (quotient i 5))) s)))
+              (y (+ py (* (+ 299 (* 11 (modulo i 5))) s))))
+          (text (race-name (car rs)) x y (* 0.95 s) 230 215 185 255)
+          (text (number->string (game-standing game (race-id (car rs)))) (+ x (* 90 s)) y (* 0.95 s) 210 210 190 255))
+        (loop (cdr rs) (+ i 1))))
     (text "SPELLBOOK (1-9 / 0 / [] select, F cast, H Mend Flesh)"
           (+ px (* 18 s)) (+ py (* 358 s)) (* 1.2 s) 240 200 120 255)
     ;; Twelve at a time, scrolled by the active spell or the wheel.
@@ -2670,7 +2705,11 @@
       (km/rect-lines bx by bw bh 1 200 150 100 220)
       (text (string-append (game-seed-input game) (if (even? (int (* 2 (km/time)))) "_" ""))
             (+ bx (* 8 s)) (+ by (* 7 s)) (* 1.5 s) 255 210 150 255))
-    (text-center "ESC to quit" (* 420 s) (* 1.2 s) 170 140 110 200)))
+    (text-center (if (game-new-shifting? game)
+                     "New dungeons from your seed. The moor and quests stay the same."
+                     "The same dungeons for every player.")
+                 (* 448 s) (* 1.2 s) 200 180 150 220)
+    (text-center "ESC to quit" (* 474 s) (* 1.2 s) 170 140 110 200)))
 
 (define (draw-chargen)
   (let* ((s (ui-scale))

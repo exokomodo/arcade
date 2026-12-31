@@ -369,7 +369,7 @@ Orientation is never stored as latitude/longitude. Instead, a **frame** is an or
 
 ### Seeded Cube-Sphere Quadtree Terrain (`(kaiju world)`, `#12`)
 
-> **Current game.** Lookup, detail levels, and what stands on each world are replaced by [#232](https://github.com/exokomodo/arcade/issues/232), which keeps the cube-sphere. Towns are replaced by [#218](https://github.com/exokomodo/arcade/issues/218).
+> **Current game.** Lookup, detail levels, and what stands on each world are replaced by [#232](https://github.com/exokomodo/arcade/issues/232), which keeps the cube-sphere.
 
 - **Topology:** Six equal-angle cube faces projected onto the unit sphere eliminate polar pinching.
 - **Streaming:** Lazy quadtree nodes are created on first visit and cached in memory. Per-frame creation is capped at `split-budget = 12` (unlimited only on frame 0) so new ground refines over a few frames with zero stutter.
@@ -377,9 +377,19 @@ Orientation is never stored as latitude/longitude. Instead, a **frame** is an or
 - **Terrain & climate:** Deterministic integer `hash` feeds sums of sine waves for hills, continents (added for planets wider than 2 km so orbital views read as landmasses rather than noise), and climate zones (water `sea = -20 m`, shore, temperate, forest, desert, polar ice above `|y| > 0.9`, mountains above `42 m`). `make-world` takes an optional theme (`moon`, `temperate`, `ocean`, `volcanic`, `glacial`) that reshapes those hills and picks the props: craters, domes, and antennas; ocean and islands; calderas and spires; snow ridges and crystals.
 - **Real-size props:** Buildings, cars, trees, cows, and rocks keep their real-world heights on every planet. Bigger worlds hold *more* towns and terrain (`round(12 × breadth²)` dry-land towns, up to 300), never oversized houses.
 
-### Cities & Destruction (`#14`)
+### Cities (`(kaiju city)`, `#218`)
 
-> **Current game.** Replaced by [#218](https://github.com/exokomodo/arcade/issues/218) (buildings and streets) and [#220](https://github.com/exokomodo/arcade/issues/220) (damage and rebuilding). The three-quarters rule stays.
+- **Plans:** A plan is flat, in meters east and north of a town's middle, and knows nothing about planets. Home's capital is 2.5 km across. Its 22 districts, main roads, and 8 landmarks are placed by hand: old town, downtown, midtown, suburbs, factories, parks, an army base, and a harbor on the sea to the south. Smaller towns are two main streets with shops, a church, and houses around the crossing.
+- **Filling in:** Each block fills with buildings, alleys, street furniture, and road paint from the seed the first time something asks what is on it.
+- **Sizes:** A floor is 3.3 m, a window bay 3 m, a door 2.3 m, a lane of old town 3.4 m, and a kerb 15 cm. The tallest tower is 250 m.
+- **Roofs:** `city_test` checks that the roofs of each built-up district connect with the jumps of a 1.8 m, 4 m, and 6 m kaiju, that every road connects, and that no building stands on a road.
+- **On the planet:** `(kaiju world)` finds dry ground by the sea for the capital, levels the ground under each town, and blends it into the hills around. Everything in a plan becomes a node like any other thing, so eating, knocking down, and standing on it work the same. The moon keeps its domes and antennas instead of towns.
+- **Walls:** `(wall-near world up reach)` gives the nearest wall's distance, the way it faces, its roof, and what it belongs to. What has been eaten has no walls.
+- **Detail:** Street furniture is drawn up to about 250 m away and shrinks from sight as the kaiju grows from 30 to 50 m. Past about 500 m buildings are plain boxes, and past that whole blocks are one box each, with only the tall buildings standing out. From 90 m tall, the kaiju eats and bumps into whole blocks.
+
+### Destruction (`#14`)
+
+> **Current game.** Replaced by [#220](https://github.com/exokomodo/arcade/issues/220) (damage and rebuilding). The three-quarters rule stays.
 
 - **Crush threshold:** `crush-ratio = 0.75`. Anything whose current height is `≤ 0.75 × player-height` is immediately edible/crushable on contact.
 - **Blocking & knocking down:** Taller buildings and rocks block movement (moving away is always permitted so growth never traps the player) until attacks or breath reduce their height into edible range.
@@ -670,7 +680,8 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 | `(kaiju sphere)` | Live | Planet radius/gravity, tangent frames, velocity-Verlet fall, stages |
 | `(kaiju camera)` | Live | Camera angle and distance, staying out of walls and the ground, haze distance |
 | `(kaiju view)` | Live | Ground, building, and prop shapes as mesh triangles |
-| `(kaiju world)` | Live | Seeded hash, cube-sphere quadtree terrain, climate/towns, props, roof collision |
+| `(kaiju city)` | Live | Plans of the capital and smaller towns: roads, districts, blocks, buildings, and walls |
+| `(kaiju world)` | Live | Cube-sphere quadtree terrain, climate, towns on the planet, props, wall and roof collision |
 | `(kaiju attack)` | Live | Breath gauge state machine, claw/tail/flame hit volumes, jump charge, ray aim |
 | `(kaiju army)` | Live | Stomach/digestion cap, alert scaling, tank/helicopter/jet/destroyer/mech AI, damage fade, defeat floor |
 | `(kaiju rival)` | Live | Surface rival AI, telegraphed moves, size-scaled combat, defeat & devour reward |
@@ -682,6 +693,8 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 | `(kaiju progression)` | Live | Skill mastery, molt perks, world quests, and planet affinity |
 | `(kaiju save)` | Live | Atomic saves and share codes |
 | `(kaiju solar)` | Live | Five-body catalog, orbits, and routes |
+| `(kaiju tuning)` | Live | Numbers tuned by feel, which the dev menu and console change |
+| `(kaiju yard)` | Live | Test yard layout and movement readouts |
 
 ### Performance Budgets (`#38`)
 
@@ -696,7 +709,7 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 
 - **Runtime rules:** Pure R7RS libraries avoid `vector-map` and never pass negative bases to `expt` (ensuring deterministic portable execution in Komodo's Scheme runtime).
 - **Automated Bazel suite (`bazel test //kaiju/...`):**
-  - Library unit tests (`sphere_test`, `world_test`, `attack_test`, `army_test`, `rival_test`, `space_test`, `encounter_test`).
+  - Library unit tests (`sphere_test`, `world_test`, `city_test`, `attack_test`, `army_test`, `rival_test`, `space_test`, `encounter_test`).
   - Cartridge-driven headless tests (`play_test`, `trip_test`) verifying eating, growth, combat, escape velocity across planet sizes, defeat recovery, and round trips.
   - Deterministic replay smoke test (`smoke_test`) running twice and asserting byte-identical PNG screenshots and DRON state dumps.
 - **Core invariants:**

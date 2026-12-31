@@ -2,7 +2,7 @@
 ;; and landmarks are placed by hand. Blocks and what stands on them are filled in from the seed.
 ;; (kaiju world) lays a plan on the ground and turns what stands on it into things.
 (define-library (kaiju city)
-  (export kerb make-capital make-town
+  (export kerb plan? make-capital make-town
           plan-kind plan-half plan-roads plan-districts plan-blocks plan-landmarks plan-start plan-middle
           capital-water plan-ground plan-block-at plan-blocks-near
           district-id district-kind district-box road-box road-kind landmark-block landmark-title

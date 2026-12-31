@@ -29,9 +29,10 @@ Pass `-- --seed 3` for a different solar system seed. The default build works to
 | `J` | Switch between save slots 1, 2, and 3 |
 | `Esc` | Pause: menu and scale comparison chart |
 | `M` | Mute / unmute audio |
+| `B` | Reset the [test yard](#test-yard-yard), while in it |
 | `~` | Open / close the [console](../README.md#console). `(editor)` there opens the [dev menu](#dev-menu-editor) |
 
-You hatch at 1.8 m, and can grow to 267,000 km. Sprinting covers 12 body heights a second at first and eases down to 1 by 250 m. Full jumps last 3 to 10 seconds unless they escape.
+You hatch at 1.8 m in an alley of Home's capital, and can grow to 267,000 km. Sprinting covers 12 body heights a second at first and eases down to 1 by 250 m. Full jumps last 3 to 10 seconds unless they escape.
 
 Walk into anything shorter than about three quarters of your height to eat it and grow. Taller things block you until you knock them down to size. Eating is digested over time, so growth has a top speed. Wrecking towns raises an alert that brings tanks, then helicopters and jets as you grow, destroyers wherever there's sea, and past 250 m a giant defense mech that takes many hits to bring down; red chevrons at the screen edge show where they are. Shells take about a second to land, so keep moving. Eating or staying out of trouble restores health. If you're beaten, you wake at the egg having lost some growth, but never a stage.
 
@@ -76,18 +77,46 @@ Everything in it is also a command, listed by `(help)`. A bad argument gets a me
 
 | Tab | Commands |
 | --- | --- |
+| Start | `(start! 'skyline)` begins at a stage; `(snapshot! "name")` and `(restore! "name")`, with a box and buttons in the menu |
 | Size | `(height! 900)` in meters |
-| Place | `(go! 'ember)` for a planet, a landmark such as `'magma-well`, or `'start`; `(town! 3)` for a town on this planet |
-| Player | `(god! #t)`, `(breath! #t)`, `(unlock! #t)`, `(growth! 10)` from 1 to 100, `(load-dev!)` |
+| Place | `(go! 'ember)` for a planet, a part of the capital such as `'downtown` or `'long-dock`, a landmark such as `'magma-well`, or `'start`; `(town! 3)` for a town on this planet; `(yard!)` for the [test yard](#test-yard-yard) |
+| Kaiju | `(god! #t)`, `(breath! #t)`, `(unlock! #t)`, `(growth! 10)` from 1 to 100, `(load-dev!)` |
 | World | `(freeze-enemies! #t)`, `(alert! 5)`, `(spawn! 'tank 50)`, `(spawn-distance! 50)` for the menu's spawn buttons |
 | Time | `(pause! #t)` stays paused with the menu closed, `(step! 1)`, `(speed! 0.5)` from 0.1 to 8 |
 | View | `(free-camera! #t)`, `(shapes! #t)`, `(hit-areas! #t)`, `(frame-time! #t)`, `(draw-count! #t)` |
+| Tune | `(tune 'jump-full 10)`, `(load-tuning!)`, `(reset-tuning!)`, `(print-tuning)`. See [Tuning](#tuning-tune) |
 
 With the free camera on and the menu open, drag the view to move the camera, right-drag to turn and tilt it, and scroll to zoom. It stays there when the menu closes.
 
 The first change marks the run, and `DEV RUN` shows in the bottom left corner. A marked run saves to `~/.kaiju-dev-save.scm` and never to your three slots, and hatching again keeps the mark. Loading one of your slots, or starting over with an old save's body, goes back to an unmarked run with everything switched off, and `(load-dev!)` returns to the marked one.
 
-To add an entry, add a `dev-entry` to the list in [`overlays/dev.scm`](overlays/dev.scm).
+### Starts & Snapshots
+
+`(starts)` lists the stages you can begin at: `street`, `rooftops`, `skyline`, `giant`, and `space`. Each starts a new run in the same solar system, just as tall as that stage begins, with a body, perks, and skill mastery to match. The other four arrive with their worlds in [#232](https://github.com/exokomodo/arcade/issues/232). To launch straight into one:
+
+```bash
+bazel run -c opt //kaiju -- --eval "(start! 'skyline)"
+```
+
+A snapshot keeps the exact moment: where you are and how you are moving, attacks under way, enemies and shells, a trip through space, and everything knocked down or eaten on the planet you are on. Only dust, debris, and marks on the ground are left out, and what happens next still depends on luck. Using a name again replaces its snapshot, and `(snapshots)` lists them. They are kept in `~/.kaiju-snapshots.scm`, in the save format with an extra `moment` section. Taking one doesn't mark the run, but going back to one does.
+
+To add a start, add it to [`lib/kaiju/starts.sld`](lib/kaiju/starts.sld). A new variable that a snapshot should keep goes in both [`lib/kaiju/moment.sld`](lib/kaiju/moment.sld) and `moment-table` in `main.scm`. To add an entry to the menu, add a `dev-entry` to the list in [`overlays/dev.scm`](overlays/dev.scm).
+
+### Test Yard (`(yard!)`)
+
+A flat place to repeat the same jump. It has walls, platforms with gaps, ledges, ramps, boxes, dummies to hit, and vehicles that drive back and forth. Everything is laid out in body heights and built to your kaiju's size when it opens, so it works the same at 1.8 m and at 10 km. `WALL 8x` is a wall 8 body heights tall, with its size in meters below. Changing size with `(height! 900)` builds it again to fit.
+
+The readouts show your speed, the height and length of the last jump, its time in the air, how high it got up a wall beside it, and the damage done to dummies. A plain claw does 12, and a giant mech has 200.
+
+`B` resets the yard and puts the kaiju back at the start, at the size it came in. Practice there doesn't raise skills, and no rival turns up on its own. Walls, ledges, ramps, and dummies can't be broken. Boxes and vehicles can be eaten once they are small enough. To leave, go to any other place, such as `(go! 'start)`. Snapshots can't be taken there.
+
+### Tuning (`(tune)`)
+
+The Tune tab has a slider for each number that sets how movement, the camera, combat, and growth feel. A change applies at once, everywhere in the game, and marks the run. Lengths are in body heights. At the console, `(tune 'jump-full)` reads a number and `(tune 'jump-full 10)` sets it.
+
+Changed numbers are kept in `~/.kaiju-tuning.scm`. The game never reads that file by itself: every start uses the numbers in the source until you press `LOAD KEPT`. `RESET ALL` goes back to the source's numbers and leaves the file alone, and so does loading one of your slots.
+
+`PRINT` writes every number as Scheme to the terminal, and `(print-tuning)` writes it to the console. Paste it over `defaults` in [`lib/kaiju/tuning.sld`](lib/kaiju/tuning.sld) to make it the game's own. To add a number, add it to `defaults` and `knobs` there, and read it with `(tuned 'name)`.
 
 ## Kaiju Editor (`C` / `Tab`)
 
@@ -155,7 +184,8 @@ Saves from versions 1 and 2 can't continue. Press `L` on one and the game says s
 - [`lib/kaiju/sphere.sld`](lib/kaiju/sphere.sld): height limits, planet radius and gravity, tangent frames, the sprint speed table, and jumping and time in the air.
 - [`lib/kaiju/camera.sld`](lib/kaiju/camera.sld): the camera's angle and distance, keeping it out of walls and the ground, and how far the haze lets it see.
 - [`lib/kaiju/view.sld`](lib/kaiju/view.sld): the shapes of the ground, buildings, and props, as triangles for meshes.
-- [`lib/kaiju/world.sld`](lib/kaiju/world.sld): seeded planet, terrain quadtree, and standing objects.
+- [`lib/kaiju/city.sld`](lib/kaiju/city.sld): plans of the capital and smaller towns, with roads, blocks, buildings, and where the walls are.
+- [`lib/kaiju/world.sld`](lib/kaiju/world.sld): seeded planet, terrain quadtree, towns, and standing objects.
 - [`lib/kaiju/attack.sld`](lib/kaiju/attack.sld): fire/element gauge, flame cone, reach, jump strength, and aiming.
 - [`lib/kaiju/army.sld`](lib/kaiju/army.sld): growth digestion limits, alert, military units, and damage.
 - [`lib/kaiju/rival.sld`](lib/kaiju/rival.sld): rival kaiju AI, planetary rulers, the Prime Progenitor's phases, telegraphed attacks, and damage.
@@ -172,12 +202,16 @@ Saves from versions 1 and 2 can't continue. Press `L` on one and the game says s
 - [`lib/kaiju/juice.sld`](lib/kaiju/juice.sld): hitstop length, and the capped pools of flying debris and ground decals.
 - [`lib/kaiju/sizes.sld`](lib/kaiju/sizes.sld): familiar heights, from a man to Earth's moon, and the scale comparison chart's zoom.
 - [`lib/kaiju/dev.sld`](lib/kaiju/dev.sld): what the dev menu's entries accept, and how their sliders scale.
+- [`lib/kaiju/starts.sld`](lib/kaiju/starts.sld): the height, body, perks, and practice that each `(start!)` begins with.
+- [`lib/kaiju/moment.sld`](lib/kaiju/moment.sld): what a snapshot holds beyond an ordinary save, and how it is checked.
+- [`lib/kaiju/tuning.sld`](lib/kaiju/tuning.sld): the numbers tuned by feel, with their ranges.
+- [`lib/kaiju/yard.sld`](lib/kaiju/yard.sld): the test yard's layout, vehicle paths, jump readouts, and damage count.
 - [`lib/kaiju/ui_layout.sld`](lib/kaiju/ui_layout.sld): rects and number formats for the editor, star map, molt, and comfort overlays.
 - [`lib/kaiju/pose.sld`](lib/kaiju/pose.sld): the kaiju's body parts for a pose and build, placed for drawing.
 - [`lib/kaiju/math_util.sld`](lib/kaiju/math_util.sld): clamping, easing, number formatting, and projected-point helpers.
 - [`main.scm`](main.scm): state, input, rules, audio hooks, and the frame loop. It includes the files below, which share its state.
 - [`render/`](render/): drawing for the meshes, the scene, the kaiju and its enemies, space trips, and the HUD and minimap.
-- [`overlays/`](overlays/): input and drawing for the editor, star map, molt, comfort, victory, and pause screens, and the dev menu.
+- [`overlays/`](overlays/): input and drawing for the editor, star map, molt, comfort, victory, and pause screens, the dev menu, and the test yard.
 
 The sounds come from [`sounds/make_sounds.py`](sounds/make_sounds.py).
 

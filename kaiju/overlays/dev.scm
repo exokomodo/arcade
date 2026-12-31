@@ -17,6 +17,7 @@
 
 (define (resize! h)
   (set! height (inexact h))
+  (when yard (open-yard!)) ; made again to fit
   (set! body-h height)
   (set! camera-h height)
   (unless (or flight airborne?)
@@ -35,7 +36,7 @@
 (define district-ids (map district-id (plan-districts (make-capital 1))))
 ;; Puts the kaiju down on a planet, at `(place)`, or wherever it last was there if that is #f.
 (define (put-down! planet place)
-  (unless flight (vector-set! (vector-ref planets here) 5 frame))
+  (unless (or flight yard) (vector-set! (vector-ref planets here) 5 frame))
   (set-foot-on! planet)
   (when place (set! frame (place)))
   (center-free-view!)
@@ -92,7 +93,32 @@
 ;; A run loaded from a slot is the player's own again, so nothing stays switched on.
 (define (unmark-run!)
   (for-each (lambda (e) (when (entry-rest e) (apply (entry-do e) (entry-rest e)))) dev-entries)
+  (reset-tuning!)
   (set! dev-marked? #f))
+;; -- Starts and snapshots ----------------------------------------------------------------------
+
+(define (starts) start-ids)
+(define (start-at! id)
+  (begin-start! id)
+  (center-free-view!)
+  (see-afresh!))
+
+(define snapshot-names '()) ; as of the last look at the file, for the menu's buttons
+(define (snapshots)
+  (set! snapshot-names (map car (or (read-snapshots) '())))
+  snapshot-names)
+(define (snapshot-buttons) (map (lambda (name) (list name name)) snapshot-names))
+(define (take-snapshot! name)
+  (when yard (error "Snapshots can't hold the test yard. Leave it first, with (go! 'start)"))
+  (unless (write-snapshot! name (snapshot-data))
+    (error (string-append "The snapshot wasn't saved. Check that " (or (snapshot-path) "HOME") " can be written, and move it away if it is damaged")))
+  (snapshots))
+(define (restore-snapshot! name)
+  (let ((data (sexp->save (cadr (assoc name (read-snapshots))))))
+    (unless data (error (string-append "The snapshot \"" name "\" is damaged or from an older version. Take it again under the same name to replace it")))
+    (begin-run! data)
+    (center-free-view!)))
+
 (define (load-dev-save!)
   (unless (load-state! (dev-save-path)) (error "There is no dev save yet. O makes one, once the menu has changed a run"))
   (set! save-slot 'dev))
@@ -100,15 +126,15 @@
 ;; -- The list ----------------------------------------------------------------------------------
 ;; Each entry makes a command, its line in `(help)`, and its place in the menu:
 ;;   (dev-entry command example section label help arguments get do)
-;; `arguments` lists 'flag, (number-arg low high scale [resting value]), or (choice-arg ids). `get` returns
-;; the value now. A flag becomes a checkbox and a number a slider. Anything else ends with a procedure
+;; `arguments` lists 'flag, 'text, (number-arg low high scale [resting value]), or (choice-arg ids). `get` returns
+;; the value now. A flag becomes a checkbox, a number a slider, and text a box. Anything else ends with a procedure
 ;; that lists its buttons, each (label argument ...).
 
 (define dev-entries '())
 (define (run-entry! e args)
   (let ((wrong (problem e args))) (when wrong (error wrong)))
   (apply (entry-do e) args)
-  (mark-run!))
+  (unless (eq? (entry-name e) 'snapshot!) (mark-run!))) ; which changes nothing
 (define (add-dev-entry! . parts)
   (let ((e (apply make-entry (if (= (length parts) 8) (append parts '(#f)) parts))))
     (set! dev-entries (append dev-entries (list e)))
@@ -121,24 +147,38 @@
 
 (define (id-label id) (string-map (lambda (c) (if (char=? c #\-) #\space c)) (string-upcase (symbol->string id))))
 
+;; Not entries, since they only list things.
+(km/console-help! "(starts)" "list the stages that (start!) can begin at")
+(km/console-help! "(snapshots)" "list the snapshots that (restore!) can go back to")
+
+(dev-entry start! "(start! 'skyline)" "START" "Begin at a stage" "begin at a stage, as if it had just been reached"
+           (list (choice-arg starts)) #f start-at!
+           (lambda () (map (lambda (id) (list (id-label id) id)) (starts))))
+(dev-entry snapshot! "(snapshot! \"name\")" "START" "Save this moment as" "save this exact moment under a name"
+           '(text) #f take-snapshot!)
+(dev-entry restore! "(restore! \"name\")" "START" "Go back to" "go back to a snapshot"
+           (list (choice-arg snapshots)) #f restore-snapshot! snapshot-buttons)
+
 (dev-entry height! "(height! 900)" "SIZE" "Height" "be this many meters tall"
            (list (number-arg min-height max-height 'log)) (lambda () height) resize!)
 
 (dev-entry go! "(go! 'ember)" "PLACE" "Go to" "go to start, a planet, a part of the capital, or a landmark"
            (list (choice-arg place-ids)) #f go-to!
            (lambda () (map (lambda (id) (list (id-label id) id)) (cons 'start (append planet-ids (if (= here 0) district-ids '()) (landmark-ids here))))))
+(dev-entry yard! "(yard!)" "PLACE" "Movement test yard" "go to the movement test yard, built to the kaiju's size"
+           '() #f (lambda () (come-to-rest!) (open-yard!)) (lambda () '(("OPEN TEST YARD"))))
 (dev-entry town! "(town! 3)" "PLACE" "Town" "go to a town on this planet, by number"
-           (list (number-arg 1 (lambda () (town-count world)) 'whole)) (lambda () (min last-town (town-count world))) go-to-town!)
+           (list (number-arg 1 (lambda () (town-count (planet here 4))) 'whole)) (lambda () (min last-town (town-count (planet here 4)))) go-to-town!)
 
-(dev-entry god! "(god! #t)" "PLAYER" "Take no damage" "take no damage"
+(dev-entry god! "(god! #t)" "KAIJU" "Take no damage" "take no damage"
            '(flag) (lambda () god?) (lambda (on?) (set! god? on?)))
-(dev-entry breath! "(breath! #t)" "PLAYER" "Endless breath" "never run out of breath"
+(dev-entry breath! "(breath! #t)" "KAIJU" "Endless breath" "never run out of breath"
            '(flag) (lambda () endless-breath?) (lambda (on?) (set! endless-breath? on?) (when on? (set! fire full-gauge))))
-(dev-entry unlock! "(unlock! #t)" "PLAYER" "Everything unlocked" "have every part and perk to choose from"
+(dev-entry unlock! "(unlock! #t)" "KAIJU" "Everything unlocked" "have every part and perk to choose from"
            '(flag) (lambda () all-unlocked?) (lambda (on?) (set! all-unlocked? on?)))
-(dev-entry growth! "(growth! 10)" "PLAYER" "Growth" "grow this many times as fast, from 1 to 100"
+(dev-entry growth! "(growth! 10)" "KAIJU" "Growth" "grow this many times as fast, from 1 to 100"
            (list (number-arg 1 100 'linear 1.0)) (lambda () growth-rate) (lambda (x) (set! growth-rate (inexact x))))
-(dev-entry load-dev! "(load-dev!)" "PLAYER" "Dev save" "load the save that marked runs write"
+(dev-entry load-dev! "(load-dev!)" "KAIJU" "Dev save" "load the save that marked runs write"
            '() #f load-dev-save! (lambda () '(("LOAD DEV SAVE"))))
 
 (dev-entry freeze-enemies! "(freeze-enemies! #t)" "WORLD" "Freeze enemies" "stop enemies, and send no more"
@@ -172,11 +212,70 @@
 (dev-entry draw-count! "(draw-count! #t)" "VIEW" "Things drawn" "show how many things are drawn"
            '(flag) (lambda () show-drawn?) (lambda (on?) (set! show-drawn? on?)))
 
+;; -- Tuning ------------------------------------------------------------------------------------
+;; The numbers in (kaiju tuning), by name from the console and by slider in the TUNE tab. Changes are
+;; kept in a file for LOAD to bring back, and nothing else reads it.
+
+(define (change-number! name x)
+  (tune! name x)
+  (when (and (not flight) (string=? (knob-group (find-knob name)) "CAMERA")) (rest-camera!)))
+(define (tune name . opt-value)
+  (let ((e (tune-entry name)))
+    (when (pair? opt-value)
+      (run-entry! e opt-value)
+      (keep-changes!))
+    (tuned name)))
+(define (load-tuning!)
+  (let ((numbers (or (read-tuning-file) (error "There are no kept numbers yet. Changing one keeps it"))))
+    (for-each (lambda (entry) (change-number! (car entry) (cdr entry))) numbers)
+    (mark-run!)
+    (changed-numbers)))
+(define (print-tuning) (display (tuning->scheme)) (newline))
+(for-each (lambda (line) (km/console-help! (car line) (cdr line)))
+          '(("(tune 'jump-full 10)" . "set a number from the menu's TUNE tab, or read it without the 10")
+            ("(load-tuning!)" . "bring back the numbers changed in earlier sessions")
+            ("(reset-tuning!)" . "put every number back as the source has it")
+            ("(print-tuning)" . "print the numbers as Scheme, to paste into lib/kaiju/tuning.sld")))
+
+(define tune-entries
+  (map (lambda (k)
+         (let ((name (knob-name k)))
+           (make-entry name (string-append "(tune '" (symbol->string name) " " (value-text (knob-default k)) ")") (knob-group k) (knob-label k) ""
+                       (list (number-arg (knob-low k) (knob-high k) 'linear (knob-default k)))
+                       (lambda () (tuned name)) (lambda (x) (change-number! name x) (set! unkept (cons name unkept))) #f)))
+       knobs))
+(define (tune-entry name)
+  (let loop ((es tune-entries))
+    (cond ((null? es) (error (string-append "tune takes one of these: " (apply string-append (map (lambda (k) (string-append (symbol->string (knob-name k)) " ")) knobs)))))
+          ((eq? name (entry-name (car es))) (car es))
+          (else (loop (cdr es))))))
+;; Changed since the file was last written. A drag is written once, when it ends.
+(define unkept '())
+(define (keep-changes!)
+  (for-each (lambda (name) (keep-number! name (tuned name))) unkept)
+  (set! unkept '()))
+
+(define tune-tab 0)
+(define (draw-tuning!)
+  (km/ui-row 24 3)
+  (when (km/ui-button "tune-load" "LOAD KEPT") (menu-try! load-tuning!))
+  (when (km/ui-button "tune-reset" "RESET ALL") (menu-try! reset-tuning!) (unless flight (rest-camera!)))
+  (when (km/ui-button "tune-print" "PRINT") (print-tuning) (set! dev-note "Printed to the terminal. (print-tuning) prints here at the ~ console."))
+  (km/ui-row 24 1)
+  (set! tune-tab (km/ui-tabs "tune-tabs" knob-groups tune-tab))
+  (for-each (lambda (e)
+              (when (string=? (entry-section e) (list-ref knob-groups tune-tab))
+                (km/ui-row 22 3)
+                (km/ui-label (entry-label e))
+                (draw-slider-and-box! e (string-append "tune-" (symbol->string (entry-name e))))))
+            tune-entries)
+  (unless (km/mouse-down? 0) (keep-changes!)))
+
 ;; -- The menu ----------------------------------------------------------------------------------
 
 (define dev-sections
   (let loop ((es dev-entries) (out '()))
-    (cond ((null? es) (reverse out))
+    (cond ((null? es) (reverse (cons "TUNE" out)))
           ((member (entry-section (car es)) out) (loop (cdr es) out))
           (else (loop (cdr es) (cons (entry-section (car es)) out))))))
 (define dev-tab 0)
@@ -195,18 +294,20 @@
   (set! dev-note "")
   (set! dev-typed '())
   (set! dev-drag #f)
+  (snapshots)
   (set! dev-open? #t))
 (define (close-dev-menu!)
+  (keep-changes!)
   (set! dev-open? #f)
   (set! dev-closed? #t))
 
 ;; What the menu's widgets call. Complaints show up in the menu.
-(define (menu-run! e . args)
+(define (menu-run! e . args) (menu-try! (lambda () (run-entry! e args))))
+(define (menu-try! do!)
   (set! dev-note "")
-  (guard (c ((error-object? c) (set! dev-note (error-object-message c))))
-    (run-entry! e args)))
+  (guard (c ((error-object? c) (set! dev-note (error-object-message c)))) (do!)))
 
-(define (dev-panel-width) (min 460.0 (* 0.5 (km/width))))
+(define (dev-panel-width) (min 520.0 (* 0.5 (km/width))))
 
 (define (draw-dev-menu!)
   (let* ((pw (dev-panel-width)) (x (- (km/width) pw)))
@@ -219,6 +320,7 @@
     (km/ui-row 24 1)
     (set! dev-tab (km/ui-tabs "dev-tabs" dev-sections dev-tab))
     (for-each (lambda (e) (when (equal? (entry-section e) (list-ref dev-sections dev-tab)) (draw-dev-entry! e))) dev-entries)
+    (when (string=? "TUNE" (list-ref dev-sections dev-tab)) (draw-tuning!))
     (km/ui-row 16 1)
     (for-each km/ui-label
               (wrap-text (cond ((not (string=? dev-note "")) dev-note)
@@ -236,6 +338,7 @@
      (let* ((on? ((entry-get e))) (next (km/ui-checkbox id (entry-label e) on?)))
        (unless (eq? on? next) (menu-run! e next))))
     ((number) (draw-dev-number! e id))
+    ((text) (draw-dev-text! e id))
     (else
      (km/ui-row 18 1)
      (km/ui-label (entry-label e))
@@ -243,13 +346,29 @@
      (for-each (lambda (b) (when (km/ui-button (string-append id (car b)) (car b)) (apply menu-run! e (cdr b))))
                ((entry-buttons e))))))
 
-;; A slider, and a box to type in. Enter takes what was typed.
-(define (draw-dev-number! e id)
-  (define spec (car (entry-specs e)))
-  (define value ((entry-get e)))
+;; A box for a name, and a button that uses it.
+(define (draw-dev-text! e id)
   (km/ui-row 18 1)
   (km/ui-label (entry-label e))
   (km/ui-row 24 2)
+  (let* ((typed (assq e dev-typed)) (shown (if typed (cdr typed) ""))
+         (next (km/ui-text-input (string-append id "-text") shown)))
+    (unless (string=? next shown)
+      (forget-typed! e)
+      (set! dev-typed (cons (cons e next) dev-typed)))
+    (when (km/ui-button (string-append id "-do") "SAVE")
+      (forget-typed! e)
+      (menu-run! e next))))
+
+;; A slider, and a box to type in. Enter takes what was typed.
+(define (draw-dev-number! e id)
+  (km/ui-row 18 1)
+  (km/ui-label (entry-label e))
+  (km/ui-row 24 2)
+  (draw-slider-and-box! e id))
+(define (draw-slider-and-box! e id)
+  (define spec (car (entry-specs e)))
+  (define value ((entry-get e)))
   (let* ((range (slider-range spec)) (at (value->slider spec value))
          (next (km/ui-slider id (if (log-scale? spec) "Power of ten" "") at (car range) (cadr range))))
     ;; The engine keeps sliders in single precision, so an untouched one comes back a little off.
@@ -329,28 +448,29 @@
   (when show-hits?
     (let* ((fr (frame-turn frame facing)) (at (ground-at fr feet height))
            (ring! (lambda (at y radius r g b) (draw-outline! (ring-outline at y radius 24) r g b))))
-      (ring! at claw-ahead (* claw-reach (stats-claw-reach player-stats)) 255 220 90)
-      (ring! at 0.0 (* tail-reach (stats-tail-reach player-stats)) 255 220 90)
+      (ring! at (claw-ahead) (* (claw-reach) (stats-claw-reach player-stats)) 255 220 90)
+      (ring! at 0.0 (* (tail-reach) (stats-tail-reach player-stats)) 255 220 90)
       (draw-outline! (flame-outline at (stats-breath-length player-stats) (stats-breath-width player-stats)) 255 160 60)
       (unless flight
-        (ring! at 0.0 (* slam-reach (stats-slam-reach player-stats)) 255 220 90)
+        (ring! at 0.0 (* (tuned 'slam-range) (stats-slam-reach player-stats)) 255 220 90)
         (ring! at 0.0 (/ (swallow-reach) height) 90 230 120)
         (ring! at 0.65 (/ (swallow-reach) height) 90 230 120)))
     (when (and rival (rival-standing?))
       (let ((at (ground-at (rival-frame rival) rival-feet (rival-height rival))))
         (for-each (lambda (y radius) (draw-outline! (ring-outline at y radius 24) 255 80 70))
-                  (list claw-ahead 0.0) (list claw-reach tail-reach))
+                  (list (claw-ahead) 0.0) (list (claw-reach) (tail-reach)))
         (when (rival-boss? rival) (draw-outline! (ring-outline at 0.0 stomp-reach 24) 255 80 70))
         (draw-outline! (flame-outline at (stats-breath-length rival-stats) (stats-breath-width rival-stats)) 255 80 70)))
     (for-each (lambda (u) (when (mech? u) (draw-ground-ring! (unit-up u) (terrain-radius world (unit-up u)) (stomp-radius u) 255 80 70))) units)))
 
 (define (dev-readouts)
   (append
+   (if yard (yard-readouts) '())
    (if (or dev-open? dev-pinned?)
        (list (string-append (meters-text height) "  STAGE " (whole (stage-of height)) "  HEALTH " (whole health) "  BREATH " (whole (* 100.0 (gauge-level fire))) "%")
              (if flight
                  (string-append "SPACE, " (planet trip-from 0) " TO " (planet (destination) 0))
-                 (string-append (planet here 0) ", " (meters-text (altitude)) " UP"))
+                 (string-append (if yard "TEST YARD" (planet here 0)) ", " (meters-text (altitude)) " UP"))
              (string-append "ALERT " (value-text alert) "  UNITS " (whole (length units))
                             (if rival (string-append "  RIVAL " (whole (rival-health rival)) "%") ""))
              (string-append "SPEED " (value-text (km/speed)) "x  GROWTH " (value-text growth-rate) "x"))

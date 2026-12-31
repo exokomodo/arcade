@@ -162,7 +162,7 @@
              max-health health max-magicka magicka max-fatigue fatigue gold))
 
     (define character-optional-keys
-      '(skill-xp level-progress increases spells traits factions blessed-at topics dispositions arrow))
+      '(skill-xp level-progress increases spells traits factions blessed-at topics dispositions standings arrow))
 
     (define (valid-character? ch)
       (and (alist-keys-valid? ch character-required-keys character-optional-keys)
@@ -201,6 +201,8 @@
                (symbol-list? (alist-ref ch 'topics)))
            (or (not (alist-has? ch 'dispositions)) ; absent before persuasion
                (valid-bounded-int-alist? (alist-ref ch 'dispositions) -100 100 #f))
+           (or (not (alist-has? ch 'standings)) ; absent before species kept count
+               (valid-bounded-int-alist? (alist-ref ch 'standings) -100 100 #f))
            (or (not (alist-ref ch 'arrow)) ; absent before arrows ran out, or #f when none is picked
                (symbol? (alist-ref ch 'arrow)))
            (or (not (alist-has? ch 'spells))
@@ -306,10 +308,12 @@
     ;;   opened   (x y) cells of opened locks
     ;;   traps    (x y detected? disarmed? triggered?)
     ;;   secrets  (x y) cells of revealed secret walls
-    ;;   items    everything lying there: (kind x y amount) on the floor, or
+    ;;   items    everything lying there but what `taken` covers: (kind x y amount) on the floor, or
     ;;            (kind x y amount z thing) with its height and, for what is not gold,
     ;;            a mending potion, the reliquary, or a generated key, the thing as saved
     ;;            in the inventory or weapons, or an organ's symbol
+    ;;   taken    IDs of world file entities that are gone. Those still in place are in no
+    ;;            list, so they follow the file. Saves from before the file lack this field.
     ;;   explored alternating run lengths over the row-major automap, unexplored first
     (define crypt-keys '(slain opened traps secrets items explored))
 
@@ -363,7 +367,8 @@
                         (location? (car entry))
                         (not (member (car entry) seen))
                         (let ((delta (cdr entry)))
-                          (and (alist-keys-valid? delta crypt-keys '())
+                          (and (alist-keys-valid? delta crypt-keys '(taken))
+                               (or (not (alist-has? delta 'taken)) (all? pos-int? (alist-ref delta 'taken)))
                                (all? valid-slain? (alist-ref delta 'slain))
                                (all? valid-cell? (alist-ref delta 'opened))
                                (all? valid-trap? (alist-ref delta 'traps))
@@ -373,8 +378,8 @@
                         (loop (cdr rest) (cons (car entry) seen))))))))
 
     ;; People as (id location x y angle health hostile? searched?), then
-    ;; the IDs of arrows in them, if any. Anyone
-    ;; missing is as the table in (ashmoor people) has them.
+    ;; the IDs of arrows in them, if any. Only those that something has happened to are
+    ;; listed. Anyone missing is as the world file and the table in (ashmoor people) have them.
     (define valid-person?
       (row-with-arrows? symbol? location? nonneg-real? nonneg-real? finite-real? nonneg-real?
                         boolean? boolean?))

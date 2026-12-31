@@ -9,9 +9,10 @@
           node-children node-children! node-drop-children! node-direction node-grid node-path ground-kind ground-color world-theme
           node-view node-view-set!
           thing-kind thing-height thing-height-set! thing-width thing-full-height
-          thing-color thing-eaten? thing-eat! thing-point thing-revive!
+          thing-color thing-eaten? thing-eat! thing-point thing-revive! thing-changes change-thing!
           collision-radius thing-hull thing-canopy barrier
-          roof-radius floor-radius
+          roof-radius roof-at floor-radius
+          make-thing-of stand-thing thing-fixed?
           bare-radius town-middle town-plan town-spot town-direction district-frame
           node-plot plot-lot plot-block node-axes node-size node-area node-standing? node-eat! node-revive! node-props
           block-level detail-level city-cell? city-cell-things block-node box-axes town-things wall-near)
@@ -65,7 +66,7 @@
       world?
       (seed world-seed)
       (look world-look)
-      (theme world-theme) ; moon, temperate, ocean, volcanic, or glacial
+      (theme world-theme) ; moon, temperate, ocean, volcanic, glacial, or yard
       (hills world-hills)
       (relief world-relief) ; craters on the moon, calderas on volcanic planets, ridge waves on glacial ones
       (climate world-climate)
@@ -83,6 +84,7 @@
           ((volcanic) (+ h (craters-at relief d)))
           ((ocean) (- h 36.0)) ; only the hilltops stay dry
           ((glacial) (+ h 12.0 (* 16.0 (max 0.0 (- 1.0 (abs (waves-at relief d)))))))
+          ((yard) 0.0) ; flat, for the test yard
           (else h))))
 
     ;; Craters are #(direction 1/radius^2 depth), from `lo` to `hi` meters in radius.
@@ -213,7 +215,7 @@
         ;; hatches. On a temperate planet with room for it, that is the capital.
         ;; ponytail: capped, so planets past 10 km have fewer towns for their size. #232 places them by cell.
         (let ((capital (and (eq? theme 'temperate) (>= (planet-radius) 8000.0) (capital-site world seed)))
-              (most (min 300.0 (round (* 12.0 (square (breadth)))))))
+              (most (if (eq? theme 'yard) 0 (min 300.0 (round (* 12.0 (square (breadth))))))))
           (define (add-town! t)
             (%world-towns-set! world (cons t (world-towns world)))
             (when (planned? t) (map-town! (world-town-map world) t)))
@@ -431,7 +433,8 @@
              (land (lambda ()
                      (let ((climate (waves-at (world-climate world) d)))
                        (cond ((> climate 0.55) 5) ((< climate -0.45) 6) (else 7))))))
-        (cond ((<= height sea) 0)
+        (cond ((eq? (world-theme world) 'yard) 7)
+              ((<= height sea) 0)
               ((in-town? (node-towns node) d 0.0) (if (eq? (world-theme world) 'moon) 1 8))
               ((> (abs (vector-ref d 1)) 0.9) 2)
               ((< height (+ sea 4.0)) 3)
@@ -489,11 +492,82 @@
       (%thing-eaten-set! t #f)
       (thing-height-set! t (thing-full-height t)))
 
+    ;; -- Damage, for snapshots: (level face i j height eaten) for each thing that isn't as it was made, and
+    ;; (town number block number height eaten) for those in towns. The last number is #f for a whole block.
+    (define (thing-changes world)
+      (define (changes-in node out)
+        (let* ((t (node-thing node))
+               (out (if (and t (or (thing-eaten? t) (not (= (thing-height t) (thing-full-height t)))))
+                        (cons (list (node-level node) (node-face node) (node-i node) (node-j node) (thing-height t) (thing-eaten? t)) out)
+                        out)))
+          (changes-in-all (or (node-children node) '()) out)))
+      (define (changes-in-all nodes out)
+        (if (null? nodes) out (changes-in-all (cdr nodes) (changes-in (car nodes) out))))
+      (define (changed node . place)
+        (let ((t (and node (node-thing node))))
+          (if (and t (or (thing-eaten? t) (not (= (thing-height t) (thing-full-height t)))))
+              (list (append place (list (thing-height t) (thing-eaten? t))))
+              '())))
+      (define (each xs see) (let loop ((xs xs) (i 0) (out '())) (if (null? xs) out (loop (cdr xs) (+ i 1) (append (see (car xs) i) out)))))
+      (append
+       (each (world-towns world)
+             (lambda (town i)
+               (each (if (plan? (town-plan town)) (plan-blocks (town-plan town)) '())
+                     (lambda (block j)
+                       (append (changed (block-view block) 'town i j #f)
+                               ;; When the whole block is gone, that says it all.
+                               (if (and (block-filled? block) (not (and (block-view block) (thing-eaten? (node-thing (block-view block))))))
+                                   (each (block-things block) (lambda (lot k) (changed (lot-view lot) 'town i j k)))
+                                   '()))))))
+       (changes-in-all (world-roots world) '())))
+    (define (block-things block) (append (block-lots block) (block-details block)))
+    ;; Makes the cells down to a changed thing if they don't exist yet.
+    (define (change-thing! world change) (if (eq? 'town (car change)) (change-lot! world (cdr change)) (change-cell! world change)))
+    (define (set-thing! t height eaten) (thing-height-set! t height) (%thing-eaten-set! t eaten))
+    (define (change-lot! world change)
+      (let-values (((i j k height eaten) (apply values change)))
+        ;; A damaged file could name what isn't there.
+        (define (pick xs i) (and (< i (length xs)) (list-ref xs i)))
+        (let* ((town (pick (world-towns world) i)) (block (and town (planned? town) (pick (plan-blocks (town-plan! town)) j))) (lot (and block k (pick (block-things block) k))))
+          (when (and block (or lot (not k)))
+            (set-thing! (node-thing (if lot (lot-node world town block lot) (block-node world town block))) height eaten)
+            (when (and eaten (not lot)) (for-each (lambda (n) (set-thing! (node-thing n) (thing-height (node-thing n)) eaten)) (made-lots block)))))))
+    (define (change-cell! world change)
+      (let-values (((level face i j height eaten) (apply values change)))
+        (let loop ((node (list-ref (world-roots world) face)) (l 0))
+          (if (< l level)
+              (let* ((bit (expt 2 (- level l 1))) (di (modulo (quotient i bit) 2)) (dj (modulo (quotient j bit) 2)))
+                (loop (list-ref (node-children! world node) (+ di (* 2 dj))) (+ l 1)))
+              (let ((t (node-thing node)))
+                (when t (set-thing! t height eaten)))))))
+
     ;; Base of the thing, `up` meters above the ground.
     (define (thing-point node up) (scale (node-center node) (+ up (node-radius node))))
 
     ;; Distance from the planet's center to the top of the thing.
     (define (roof-radius node) (+ (node-radius node) (thing-height (node-thing node))))
+
+    ;; How far from the planet's center a thing would hold up feet at `up`. That is its top, except on a
+    ;; ramp, which rises from corners 0 and 1 to corners 3 and 2. Past an edge, the nearest spot counts.
+    (define (roof-at node up)
+      (if (eq? (thing-kind (node-thing node)) 'ramp)
+          (let* ((low (footprint node 0 1.0)) (run (add (footprint node 3 1.0) (scale low -1.0)))
+                 (along (/ (dot (add (scale up (planet-radius)) (scale low -1.0)) run) (dot run run))))
+            (+ (node-radius node) (* (max 0.0 (min 1.0 along)) (thing-height (node-thing node)))))
+          (roof-radius node)))
+
+    ;; -- Things put down by hand -------------------------------------------------------------------
+    ;; These stand on no cell of the planet, so they can be any size and anywhere: a node of their own,
+    ;; with whatever corners they are given.
+    (define (make-thing-of kind tall color) (%make-thing kind 1.0 tall tall color #f))
+    ;; `at` turns meters right and ahead into a unit vector.
+    (define (stand-thing world at x y wide deep thing)
+      (let ((corner (lambda (sx sy) (let ((d (at (+ x (* sx 0.5 wide)) (+ y (* sy 0.5 deep))))) (scale d (terrain-radius world d))))))
+        (%make-node world (/ (log (/ (face-size) (max wide deep))) (log 2.0)) 0 0 0 (at x y)
+                    (vector (corner -1.0 -1.0) (corner 1.0 -1.0) (corner 1.0 1.0) (corner -1.0 1.0))
+                    #f thing #t '() #f #f #f)))
+    ;; Neither eaten nor knocked down, whatever the kaiju's size.
+    (define (thing-fixed? t) (and (memq (thing-kind t) '(block ramp dummy)) #t))
 
     ;; How far a thing reaches from the middle of its cell, in meters.
     (define (collision-radius node)
@@ -541,7 +615,7 @@
       (let* ((t (node-thing node)) (w (thing-width t)) (top (roof-radius node))
              (tw (if (eq? (thing-kind t) 'dome) w (* w (thing-taper t))))
              (center (scale (node-center node) (node-radius node))))
-        (let loop ((i 0) (out (list (cons (node-center node) top))))
+        (let loop ((i 0) (out (list (if (eq? (thing-kind t) 'ramp) (ramp-top node) (cons (node-center node) top)))))
           (if (= i 4)
               out
               (let* ((a (footprint node i w)) (b (footprint node (modulo (+ i 1) 4) w))
@@ -549,6 +623,10 @@
                      (n (normalize (cross (add b (scale a -1.0)) (add c (scale a -1.0)))))
                      (n (if (< (dot n (add a (scale center -1.0))) 0.0) (scale n -1.0) n)))
                 (loop (+ i 1) (cons (cons n (dot n a)) out)))))))
+    (define (ramp-top node)
+      (let* ((a (footprint node 0 1.0)) (b (footprint node 1 1.0)) (c (scale (normalize (footprint node 3 1.0)) (roof-radius node)))
+             (n (normalize (cross (add b (scale a -1.0)) (add c (scale a -1.0))))) (n (if (< (dot n a) 0.0) (scale n -1.0) n)))
+        (cons n (dot n a))))
     ;; The leaves of a tree, as (center . radius).
     (define (thing-canopy node)
       (let* ((t (node-thing node)) (tall (thing-height t)) (w (thing-width t)))
@@ -571,9 +649,10 @@
             (let* ((node (car ns)) (t (node-thing node)))
               (loop (cdr ns)
                     (if (and (not (memq (thing-kind t) '(tree cow car lamp bin antenna)))
-                             (< best (roof-radius node)) (<= (roof-radius node) limit) (solid? t)
+                             ;; Nothing gets under a ramp, so its slope counts however fast it was climbed.
+                             (< best (roof-radius node)) (or (<= (roof-radius node) limit) (eq? (thing-kind t) 'ramp)) (solid? t)
                              (over-roof? node up margin))
-                        (roof-radius node)
+                        (max best (roof-at node up))
                         best))))))
 
     ;; -- Things in towns -----------------------------------------------------------------------------
@@ -605,7 +684,7 @@
       (or (block-view block)
           (let* ((mass (block-mass block))
                  (node (plot-node world town block #f (block-box block) (block-level) #f (+ (planet-radius) (town-level town) kerb)
-                                  (%make-thing 'block 1.0 (if mass (car mass) 0.5) (if mass (car mass) 0.5) (if mass (cdr mass) asphalt) #f))))
+                                  (%make-thing 'houses 1.0 (if mass (car mass) 0.5) (if mass (car mass) 0.5) (if mass (cdr mass) asphalt) #f))))
             (block-view-set! block node)
             node)))
     (define (lot-node world town block lot)
@@ -790,6 +869,7 @@
       (define theme (world-theme world))
       (define (boulder chance) (thing 'rock chance 0.55 (* 0.4 (between 0.6 1.2) (cell-size level)) (look 14)))
       (cond
+       ((eq? theme 'yard) #f) ; it brings its own
        (town? ; a research base, on the moon
         (case size
           ((5) (thing 'antenna 0.20 0.16 (between 60.0 110.0) (pick domes)))

@@ -2,6 +2,7 @@
 (define (count-if ok? xs) (let loop ((xs xs) (n 0)) (if (null? xs) n (loop (cdr xs) (if (ok? (car xs)) (+ n 1) n)))))
 (define (building? n) (eq? 'building (thing-kind (node-thing n))))
 (define (all t) #t)
+(define (filter-lots ns) (let loop ((ns ns) (out '())) (cond ((null? ns) out) ((building? (car ns)) (loop (cdr ns) (cons (car ns) out))) (else (loop (cdr ns) out)))))
 
 ;; The planet that cells and things were tuned on hasn't changed, apart from its towns.
 (use-planet-radius! 2000.0)
@@ -208,6 +209,17 @@
   (check-true "house by house" (thing-eaten? (node-thing whole)))
   (node-revive! (car inside))
   (check-false "and it is back with the first house" (thing-eaten? (node-thing whole))))
+
+;; Damage in town can be written down, and done again to the same planet made afresh.
+(let* ((eaten (car (filter-lots lots))) (cut (cadr (filter-lots lots))) (fresh (make-world 7 home-look)))
+  (thing-height-set! (node-thing cut) 2.5)
+  (node-eat! eaten 9.0)
+  (for-each (lambda (c) (change-thing! fresh c)) (thing-changes home))
+  (let ((same (lambda (n) (let loop ((ns (town-things fresh (node-center n) (node-center n) 1.0 #f #f)))
+                            (if (equal? (node-center n) (node-center (car ns))) (node-thing (car ns)) (loop (cdr ns)))))))
+    (for-each (lambda (c) (change-thing! fresh c)) '((town 299 0 0 1.0 #f) (town 0 9999 0 1.0 #f) (town 0 0 9999 1.0 #f))) ; and nonsense does nothing
+    (check-near "still eaten" 9.0 (thing-eaten? (same eaten)))
+    (check-near "still cut down" 2.5 (thing-height (same cut)))))
 
 ;; Every building is drawn by one cell, and nothing is drawn twice, however far away.
 (for-each

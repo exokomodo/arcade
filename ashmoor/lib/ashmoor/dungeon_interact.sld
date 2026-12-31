@@ -44,7 +44,7 @@
 
     ;; Locked doors & treasure chests
 
-    (define lock-kinds '(door chest))
+    (define lock-kinds '(door chest barrel))
 
     (define-record-type <lock>
       (%make-lock kind level key-id opened)

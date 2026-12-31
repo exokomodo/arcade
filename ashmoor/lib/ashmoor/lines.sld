@@ -1,0 +1,306 @@
+;; Lines anyone can say, chosen by who is speaking. A row of the table is all it takes to
+;; add one.
+(define-library (ashmoor lines)
+  (export add-line! line-topics line-text everyday-topic?)
+  (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor attitudes) (ashmoor character) (ashmoor factions) (ashmoor people)
+          (ashmoor place))
+  (begin
+    ;; Each topic is (id title line ...). A title of #f is never listed. The settlement topic
+    ;; goes by the ID and name of the speaker's own.
+    (define table
+      (append
+       '((greeting #f)
+        (aside #f)   ; said before a greeting
+        (refusal #f) ; said instead of trading or teaching
+        (mutter #f)  ; overheard in passing
+        (barrow "Vel Aruun barrow")
+        (aruun "Aruun")
+        (hollow-choir "the Hollow Choir")
+        (organs "harvesting organs")
+        (my-name "your name")
+        (trade "your trade")
+        (settlement "")
+        (nearby "nearby places")
+        (peoples "the other peoples")
+        (quarters "who lives where")
+        (latest-rumor "the latest rumor"))
+       (map (lambda (event) (list (car event) (cdr event))) history)))
+
+    ;; What everyone can be asked without having heard of it first.
+    (define everyday '(my-name trade settlement nearby peoples quarters latest-rumor))
+
+    ;; What a line can require of its speaker, each with how much it narrows things down.
+    ;; More conditions always beat fewer, and a person beats everything.
+    (define weights
+      '((person . 100000) (bounty . 1256) (disposition . 1128) (player . 1064) (attitude . 1032) (settlement . 1016)
+        (rank . 1008) (guild . 1004) (species . 1002) (region . 1001)))
+
+    (define (weight conditions)
+      (apply + (map (lambda (c) (cdr (assq (car c) weights))) conditions)))
+
+    (define (home-place id) (find-place (car (car (person-home id)))))
+
+    (define (valid-condition? c)
+      (let ((v (cdr c)))
+        (case (car c)
+          ((person) (memq v (people-ids)))
+          ((species player) (find-race v))
+          ((attitude) (and (list? v) (= (length v) 2) (<= (car v) (cadr v))))
+          ((guild) (find-faction v))
+          ((rank) (memv v '(1 2 3 4 5))) ; at least
+          ((settlement) (find-place v))
+          ((region) (region-name v))
+          ((disposition) (and (list? v) (= (length v) 2) (<= 0 (car v) (cadr v) 100))) ; from, to
+          ((bounty) (and (exact-integer? v) (> v 0))) ; at least
+          (else #f))))
+
+    ;; A line is a list of strings and words to fill in:
+    ;;   name, rank, settlement, region   the speaker's own
+    ;;   directions                       the way to each place near their home
+    ;;   player                           the player's species, if a condition is about it
+    ;;   (place id)                       the name of a place
+    (define (valid-part? part conditions)
+      (or (string? part)
+          (memq part '(name settlement region directions))
+          (and (eq? part 'rank) (assq 'guild conditions))
+          (and (eq? part 'player) (or (assq 'player conditions) (assq 'attitude conditions)))
+          (and (list? part) (= (length part) 2) (eq? (car part) 'place) (find-place (cadr part)))))
+
+    ;; Adds a row (topic ((condition . value) ...) part ...), raising an error on a bad one.
+    ;; Lines are kept most specific first; of two equals, the one added first is used.
+    (define (add-line! row)
+      (define (check what ok?) (unless ok? (error "bad line" what row)))
+      (let ((conditions (cadr row)) (parts (cddr row)))
+        (check 'topic (assq (car row) table))
+        (for-each (lambda (c) (check (car c) (valid-condition? c))) conditions)
+        (check 'text (pair? parts))
+        (for-each (lambda (part) (check part (valid-part? part conditions))) parts)
+        (set! table
+          (map (lambda (topic)
+                 (if (eq? (car topic) (car row))
+                     (cons (car topic) (cons (cadr topic) (insert (cdr row) (cddr topic))))
+                     topic))
+               table))))
+
+    (define (insert line lines)
+      (if (or (null? lines) (> (weight (car line)) (weight (car (car lines)))))
+          (cons line lines)
+          (cons (car lines) (insert line (cdr lines)))))
+
+    ;; Whether someone meets every condition, given their disposition and the player's bounty and
+    ;; species. The species is #f if unknown, and then no line about it fits.
+    (define (meets? id disposition bounty player conditions)
+      (or (null? conditions)
+          (let ((v (cdr (car conditions))))
+            (and (case (car (car conditions))
+                   ((person) (eq? id v))
+                   ((species) (eq? (person-species id) v))
+                   ((guild) (eq? (person-guild id) v))
+                   ((rank) (>= (person-rank id) v))
+                   ((settlement) (eq? (place-id (home-place id)) v))
+                   ((region) (eq? (place-region (home-place id)) v))
+                   ((disposition) (<= (car v) disposition (cadr v)))
+                   ((player) (eq? player v))
+                   ((attitude) (and player (<= (car v) (person-attitude id player) (cadr v))))
+                   (else (>= bounty v)))
+                 (meets? id disposition bounty player (cdr conditions))))))
+
+    ;; The most specific line someone has on a topic of the table, or #f.
+    (define (best-line id topic disposition bounty player)
+      (let loop ((lines (cddr topic)))
+        (cond ((null? lines) #f)
+              ((meets? id disposition bounty player (car (car lines))) (car lines))
+              (else (loop (cdr lines))))))
+
+    ;; What someone has a line on, as (id . title).
+    (define (line-topics id disposition bounty player)
+      (let loop ((ts table))
+        (cond ((null? ts) '())
+              ((and (cadr (car ts)) (best-line id (car ts) disposition bounty player))
+               (cons (if (eq? (car (car ts)) 'settlement)
+                         (cons (place-id (home-place id)) (place-name (home-place id)))
+                         (cons (car (car ts)) (cadr (car ts))))
+                     (loop (cdr ts))))
+              (else (loop (cdr ts))))))
+
+    ;; Topics go by the settlement's ID outside this table.
+    (define (table-id id topic)
+      (if (eq? topic (place-id (home-place id))) 'settlement topic))
+
+    (define (everyday-topic? id topic)
+      (and (memq (table-id id topic) everyday) #t))
+
+    ;; What someone says on a topic, or #f.
+    (define (line-text id topic disposition bounty player)
+      (let* ((topic (assq (table-id id topic) table))
+             (line (and topic (best-line id topic disposition bounty player))))
+        (and line (apply string-append (map (lambda (part) (fill-in id player part)) (cdr line))))))
+
+    (define (fill-in id player part)
+      (cond ((string? part) part)
+            ((pair? part) (place-name (find-place (cadr part))))
+            (else
+             (case part
+               ((name) (person-name id))
+               ((player) (race-name (find-race player)))
+               ((rank) (list-ref (faction-ranks (find-faction (person-guild id))) (- (person-rank id) 1)))
+               ((settlement) (place-name (home-place id)))
+               ((region) (region-name (place-region (home-place id))))
+               (else (directions id))))))
+
+    ;; The way from someone's home to every dungeon that opens near it, and out of the
+    ;; dungeon they live in.
+    (define (directions id)
+      (let* ((home (person-home id)) (location (car home)))
+        (define (way-to p)
+          (map (lambda (e)
+                 (string-append (place-name p) " lies to the "
+                                (compass (- (+ (entrance-door-x e) 0.5) (cadr home))
+                                         (- (+ (entrance-door-y e) 0.5) (caddr home)))
+                                "."))
+               (filter (lambda (e) (equal? (entrance-location e) location)) (place-entrances p))))
+        (define (way-out e)
+          (string-append "The way out leads to " (place-name (find-place (car (entrance-location e)))) "."))
+        (let ((ways (append (apply append (map way-to places))
+                            (map way-out (place-entrances (home-place id))))))
+          (if (null? ways)
+              (string-append "There is nothing near " (place-name (home-place id)) " but open moor.")
+              (apply string-append (car ways) (map (lambda (way) (string-append " " way)) (cdr ways)))))))
+
+    (define (filter keep? xs)
+      (cond ((null? xs) '())
+            ((keep? (car xs)) (cons (car xs) (filter keep? (cdr xs))))
+            (else (filter keep? (cdr xs)))))
+
+    ;; y grows southward.
+    (define (compass dx dy)
+      (vector-ref #("east" "southeast" "south" "southwest" "west" "northwest" "north" "northeast")
+                  (modulo (exact (round (/ (atan dy dx) (atan 1)))) 8)))
+
+    (for-each add-line! species-lines)
+    (for-each add-line!
+      '((greeting () "Ash on your boots, outlander. What do you want?")
+        (greeting ((disposition 0 25)) "You again. Say it quickly, and from over there.")
+        (greeting ((disposition 75 100)) "There you are, friend. Sit, if you can find a dry stone.")
+        (greeting ((bounty . 1)) "I know what your head is worth. Talk fast, before I do the sums.")
+        (greeting ((species . ashlander)) "Mind the step, it is mostly ash. What brings you to my door?")
+        (greeting ((species . tide-born)) "Dry day. They are all dry days, up here. What is it, outlander?")
+        (greeting ((species . hollow-kin)) "Do not mind the humming. It is only my ribs. Yes?")
+        (greeting ((species . spore-folk)) "Slowly, please. I have only just finished sitting down.")
+        (greeting ((species . lantern-child)) "Oh! You have a glow about you. Or is that a lamp?")
+        (greeting ((species . quarry-kin)) "Speak up. No, you spoke. I am still hearing it. Go on.")
+        (greeting ((species . thornback)) "That is close enough. It is for your sake, not mine.")
+        (greeting ((species . marsh-loper)) "Mind my elbows. Mind the other one. Now, what is it?")
+        (greeting ((species . harkener)) "I heard you come up the road. You favor the left boot. What do you need?")
+        (greeting ((species . kiln-born)) "Stand near, if you are cold. Do not lean.")
+        (greeting ((guild . hearth-keepers)) "Hearth keep you warm, outlander. Wipe your feet.")
+        (greeting ((guild . graft-guild)) "All your fingers still attached? A pity. What can I do for you?")
+        (greeting ((guild . deep-watchers)) "Quietly, now. It has only just stopped listening.")
+
+        (my-name () "I am " name ", of " settlement ". And you are an outlander, by the boots.")
+        (my-name ((disposition 0 25)) name ". Remember it, and use it less.")
+        (my-name ((disposition 75 100)) "Call me " name ". My friends do, and so should you.")
+        (my-name ((species . ashlander)) "The name is " name ". My people have swept these steps for longer than there were steps.")
+        (my-name ((species . tide-born)) name ". It sounds better underwater, but what does not?")
+        (my-name ((species . hollow-kin)) name ". Say it softly, or it echoes in me until supper.")
+        (my-name ((species . spore-folk)) name ". It was longer once. Parts of it fell off in the wet.")
+        (my-name ((species . lantern-child)) "They call me " name ". The moths call me something else.")
+        (my-name ((species . quarry-kin)) name ". I would tell you the long form, but you have only the one life.")
+        (my-name ((species . thornback)) name ". We do not shake hands. We nod, and everybody keeps their skin.")
+        (my-name ((species . marsh-loper)) name ". Do not get up. I can reach you from here.")
+        (my-name ((species . harkener)) name ". There is no need to raise your voice. Please, there is no need.")
+        (my-name ((species . kiln-born)) name ". They stamped it on my heel before the firing, so I could not lose it.")
+        (my-name ((guild . hearth-keepers)) name ", " rank " of the Hearth-Keepers.")
+        (my-name ((guild . graft-guild)) name ", " rank " of the Graft-Guild. I would shake your hand, but I may want to keep it.")
+        (my-name ((guild . deep-watchers)) name ", " rank " of the Deep-Watchers. Do not repeat it near a well.")
+        (my-name ((person . ilsa)) "Ilsa Marrow, hedge-priest. I light the shrine, I bury the dead, and I ask favors of outlanders.")
+        (my-name ((person . orlo)) "Orlo the Bone-Graft. It is a title, and I earned it on both arms.")
+        (my-name ((person . mirella)) "Mirella the Odd-Broker, dearie. You would understand if you saw my shelves.")
+        (my-name ((person . barnaby)) "Brother Barnaby. Brother to whom, the stars have not said.")
+
+        (trade () "Whatever needs doing. I haul, I mend, and I sweep the ash off " settlement " so that it can fall again.")
+        (trade ((species . ashlander)) "I cut peat and bank fires. In " settlement " that is a trade, a duty, and most of the conversation.")
+        (trade ((species . tide-born)) "I smoke eels and mend nets. Yes, up here. The eels come by cart, and so did I.")
+        (trade ((species . hollow-kin)) "I tune things. Pipes, bells, kettles. Whatever rings, I can hear what is wrong with it.")
+        (trade ((species . spore-folk)) "I grow supper in the dark. Caps, mostly. No, none of them are relatives.")
+        (trade ((species . lantern-child)) "I trim wicks and carry lamps for people who are afraid of the dark. I do not ask why they are.")
+        (trade ((species . quarry-kin)) "I hold things up. Walls, roofs, the end of a table. The pay is poor, but nobody rushes me.")
+        (trade ((species . thornback)) "I card wool. I need no tools for it, and I am tired of hearing that this is funny.")
+        (trade ((species . marsh-loper)) "I pick fruit, patch roofs, and fetch cats. Nobody in the parish owns a ladder now.")
+        (trade ((species . harkener)) "I listen at walls for rats, rot, and leaks. I also hear everything else, and that costs extra to forget.")
+        (trade ((species . kiln-born)) "I dry laundry and warm bricks. In winter I am invited everywhere.")
+        (trade ((guild . hearth-keepers)) "I serve the Hearth-Keepers as " rank ". I carry coals, mend cairns, and count the graves twice.")
+        (trade ((guild . hearth-keepers) (rank . 4)) "I am " rank " of the Hearth-Keepers. Others carry the coals now. I carry the blame when one goes out.")
+        (trade ((guild . graft-guild)) "I am " rank " in the Graft-Guild. Bring me harvested organs and I will find each a better home.")
+        (trade ((guild . graft-guild) (rank . 4)) "I am " rank " of the Graft-Guild. I no longer cut. I point, and somebody nervous cuts.")
+        (trade ((guild . deep-watchers)) "I watch, as " rank " of the Deep-Watchers. We map the barrows, and then we map what moved.")
+        (trade ((guild . deep-watchers) (rank . 4)) "I am " rank " of the Deep-Watchers. I read the maps the young ones bring back, and I count the young ones.")
+        (trade ((person . mirella)) "I buy what is strange and sell what is useful, dearie. You would be surprised how often it is the same jar.")
+
+        (settlement () settlement "? It keeps the rain off, some nights. Out here in " region " that is all one asks.")
+        (settlement ((disposition 0 25)) settlement " was quieter before you came.")
+        (settlement ((settlement . cinderfell)) "Cinderfell is one shrine, a few roofs, and a great deal of ash. You learn to like the taste.")
+        (settlement ((settlement . cinderfell) (species . tide-born)) "Cinderfell? There is not a drop in it to breathe. Still, nobody here has ever drowned.")
+        (settlement ((settlement . cinderfell) (species . hollow-kin)) "Cinderfell hums, if you stand still. The shrine is a low note, and the barrow is a lower one.")
+        (settlement ((settlement . cinderfell) (species . spore-folk)) "Cinderfell keeps too many fires for my liking. Warm people, though. I stand near the people.")
+        (settlement ((settlement . cinderfell) (species . lantern-child)) "Cinderfell has the best windows on the moor. I have looked in all of them. Politely.")
+        (settlement ((settlement . cinderfell) (species . quarry-kin)) "Cinderfell is new. Give it a thousand years, and it will be a decent hill.")
+        (settlement ((settlement . cinderfell) (species . thornback)) "Cinderfell has wide doors and people who knock first. I ask no more of a town.")
+        (settlement ((settlement . cinderfell) (species . marsh-loper)) "Cinderfell has low lintels. I have met every one of them, forehead first.")
+        (settlement ((settlement . cinderfell) (species . harkener)) "Cinderfell is loud. Everyone here snores in a different key, and I could name them for you.")
+        (settlement ((settlement . cinderfell) (species . kiln-born)) "Cinderfell suits me. It is the only town where the ash on the floor is not blamed on me.")
+        (settlement ((settlement . cinderfell) (guild . hearth-keepers)) "Cinderfell stands because its shrine is lit. Ask Ilsa Marrow what happens when it is not.")
+        (settlement ((settlement . cinderfell) (guild . graft-guild)) "Cinderfell pays badly and dies often. One makes a living. Orlo makes several.")
+        (settlement ((settlement . cinderfell) (guild . deep-watchers)) "Cinderfell is a lid with houses on it. Pleasant houses. I sleep on the upper floor.")
+
+        (nearby () directions " Take a light, and tell somebody before you go.")
+        (nearby ((disposition 0 25)) directions " Go and see it. Take your time.")
+        (nearby ((species . spore-folk)) directions " I walked there once. It took a season, but I stopped to root.")
+        (nearby ((species . lantern-child)) directions " It glows a little at night, if you let your eyes go soft.")
+        (nearby ((guild . hearth-keepers)) directions " Leave the dead as you find them, unless they get up.")
+        (nearby ((guild . graft-guild)) directions " Bring a sack, and do not squeeze the contents.")
+        (nearby ((guild . deep-watchers)) directions " It was there this morning, at least. We check.")
+
+        (latest-rumor () "They say somebody heard hammering under " (place vel-aruun) ", from the inside.")
+        (latest-rumor ((bounty . 1)) "They say there is a price on somebody in " settlement ". They say the boots match yours.")
+        (latest-rumor ((settlement . cinderfell)) "Somebody leaves a lamp at the door of " (place vel-aruun) " every evening. By morning it is empty, and it has been cleaned.")
+        (latest-rumor ((settlement . cinderfell) (species . tide-born)) "The water in the bottom of " (place vel-aruun) " is salt. The sea is nowhere near it. Nobody else finds that rude.")
+        (latest-rumor ((settlement . cinderfell) (species . hollow-kin)) "Something in " (place vel-aruun) " has learned a new note. I would rather not say how I know.")
+        (latest-rumor ((settlement . cinderfell) (species . spore-folk)) "The moss on the door of " (place vel-aruun) " has stopped growing on one side. The inside.")
+        (latest-rumor ((settlement . cinderfell) (species . lantern-child)) "There was a light at the door of " (place vel-aruun) " last night. It waved. I waved back.")
+        (latest-rumor ((settlement . cinderfell) (species . quarry-kin)) (place vel-aruun) " has settled a finger deeper since spring. I felt it in my feet. Hills do not usually hurry.")
+        (latest-rumor ((settlement . cinderfell) (species . thornback)) (place vel-aruun) " coughed up a pack mule on market day. It was thinner, and it would not go near anybody with a lamp.")
+        (latest-rumor ((settlement . cinderfell) (species . marsh-loper)) (place vel-aruun) " has fresh footprints at the door, long ones, all going in. I counted my cousins. We are none of us missing.")
+        (latest-rumor ((settlement . cinderfell) (species . harkener)) (place vel-aruun) " knocks at night. Three, then two, then three. Last night something in the village knocked back.")
+        (latest-rumor ((settlement . cinderfell) (species . kiln-born)) (place vel-aruun) " breathes warm air in the mornings. I went and stood in it. It felt like being recognized.")
+        (latest-rumor ((settlement . cinderfell) (guild . hearth-keepers)) "We found a cairn stone turned over between here and " (place vel-aruun) ". Stones do not do that by themselves, or did not.")
+        (latest-rumor ((settlement . cinderfell) (guild . graft-guild)) "Orlo paid double for something out of " (place vel-aruun) " and will not say what. It is in the blue jar. It knocks.")
+        (latest-rumor ((settlement . cinderfell) (guild . deep-watchers)) "We measured the first hall of " (place vel-aruun) " again. It is a pace longer than it was. We are hoping the pace is ours.")
+
+        (barrow () (place vel-aruun) "? Old, deep, and badly closed. People go in for gold and come out for good, if they come out.")
+        (barrow ((species . hollow-kin)) (place vel-aruun) " sings through my ribs when the wind is right. I have asked it to stop.")
+        (barrow ((guild . hearth-keepers)) (place vel-aruun) " is ours to keep shut. We do not keep it well enough. If you go down, burn what you can and bury the rest.")
+        (barrow ((guild . graft-guild)) (place vel-aruun) " is the best larder on the moor. Everything in it is fresh, considering.")
+        (barrow ((guild . deep-watchers)) (place vel-aruun) " has three levels we agree on. Sketch what you see, and do not sketch it twice.")
+        (barrow ((person . mirella))
+         "I buy what climbs out of it and never ask what it wanted. Take a mending draught down with you, dearie. Take two.")
+        (barrow ((person . barnaby))
+         "The oldest cork of them all. Aruun was hammered in to stop the neck, and corks do not enjoy their work.")
+
+        (aruun ((person . barnaby))
+         "A chieftain, Ilsa says. The sky says a doorman. He was not laid down to rest, friend. He was laid down to lean on the door.")
+
+        (hollow-choir () "The singing under the moor? I put a pillow over my head, like everybody else.")
+        (hollow-choir ((species . hollow-kin)) "People ask whether they are cousins of mine. They are not. We checked.")
+        (hollow-choir ((guild . deep-watchers)) "We count their voices every new moon. We do not enjoy how the sum comes out.")
+        (hollow-choir ((person . ilsa))
+         "Barnaby's word for the singing below. I call it the unburied. Leave them a prayer or a blade, but never a verse in return.")
+        (hollow-choir ((person . orlo))
+         "Lovely lungs. If one of them drops, bring me the bell from its chest before it stops humming.")
+        (hollow-choir ((person . mirella))
+         "They sing in threes, always a note flat. I stopped my ears with candle wax once and heard them better.")
+
+        (organs ((guild . graft-guild)) "Cut quickly, wrap it wet, and never put two in one jar. They talk.")
+        (organs ((guild . hearth-keepers)) "What is laid under stone should stay whole. I will say no more, and you should do no more.")
+        (organs ((person . ilsa))
+         "Orlo's trade. What is laid under stone should stay whole. Still, I would rather you came back alive than clean.")))))

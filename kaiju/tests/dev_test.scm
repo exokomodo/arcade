@@ -8,6 +8,9 @@
 (define log-number (entry 'height! "(height! 900)" (list (number-arg 1.8 (lambda () limit) 'log))))
 (define whole-number (entry 'town! "(town! 3)" (list (number-arg 1 12 'whole))))
 (define both (entry 'spawn! "(spawn! 'tank 50)" (list (choice-arg (lambda () '(tank jet))) (number-arg 1 100 'log)) (lambda () '())))
+(define text (entry 'snapshot! "(snapshot! \"name\")" '(text)))
+(define names '("one" "two \"2\""))
+(define named (entry 'restore! "(restore! \"name\")" (list (choice-arg (lambda () names))) (lambda () '())))
 (define nothing (entry 'load! "(load!)" '() (lambda () '())))
 
 (for-each (lambda (e args) (check-false "fits" (problem e args)))
@@ -22,10 +25,18 @@
                   (make-list 2 "spawn! takes one of these: tank, jet and a number from 1 to 100, as in (spawn! 'tank 50)")
                   '("load! takes nothing, as in (load!)")))
 (check-true "not a number" (problem log-number '(+nan.0)))
+;; Names are strings, chosen or made up.
+(check-false "a name" (problem text '("before the boss")))
+(for-each (lambda (args) (check-equal "not a name" "snapshot! takes a name of up to 40 characters in quotes, as in (snapshot! \"name\")" (problem text args)))
+          (list '() '("") '(boss) (list (make-string 41 #\a))))
+(check-false "a known name" (problem named '("one")))
+(check-equal "an unknown one" "restore! takes one of these: \"one\", \"two \\\"2\\\"\", as in (restore! \"name\")" (problem named '("three")))
+(set! names '())
+(check-equal "nothing to choose from" "restore! takes one of these: none yet, as in (restore! \"name\")" (problem named '("one")))
 (set! limit 200)
 (check-false "limits can move" (problem log-number '(150)))
 
-(check-equal "kinds" '(flag number buttons buttons) (map entry-kind (list flag log-number both nothing)))
+(check-equal "kinds" '(flag number text buttons buttons) (map entry-kind (list flag log-number text both nothing)))
 (check-equal "a flag rests at #f" '(#f) (entry-rest flag))
 (check-equal "a number can have a resting value" '(1.0) (entry-rest (entry 'growth! "" (list (number-arg 1 100 'linear 1.0)))))
 (check-false "or none" (entry-rest log-number))
@@ -37,7 +48,7 @@
 (check-equal "whole sliders snap" 3 (slider->value (number-arg 1 12 'whole) 3.4))
 (check-equal "linear ones don't" 3.5 (slider->value (number-arg 1 12 'linear) 3.5))
 
-(check-equal "numbers as typed" '("900" "1.8" "0.25" "267000000") (map value-text '(900.0 1.8 0.25 267e6)))
+(check-equal "numbers as typed" '("900" "1.8" "0.25" "0.035" "267000000") (map value-text '(900.0 1.8 0.25 0.035 267e6)))
 (check-equal "wraps" '("one two" "three" "extraordinary") (wrap-text "one two three extraordinary" 8))
 (check-equal "wraps nothing" '("") (wrap-text "" 8))
 (check-done)

@@ -7,9 +7,9 @@
           max-decals make-decal add-decal live-decals
           decal? decal-kind decal-up decal-center decal-ring decal-radius decal-born decal-life decal-fade
           decal-color)
-  (import (scheme base) (scheme inexact) (kaiju sphere))
+  (import (scheme base) (scheme inexact) (kaiju sphere) (kaiju tuning))
   (begin
-    (define hitstop-seconds 0.035)
+    (define (hitstop-seconds) (tuned 'hitstop))
     (define max-shards 64)
     (define shard-seconds 1.6)
     (define max-decals 48)
