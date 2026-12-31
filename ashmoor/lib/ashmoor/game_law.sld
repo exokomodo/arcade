@@ -3,7 +3,7 @@
 (define-library (ashmoor game_law)
   (export crime-fine settlement-near settlement-here home-settlement
           game-bounty game-bounties add-bounty! clear-bounty!)
-  (import (scheme base) (scheme cxr) (ashmoor moor) (ashmoor people) (ashmoor place)
+  (import (scheme base) (scheme cxr) (only (ashmoor moor) moor-entities) (ashmoor people) (ashmoor place)
           (ashmoor game_crypt) (ashmoor game_state)
           (only (komodo world) entity-id entity-x entity-y entity-prop))
   (begin

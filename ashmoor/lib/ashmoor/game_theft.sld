@@ -45,7 +45,8 @@
       (or (pair? (witnesses g))
           (any? (lambda (cr)
                   (and (creature-alive? cr)
-                       (or (creature-aggro? cr) (within? g cr (stealth-range g wake-range)))))
+                       (or (creature-aggro? cr)
+                           (and (not (dozing? g cr)) (within? g cr (stealth-range g wake-range))))))
                 (near-creatures g sight-limit))))
 
     ;; Whether the player is getting past someone who would notice them walking.
@@ -54,7 +55,7 @@
            (not (game-seen? g))
            (or (any? (lambda (p) (within? g (person-body p) (plain-notice-range g (person-id p))))
                      (near-people g sight-limit))
-               (any? (lambda (cr) (within? g cr wake-range)) (near-creatures g wake-range)))))
+               (any? (lambda (cr) (and (not (dozing? g cr)) (within? g cr wake-range))) (near-creatures g wake-range)))))
 
     ;; Ownership
 

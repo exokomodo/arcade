@@ -18,7 +18,7 @@
     inv-equip! inv-unequip!
     inv-weight inv-capacity entry-weight
     ;; Organ-brewing alchemy
-    alchemical-organs organ-alchemical-props
+    alchemical-organs alchemical-plants organ-alchemical-props
     brew-chance brew-organ-potion organ-potion
     make-potion potion? potion-name potion-effects potion-side-effects
     potion-potency potion-value potion-weight potion-ingredients)
@@ -200,6 +200,9 @@
       '(gaping-maw serrated-mandible vitreous-eye ichor-sac rib-spine
         whispering-tendril pale-chitin hollow-bell coiled-tendril rib-knuckle))
 
+    ;; What grows on the moor. A plant is carried, brewed, and sold as an organ is, but weaker.
+    (define alchemical-plants '(ember-heather grave-moss ash-cap bog-lantern iron-thistle))
+
     (define-record-type <organ-spec>
       (make-organ-spec id name prefix noun primary-effect secondary-effect
                        side-effect side-severity base-potency weight value)
@@ -237,7 +240,17 @@
         (make-organ-spec 'coiled-tendril "Coiled Tendril" "Spring" "Coil"
                          'fortify-jump 'fortify-speed 'vertigo 7 15 1.0 45)
         (make-organ-spec 'rib-knuckle "Rib-Knuckle" "Marrow" "Knuckle"
-                         'fortify-strength 'restore-fatigue 'lead-sluggishness 8 15 1.5 40)))
+                         'fortify-strength 'restore-fatigue 'lead-sluggishness 8 15 1.5 40)
+        (make-organ-spec 'ember-heather "Ember Heather" "Heather" "Ember"
+                         'restore-fatigue 'restore-health 'ravenous-hunger 3 8 0.1 6)
+        (make-organ-spec 'grave-moss "Grave-Moss" "Barrow" "Moss"
+                         'cure-blight 'resist-poison 'stiff-joints 3 8 0.1 8)
+        (make-organ-spec 'ash-cap "Ash-Cap" "Cinder" "Cap"
+                         'restore-magicka 'detect-horrors 'phantom-whispers 4 9 0.1 10)
+        (make-organ-spec 'bog-lantern "Bog-Lantern" "Mire" "Glow"
+                         'night-eye 'restore-magicka 'double-vision 4 9 0.1 12)
+        (make-organ-spec 'iron-thistle "Iron Thistle" "Thistle" "Barb"
+                         'shield-ward 'fortify-endurance 'chattering-teeth 4 9 0.2 10)))
 
     (define (find-organ-spec-maybe organ)
       (and (symbol? organ)
@@ -500,8 +513,9 @@
         (clamp raw 5 95)))
 
     (define (canonical-pair spec-a spec-b)
-      (let ((ia (index-of-eq (spec-id spec-a) alchemical-organs))
-            (ib (index-of-eq (spec-id spec-b) alchemical-organs)))
+      (let* ((order (append alchemical-organs alchemical-plants))
+             (ia (index-of-eq (spec-id spec-a) order))
+             (ib (index-of-eq (spec-id spec-b) order)))
         (if (<= ia ib)
             (values spec-a spec-b)
             (values spec-b spec-a))))

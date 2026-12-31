@@ -16,7 +16,8 @@ Pass `-- --seed 3` for a different solar system seed. The default build works to
 | `W` `A` `S` `D` | Walk the way the camera faces (or steer, speed up, and brake in space) |
 | `Shift` | Run on the ground / boost in space |
 | `Q` / `R` | Turn the view (scaled by Comfort turn speed) |
-| `Space` | Jump (tap for a hop, hold up to 1s for higher; hold in midair with wings to glide; dodge in space) |
+| `Space` | Jump (tap for a hop, hold up to 1s for higher, even at a run; hold in midair with wings to glide; dodge in space) |
+| `X` | Dash in midair, once a jump, the way you steer |
 | Click or `F` | Attack where the camera points: claw, claw, tail spin. In the air, slam down |
 | Right click or `E` | Breathe fire/frost/plasma/acid while the gauge lasts. Let go to recharge |
 | `C` or `Tab` | Open the Kaiju Editor (shape, parts, paint, presets, build codes) |
@@ -41,6 +42,16 @@ Once you reach 25 m, one rival kaiju roams the planet; a purple horned diamond a
 In a town, people walk the sidewalks and cars, vans, buses, and trams follow the streets, stopping at the lights. Being near you scares them, and more so once you have made trouble. They run, freeze, hide indoors, film you, or drive off, and the fright spreads from one to the next until it fades. Your claws can grab anyone, but below about 2.3 m you are too small to swallow them, and they break free. Vehicles too tall to eat block you until you claw or burn them down. The bigger you get, the more simply the crowd is drawn: people one by one, then streams of dots, then moving lights.
 
 Jump on top of a building or rock to stand on it; walk off the edge to drop. Eaten things grow back after a minute.
+
+## Moving
+
+Every move leads into the next:
+
+- **Sprint:** builds to full speed in just under a second, 22 m/s at 1.8 m. Stopping and turning take a moment too. At a run you vault anything up to about your own height, and knock down small trees, animals, and cars.
+- **Jump:** charging and leaping keep your running speed, and so does letting go of the keys in midair. A press just before landing or just after leaving an edge still counts. Hold `Space` into a landing to charge the next jump.
+- **Dash:** 6 body heights in a quarter of a second without falling, and out of it at a sprint.
+- **Slam:** click in midair to dive, from any height.
+- **Land:** no fall hurts. One from more than 12 body heights, or a slam, cracks the ground. Hold a direction as you land, or press one within half a second, to roll out into a run.
 
 ## Rulers, the Prime Progenitor & New Game+
 
@@ -201,6 +212,7 @@ To make a stage longer or shorter, change its row in [`lib/kaiju/stages.sld`](li
 ## Code
 
 - [`lib/kaiju/sphere.sld`](lib/kaiju/sphere.sld): height limits, planet radius and gravity, tangent frames, the sprint speed table, and jumping and time in the air.
+- [`lib/kaiju/moves.sld`](lib/kaiju/moves.sld): speeding up, turning, and stopping, when a jump counts, dashes, hard landings, vaults, and how the body leans.
 - [`lib/kaiju/camera.sld`](lib/kaiju/camera.sld): the camera's angle and distance, keeping it out of walls and the ground, and how far the haze lets it see.
 - [`lib/kaiju/view.sld`](lib/kaiju/view.sld): the shapes of the ground, buildings, and props, as triangles for meshes.
 - [`lib/kaiju/city.sld`](lib/kaiju/city.sld): plans of the capital and smaller towns, with roads, blocks, buildings, and where the walls are.

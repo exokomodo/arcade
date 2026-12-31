@@ -13,6 +13,7 @@
       (vector-set! p 3 radius)
       (vector-set! p 4 #f)
       (set-foot-on! 0)))
+  (stop-moving!)
   (set! frame (world-start world))
   (set! rival #f) (set! next-rival (+ now 1e6)) (set! units '()) (set! alert 0.0) (set! meal 0.0) (set! health 100.0)
   (set! airborne? #f) (set! perched? #f) (set! escaping? #f) (set! rise 0.0) (set! charge 0.0) (set! air-rate 1.0)
@@ -61,6 +62,7 @@
   (set! blocked? (lambda (from) #f))
   (set! solids-near (lambda (focus meters) '()))
   (set! shift? #t)
+  (run! 1.0 '(119)) ; up to speed
   (set! hurry 1.0) ; the camera has already pulled back
   (set! boom 100.0)
   (let ((least 1e9) (most 0.0) (total 0.0) (near 1e9) (far 0.0) (n 60))

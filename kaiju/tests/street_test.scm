@@ -89,6 +89,28 @@
   (hit! (up-of c) 3.0 0.1)
   (check-false "and a vehicle is a bite" (memq c (crowd-cars crowd))))
 
+;; At a sprint it goes right through a car, and a van still stops it.
+(define (sprint-at! kind)
+  (fresh! 1.8)
+  (let ((c (car-of kind)) (top (sprint-speed 1.8)) (look! look-around!) (mods km/mods))
+    (go-near! c 6.0)
+    (stop-moving!)
+    (set! things '())
+    (set! look-around! (lambda () #f))
+    (set! km/mods (lambda () 1))
+    (set! facing 0.0)
+    (set! drift (scale (frame-ahead frame) top))
+    (let loop ((n 0) (slowest 1e9))
+      (if (< n 30)
+          (begin (car-dent! c 0.0) ; parked
+                 (run! frame-time '(119)) (loop (+ n 1) (min slowest (/ (sqrt (dot drift drift)) top))))
+          (begin
+            (set! look-around! look!)
+            (set! km/mods mods)
+            (list (and (memq c (crowd-cars crowd)) #t) (> slowest 0.95)))))))
+(check-equal "a sprint goes through a car" '(#f #t) (sprint-at! 'car))
+(check-equal "but not a van" '(#t #f) (sprint-at! 'van))
+
 ;; -- What is drawn -----------------------------------------------------------------------------------------
 (define draw-meshes km/draw-meshes)
 (define seen '())

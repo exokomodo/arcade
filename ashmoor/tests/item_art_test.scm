@@ -19,7 +19,7 @@
 
 (define weapons (append (map plain-weapon weapon-skills) shop-weapons))
 (define organs
-  (append alchemical-organs '(chitin-shard)))
+  (append alchemical-organs '(chitin-shard) alchemical-plants))
 (define brew (make-potion "Red Draught" '((restore-health 19 18)) '() 16 52 0.5 '(gaping-maw ichor-sac)))
 
 (for-each (lambda (w) (check-true (list (weapon-id w) 'art) (even-rows? (item-art w) weapon-palette)))
@@ -41,7 +41,7 @@
                        #f (memv #\k (string->list
                                       (list-ref rows (- (length rows) (exact (round (/ h item-pixel)))))))))
         (furnishing-heights kind))))
-  '(table shelf bed))
+  '(table shelf bed signpost inscription campfire))
 
 (km-init)
 (start-run! game 42 (car classes))

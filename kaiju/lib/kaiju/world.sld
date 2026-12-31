@@ -13,7 +13,7 @@
           thing-color thing-eaten? thing-eat! thing-point thing-revive! thing-changes change-thing!
           collision-radius thing-hull thing-canopy barrier
           roof-radius roof-at floor-radius
-          make-thing-of stand-thing thing-fixed?
+          make-thing-of stand-thing thing-fixed? thing-flimsy?
           bare-radius town-middle town-plan town-plan! town-around town-level town-east town-north town-spot town-direction district-frame
           node-plot plot-lot plot-block node-axes node-size node-area node-standing? node-eat! node-revive! node-props
           block-level detail-level city-cell? city-cell-things block-node box-axes town-things wall-near lot-standing?)
@@ -653,6 +653,8 @@
     (define (footprint node i w)
       (let ((center (scale (node-center node) (node-radius node))))
         (add center (scale (add (vector-ref (node-corners node) i) (scale center -1.0)) w))))
+    ;; Nothing stands on these, and a running kaiju knocks down the low ones.
+    (define (thing-flimsy? t) (and (memq (thing-kind t) '(tree cow beast car lamp bin antenna hair)) #t))
     (define (thing-round? t) (and (memq (thing-kind t) '(tree cow beast)) #t))
 
     ;; How deep `up` is inside a thing's footprint grown by `margin` meters, and the unit direction
@@ -709,7 +711,7 @@
             best
             (let* ((node (car ns)) (t (node-thing node)))
               (loop (cdr ns)
-                    (if (and (not (memq (thing-kind t) '(tree cow beast car lamp bin antenna hair)))
+                    (if (and (not (thing-flimsy? t))
                              ;; Nothing gets under a ramp, so its slope counts however fast it was climbed.
                              (< best (roof-radius node)) (or (<= (roof-radius node) limit) (eq? (thing-kind t) 'ramp)) (solid? t)
                              (over-roof? node up margin))

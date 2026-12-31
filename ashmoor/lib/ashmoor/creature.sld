@@ -1,7 +1,7 @@
 ;; Barrow denizens & Lovecraftian horrors: stats, organ harvest tables,
 ;; telegraphed windups, special attacks, stagger states, and wake-on-sight AI.
 (define-library (ashmoor creature)
-  (export creature-kinds roam make-creature make-body creature? creature-kind creature-name creature-id
+  (export creature-kinds roam day-hour? sleeps-at? make-creature make-body creature? creature-kind creature-name creature-id
           creature-x creature-y creature-hp creature-max-hp creature-attack creature-defense
           creature-min-damage creature-max-damage creature-scale creature-height creature-flash
           creature-alive? creature-aggro? creature-hurt! creature-heal! creature-wake! creature-scare! creature-update! creature-walk! move-with-collision footing
@@ -38,6 +38,12 @@
         (ocular-sentinel gaze-orb 2.5 7.0 0.8 3.5)
         (pale-choirist hymn 0.0 3.0 1.2 6.5)
         (hollow-choir hymn 0.0 3.0 1.4 6.0)))
+
+    ;; Out in the open the dead walk by night, and what hunts by sight does so by day. The rest never sleep.
+    (define by-night '(rat skeleton sunken-thrall pale-choirist lantern-maw))
+    (define by-day '(gulp-hound chitin-stalker ocular-sentinel))
+    (define (day-hour? hours) (<= 6 (- hours (* 24 (floor (/ hours 24)))) 20))
+    (define (sleeps-at? kind hours) (and (memq kind (if (day-hour? hours) by-night by-day)) #t))
 
     ;; Wider than the range that starts a hymn, so leaving takes a real retreat.
     (define hymn-radius 3.5)

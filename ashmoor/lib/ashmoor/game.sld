@@ -54,7 +54,7 @@
           game-spellmake-preview game-spellmake-price game-craft-spell!
           game-spell-cost game-cast-chance
           game-mark game-location game-vault-time game-vault-z game-airborne? game-detect-time game-veil-time game-murmur-time
-          game-crypt-depth game-crypt-tier game-crypt-tier-name game-place-name
+          game-crypt-depth game-crypt-tier game-crypt-tier-name game-place-name game-found-places game-asleep?
           game-tier-hp-scale game-creature-effective-max-hp
           game-locks game-traps game-secrets game-crypt-keys
           lock-entry? lock-entry-lock lock-entry-x lock-entry-y lock-entry-loot game-lock-state
@@ -71,7 +71,7 @@
           game-row-item game-worn-item game-compared-item game-item-stats
           game-topics game-transcript game-transcript-top game-set-transcript-top! game-turn! game-set-pitch! game-teleport! game-change-moor! game-visit! say! game-set-creatures! game-update! hours->clock)
   (import (scheme base) (scheme char) (scheme cxr) (scheme inexact)
-          (only (komodo world) entity-x entity-y entity-prop) (ashmoor attitudes) (ashmoor rng) (ashmoor world) (ashmoor raycast)
+          (only (komodo world) entity-id entity-kind entity-x entity-y entity-prop) (ashmoor attitudes) (ashmoor rng) (ashmoor world) (ashmoor raycast)
           (ashmoor character) (ashmoor combat) (ashmoor creature) (ashmoor dialogue)
           (ashmoor people) (ashmoor weapons) (ashmoor magic) (ashmoor alchemy) (ashmoor factions)
           (ashmoor dungeon_interact) (ashmoor moor) (ashmoor place) (ashmoor items) (ashmoor game_crypt) (ashmoor game_map) (ashmoor game_state) (ashmoor game_body)
@@ -96,21 +96,52 @@
       (map level-name
            (filter (lambda (l) (matching-key-in-inventory g (crypt-key-id l))) (dungeon-levels))))
 
-    ;; Where the player is, as the screen shows it: a dungeon's level, the settlement or
-    ;; landmark they are beside, or else the region.
-    ;; ponytail: looks at every entity on the moor; keep these in a grid once there are thousands
+    ;; Where the player is, as the screen shows it: a dungeon's level, the place outdoors
+    ;; they are beside, or else the region.
     (define (game-place-name g)
       (cond
         ((in-dungeon? g) (level-name (game-location g)))
         ((indoors? g) (world-name (game-world g)))
-        ((%leap g) (region-name (place-region (find-place (car (game-location g)))))) ; passing over is not finding
         (else
-          (let ((spot (nearest (filter (lambda (e) (<= (distance g (entity-x e) (entity-y e)) (entity-prop e 'radius)))
-                                       (moor-entities 'settlement 'landmark))
-                               (lambda (e) (distance g (entity-x e) (entity-y e))))))
+          (let ((spot (spot-here g)))
             (if spot
                 (entity-prop spot 'name)
                 (region-name (place-region (find-place (car (game-location g))))))))))
+
+    ;; Discovery
+
+    ;; The settlement, landmark, or small place outdoors that the player is at, or #f. Leaping
+    ;; over one is not finding it.
+    (define (spot-here g)
+      (and (not (indoors? g)) (not (%leap g)) (place-at (game-px g) (game-py g) 'settlement 'landmark 'wayside)))
+
+    ;; Names a place the first time the player comes to it, and marks it on the map for good.
+    (define (discover! g)
+      (let ((spot (spot-here g)))
+        (when (and spot (not (memv (entity-id spot) (%found g))))
+          (%found-set! g (cons (entity-id spot) (%found g)))
+          (say! g (string-append "You have found " (entity-prop spot 'name) ".")))))
+
+    ;; The entities of the places the player has found.
+    (define (game-found-places g)
+      (filter (lambda (e) (memv (entity-id e) (%found g))) (moor-entities 'settlement 'landmark 'wayside)))
+
+    ;; Plants
+
+    (define regrow-hours 72)
+
+    ;; Puts back what was gathered long enough ago. Call it outdoors.
+    (define (regrow! g)
+      (define (grown? p) (>= (- (game-hours g) (cdr p)) regrow-hours))
+      (when (any? grown? (%gathered g))
+        (add-items! g (map entity->item
+                           (filter (lambda (e) (let ((p (assv (entity-id e) (%gathered g)))) (and p (grown? p))))
+                                   (moor-entities 'plant))))
+        (%gathered-set! g (filter (lambda (p) (not (grown? p))) (%gathered g)))))
+
+    (define (any? ok? xs) (and (pair? xs) (or (ok? (car xs)) (any? ok? (cdr xs)))))
+
+    (define (plant? it) (and (memq (item-thing it) alchemical-plants) #t))
 
     ;; Runs
 
@@ -235,7 +266,9 @@
         (%standings-set! g '())
         (hush! g)
         (%regen-acc-set! g 0.0)
+        (%gathered-set! g '())
         (go-to! g '(cinderfell . 0))
+        (%found-set! g (let ((spot (spot-here g))) (if spot (list (entity-id spot)) '()))) ; nobody needs telling
         (say! g "You arrive in Cinderfell as the ash falls.")
         (say! g "Press E to speak with folk, J for your journal, C for yourself.")
         (set-state! g 'explore)))
@@ -1548,13 +1581,46 @@
         ((enemies-near? g) (say! g "You cannot rest with enemies nearby."))
         (else
           (let ((c (game-character g)))
-            (%hours-set! g (+ (game-hours g) 8))
-            (restore-all! c)
-            (say! g "You rest for eight hours.")
-            (when (level-ready? c)
-              (%levelup-index-set! g 0)
-              (%levelup-chosen-set! g '())
-              (set-state! g 'levelup))))))
+            (if (and (not (indoors? g))
+                     (not (settlement-at (game-px g) (game-py g)))
+                     (roll! (%rng g) interruption-chance))
+                (rest-badly! g)
+                (begin
+                  (%hours-set! g (+ (game-hours g) 8))
+                  (restore-all! c)
+                  (say! g "You rest for eight hours.")
+                  (when (level-ready? c)
+                    (%levelup-index-set! g 0)
+                    (%levelup-chosen-set! g '())
+                    (set-state! g 'levelup))))))))
+
+    (define interruption-chance 30) ; percent, resting out on the moor
+    (define prowl 20) ; tiles from which a creature comes to look at a sleeper
+    (define wake-gap 5) ; how near it is when the sleeper wakes
+
+    ;; A rest cut short, by the nearest creature if any lives about, which has walked over.
+    (define (rest-badly! g)
+      (let* ((c (game-character g)) (slept (rng-int! (%rng g) 1 6))
+             (part (lambda (now most) (min most (+ now (quotient (* most slept) 8)))))
+             (after (string-append " after " (number->string slept) (if (= slept 1) " hour." " hours."))))
+        (%hours-set! g (+ (game-hours g) slept))
+        (character-health-set! c (part (character-health c) (max-health c)))
+        (character-magicka-set! c (part (character-magicka c) (max-magicka c)))
+        (character-fatigue-set! c (part (character-fatigue c) (max-fatigue c)))
+        (let ((prowler (nearest (filter (lambda (cr)
+                                          (and (creature-alive? cr) (not (game-asleep? g cr))
+                                               (< (distance g (creature-x cr) (creature-y cr)) prowl)))
+                                        (near-creatures g prowl))
+                                (lambda (cr) (distance g (creature-x cr) (creature-y cr))))))
+          (if prowler
+              (let* ((far (distance g (creature-x prowler) (creature-y prowler)))
+                     (near (/ (max 0 (- far wake-gap)) (max far 0.01))))
+                (creature-push! prowler (game-world g)
+                                (* near (- (game-px g) (creature-x prowler))) (* near (- (game-py g) (creature-y prowler))))
+                (settle-creatures! g active-radius)
+                (creature-wake! prowler)
+                (say! g (string-append (the-name g prowler "The") " wakes you" after)))
+              (say! g (string-append "A noise in the dark wakes you" after))))))
 
     ;; Hearth's Warmth, the Hearth Shrine's blessing.
 
@@ -1761,7 +1827,7 @@
 
     ;; What E would act on: (talk . person), (pick . person) while sneaking, (search . person), (site . quest-site), (take . item), (harvest . creature),
     ;; (lock . lock-entry), (trap . trap-entry), (secret . secret-wall), (passage . its far end),
-    ;; (door . place), (stairs), (stairs-down), (shrine), (read . signpost), or #f.
+    ;; (door . place), (stairs), (stairs-down), (shrine), (read . signpost or inscription), or #f.
     (define (activation-target g)
       (let* ((reach-mult (beckon-reach-mult g))
              (nearest-person
@@ -1802,7 +1868,7 @@
                               (lambda (te) (distance g (trap-entry-x te) (trap-entry-y te)))))
              (sign (and (not (indoors? g))
                         (nearest (filter (lambda (e) (in-front? g (entity-x e) (entity-y e) 2.5 0.6))
-                                         (moor-entities 'signpost))
+                                         (moor-entities 'signpost 'inscription))
                                  (lambda (e) (distance g (entity-x e) (entity-y e))))))
              (ax (+ (game-px g) (* 0.9 (cos (game-angle g)))))
              (ay (+ (game-py g) (* 0.9 (sin (game-angle g)))))
@@ -1854,7 +1920,9 @@
                 (string-append "E: Examine "
                                (faction-quest-title (find-faction-quest (quest-site-quest (cdr target))))))
                ((take)
-                (string-append (if (owner-now g (item-owner (cdr target))) "E: Steal " "E: Take ")
+                (string-append (cond ((owner-now g (item-owner (cdr target))) "E: Steal ")
+                                     ((plant? (cdr target)) "E: Gather ")
+                                     (else "E: Take "))
                                (item-title g (cdr target))))
                ((harvest) (string-append "E: Harvest " (creature-name (cdr target))))
                ((lock)
@@ -1867,7 +1935,7 @@
                ((trap)
                 (string-append "E: Disarm " (title-words (trap-kind (trap-entry-trap (cdr target))))))
                ((secret) "E: Inspect Cracked Wall")
-               ((read) "E: Read the signpost")
+               ((read) (string-append "E: Read the " (symbol->string (entity-kind (cdr target)))))
                ((door) (string-append "E: Enter " (place-name (cdr target))))
                ((passage)
                 (case (passage-way g (cdr target))
@@ -2020,7 +2088,9 @@
                      (say! g (string-append "You fail to disarm the " name "."))))))
             ((secret)
              (reveal-secret-wall! g (cdr target)))
-            ((read) (say! g (string-append "The signpost reads: " (entity-prop (cdr target) 'text) ".")))
+            ((read)
+             (say! g (string-append "The " (symbol->string (entity-kind (cdr target))) " reads: "
+                                    (entity-prop (cdr target) 'text) ".")))
             ((door)
              (go-to! g (cons (place-id (cdr target)) 1))
              (emit-cue! g 'step-stone)
@@ -2033,7 +2103,10 @@
     (define (take! g it)
       (define owner (owner-now g (item-owner it)))
       (remove-item! g it)
-      (say! g (string-append (if owner "You steal " "You take ") (item-title g it) "."))
+      (say! g (string-append (cond (owner "You steal ") ((plant? it) "You gather ") (else "You take ")) (item-title g it) "."))
+      (when (and (plant? it) (item-id it))
+        (%gathered-set! g (cons (cons (item-id it) (game-hours g)) (%gathered g)))
+        (exercise-and-tell! g 'alchemy 3))
       (case (item-kind it)
         ((gold)
          (let ((c (game-character g)))
@@ -2188,6 +2261,9 @@
           (tend-people! g dt)
           (mutter! g dt)
           (check-trespass! g)
+          (unless (indoors? g)
+            (discover! g)
+            (regrow! g))
           (when (> live 0)
             (let ((creatures (active-creatures g)))
               (update-creatures! g creatures live)
@@ -2773,6 +2849,7 @@
                                   (not (creature-frenzied? cr))))
                    (hidden? (and (not (creature-aggro? cr))
                                  (or person
+                                     (dozing? g cr)
                                      (and (< stealth-r wake-range)
                                           (> (distance g (creature-x cr) (creature-y cr)) stealth-r)))))
                    (lost? (and person

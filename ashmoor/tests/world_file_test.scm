@@ -2,7 +2,7 @@
 (import (scheme base) (scheme file) (scheme inexact) (scheme process-context) (scheme write) (check)
         (only (komodo world) world-load world-save world->string world-put-entity!
               world-remove-entity! world-add-entity! entity-with entity-with-prop
-              entity-id entity-x entity-prop)
+              entity-id entity-x entity-y entity-prop)
         (ashmoor world) (ashmoor moor) (ashmoor place) (ashmoor character) (ashmoor creature) (ashmoor people) (ashmoor items)
         (ashmoor save) (ashmoor game))
 
@@ -81,7 +81,9 @@
 
 ;; ---- 4. A save knows a thing by its ID, so it survives being moved in the editor ----
 (define (thing-id it) (cdr (assq 'id (item-thing it))))
-(define (loose g) (keep item-thing (game-items g)))
+;; In town, where every older save was made.
+(define (loose g)
+  (keep (lambda (it) (and (pair? (item-thing it)) (settlement-at (item-x it) (item-y it)))) (game-items g)))
 (define (named g id) (keep (lambda (it) (eq? (thing-id it) id)) (loose g)))
 (define (new-run) (let ((g (make-game))) (start-run! g 42 (car classes)) g))
 (define (entity-for thing) (car (keep (lambda (e) (eq? (entity-prop e 'id) thing)) (moor-entities 'clutter))))
@@ -135,6 +137,9 @@
 (let ((g (make-game)) (g2 (make-game)))
   (check-true "an older save loads" (game-load! g save-file))
   (check-equal "with only what it lists" '(cup) (map thing-id (loose g)))
+  (check-equal "and all that has since been put on the moor"
+               (length (keep (lambda (e) (not (settlement-at (entity-x e) (entity-y e)))) (moor-entities 'clutter 'plant)))
+               (length (keep (lambda (it) (not (settlement-at (item-x it) (item-y it)))) (game-items g))))
   (check-equal "and everyone in town" (length (people-ids)) (length (game-people g)))
   (check-true "saves again" (game-save! g save-file))
   (check-true "loads again" (game-load! g2 save-file))

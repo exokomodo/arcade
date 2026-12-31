@@ -5,7 +5,7 @@
         (rename (kaiju solar) (body-radius solar-body-radius))
         (kaiju encounter)
         (kaiju progression) (kaiju map) (kaiju comfort) (kaiju monument) (kaiju sizes)
-        (kaiju dev) (kaiju tuning) (kaiju yard) (only (kaiju pacing) game-estimate total-seconds pad)
+        (kaiju dev) (kaiju tuning) (kaiju yard) (kaiju moves) (only (kaiju pacing) game-estimate total-seconds pad)
         (kaiju juice) (kaiju math_util) (kaiju city) (kaiju crowd) (kaiju pose) (kaiju camera) (kaiju view)
         ;; These take the window's size or a layout; the overlays wrap them under their own names.
         (rename (kaiju ui_layout)
@@ -157,6 +157,17 @@
 (define escaping? #f)
 (define air-rate 1.0)          ; big jumps play faster than real time
 (define charge 0.0)
+(define asked #f)              ; see `jump-step`
+(define jump-was-down? #f)
+(define left-edge-at #f)       ; when it walked off an edge, while in midair because of that
+(define drift #(0.0 0.0 0.0))  ; velocity over the ground, in meters a second
+(define dash-left 0.0)         ; seconds left of the dash under way
+(define dashed? #f)            ; whether this jump's dash is used up
+(define hard-left 0.0)         ; seconds left to roll out of a hard landing,
+(define roll-left 0.0)         ; and of that roll
+(define squash 0.0)            ; how flat a landing pressed it, 0 to 1, springing back
+(define bend no-bend)
+(define lag 0.0)               ; meters the drawn feet still have to catch up after a vault
 (define facing 0.0)            ; radians clockwise from where the camera points
 (define stride 0.0)
 (define look 0.0)              ; drawn facing, turning toward `facing`
@@ -280,8 +291,12 @@
 ;; What the kaiju would stand on here. Roofs up to a small step above `from` count. Food doesn't
 ;; hold it up; it gets crushed.
 (define (floor-below from)
-  (floor-radius world (close-things) (frame-up frame) (+ from (* (tuned 'step-up) height)) (* 0.15 height)
+  (floor-radius world (close-things) (frame-up frame) (+ from (step)) (* 0.15 height)
                 (lambda (t) (not (food? t)))))
+(define (going) (length-of drift)) ; meters a second
+;; Meters it steps up without a jump: more at a run, which vaults.
+(define (vaulting?) (and (not airborne?) (fast? (going) height)))
+(define (step) (* height (step-height (vaulting?))))
 (define (hang) (max 0.0 (- feet footing)))
 (define (mix a b) (+ a (* spaciness (- b a))))
 ;; How far back the camera wants to be, in meters.
@@ -315,7 +330,7 @@
   (rest-eye focus spot (lambda (up) (terrain-radius world up)) camera-solids (camera-clearance)))
 ;; Pulls the camera in at once when something gets in its way, and lets it back out gently.
 (define (update-camera! dt)
-  (set! eye-line (clamp (ease eye-line feet (tuned 'camera-rise-ease) dt) (- feet (* 0.25 height)) (+ feet (* 0.25 height))))
+  (set! eye-line (let ((feet (- feet lag))) (clamp (ease eye-line feet (tuned 'camera-rise-ease) dt) (- feet (* 0.25 height)) (+ feet (* 0.25 height)))))
   (set! hurry (ease hurry pace-share (tuned 'camera-run-ease) dt))
   (if flight
     (set! boom 100.0)
@@ -595,7 +610,7 @@
         (or (rival-blocks? from) (car-blocks? from))
         (let ((n (car ns)))
           (or (and (not (food? (node-thing n)))
-                   (> (roof-at n from) (+ feet (* (tuned 'step-up) height)))
+                   (> (roof-at n from) (+ feet (step)))
                    (< (distance-to n) (+ (* 1.5 (collision-radius n)) margin))
                    (call-with-values (lambda () (barrier n up margin))
                      (lambda (depth out)
@@ -922,7 +937,8 @@
   (case kind
     ((tail) (play! swing-sound 0.4 0.7))
     ((slam)
-     (set! rise (- (jump-speed height (tuned 'slam-speed))))
+     (end-dash!)
+     (set! rise (min rise (- (jump-speed height (tuned 'slam-speed)))))
      (play-sfx! 'whoosh whoosh-sound 0.55 0.8 "[WHOOSH]"))
     (else (play! swing-sound 0.3))))
 
@@ -954,7 +970,7 @@
       (set! move #f)))
   (when (and queued? (not move))
     (cond ((or flight (not airborne?)) (start-move! (next-in-combo)))
-          ((and (not escaping?) (< (altitude) (* 12.0 height))) (start-move! 'slam))
+          ((not escaping?) (start-move! 'slam))
           (else (set! queued? #f))))
   (set! fire (gauge-step-scaled fire burn? dt (if endless-breath? 0.0 (stats-breath-drain player-stats)) (stats-breath-refill player-stats)))
   (if (gauge-burning? fire)
@@ -1149,7 +1165,7 @@
         (set! down-until (+ now 3.0))
         (set! move #f)
         (set! queued? #f)
-        (set! charge 0.0)
+        (stop-moving!)
         (set! gliding? #f)
         (play! land-sound 0.8 0.7)
         (say! (if flight
@@ -1332,7 +1348,19 @@
   (set! air-rate 1.0)
   (set! move #f)
   (set! queued? #f)
-  (set! charge 0.0))
+  (stop-moving!))
+(define (stop-moving!)
+  (set! charge 0.0)
+  (set! asked #f)
+  (set! left-edge-at #f)
+  (set! drift #(0.0 0.0 0.0))
+  (set! dash-left 0.0)
+  (set! dashed? #f)
+  (set! hard-left 0.0)
+  (set! roll-left 0.0)
+  (set! squash 0.0)
+  (set! bend no-bend)
+  (set! lag 0.0))
 
 (define (wake-up!)
   (release-latches!)
@@ -1379,29 +1407,114 @@
     (when out
       (let* ((way (sideways mx my)) (along (add way (scale out (- 0.02 (dot way out)))))
              (x (dot along (frame-right frame))) (y (dot along (frame-ahead frame))) (share (sqrt (+ (* x x) (* y y)))))
-        (when (> share 0.03) (try-walk! (/ x share) (/ y share) (* share angle)))))))
+        (when (> share 0.03) (try-walk! (/ x share) (/ y share) (* share angle)))))
+    out))
 
 (define (turn-toward from to rate dt)
   (let ((turn (- to from)))
     (ease from (- to (* 2.0 pi (round (/ turn (* 2.0 pi))))) rate dt)))
 
+;; Full speed, in meters a second.
+(define (top-speed) (* (sprint-speed height) (stats-walk player-stats) (prog-mult 'walk) (if (< now player-slow-until) 0.8 1.0)))
+;; Where the movement keys point, right and ahead, as a unit vector. Both are 0 with none held.
+(define (steering)
+  (let* ((x (key-axis 97 100)) (y (key-axis 115 119)) (len (sqrt (+ (* x x) (* y y)))))
+    (if (> len 0.0) (values (/ x len) (/ y len)) (values 0.0 0.0))))
+
 (define (walk! dt)
-  (set! pace-share 0.0)
-  (let* ((x (+ (key-axis 97 100))) (y (key-axis 115 119)) (len (sqrt (+ (* x x) (* y y)))))
-    (when (> len 0.0)
-      (let* ((mx (/ x len)) (my (/ y len))
-             (pace (* (if (sprinting?) (sprint-speed height) (walk-speed height)) (stats-walk player-stats) (prog-mult 'walk) (if (< now player-slow-until) 0.8 1.0)
-                     (if gliding? (tuned 'glide-speed) 1.0)))
-             ;; Once outgrown, a planet stops spinning any faster underfoot.
-             (angle (/ (* pace dt (min air-rate (tuned 'air-steer))) (max feet height))))
-        (set! pace-share (clamp (/ pace (sprint-speed height)) 0.0 1.0))
-        ;; Attacks and fire keep their aim while walking.
-        (unless (or move (gauge-burning? fire)) (set! facing (turn-toward facing (atan mx my) (tuned 'turn-rate) dt)))
-        (let ((before (floor (/ stride pi))))
-          (set! stride (+ stride (* dt (stride-rate (/ pace height)))))
-          (unless (or airborne? (= before (floor (/ stride pi))))
-            (play! step-sound (clamp (* 0.1 (expt (/ height min-height) 0.25)) 0.1 0.4))))
-        (slide-walk! mx my angle)))))
+  (define top (top-speed))
+  (define was drift)
+  (define fwd (forward))
+  (call-with-values steering
+    (lambda (mx my)
+      (define steer? (not (= 0.0 mx my)))
+      (when (and steer? (> hard-left 0.0) (not airborne?) (not move)) (roll! mx my top))
+      (when (= dash-left 0.0)
+        (let* ((pace (cond (airborne? (max (going) (* (if (sprinting?) 1.0 (tuned 'walk-share)) top (if gliding? (tuned 'glide-speed) 1.0))))
+                           ((or (sprinting?) (> roll-left 0.0)) top)
+                           (else (* (tuned 'walk-share) top)))))
+          (call-with-values (lambda () (run-step (dot drift (frame-right frame)) (dot drift (frame-ahead frame)) (* pace mx) (* pace my) top airborne? steer? dt))
+            (lambda (vx vy) (set! drift (sideways vx vy))))))
+      ;; Attacks and fire keep their aim while walking.
+      (when (and steer? (not move) (not (gauge-burning? fire)))
+        (set! facing (turn-toward facing (atan mx my) (tuned 'turn-rate) dt)))))
+  (let ((pace (going)) (before (floor (/ stride pi))) (hardest (/ (* top dt) (tuned 'stopping))) (change (minus drift was)))
+    (set! pace-share (clamp (/ pace (sprint-speed height)) 0.0 1.0))
+    (set! stride (+ stride (* dt (stride-rate (/ (min pace top) height)))))
+    (unless (or airborne? (= before (floor (/ stride pi))))
+      (play! step-sound (clamp (* 0.1 (expt (/ height min-height) 0.25)) 0.1 0.4)))
+    (bend-body! (/ (dot drift fwd) top) (/ (dot change fwd) hardest) (/ (dot change (rightward)) hardest) dt)
+    (when (vaulting?) (barge!))
+    ;; Big jumps play faster than real time, but not all of that goes into the distance they cover.
+    (coast! (* pace (if (> dash-left 0.0) (min dt dash-left) (* dt (min air-rate (tuned 'air-steer))))))
+    (when (> dash-left 0.0)
+      (if (> dash-left dt) (set! dash-left (- dash-left dt)) (end-dash!)))))
+
+;; Moves `meters` the way it drifts, in steps short enough not to skip over anything. What is in the
+;; way takes only the speed that went into it.
+(define (coast! meters)
+  (define steps (max 1 (min 8 (exact (ceiling (/ meters (* 0.3 height)))))))
+  (do ((i 0 (+ i 1))) ((= i steps))
+    (let* ((vx (dot drift (frame-right frame))) (vy (dot drift (frame-ahead frame))) (v (sqrt (+ (* vx vx) (* vy vy)))))
+      (when (> v (* 1e-6 height))
+        ;; Once outgrown, a planet stops spinning any faster underfoot.
+        (let ((out (slide-walk! (/ vx v) (/ vy v) (/ meters steps (max feet height)))))
+          (set! drift (sideways vx vy))
+          (when out (set! drift (minus drift (scale out (min 0.0 (dot drift out)))))))))))
+
+;; At a run, small trees, animals, cars, and the like that are too big to swallow are knocked flat, and then
+;; swallowed. Anything else that low can be stood on, so it is vaulted.
+(define (barge!)
+  (define flat (* 0.9 (tuned 'crush-ratio) height))
+  (on-plan (frame-up frame)
+    (lambda (x y)
+      (for-each (lambda (c)
+                  (when (and (not (small-enough? (car-tall c))) (<= (car-tall c) (step)))
+                    (car-dent! c (- (car-tall c) flat))
+                    (debris! 6 (street-point (car-x c) (car-y c) flat) (* 0.07 height) (car-paint c) (street-radius))))
+                (cars-near crowd x y (* 0.6 height)))))
+  (for-each (lambda (n)
+              (let ((t (node-thing n)))
+                (when (and (thing-flimsy? t) (not (food? t)) (<= (thing-height t) (step))
+                           (touching? n (frame-up frame) (* 0.6 height)))
+                  (lower! n flat))))
+            (close-things)))
+
+(define (bend-body! ahead push aside dt)
+  (set! squash (ease squash 0.0 (if (> hard-left 0.0) 5.0 14.0) dt))
+  (set! lag (ease lag 0.0 24.0 dt))
+  (set! bend (ease-bend bend
+                        (body-bend (cond ((> dash-left 0.0) 'dash) ((eq? move 'slam) 'slam) (airborne? 'air) ((> roll-left 0.0) 'roll) (else 'run))
+                                   ahead push aside (/ rise (jump-speed height (tuned 'jump-full))) squash (- 1.0 (/ roll-left (tuned 'roll-seconds))))
+                        dt))
+  (set! hard-left (ease-off hard-left dt))
+  (set! roll-left (ease-off roll-left dt)))
+
+;; Out of a hard landing and into a run.
+(define (roll! mx my top)
+  (set! drift (sideways (* mx (max top (going))) (* my (max top (going)))))
+  (set! facing (atan mx my))
+  (set! hard-left 0.0)
+  (set! roll-left (tuned 'roll-seconds)))
+
+;; Once a jump, the way the keys point, or else straight ahead. It doesn't fall meanwhile.
+(define (read-dash-key!)
+  (when (and (km/key-pressed? 120) airborne? (not dashed?) (not escaping?) (not (eq? move 'slam))) ; X
+    (call-with-values steering
+      (lambda (mx my)
+        (unless (= 0.0 mx my) (set! facing (atan mx my)))
+        (set! drift (scale (forward) (dash-speed height)))
+        (set! dash-left (tuned 'dash-seconds))
+        (set! dashed? #t)
+        (set! left-edge-at #f)
+        (set! rise (max 0.0 rise))
+        (puff! (body-point) (* 0.35 height))
+        (play-sfx! 'whoosh whoosh-sound 0.5 1.2 "[WHOOSH]")))))
+;; It comes out of a dash at a sprint.
+(define (end-dash!)
+  (when (> dash-left 0.0)
+    (set! dash-left 0.0)
+    (set! drift (scale drift (min 1.0 (/ (top-speed) (max 1e-9 (going))))))))
 
 (define (jump!)
   (record-skill-use! 'leap)
@@ -1414,6 +1527,10 @@
     (set! air-rate (air-rate-for feet (min v (* (sqrt 0.75) (escape-speed feet))) feet
                                  (+ (tuned 'hop-seconds) (* charge (- (tuned 'leap-seconds) (tuned 'hop-seconds))))))
     (set! charge 0.0)
+    (set! asked #f)
+    (set! left-edge-at #f)
+    (set! hard-left 0.0)
+    (set! roll-left 0.0)
     (set! perched? #f)
     (set! gliding? #f)
     (if escaping?
@@ -1422,8 +1539,31 @@
           (say! "ESCAPE VELOCITY! Nothing is pulling you back." 6.0))
         (play-sfx! 'jump jump-sound 0.3 1.0 "[LEAP]"))))
 
+;; Seconds left in which a jump still counts after walking off an edge, or #f.
+(define (late)
+  (and left-edge-at airborne? (not (eq? move 'slam))
+       (let ((left (- (+ left-edge-at (tuned 'jump-late)) now))) (and (> left 0.0) left))))
+(define (read-jump-key! dt)
+  (define down? (km/key-down? 32))
+  (call-with-values (lambda () (jump-step charge asked down? jump-was-down? (not airborne?) (late) dt))
+    (lambda (new-charge new-asked go?)
+      (set! charge new-charge)
+      (set! asked new-asked)
+      (when go? (jump!))))
+  (set! jump-was-down? down?))
+
+;; It lands on whatever it falls on, from any height, and nothing about it hurts.
 (define (land! floor)
   (define impact (abs rise))
+  (define fell (fall-bodies impact height))
+  (define hard? (or (eq? move 'slam) (hard-fall? fell)))
+  (end-dash!)
+  (set! dashed? #f)
+  (set! left-edge-at #f)
+  (set! squash (max squash (if hard? 1.0 (clamp (/ fell (tuned 'hard-fall)) 0.1 0.6))))
+  (when hard?
+    (set! hard-left (tuned 'land-seconds))
+    (unless perched? (mark-ground! 'crack (frame-up frame) (* (clamp (* 0.12 fell) 1.5 2.6) height))))
   (set! airborne? #f)
   (set! escaping? #f)
   (set! gliding? #f)
@@ -1446,13 +1586,17 @@
         (hit! (frame-up frame) reach slam-pow))
       ;; Small hops land softly.
       (let ((force (clamp (/ impact (jump-speed height 3.0)) 0.15 1.0)))
-        (set! shake (* 0.35 force))
+        (set! shake (if hard? 0.5 (* 0.35 force)))
+        (when hard? (debris! 12 (scale (frame-up frame) feet) (* 0.07 height) dirt-color feet))
         (puff! (scale (frame-up frame) feet) (* (+ 0.25 (* 0.4 force)) height))
         (play-sfx! 'land land-sound (* 0.6 force) 1.0 "[THUD]")
         (eat-within! (frame-up frame) (* (+ 0.25 (* 0.3 force)) height)))))
 
 (define (fall-off!)
   (set! airborne? #t)
+  (set! left-edge-at now)
+  (set! hard-left 0.0)
+  (set! roll-left 0.0)
   (set! perched? #f)
   (set! rise 0.0)
   (set! air-rate (max 1.0 (/ (sqrt height) 3.0))))
@@ -1464,14 +1608,15 @@
         (fall-off!)
         (begin
           (set! perched? (> floor (+ (ground-here) 0.01)))
+          (when (> (- floor feet) (* (tuned 'step-up) height)) (set! lag (+ lag (- floor feet)))) ; a vault
           (set! feet floor)))))
 
 (define (fly! dt)
   (define before feet)
-  (define step-dt (* dt air-rate))
+  (define step-dt (if (> dash-left 0.0) 0.0 (* dt air-rate)))
   (call-with-values (lambda () (fall-step feet rise step-dt))
     (lambda (r v)
-      (if (and (not escaping?) (not (eq? move 'slam)) (stats-glide? player-stats) (< v 0.0) (km/key-down? 32))
+      (if (and (not escaping?) (not (eq? move 'slam)) (stats-glide? player-stats) (< v 0.0) (km/key-down? 32) (not (late)))
           (let ((cap (* (- (tuned 'glide-fall)) (jump-speed height 1.0))))
             (set! gliding? #t)
             (set! rise (max v cap))
@@ -1541,6 +1686,7 @@
     (else "SPACE KAIJU")))
 
 (define (leave-planet! climbing)
+  (stop-moving!)
   (vector-set! (vector-ref planets here) 5 frame)
   (set! trip-from here)
   (set! flight (let ((length (current-route-length))) (make-flight length (make-rings (current-route-seed) length))))
@@ -2023,6 +2169,7 @@
 (define moment-table
   (append
    (moment-parts now body-h camera-h frame feet rise footing eye-line airborne? perched? escaping? gliding? air-rate charge
+                 asked jump-was-down? left-edge-at drift dash-left dashed? hard-left roll-left squash bend lag
                  facing stride look move move-time landed-hit? queued? last-move combo-until fire meal hurt-at alert trouble-at
                  next-unit down-until breath-use-acc hitstop shake bite-until message message-until hatched-at
                  cam-look boom hurry pace-share spaciness space-pull
@@ -2404,6 +2551,7 @@
       (set! height (grow height (+ 1.0 growth)))))
   (when (and down-until (> now down-until)) (wake-up!))
   (unless (or down-until flight)
+    (read-dash-key!)
     (walk! dt)
     (check-landmarks!))
   (set! space-pull (ease space-pull (if flight 1.0 0.0) 3.0 dt))
@@ -2417,10 +2565,8 @@
     (else
         (set! off-x 0.0)
         (set! off-y 0.0)
-        (stand!)
-        (cond ((or airborne? down-until) #f)
-              ((km/key-down? 32) (set! charge (min 1.0 (+ charge (/ dt (tuned 'charge-seconds))))))
-              ((> charge 0.0) (jump!)))))
+        (stand!)))
+  (unless (or flight down-until) (read-jump-key! dt))
   (set! footing (if (or airborne? perched? (> (abs (- footing feet)) (* 0.1 height)))
                     (ease footing (if airborne? (floor-below feet) feet) 5.0 dt)
                     feet))

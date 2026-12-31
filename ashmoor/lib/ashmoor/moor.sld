@@ -2,9 +2,10 @@
 ;; is a (komodo world), so the world editor can change it. Angles are in degrees, as there.
 (define-library (ashmoor moor)
   (export maps-dir moor-file moor load-moor moor-entities wild-creatures make-town degrees->radians
-          entity-kinds moor-problems entity-problems open-ground?)
+          entity-kinds moor-problems entity-problems open-ground? place-at settlement-at)
   (import (scheme base) (scheme file) (scheme inexact) (scheme process-context) (scheme read)
           (except (ashmoor world) make-world) (ashmoor items)
+          (only (ashmoor alchemy) alchemical-plants armor-catalog armor-id)
           (only (ashmoor character) races race-id) (only (ashmoor creature) creature-kinds make-creature) (only (ashmoor dungeon_interact) dungeon-themes)
           (only (komodo world) make-world world-put-entity! entity-with world-load world-width world-height world-layer world-entities world-revision
                 entity-id entity-kind entity-x entity-y entity-angle entity-prop entity-props))
@@ -41,8 +42,16 @@
             (list 'clutter (cons 'id (map (lambda (c) (cdr (assq 'id c))) clutter-catalog))
                   '(owner none ilsa orlo mirella barnaby hearth-keepers graft-guild deep-watchers))
             '(signpost (text . text)) ; "Skarn Kiln east, Cinderfell west"
+            '(inscription (text . text)) ; words cut in a stone
+            '(campfire)
+            (list 'plant (cons 'id alchemical-plants)) ; grows back after it is gathered
+            ;; Opens by hand at level 0, and otherwise with a pick. Only one, of armor or none, fits.
+            (list 'chest '(level . #(0 100 0)) '(gold . #(0 1000 0)) '(potions . #(0 9 0))
+                  (cons 'armor (cons 'none (map armor-id armor-catalog))))
             '(landmark (name . text) (radius . #(1 64 5))) ; the screen names it this near, in tiles
             '(settlement (name . text) (radius . #(1 64 5))) ; the same
+            ;; Somewhere small to come across. The rumor is what travelers say of it.
+            '(wayside (name . text) (radius . #(1 64 5)) (rumor . text))
             ;; Room that the generator left for something to be built. Only the editor shows it.
             '(site (use settlement dungeon place) (name . text))
             '(spawn (name . text)) ; where a new game starts
@@ -195,6 +204,18 @@
                (let ((entry (cons kinds (entities-of moor kinds))))
                  (set! found (cons entry found))
                  entry))))
+
+    ;; The nearest entity of these kinds whose radius takes in a spot, or #f.
+    ;; ponytail: looks at every one of them; keep these in a grid once there are thousands
+    (define (place-at x y . kinds)
+      (let loop ((es (apply moor-entities kinds)) (best #f) (best-gap 0))
+        (if (null? es)
+            best
+            (let* ((e (car es)) (gap (sqrt (+ (square (- x (entity-x e))) (square (- y (entity-y e)))))))
+              (if (and (<= gap (entity-prop e 'radius)) (or (not best) (< gap best-gap)))
+                  (loop (cdr es) e gap)
+                  (loop (cdr es) best best-gap))))))
+    (define (settlement-at x y) (place-at x y 'settlement))
 
     ;; New bodies for all that live in the open.
     (define (wild-creatures)

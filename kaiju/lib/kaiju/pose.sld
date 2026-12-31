@@ -1,18 +1,21 @@
 ;; The kaiju's body: a string of balls with legs and back plates, in units of body height.
 (define-library (kaiju pose)
   (export make-pose pose? pose-frame pose-feet pose-size pose-look pose-stride pose-move pose-progress
-          pose-crouch pose-glow pose-dip pose-air pose-skin pose-build pose-glide
+          pose-crouch pose-glow pose-dip pose-air pose-skin pose-build pose-glide pose-bend
           kaiju-parts)
-  (import (scheme base) (scheme inexact) (kaiju sphere) (kaiju build) (kaiju math_util))
+  (import (scheme base) (scheme inexact) (kaiju sphere) (kaiju build) (kaiju math_util) (kaiju moves))
   (begin
     ;; What it takes to draw a kaiju. `progress` is how far through `move` it is, `glow` is fire in the
     ;; mouth, `skin` is #(hide belly dark-hide plate), and everything but `size` and `feet` is 0 at rest.
+    ;; `bend`, from (kaiju moves), leans and stretches the whole body, and can be left out.
     (define-record-type <pose>
-      (make-pose frame feet size look stride move progress crouch glow dip air skin build glide)
+      (%make-pose frame feet size look stride move progress crouch glow dip air skin build glide bend)
       pose?
       (frame pose-frame) (feet pose-feet) (size pose-size) (look pose-look) (stride pose-stride)
       (move pose-move) (progress pose-progress) (crouch pose-crouch) (glow pose-glow) (dip pose-dip)
-      (air pose-air) (skin pose-skin) (build pose-build) (glide pose-glide))
+      (air pose-air) (skin pose-skin) (build pose-build) (glide pose-glide) (bend pose-bend))
+    (define (make-pose frame feet size look stride move progress crouch glow dip air skin build glide . opt-bend)
+      (%make-pose frame feet size look stride move progress crouch glow dip air skin build glide (if (pair? opt-bend) (car opt-bend) no-bend)))
 
     ;; Everything to draw for a pose, as points in the world:
     ;;   ball  #(point radius color), the radius in body heights
@@ -49,9 +52,19 @@
              (bz (lambda (z) (+ z leg-off (- body-drop))))
              (step-amp (if (eq? stance 'sprinter) 0.22 0.16))
              (thigh-r (* (if hopper? 0.155 0.125) torso-w))
+             (bend (pose-bend b)) (tall (bend-stretch bend)) (roll (bend-roll bend))
+             (wide (/ (- 1.0 (* 0.45 (sin (* 0.5 roll)))) (sqrt tall))) ; it curls up to roll
+             (lean (+ roll (bend-lean bend))) (lc (cos lean)) (ls (sin lean))
+             (bc (cos (bend-bank bend))) (bs (sin (bend-bank bend)))
+             ;; It leans from its feet, and turns around its middle in the air or in a roll.
+             (pivot (if (or (> air 0.0) (> roll 0.0)) 0.45 0.0))
+             (low (if (> air 0.0) -1.0 0.01)) ; on the ground nothing goes under it
              (at (lambda (x y z)
-                   (add (scale u (+ feet (* body-h z)))
-                        (add (scale side (* body-h x)) (scale fwd (* body-h y))))))
+                   (let* ((x (* wide x)) (y (* wide y)) (z (- (* tall z) pivot))
+                          (y2 (+ (* y lc) (* z ls))) (z2 (+ pivot (- (* z lc) (* y ls))))
+                          (x3 (+ (* x bc) (* z2 bs))) (z3 (max low (- (* z2 bc) (* x bs)))))
+                     (add (scale u (+ feet (* body-h z3)))
+                          (add (scale side (* body-h x3)) (scale fwd (* body-h y2)))))))
              (parts '()))
         (define (ball! x y z radius color)
           (set! parts (cons (vector (at x y (max 0.02 (- z crouch))) radius color) parts)))
