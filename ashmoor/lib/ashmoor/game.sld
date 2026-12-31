@@ -3,14 +3,14 @@
 ;; inventory / journal / sheet / levelup / paused, explore -> dead.
 ;; Menus stop the clock, as in the old games.
 (define-library (ashmoor game)
-  (export make-game start-run! game-state game-seed game-shifting? game-seed-input game-class-index
+  (export make-game start-run! game-state game-seed game-shifting? game-seed-input game-new-shifting? game-class-index
           game-race-index game-birthsign-index game-chargen-column
           game-custom-name game-custom-specialization game-custom-favored
           game-custom-majors game-custom-minors game-custom-section game-custom-index
           game-custom-naming? game-custom-problem game-custom-preview
           game-character game-world game-town game-dungeon game-px game-py game-angle
           game-creatures near-creatures game-people near-people game-person service-provider
-          game-items near-items game-furniture game-projectiles game-stuck-arrows game-messages game-journal
+          game-items near-items game-furniture game-projectiles game-messages game-journal
           game-quest-stage game-hours game-potions game-has-reliquary? game-kills
           game-swing-time game-swing-progress game-pace game-stride
           game-down? game-down-time player-down-seconds game-hurt-time game-shake-time game-show-map?
@@ -22,6 +22,7 @@
           game-equip-armor! game-unequip-slot!
           game-armor-shop-index game-sell-index game-sell-entries
           game-buy-armor! game-sell-organ! game-sell-weapon!
+          shop-stock arrow-bundle game-stock-price game-buy-arrows! quiver-size game-arrow-count game-arrow
           game-carry! game-drop-item! game-misc-stacks game-sell-item! game-item-sell-price stack-name
           game-inv-tab game-inv-index game-alchemy-row
           game-brewable-organs game-alchemy-slot-1 game-alchemy-slot-2
@@ -53,10 +54,10 @@
           game-crypt-depth game-crypt-tier game-crypt-tier-name
           game-tier-hp-scale game-creature-effective-max-hp
           game-locks game-traps game-secrets game-crypt-keys
-          lock-entry? lock-entry-lock lock-entry-x lock-entry-y lock-entry-loot
+          lock-entry? lock-entry-lock lock-entry-x lock-entry-y lock-entry-loot game-lock-state
           trap-entry? trap-entry-trap trap-entry-x trap-entry-y
           game-descend-crypt! game-ascend-crypt!
-          game-beckon-time game-feather-time game-swift-time game-detect-range
+          game-beckon-time game-feather-time game-swift-time game-detect-range game-hearing game-notice-range
           game-trap-status game-trap-status-time
           game->save-data game-save! game-load! game-save-exists?
           game-drain-audio-cues!
@@ -66,10 +67,10 @@
           game-prompt game-prompt-detail game-key! game-click! game-list-top game-set-list-top!
           game-row-item game-worn-item game-compared-item game-item-stats
           game-topics game-transcript game-transcript-top game-set-transcript-top! game-turn! game-set-pitch! game-teleport! game-set-creatures! game-update! hours->clock)
-  (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor world) (ashmoor raycast)
+  (import (scheme base) (scheme char) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor world) (ashmoor raycast)
           (ashmoor character) (ashmoor combat) (ashmoor creature) (ashmoor dialogue)
           (ashmoor people) (ashmoor weapons) (ashmoor magic) (ashmoor alchemy) (ashmoor factions)
-          (ashmoor dungeon_interact) (ashmoor place) (ashmoor items) (ashmoor game_crypt) (ashmoor game_map) (ashmoor game_state)
+          (ashmoor dungeon_interact) (ashmoor place) (ashmoor items) (ashmoor game_crypt) (ashmoor game_map) (ashmoor game_state) (ashmoor game_body)
           (ashmoor game_trade) (ashmoor game_social) (ashmoor game_save))
   (begin
     (define pi (* 4 (atan 1)))
@@ -78,8 +79,8 @@
     ;; A projectile is a vector: #(x y dx dy kind speed cargo charge z vz).
     ;; speed is along the ground, z is its height, and vz how fast it rises. kind is
     ;; 'dart, 'bile, or 'arrow from the player, 'enemy-bile or 'gaze-orb from a
-    ;; horror. An arrow's cargo is its weapon; a spell's, its effects; a horror's
-    ;; shot's, the horror.
+    ;; horror. An arrow's cargo is (weapon . arrow); a spell's, its effects; a
+    ;; horror's shot's, the horror.
     (define spell-projectile-speed 8)
 
     ;; Heights in tiles: the eye of someone standing, and crypt ceilings.
@@ -103,7 +104,8 @@
 
     ;; Moves the player to a location, at (x y angle) or else where it is entered.
     (define (go-to! g location . spot)
-      (let ((w (level-world (ensure-level! g location))))
+      (let ((w (level-world (ensure-level! g location))) (falling (flying-arrows g)))
+        (when (pair? falling) (add-items! g falling))
         (%location-set! g location)
         (apply enter-world! g w
                (if (pair? spot)
@@ -175,7 +177,9 @@
         (let ((weapon (plain-weapon (best-weapon-skill (game-character g)))))
           (%inventory-set! g (make-starter-inventory weapon))
           (%weapon-set! g weapon)
-          (%weapons-set! g (list weapon)))
+          (%weapons-set! g (list weapon))
+          (%arrow-choice-set! g #f)
+          (fill-quiver! g))
         (%factions-set! g (make-faction-state))
         (%last-forward-set! g 0)
         (%last-strafe-set! g 0)
@@ -220,7 +224,7 @@
                #t))))
 
     (define (game-ascend-crypt! g)
-      (let ((d (game-crypt-depth g)))
+      (let ((d (if (in-dungeon? g) (game-crypt-depth g) 0)))
         (cond
           ((= d 1)
            (let ((e (way-out g)))
@@ -303,6 +307,7 @@
                (%seed-input-set! g (substring input 0 (- (string-length input) 1))))
               ((eq? key 'l)
                (game-load! g))
+              ((eq? key 'tab) (%new-shifting-set! g (not (game-new-shifting? g))))
               ((memq key '(return space))
                (%seed-set! g (or (string->number input) (clock-seed)))
                (%seed-input-set! g "")
@@ -335,7 +340,8 @@
     (define (start-chosen-run! g class)
       (start-run! g (game-seed g) class
                   (list-ref races (game-race-index g))
-                  (list-ref birthsigns (game-birthsign-index g))))
+                  (list-ref birthsigns (game-birthsign-index g))
+                  (game-new-shifting? g)))
 
     ;; Custom class creator
 
@@ -445,6 +451,7 @@
            ((space) (jump! g))
            ((b) (game-set-block! g (not (game-blocking? g))))
            ((x) (cycle-weapon! g))
+           ((t) (cycle-arrow! g))
            ((prev-spell) (%spell-index-set! g (cycle (game-spell-index g) -1 (length (game-spells g)))))
            ((next-spell) (%spell-index-set! g (cycle (game-spell-index g) 1 (length (game-spells g)))))
            ((f) (game-cast-spell! g (game-active-spell g)))
@@ -586,17 +593,27 @@
 
     ;; What the current person can be asked: services and quest actions always,
     ;; the rest once heard of. A faction tells its own members what it knows.
-    ;; Persuasion and training come last.
+    ;; Then come what anyone can be asked, persuasion, and training.
     (define (game-current-dialogue-topics g)
-      (append (known-topics g) (social-topics g (game-dialogue-npc g))))
-
-    (define (known-topics g)
       (let* ((npc (game-dialogue-npc g))
              (stage (game-quest-stage g))
+             (topics (apply npc-topics npc stage (feelings g npc)))
+             (last? (lambda (t)
+                      (and (everyday-topic? npc (car t)) (not (own-topic? npc (car t) stage))))))
+        (append (known-topics g npc (filter (lambda (t) (not (last? t))) topics))
+                (filter last? topics)
+                (social-topics g npc))))
+
+    ;; How someone feels about the player, for (ashmoor dialogue). There are no bounties until #196.
+    (define (feelings g npc) (list (game-disposition g npc) 0))
+
+    (define (known-topics g npc topics)
+      (let* ((stage (game-quest-stage g))
              (base (price-topics g (filter (lambda (t)
                                              (or (memq (car t) (game-topics g))
+                                                 (everyday-topic? npc (car t))
                                                  (npc-topic-action npc (car t) stage)))
-                                           (npc-topics npc stage))))
+                                           topics)))
              (fid (npc-faction npc)))
         (if (not fid)
             base
@@ -768,7 +785,7 @@
                       (%dialogue-text-set! g
                         (faction-topic-response fst (game-character g) fid tid (game-favor g npc))))))
                  (let ((action (npc-topic-action npc id stage)))
-                   (%dialogue-text-set! g (npc-topic-response npc id stage))
+                   (%dialogue-text-set! g (apply npc-topic-response npc id stage (feelings g npc)))
                    (cond
                      ((integer? action)
                       (set-stage! g action)
@@ -850,15 +867,6 @@
     (define (combatants-near g x y radius)
       (append (creatures-near g x y radius) (map person-body (people-near g x y radius))))
 
-    ;; Whose body this is, or #f for a creature.
-    (define (body-owner g cr)
-      (and (eq? (creature-kind cr) 'person)
-           (let owner-in ((ps (people-near g (creature-x cr) (creature-y cr) 0)) (rest (game-everyone g)))
-             (cond ((pair? ps)
-                    (if (eq? (person-body (car ps)) cr) (car ps) (owner-in (cdr ps) rest)))
-                   ((pair? rest) (owner-in rest '())) ; someone in another place
-                   (else #f)))))
-
     ;; "the Gulp-Hound", or a person's bare name; "The" to begin a sentence.
     (define (the-name g cr . article)
       (if (body-owner g cr)
@@ -930,12 +938,17 @@
     ;; Starts charging, or while recovering or knocked down remembers the press.
     (define (game-begin-charge! g)
       (when (and (eq? (game-state g) 'explore) (not (game-charging? g)))
-        (if (or (> (%cooldown g) 0.0) (game-down? g))
-            (%queued-attack-set! g 'held)
-            (begin
-              (%charging-set! g #t)
-              (%charge-set! g 0.0)
-              (%strike-kind-set! g (weapon-strike-kind g))))))
+        (cond ((or (> (%cooldown g) 0.0) (game-down? g)) (%queued-attack-set! g 'held))
+              ((can-attack? g)
+               (%charging-set! g #t)
+               (%charge-set! g 0.0)
+               (%strike-kind-set! g (weapon-strike-kind g))))))
+
+    ;; #f, having said so, for a bow with no arrows.
+    (define (can-attack? g)
+      (or (not (weapon-bow? (game-weapon g)))
+          (and (game-arrow g) #t)
+          (begin (say! g "You have no arrows left.") #f)))
 
     (define (game-release-charge! g)
       (cond ((game-charging? g)
@@ -1013,7 +1026,7 @@
           (strike-kind (%last-forward g) (%last-strafe g))))
 
     (define (game-swing! g charge)
-      (when (and (eq? (game-state g) 'explore) (<= (%cooldown g) 0.0) (not (game-down? g)))
+      (when (and (eq? (game-state g) 'explore) (<= (%cooldown g) 0.0) (not (game-down? g)) (can-attack? g))
         (let* ((c (game-character g))
                (w (game-weapon g))
                (ch (clamp charge 0.0 1.0))
@@ -1025,21 +1038,24 @@
           (%swing-set! g (%swing-length g))
           (emit-cue! g kind)
           (if (weapon-bow? w)
-              (launch! g 'arrow (+ 6.0 (* 12.0 ch)) w ch (%pitch g))
+              (let ((arrow (car (game-arrow g))))
+                (inv-remove-item! (game-inventory g) arrow)
+                (launch! g 'arrow (+ 6.0 (* 12.0 ch)) (cons w arrow) ch (%pitch g)))
               (%strike-set! g (cons w (cons kind ch))))
           (spend-fatigue! c (charge-fatigue w ch)))))
 
     ;; Strikes the nearest creature now within the swing, if any.
     (define (connect-swing! g w kind ch)
       (let* ((cone (case kind ((slash) 0.6) ((thrust) 0.45) (else 0.5)))
+             (arm (arm-reach g (game-character g)))
              (gap (lambda (cr) (distance g (creature-x cr) (creature-y cr))))
              (target (nearest (filter (lambda (cr)
                                         (and (creature-alive? cr)
                                              (in-front? g (creature-x cr) (creature-y cr)
-                                                        (weapon-reach w) cone)))
-                                      (combatants-near g (game-px g) (game-py g) (weapon-reach w)))
+                                                        (+ (weapon-reach w) arm) cone)))
+                                      (combatants-near g (game-px g) (game-py g) (+ (weapon-reach w) arm)))
                               gap)))
-        (when target (resolve-weapon-strike! g w target kind ch))))
+        (when target (resolve-weapon-strike! g w target kind ch #f))))
 
     (define hit-pause-seconds 0.06)
     (define knock-tiles 0.02) ; per point of force
@@ -1051,52 +1067,66 @@
 
     (define (shove-creature! g cr force)
       (let ((d (distance g (creature-x cr) (creature-y cr)))
-            (push (min max-knock (* knock-tiles force))))
-        (when (> d 0.001)
+            (push (* (blow-mult g cr) (min max-knock (* knock-tiles force)))))
+        (when (and (> d 0.001) (not (trait? g cr 'rooted)))
           (creature-knock! cr (* push (/ (- (creature-x cr) (game-px g)) d))
                            (* push (/ (- (creature-y cr) (game-py g)) d))))))
 
     ;; Resolves a blade or arrow that has reached its target. Blades still roll to
-    ;; hit; an arrow that touches its target has hit.
-    (define (resolve-weapon-strike! g w target kind ch)
+    ;; hit; an arrow that touches its target has hit. arrow is #f for a blade.
+    ;; #t if it did harm.
+    (define (resolve-weapon-strike! g w target kind ch arrow)
       (let ((c (game-character g)))
-        (if (or (weapon-bow? w)
-                (roll! (%rng g) (weapon-hit-chance c w (creature-defense target))))
-            (let* ((base-damage (if (weapon-bow? w)
-                                    (bow-damage c w ch (%rng g))
+        (if (or arrow
+                (roll! (%rng g) (weapon-hit-chance c w (+ (creature-defense target) (dazzle g c)))))
+            (let* ((base-damage (if arrow
+                                    (bow-damage c w ch (%rng g) (arrow-damage arrow))
                                     (weapon-damage c w kind ch (%rng g))))
-                   (damage (+ base-damage
-                              (if (> (game-fortify-time g) 0.0)
-                                  (max 1 (quotient (game-fortify-bonus g) 4))
-                                  0))))
-              (strike! g target damage)
-              (%hit-pause-set! g hit-pause-seconds)
-              (shove-creature! g target (blow-force w damage))
-              ;; A full charge lands the top of the weapon's range.
-              (when (>= ch 1.0) (callout! g 'crit "CRIT"))
-              (emit-cue! g 'hit)
-              (when (or (eq? (weapon-hilt-part w) 'gaping-maw)
-                        (weapon-has-trait? w 'leech))
-                (emit-cue! g 'maw-chomp))
-              (exercise-and-tell! g (weapon-skill w) 6)
-              (cond
-                ((not (creature-alive? target)))
-                ((creature-tire! target (effective-tier-damage g (blow-force w damage)))
-                 (callout! g 'knockdown "DOWN!")
-                 (emit-cue! g 'knockdown)
-                 (say! g (string-append (the-name g target "The") " is knocked off its feet!")))
-                ((stagger-hit? damage (game-creature-effective-max-hp g target))
-                 (creature-stagger! target 1.0)
-                 (callout! g 'stagger "STAGGER!")
-                 (emit-cue! g 'stagger)
-                 (say! g (string-append (the-name g target "The") " staggers!"))))
-              (apply-weapon-traits! g w target damage))
+                   (raw (+ base-damage
+                           (if (> (game-fortify-time g) 0.0)
+                               (max 1 (quotient (game-fortify-bonus g) 4))
+                               0)))
+                   (damage (ward-damage! g target raw '(blow))))
+              (if (> damage 0)
+                  (land-blow! g w target ch damage arrow)
+                  (emit-cue! g 'dodge))
+              (> damage 0))
             (begin
               (provoke! g target)
               (creature-dodge! target)
               (emit-cue! g 'dodge)
               (callout! g 'dodge "DODGE")
-              (say! g (string-append (the-name g target "The") " dodges your blow."))))))
+              (say! g (string-append (the-name g target "The") " dodges your blow."))
+              #f))))
+
+    ;; What a blade or arrow that bites does besides its damage.
+    (define (land-blow! g w target ch damage arrow)
+      (let ((c (game-character g)))
+        (strike! g target (+ damage (if arrow 0 (scald g c target))))
+        (unless arrow (prick! g target c))
+        (%hit-pause-set! g hit-pause-seconds)
+        (shove-creature! g target (blow-force w damage))
+        ;; A full charge lands the top of the weapon's range.
+        (when (>= ch 1.0) (callout! g 'crit "CRIT"))
+        (emit-cue! g 'hit)
+        (when (or (eq? (weapon-hilt-part w) 'gaping-maw)
+                  (weapon-has-trait? w 'leech))
+          (emit-cue! g 'maw-chomp))
+        (exercise-and-tell! g (weapon-skill w) 6)
+        (cond
+          ((not (creature-alive? target)))
+          ((and (not (trait? g target 'rooted))
+                (creature-tire! target (* (blow-mult g target)
+                                          (effective-tier-damage g (blow-force w damage)))))
+           (callout! g 'knockdown "DOWN!")
+           (emit-cue! g 'knockdown)
+           (say! g (string-append (the-name g target "The") " is knocked off its feet!")))
+          ((stagger-hit? damage (game-creature-effective-max-hp g target))
+           (creature-stagger! target 1.0)
+           (callout! g 'stagger "STAGGER!")
+           (emit-cue! g 'stagger)
+           (say! g (string-append (the-name g target "The") " staggers!"))))
+        (apply-weapon-traits! g (strike-traits w arrow) target damage)))
 
     ;; Sends a projectile from the player's eye along their facing, pitch radians
     ;; above level.
@@ -1108,7 +1138,14 @@
                                          (* speed (sin pitch)))
                                  (game-projectiles g))))
 
-    (define (apply-weapon-traits! g w target damage)
+    ;; A trait shared by bow and arrow works once.
+    (define (strike-traits w arrow)
+      (append (weapon-traits w)
+              (if arrow
+                  (filter (lambda (t) (not (weapon-has-trait? w t))) (arrow-traits arrow))
+                  '())))
+
+    (define (apply-weapon-traits! g traits target damage)
       (let ((c (game-character g)))
         (for-each
           (lambda (trait)
@@ -1128,10 +1165,10 @@
                  (say! g (string-append (the-name g target "The") " bleeds."))))
               ((caustic)
                (when (creature-alive? target)
-                 (let ((acid (max 2 (quotient damage 3))))
+                 (let ((acid (resist-damage (traits-of g target) (max 2 (quotient damage 3)) '(poison))))
                    (strike-extra! g target acid "acid burns")
                    (when (creature-alive? target)
-                     (add-dot! g target 2 1.0 2 "sizzles with acid")))))
+                     (add-dot! g target 2 1.0 (resist-damage (traits-of g target) 2 '(poison)) "sizzles with acid")))))
               ((whisper)
                (when (creature-alive? target)
                  ;; A heavy blow has already called out its own stagger.
@@ -1140,7 +1177,7 @@
                  (creature-stagger! target 1.2)
                  (say! g (string-append "Whispers unhinge " (the-name g target) "."))))
               (else #f)))
-          (weapon-traits w))))
+          traits)))
 
     (define (effective-tier-damage g damage)
       (let ((s (game-tier-hp-scale g)))
@@ -1216,23 +1253,25 @@
       (when (creature-alive? cr)
         (let* ((fire? (eq? (spell-effect-id eff) 'fire-damage))
                (base (spell-effect-magnitude eff))
-               (mag (if (and fire? (character-has-trait? (game-character g) 'fire-power))
-                        (exact (round (* base 5/4)))
-                        base))
+               (mag (ward-damage! g cr
+                                  (if (and fire? (character-has-trait? (game-character g) 'fire-power))
+                                      (exact (round (* base 5/4)))
+                                      base)
+                                  (if fire? '(magic fire) '(magic poison))))
                (dur (spell-effect-duration eff)))
-          (if fire?
-              (strike! g cr mag)
-              (begin
-                (callout-damage! g mag)
-                (strike-extra! g cr mag "is splashed by bile")))
-          (when (and (creature-alive? cr) (> dur 1))
+          (cond ((= mag 0))
+                (fire? (strike! g cr mag))
+                (else
+                 (callout-damage! g mag)
+                 (strike-extra! g cr mag "is splashed by bile")))
+          (when (and (> mag 0) (creature-alive? cr) (> dur 1))
             (add-dot! g cr (- dur 1) 1.0 mag (if fire? "burns" "sizzles with bile"))))))
 
     ;; who is the player's character or a creature.
     (define (mend! g who amount)
       (if (character? who)
           (heal! who amount)
-          (creature-heal! who (effective-tier-damage g amount))))
+          (creature-heal! who (effective-tier-damage g (healing (traits-of g who) amount)))))
 
     (define (bolt-effect? eff)
       (and (memq (spell-effect-id eff) '(fire-damage poison-damage))
@@ -1366,19 +1405,20 @@
            (%murmur-time-set! g 0.4)
            (let ((foe (spell-victim g range)))
              (if foe
-                 (let ((damage (max 1 (quotient mag 5))))
-                   (creature-stagger! foe 0.6)
-                   (creature-frenzy! foe (+ dur (* 0.04 (character-skill c 'illusion))))
-                   (cast-cue! g 'stagger)
-                   (callout! g 'stagger "STAGGER!")
-                   (callout-damage! g damage)
-                   (strike-extra! g foe damage "reels from maddening whispers"))
+                 (let ((damage (ward-damage! g foe (max 1 (quotient mag 5)) '(magic))))
+                   (when (> damage 0)
+                     (creature-stagger! foe 0.6)
+                     (creature-frenzy! foe (+ dur (* 0.04 (character-skill c 'illusion))))
+                     (cast-cue! g 'stagger)
+                     (callout! g 'stagger "STAGGER!")
+                     (callout-damage! g damage)
+                     (strike-extra! g foe damage "reels from maddening whispers")))
                  (say! g "A tiny bickering choir echoes into empty stone.")))
            (train! 'illusion 10))
           ((open-lock)
            (let* ((reach (max (if (eq? range 'target) 8.0 3.5) (* 2.2 (beckon-reach-mult g))))
                   (entry (nearest (filter (lambda (le)
-                                            (and (not (lock-opened? (lock-entry-lock le)))
+                                            (and (eq? (game-lock-state g le) 'locked)
                                                  (lock-visible-in-front? g le reach 0.85)))
                                           (game-locks g))
                                   (lambda (le) (distance g (lock-entry-x le) (lock-entry-y le))))))
@@ -1500,7 +1540,7 @@
       (let* ((lx (lock-entry-x le))
              (ly (lock-entry-y le))
              (lock (lock-entry-lock le)))
-        (if (eq? (lock-kind lock) 'chest)
+        (if (not (eq? (lock-kind lock) 'door))
             (in-front? g lx ly range cone)
             (and (<= (distance g lx ly) range)
                  (<= (facing-delta g lx ly) cone)
@@ -1510,10 +1550,13 @@
                         (by (+ (game-py g) (* t (- ly (game-py g))))))
                    (line-of-sight? (game-world g) (game-px g) (game-py g) bx by))))))
 
+    ;; See lock-entry-state.
+    (define (game-lock-state g le) (lock-entry-state le (game-hours g)))
+
     (define (find-lock-at g cx cy)
       (let loop ((ls (game-locks g)))
         (cond ((null? ls) #f)
-              ((and (not (lock-opened? (lock-entry-lock (car ls))))
+              ((and (eq? (game-lock-state g (car ls)) 'locked)
                     (= (exact (floor (lock-entry-x (car ls)))) cx)
                     (= (exact (floor (lock-entry-y (car ls)))) cy))
                (car ls))
@@ -1538,15 +1581,19 @@
                     key-id)
                    (else (loop (cdr its)))))))
 
+    ;; "Locked Door", or plain "Barrel" for one that is not locked.
+    (define (lock-title le)
+      (string-append (if (eq? (lock-entry-hours le) 'never) "" "Locked ")
+                     (title-words (lock-kind (lock-entry-lock le)))))
+
     (define (open-lock-entry! g le)
       (let* ((lock (lock-entry-lock le))
              (lx (lock-entry-x le))
              (ly (lock-entry-y le)))
-        (when (eq? (lock-kind lock) 'door)
-          (tile-set! (game-world g) (exact (floor lx)) (exact (floor ly)) tile:floor))
-        (let ((loot (collect-loot! g (lock-entry-loot le))))
-          (say! g (string-append "Opened "
-                                 (if (eq? (lock-kind lock) 'door) "the locked door" "the locked chest")
+        (when (= (tile-at (game-world g) lx ly) tile:locked-door)
+          (tile-set! (game-world g) lx ly tile:floor))
+        (let ((loot (join-strings (collect-loot! g (lock-entry-loot le)))))
+          (say! g (string-append "Opened the " (string-downcase (lock-title le))
                                  (if (string=? loot "") "." (string-append " (" loot ").")))))))
 
     ;; Gives the player (kind . what) entries and lists them in words.
@@ -1570,17 +1617,27 @@
               ((armor)
                (let ((a (find-armor (cdr entry))))
                  (inv-add-item! inv a)
-                 (set! parts (cons (armor-name a) parts))))))
+                 (set! parts (cons (armor-name a) parts))))
+              ((clutter key)
+               (let ((thing ((if (eq? (car entry) 'key) find-key find-clutter) (cdr entry))))
+                 (game-carry! g thing 1)
+                 (set! parts (cons (thing-name thing) parts))))))
           loot)
-        (join-strings (reverse parts))))
+        (reverse parts)))
+
+    ;; Takes the arrows out of a body. Returns what to call them.
+    (define (take-arrows! g body)
+      (let ((arrows (creature-pull-arrows! body)))
+        (for-each (lambda (a) (game-carry! g a 1)) arrows)
+        (map (lambda (a) (stack-name a (length (filter (lambda (b) (eq? a b)) arrows))))
+             (filter (lambda (a) (memq a arrows)) arrow-catalog))))
 
     (define (reveal-secret-wall! g sw)
       (unless (secret-wall-revealed? sw)
         (let* ((sx (secret-wall-x sw))
                (sy (secret-wall-y sw))
                (w (game-world g))
-               (depth (max 1 (game-crypt-depth g)))
-               (scale (tier-loot-scale (tier-for-depth depth)))
+               (scale (tier-loot-scale (or (game-crypt-tier g) (tier-for-depth 1))))
                (gold (exact (round (* 25 scale))))
                (bonus (list (make-item 'gold (+ sx 0.5) (+ sy 0.5) gold)
                             (make-item 'potion (+ sx 0.5) (+ sy 0.5) 1))))
@@ -1592,7 +1649,7 @@
           (emit-cue! g 'cast))))
 
     (define (scan-detect-horrors! g)
-      (when (in-dungeon? g)
+      (when (indoors? g)
         (let ((c (game-character g))
               (range (game-detect-range g)))
           (for-each
@@ -1627,7 +1684,7 @@
           (game-traps g))))
 
     (define (check-step-traps! g)
-      (when (and (in-dungeon? g) (not (airborne? g)))
+      (when (and (indoors? g) (not (airborne? g)))
         (let ((c (game-character g)))
           (for-each
             (lambda (te)
@@ -1637,7 +1694,7 @@
                            (<= (distance g (trap-entry-x te) (trap-entry-y te)) 0.48))
                   (let ((res (trigger-trap! tr)))
                     (when (trap-result-triggered? res)
-                      (let ((damage (ward-damage! g (trap-result-damage res)
+                      (let ((damage (ward-damage! g c (trap-result-damage res)
                                                   (if (eq? (trap-kind tr) 'ichor-vent)
                                                       '(magic poison)
                                                       '(magic)))))
@@ -1664,7 +1721,7 @@
     (define square-on 0.35)
 
     ;; What E would act on: (talk . person), (search . person), (site . quest-site), (take . item), (harvest . creature),
-    ;; (lock . lock-entry), (trap . trap-entry), (secret . secret-wall),
+    ;; (lock . lock-entry), (trap . trap-entry), (secret . secret-wall), (passage . its far end),
     ;; (door . place), (stairs), (stairs-down), (shrine), or #f.
     (define (activation-target g)
       (let* ((reach-mult (beckon-reach-mult g))
@@ -1690,7 +1747,7 @@
                                       (near-creatures g 1.8))
                               (lambda (cr) (distance g (creature-x cr) (creature-y cr)))))
              (lock-t (nearest (filter (lambda (le)
-                                        (and (not (lock-opened? (lock-entry-lock le)))
+                                        (and (not (eq? (game-lock-state g le) 'open))
                                              (lock-visible-in-front? g le (* 1.8 reach-mult) 0.75)))
                                       (game-locks g))
                               (lambda (le) (distance g (lock-entry-x le) (lock-entry-y le)))))
@@ -1716,6 +1773,11 @@
                     (corpse (cons 'harvest corpse))
                      (lock-t (cons 'lock lock-t))
                      (trap-t (cons 'trap trap-t))
+                     ((passage-from (game-location g) cx cy)
+                      => (lambda (end)
+                           ;; The lock counts even when seen too far aside to be found above.
+                           (let ((le (find-lock-at g cx cy)))
+                             (if le (cons 'lock le) (cons 'passage end)))))
                      ((= t tile:door)
                       (let ((dungeon (dungeon-at (game-location g) cx cy)))
                         (and dungeon (cons 'door dungeon))))
@@ -1748,14 +1810,22 @@
                ((take) (string-append "E: Take " (item-title (cdr target))))
                ((harvest) (string-append "E: Harvest " (creature-name (cdr target))))
                ((lock)
-                (let ((l (lock-entry-lock (cdr target))))
-                  (string-append (if (matching-key-in-inventory g (lock-key-id l)) "E: Unlock " "E: Pick ")
-                                 (if (eq? (lock-kind l) 'door) "Locked Door" "Locked Chest")
-                                 " (Lv " (number->string (lock-level l)) ")")))
+                (let* ((le (cdr target)) (l (lock-entry-lock le)))
+                  (if (eq? (game-lock-state g le) 'closed)
+                      (string-append "E: Open " (lock-title le))
+                      (string-append (if (matching-key-in-inventory g (lock-key-id l)) "E: Unlock " "E: Pick ")
+                                     (lock-title le) " (Lv " (number->string (lock-level l)) ")"))))
                ((trap)
                 (string-append "E: Disarm " (title-words (trap-kind (trap-entry-trap (cdr target))))))
                ((secret) "E: Inspect Cracked Wall")
                ((door) (string-append "E: Enter " (place-name (cdr target))))
+               ((passage)
+                (case (passage-way g (cdr target))
+                  ((in) (string-append "E: Enter " (end-name (cdr target))))
+                  ((out) (string-append "E: Go out to " (end-name (cdr target))))
+                  ((up) "E: Go upstairs")
+                  ((down) "E: Go downstairs")
+                  (else "E: Go through the door")))
                ((shrine)
                 (let ((left (blessing-cooldown g)))
                   (if (> left 0)
@@ -1770,6 +1840,30 @@
                                    (place-name (find-place (car (entrance-location (way-out g))))))
                     (string-append "E: Ascend to "
                                    (tier-name (tier-for-depth (- (game-crypt-depth g) 1))))))))))
+
+    ;; How a passage to its far end leads from here: in, out, up, down, or through.
+    (define (passage-way g end)
+      (let ((back (passage-from (entrance-location end) (entrance-door-x end) (entrance-door-y end))))
+        (cond ((= (cdr (entrance-location end)) 0) 'out)
+              ((not (eq? (car (entrance-location end)) (car (game-location g)))) 'in)
+              (else
+               (let ((t (tile-at (game-world g) (entrance-door-x back) (entrance-door-y back))))
+                 (cond ((= t tile:stairs) 'up)
+                       ((= t tile:stairs-down) 'down)
+                       (else 'through)))))))
+
+    (define (end-name end) (place-name (find-place (car (entrance-location end)))))
+
+    (define (take-passage! g end)
+      (let ((way (passage-way g end)))
+        (go-to! g (entrance-location end) (entrance-x end) (entrance-y end) (entrance-angle end))
+        (emit-cue! g (if (indoors? g) 'step-stone 'step-ash))
+        (say! g (case way
+                  ((in) (string-append "You enter " (end-name end) "."))
+                  ((out) (string-append "You step out into " (end-name end) "."))
+                  ((up) "You climb the stairs.")
+                  ((down) "You go down the stairs.")
+                  (else "You go through the door.")))))
 
     (define (item-title it)
       (case (item-kind it)
@@ -1815,7 +1909,7 @@
                (person-face! p (angle-to (person-body p) (game-px g) (game-py g)))
                (%dialogue-npc-set! g npc)
                (%dialogue-index-set! g 0)
-               (%dialogue-text-set! g (npc-greeting npc (game-quest-stage g)))
+               (%dialogue-text-set! g (apply npc-greeting npc (game-quest-stage g) (feelings g npc)))
                (%transcript-set! g '())
                (hear! g #f (game-dialogue-text g))
                (set-state! g 'dialogue)))
@@ -1827,23 +1921,26 @@
             ((take) (take! g (cdr target)))
             ((search)
              (let* ((b (person-body (cdr target)))
-                    (loot (collect-loot! g (creature-harvest! b))))
+                    (loot (join-strings (append (collect-loot! g (creature-harvest! b)) (take-arrows! g b)))))
                (say! g (if (string=? loot "")
                            (string-append (creature-name b) " carried nothing.")
                            (string-append "You take " loot " from " (creature-name b) ".")))))
             ((harvest)
              (let* ((cr (cdr target))
-                    (drops (creature-harvest! cr)))
+                    (drops (creature-harvest! cr))
+                    (arrows (take-arrows! g cr)))
                (when (pair? drops)
                  (for-each (lambda (id) (game-add-organ! g id)) drops)
                  (emit-cue! g 'harvest)
                  (exercise-and-tell! g 'grafting 6)
                  (say! g (string-append "Harvested "
                                         (join-strings
-                                          (map (lambda (id)
-                                                 (let ((p (find-organ-part id)))
-                                                   (if p (organ-part-name p) (symbol->string id))))
-                                               drops))
+                                          (append
+                                            (map (lambda (id)
+                                                   (let ((p (find-organ-part id)))
+                                                     (if p (organ-part-name p) (symbol->string id))))
+                                                 drops)
+                                            arrows))
                                         ".")))))
             ((lock)
              (let* ((le (cdr target))
@@ -1851,6 +1948,9 @@
                     (c (game-character g))
                     (key (matching-key-in-inventory g (lock-key-id lock))))
                (cond
+                 ((eq? (game-lock-state g le) 'closed)
+                  (restore-opened! lock)
+                  (open-lock-entry! g le))
                  ((and key (try-unlock-key! lock key))
                   (open-lock-entry! g le)
                   (emit-cue! g 'cast))
@@ -1878,6 +1978,7 @@
              (go-to! g (cons (place-id (cdr target)) 1))
              (emit-cue! g 'step-stone)
              (say! g (string-append "You descend into " (place-name (cdr target)) ".")))
+            ((passage) (take-passage! g (cdr target)))
             ((shrine) (receive-blessing! g))
             ((stairs-down) (game-descend-crypt! g))
             ((stairs) (game-ascend-crypt! g))))))
@@ -1956,17 +2057,14 @@
               (spend-fatigue! c (* hold-fatigue dt))
               (character-fatigue-set! c (min (max-fatigue c)
                                              (+ (character-fatigue c)
-                                                (* dt (fatigue-regen c)
-                                                   (if (and (not (in-dungeon? g))
-                                                            (character-has-trait? c 'ash-lungs))
-                                                       1.25 1))))))
+                                                (* dt (fatigue-regen c) (breath-mult g (character-traits c)))))))
           (unless (character-has-trait? c 'stunted-magicka)
             (character-magicka-set!
               c (min (max-magicka c)
                      (+ (character-magicka c)
                         (* dt (+ 0.4 (/ (character-attribute c 'willpower) 80.0)))))))
           (when (character-has-trait? c 'slow-regen)
-            (let ((acc (+ (%regen-acc g) (* dt 0.5))))
+            (let ((acc (+ (%regen-acc g) (* dt knit-rate))))
               (if (>= acc 1.0)
                   (let ((whole (exact (floor acc))))
                     (heal! c whole)
@@ -1975,7 +2073,7 @@
           (game-turn! g (* turn 2.4 dt))
           (walk! g dt (* up forward) (* up strafe))
           (update-swing! g dt live)
-          (when (in-dungeon? g)
+          (when (indoors? g)
             (when (> (game-detect-time g) 0.0)
               (scan-detect-horrors! g))
             (when (<= (%trap-scan-cd g) 0.0)
@@ -1985,6 +2083,7 @@
           (update-projectiles! g dt)
           (update-dots! g dt)
           (update-bile-burn! g dt)
+          (tend-people! g dt)
           (when (> live 0)
             (let ((creatures (active-creatures g)))
               (update-creatures! g creatures live)
@@ -2039,7 +2138,7 @@
              (%vault-z-set! g under)
              (%vault-vz-set! g 0.0)
              (land! g height)))
-          ((and (in-dungeon? g) (> z ceiling-z))
+          ((and (indoors? g) (> z ceiling-z))
            (%vault-z-set! g ceiling-z)
            (%vault-vz-set! g (min vz 0.0)))
           (else
@@ -2125,7 +2224,7 @@
               (if (>= next-acc stride-tiles)
                   (begin
                     (%step-acc-set! g (- next-acc (* stride-tiles (floor (/ next-acc stride-tiles)))))
-                    (emit-cue! g (if (in-dungeon? g) 'step-stone 'step-ash))
+                    (emit-cue! g (if (indoors? g) 'step-stone 'step-ash))
                     (when (game-sprinting? g) (wake-in-earshot! g sprint-noise)))
                   (%step-acc-set! g next-acc))))
           (when (>= (%walked g) 1)
@@ -2151,23 +2250,19 @@
       (%projectiles-set! g (filter (lambda (p) (fly-projectile! g p dt))
                                    (game-projectiles g))))
 
-    (define max-stuck-arrows 30)
+    ;; Leaves an arrow where it landed, to be picked up.
+    (define (stick-arrow! g p x y z)
+      (let ((it (arrow-item (game-world g) (cdr (vector-ref p 6)) x y z)))
+        (when it (add-items! g (list it)))))
 
-    ;; Leaves an arrow where it landed until the player leaves or newer ones crowd it out.
-    (define (stick-arrow! g x y z)
-      (%stuck-arrows-set!
-        g
-        (let take ((as (cons (list x y z) (game-stuck-arrows g))) (n max-stuck-arrows))
-          (if (or (null? as) (= n 0))
-              '()
-              (cons (car as) (take (cdr as) (- n 1)))))))
+    (define arrow-survival 60) ; percent of arrows that hit and do not break
 
     ;; Flies one projectile for dt, in steps short enough that a slow frame cannot
     ;; carry it through its target or a wall, and that 30 and 60 frames per second
     ;; give the same path. Horrors' shots pass other horrors and strike only the
     ;; player. Only arrows drop, and only they pass over creatures: spells strike
-    ;; whatever stands in their way. False once it has struck something
-    ;; or left the active creatures.
+    ;; whatever stands in their way. False once it has struck something. Past the active
+    ;; creatures a spell is spent, and an arrow flies on but strikes only the ground.
     (define (fly-projectile! g p dt)
       (let* ((arrow? (eq? (projectile-kind p) 'arrow))
              (steps (max 1 (exact (ceiling (- (* 120 dt) 0.01)))))
@@ -2184,7 +2279,7 @@
                                  (and (< (distance g x y) 0.4)
                                       (< (abs (- z eye-height (game-vault-z g))) 0.8)
                                       'player)
-                                 (let find ((cs (combatants-near g x y 0.5)))
+                                 (let find ((cs (if (active? g x y) (combatants-near g x y 0.5) '())))
                                    (cond ((null? cs) #f)
                                          ((and (creature-alive? (car cs))
                                                (< (+ (square (- x (creature-x (car cs))))
@@ -2200,17 +2295,22 @@
                 (cond (victim (projectile-hit! g p victim) #f)
                       ((and (solid? (game-world g) x y)
                             (< z (ground-height (game-world g) x y)))
-                       (when arrow? (stick-arrow! g x0 y0 (max 0 z0)))
+                       (when arrow? (stick-arrow! g p x0 y0 (max 0 z0)))
                        #f)
-                      ((and arrow? (<= z 0)) (stick-arrow! g x y 0) #f)
-                      ((and arrow? (in-dungeon? g) (>= z crypt-height)) (stick-arrow! g x y crypt-height) #f)
-                      ((not (active? g x y)) #f)
+                      ((and arrow? (<= z 0)) (stick-arrow! g p x y 0) #f)
+                      ((and arrow? (indoors? g) (>= z crypt-height)) (stick-arrow! g p x y crypt-height) #f)
+                      ((not (or arrow? (active? g x y))) #f)
                       (else (loop (+ i 1)))))))))
 
     (define (projectile-hit! g p victim)
       (case (projectile-kind p)
         ((arrow)
-         (resolve-weapon-strike! g (vector-ref p 6) victim 'thrust (vector-ref p 7)))
+         (let ((bow (car (vector-ref p 6))) (arrow (cdr (vector-ref p 6))))
+           (let ((bit? (resolve-weapon-strike! g bow victim 'thrust (vector-ref p 7) arrow)))
+             (when (roll! (%rng g) arrow-survival)
+               (if bit?
+                   (creature-lodge! victim arrow)
+                   (stick-arrow! g p (creature-x victim) (creature-y victim) 0))))))
         ((enemy-bile)
          (when (take-blow! g (vector-ref p 6)
                            (absorb-damage (rng-int! (%rng g) 4 8) (game-total-armor-rating g))
@@ -2241,27 +2341,65 @@
                                            (* speed (/ (game-vault-z g) d)))
                                    (game-projectiles g)))))
 
-    ;; Damage left after the player's traits; kinds as in resist-damage. Spell
-    ;; absorption may turn all of a magical harm into magicka, leaving 0.
-    (define (ward-damage! g damage kinds)
-      (let* ((c (game-character g))
-             (left (resist-damage c damage kinds)))
-        (if (and (memq 'magic kinds)
-                 (character-has-trait? c 'spell-absorption)
-                 (roll! (%rng g) 25))
+    ;; Damage left after the traits of who, a character or a creature; kinds as in
+    ;; resist-damage. 0 when hollow ribs drink the spell, which feeds a player's magicka,
+    ;; or when a blow slides off slick skin.
+    (define (ward-damage! g who damage kinds)
+      (let ((left (resist-damage (traits-of g who) damage kinds))
+            (player? (character? who)))
+        (define (escapes? kind trait chance)
+          (and (memq kind kinds) (trait? g who trait) (roll! (%rng g) chance)
+               (begin (unless player? (provoke! g who)) #t)))
+        (cond ((escapes? 'magic 'spell-absorption absorb-chance)
+               (when player?
+                 (character-magicka-set! who (min (max-magicka who) (+ (character-magicka who) left))))
+               (emit-cue! g 'cast)
+               (say! g (if player?
+                           "Your hollow ribs drink the spell!"
+                           (string-append (creature-name who) "'s hollow ribs drink the spell!")))
+               0)
+              ((escapes? 'blow 'slick-skin slick-chance)
+               (say! g (string-append "The blow slides off "
+                                      (if player? "your" (string-append (creature-name who) "'s"))
+                                      " slick skin."))
+               0)
+              (else left))))
+
+    ;; Fire that a blow from hot hands adds, after its target's traits.
+    (define (scald g from to)
+      (if (trait? g from 'hot-hands)
+          (resist-damage (traits-of g to) ember-damage '(fire))
+          0))
+
+    ;; Hurts whoever has just struck someone quilled with a hand weapon.
+    (define (prick! g struck striker)
+      (when (trait? g struck 'quills)
+        (if (character? striker)
             (begin
-              (character-magicka-set! c (min (max-magicka c) (+ (character-magicka c) left)))
-              (emit-cue! g 'cast)
-              (say! g "Your hollow ribs drink the spell!")
-              0)
-            left)))
+              (hurt! striker quill-damage)
+              (%hurt-set! g 0.3)
+              (say! g (string-append (creature-name struck) "'s quills prick you for "
+                                     (number->string quill-damage) ".")))
+            (strike-extra! g striker quill-damage "is pricked by quills"))))
+
+    ;; What traits do to people as time passes: wounds knit, and breath comes faster or slower.
+    (define (tend-people! g dt)
+      (define (knits seconds) (floor (* knit-rate seconds)))
+      (let* ((now (* 3600 (/ (game-hours g) timescale)))
+             (knit (exact (- (knits now) (knits (- now dt))))))
+        (for-each
+          (lambda (p)
+            (let ((b (person-body p)) (traits (species-traits (person-id p))))
+              (when (and (> knit 0) (memq 'slow-regen traits)) (creature-heal! b knit))
+              (creature-rest! b (* dt creature-breath (- (breath-mult g traits) 1)))))
+          (filter person-alive? (near-people g active-radius)))))
 
     ;; Deals an enemy's blow, which traits may lessen or absorb and a raised guard
     ;; may turn. kinds is as in resist-damage; blocked and landed follow the
     ;; creature's name in the message. #t if it landed.
     (define (take-blow! g cr raw kinds blocked landed)
       (let* ((c (game-character g))
-             (damage (ward-damage! g raw kinds)))
+             (damage (ward-damage! g c raw kinds)))
         (cond
           ((= damage 0) #f)
           ((and (game-blocking? g)
@@ -2292,8 +2430,8 @@
     ;; Tires the player with a blow, which fells them if it leaves them no fatigue.
     (define (tire-player! g amount)
       (let ((c (game-character g)))
-        (spend-fatigue! c amount)
-        (when (and (<= (character-fatigue c) 0) (alive? c) (not (game-down? g)))
+        (spend-fatigue! c (* (blow-mult g c) amount))
+        (when (and (<= (character-fatigue c) 0) (not (trait? g c 'rooted)) (alive? c) (not (game-down? g)))
           (%down-set! g player-down-seconds)
           (%charging-set! g #f)
           (%charge-set! g 0.0)
@@ -2346,7 +2484,9 @@
       (let* ((d (max 0.001 (distance g (creature-x cr) (creature-y cr))))
              (dx (* 0.1 (/ (- (game-px g) (creature-x cr)) d)))
              (dy (* 0.1 (/ (- (game-py g) (creature-y cr)) d))))
-        (do ((left amount (- left 0.1))) ((< left 0.05))
+        (do ((left (if (trait? g (game-character g) 'rooted) 0 (* (blow-mult g (game-character g)) amount))
+                   (- left 0.1)))
+            ((< left 0.05))
           (let ((p (move-with-collision (game-world g) (game-px g) (game-py g) dx dy (game-vault-z g))))
             (%px-set! g (car p))
             (%py-set! g (cdr p))))
@@ -2449,25 +2589,33 @@
                                  (or person
                                      (and veil?
                                           (> (distance g (creature-x cr) (creature-y cr)) stealth-r)))))
-                   (tx (cond (prey (creature-x prey)) (hidden? 9999.0) (else (game-px g))))
-                   (ty (cond (prey (creature-y prey)) (hidden? 9999.0) (else (game-py g)))))
+                   (lost? (and person
+                               (> (distance g (creature-x cr) (creature-y cr))
+                                  (game-notice-range g (person-id person)))))
+                   (tx (cond (prey (creature-x prey)) ((or hidden? lost?) 9999.0) (else (game-px g))))
+                   (ty (cond (prey (creature-y prey)) ((or hidden? lost?) 9999.0) (else (game-py g)))))
               (define singing? (eq? (creature-special cr) 'hymn))
               (when fleeing? (creature-scare! cr))
-              (when (and person (person-hostile? person))
+              (when (and person (person-hostile? person) (not lost?))
                 (person-face! person (+ (angle-to cr tx ty) (if fleeing? pi 0))))
-              (when (creature-update! cr dt (game-world g) tx ty (if (or prey hidden?) 0.0 (game-vault-z g)))
+              (when (creature-update! cr (* dt (pace-mult g cr)) (game-world g) tx ty (if (or prey hidden?) 0.0 (game-vault-z g)))
                 (cond
                   (prey
                    (emit-cue! g 'hit)
-                   (strike-extra! g prey
-                                  (rng-int! (%rng g) (creature-min-damage cr) (creature-max-damage cr))
-                                  (string-append "is mauled by " (the-name g cr))))
-                  ((roll! (%rng g) (defense-chance c (creature-attack cr)))
+                   (let ((damage (ward-damage! g prey
+                                               (rng-int! (%rng g) (creature-min-damage cr) (creature-max-damage cr))
+                                               '(blow))))
+                     (when (> damage 0)
+                       (strike-extra! g prey (+ damage (scald g cr prey))
+                                      (string-append "is mauled by " (the-name g cr)))
+                       (prick! g prey cr))))
+                  ((roll! (%rng g) (defense-chance c (- (creature-attack cr) (dazzle g cr))))
                    (let ((damage (absorb-damage
                                    (rng-int! (%rng g) (creature-min-damage cr) (creature-max-damage cr))
                                    (game-total-armor-rating g))))
-                     (unless (take-blow! g cr damage '() "'s blow" " hits you for ")
-                       (creature-stagger! cr 0.35))))
+                     (if (take-blow! g cr (+ damage (scald g cr c)) '(blow) "'s blow" " hits you for ")
+                         (prick! g c cr)
+                         (creature-stagger! cr 0.35))))
                   (else
                    (emit-cue! g 'miss)
                    (say! g (string-append (the-name g cr "The") " misses you.")))))

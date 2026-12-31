@@ -13,6 +13,8 @@
           game-spellmake-price game-craft-spell! spellmake-key! game-available-organs
           game-graft-preview game-graft-comparison game-add-organ! game-equip-weapon! cycle-weapon! game-graft!
           game-buy-weapon! graft-key! quaff!
+          shop-stock arrow-bundle game-stock-price game-buy-arrows!
+          quiver-size fill-quiver! game-arrow-count game-arrow game-ready-arrow! cycle-arrow!
           game-carry! game-drop-item! game-misc-stacks game-sell-item! game-item-sell-price
           stack-name hundredths
           game-row-item game-worn-item game-compared-item game-item-stats select-worn!
@@ -20,7 +22,7 @@
   (import (scheme base) (scheme inexact) (ashmoor world) (ashmoor raycast) (ashmoor character)
           (ashmoor combat) (ashmoor dialogue) (ashmoor people) (ashmoor weapons) (ashmoor magic) (ashmoor alchemy)
           (ashmoor factions) (ashmoor items)
-          (ashmoor game_crypt) (ashmoor game_state) (ashmoor game_social))
+          (ashmoor game_crypt) (ashmoor game_state) (ashmoor game_body) (ashmoor game_social))
   (begin
     (define mundane-parts '(brass-shrine ash-iron none))
     (define game-graft-bases '(longsword dirk mace staff spear bow))
@@ -91,6 +93,13 @@
             (selling-price g (if (pair? opt-npc) (car opt-npc) (service-provider g 'graft-bench)) (weapon-value w))
             0)))
 
+    ;; What a graft bench's weapon shop sells: weapons one at a time, arrows by the bundle.
+    (define shop-stock (append shop-weapons arrow-catalog))
+    (define arrow-bundle 10)
+
+    (define (stock-value item) (* (if (arrow? item) arrow-bundle 1) (thing-value item)))
+    (define (game-stock-price g item) (buying-price g (service-provider g 'graft-bench) (stock-value item)))
+
     ;; Haggling. The deal is what is selected at a merchant, as
     ;; (npc buying? worth asking), or #f.
     (define (open-deal g)
@@ -102,7 +111,7 @@
               (list (game-dialogue-npc g) #t potion-value (game-potion-price g))))
         ((graft)
          (case (game-graft-tab g)
-           ((shop) (buying (list-ref shop-weapons (game-shop-index g)) weapon-value game-weapon-price))
+           ((shop) (buying (list-ref shop-stock (game-shop-index g)) stock-value game-stock-price))
            ((armor) (buying (list-ref armor-catalog (game-armor-shop-index g)) armor-value game-armor-price))
            ((sell)
             (let ((entry (item-at (game-sell-entries g) (game-sell-index g))))
@@ -244,7 +253,8 @@
         (* base-speed
            (if (> (game-vault-time g) 0.0) 2.0 1.0)
            (+ 1.0 (* 0.01 feather))
-           (if (character-has-trait? c 'slow-walk) 0.85 1.0)
+           (if (character-has-trait? c 'slow-walk) slow-walk-pace 1.0)
+           (pace-mult g c)
            (encumbrance-speed-mult c (game-inventory g) feather)
            trap-mult
            (if (and (> (game-side-effect-time g) 0.0)
@@ -347,9 +357,15 @@
                               (map (lambda (w) (cons 'weapon w)) (game-weapons g))
                               '()))
             (item-entries (map (lambda (it) (cons 'item it))
-                               (filter (lambda (it) (> (thing-value it) 0))
-                                       (inv-items (game-inventory g))))))
+                               (one-of-each-arrow (filter (lambda (it) (> (thing-value it) 0))
+                                                          (inv-items (game-inventory g)))))))
         (append org-entries weap-entries item-entries)))
+
+    (define (one-of-each-arrow things)
+      (let loop ((ts things) (acc '()))
+        (cond ((null? ts) (reverse acc))
+              ((and (arrow? (car ts)) (memq (car ts) acc)) (loop (cdr ts) acc))
+              (else (loop (cdr ts) (cons (car ts) acc))))))
 
     ;; What a graft bench pays for anything.
     (define (game-item-sell-price g thing) (selling-price g (service-provider g 'graft-bench) (thing-value thing)))
@@ -378,6 +394,41 @@
             ((potion) (%potions-set! g (+ (game-potions g) 1)))
             ((organ) (inv-add-organ! inv thing))
             (else (inv-add-item! inv thing))))))
+
+    ;; Arrows
+
+    (define quiver-size 20)
+
+    ;; Gives a full quiver to an archer.
+    (define (fill-quiver! g)
+      (when (pair? (filter weapon-bow? (game-weapons g)))
+        (game-carry! g (find-arrow 'iron-arrow) quiver-size)))
+
+    (define (game-arrow-count g arrow)
+      (length (filter (lambda (it) (eq? it arrow)) (inv-items (game-inventory g)))))
+
+    ;; Kinds of arrow carried, in the catalog's order.
+    (define (quiver g)
+      (let ((items (inv-items (game-inventory g))))
+        (filter (lambda (a) (memq a items)) arrow-catalog)))
+
+    ;; The arrow the bow would shoot and how many are left, as (arrow . count): the kind
+    ;; the player picked, else the first carried. #f with none.
+    (define (game-arrow g)
+      (let* ((arrows (quiver g)) (picked (find-arrow (%arrow-choice g)))
+             (arrow (cond ((null? arrows) #f) ((memq picked arrows) picked) (else (car arrows)))))
+        (and arrow (cons arrow (game-arrow-count g arrow)))))
+
+    (define (game-ready-arrow! g arrow)
+      (%arrow-choice-set! g (cdr (assq 'id arrow)))
+      (say! g (string-append "Readied " (stack-name arrow (game-arrow-count g arrow)) ".")))
+
+    ;; Readies the next kind of arrow carried.
+    (define (cycle-arrow! g)
+      (let ((ready (game-arrow g)))
+        (if ready
+            (game-ready-arrow! g (step-in (quiver g) (car ready) 1))
+            (say! g "You have no arrows."))))
 
     (define (worn? g thing)
       (and (armor? thing)
@@ -728,7 +779,10 @@
               (when (> n 0)
                 (case key
                   ((up w) (%inv-index-set! g (cycle (game-inv-index g) -1 n)))
-                  ((down s) (%inv-index-set! g (cycle (game-inv-index g) 1 n)))))))
+                  ((down s) (%inv-index-set! g (cycle (game-inv-index g) 1 n)))
+                  ((return space e)
+                   (let ((thing (game-row-item g (modulo (game-inv-index g) n))))
+                     (when (arrow? thing) (game-ready-arrow! g thing))))))))
            ((alchemy)
             (let ((os (game-brewable-organs g)))
               (case key
@@ -824,8 +878,14 @@
                  (map (lambda (r) (cons (string-append "Side: " (car r)) (cdr r)))
                       (effect-rows (potion-side-effects item)))))
         ((eq? item 'mending) (list (list "Restores" "30 health" #f 0)))
-        (else (list (list "Weight" (number->string (hundredths (thing-weight item))) #f 0)
-                    (list "Value" (number->string (thing-value item)) #f 0)))))
+        (else
+         (append
+           (if (arrow? item)
+               (cons (list "Damage" (string-append "+" (number->string (arrow-damage item))) #f 0)
+                     (map (lambda (trait) (list "Trait" (title-words trait) #f 0)) (arrow-traits item)))
+               '())
+           (list (list "Weight" (number->string (hundredths (thing-weight item))) #f 0)
+                 (list "Value" (number->string (thing-value item)) #f 0))))))
 
     (define (hundredths v)
       (let ((r (/ (round (* 100 v)) 100)))
@@ -1171,6 +1231,22 @@
                                           " for " (number->string price) " marks."))
                    w)))))))
 
+    ;; Buys a bundle of arrows. Returns the arrow, or #f.
+    (define (game-buy-arrows! g arrow . offer)
+      (let ((c (game-character g))
+            (price (if (pair? offer) (car offer) (game-stock-price g arrow)))
+            (bundle (stack-name arrow arrow-bundle)))
+        (if (< (character-gold c) price)
+            (begin
+              (say! g (string-append "You need " (number->string price) " marks for " bundle "."))
+              #f)
+            (begin
+              (character-gold-set! c (- (character-gold c) price))
+              (game-carry! g arrow arrow-bundle)
+              (exercise-and-tell! g 'mercantile 2)
+              (say! g (string-append "Bought " bundle " for " (number->string price) " marks."))
+              arrow))))
+
     (define (cycle-graft-row! g delta)
       (case (game-graft-row g)
         ((0) (%graft-base-index-set! g (cycle (game-graft-base-index g) delta (length game-graft-bases))))
@@ -1211,11 +1287,12 @@
                  (game-graft! g base hilt edge cat)))))
            ((shop)
             (case key
-              ((up w) (%shop-index-set! g (cycle (game-shop-index g) -1 (length shop-weapons))))
-              ((down s) (%shop-index-set! g (cycle (game-shop-index g) 1 (length shop-weapons))))
+              ((up w) (%shop-index-set! g (cycle (game-shop-index g) -1 (length shop-stock))))
+              ((down s) (%shop-index-set! g (cycle (game-shop-index g) 1 (length shop-stock))))
               ((return space e)
-               (close-deal! g (lambda (offer)
-                                (game-buy-weapon! g (list-ref shop-weapons (game-shop-index g)) offer))))
+               (let ((item (list-ref shop-stock (game-shop-index g))))
+                 (close-deal! g (lambda (offer)
+                                  ((if (arrow? item) game-buy-arrows! game-buy-weapon!) g item offer)))))
               (else (haggle-key! g key))))
            ((armor)
             (case key

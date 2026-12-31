@@ -6,8 +6,8 @@
   (export attributes skills specializations skill-governor skill-specialization
           classes class? class-name class-desc class-majors class-minors
           class-favored class-specialization make-custom-class custom-class-problem
-          races race? race-id race-name race-desc race-mods race-traits
-          default-race find-race
+          races race? race-id race-name race-desc race-height race-mods race-traits
+          default-race find-race slow-walk-pace long-arms-reach
           birthsigns birthsign? birthsign-id birthsign-name birthsign-desc
           birthsign-power birthsign-drawback default-birthsign find-birthsign
           make-character character? character-class character-race
@@ -20,7 +20,7 @@
           character-gold character-gold-set!
           character-level-progress level-ready? attribute-multiplier
           character-increase character-restore-growth!
-          exercise! level-up! restore-all! hurt! heal! alive?)
+          exercise! level-up! restore-all! hurt! heal! healing alive?)
   (import (scheme base))
   (begin
     (define attributes
@@ -85,37 +85,64 @@
 
     ;; Races
 
+    ;; height is in tiles, as people stand. Each species has one trait no other has,
+    ;; which is its gift, and one that is its cost; (ashmoor game_body) and
+    ;; resist-damage say what traits do. Names and descriptions are placeholders.
     (define-record-type <race>
-      (make-race id name desc mods traits)
+      (make-race id name desc height mods traits)
       race?
       (id race-id)
       (name race-name)
       (desc race-desc)
+      (height race-height)
       (mods race-mods)
       (traits race-traits))
 
     (define races
       (list
         (make-race 'ashlander "Ashlander"
-                   "Balanced moor-folk raised beneath falling cinders and stubborn hearths."
-                   '()
-                   '(ash-lungs))
+                   "Moor-folk who catch their breath fastest in falling ash, and slowest in stale crypt air."
+                   0.95 '()
+                   '(ash-lungs stale-breath))
         (make-race 'tide-born "Tide-Born"
-                   "Amphibious gill-folk from the drowned salt-fens, slick-skinned and keen-eyed."
-                   '((agility . 10) (willpower . 10) (endurance . -10))
-                   '(water-breath cold-resistance))
+                   "Fen gill-folk. One blow in five slides off their slick skin, but daylight dries their gills."
+                   0.9 '((agility . 10) (willpower . 10) (endurance . -10))
+                   '(slick-skin dry-gills))
         (make-race 'hollow-kin "Hollow-Kin"
-                   "Pale whispering husks whose ribs hum like flutes when spells brush past."
-                   '((intelligence . 10) (personality . 10) (strength . -10))
-                   '(spell-absorption))
+                   "Pale husks whose flute-ribs drink one spell in four, too light to keep their feet."
+                   1.05 '((intelligence . 10) (personality . 10) (strength . -10))
+                   '(spell-absorption hollow-bones))
         (make-race 'spore-folk "Spore-Folk"
-                   "Mycelial wanderers stitched with cap-moss; they knit slowly and dread open flame."
-                   '((endurance . 10) (willpower . 10) (speed . -10))
+                   "Mycelial wanderers. Wounds knit by themselves and poison is half food, but they burn well."
+                   0.8 '((endurance . 10) (willpower . 10) (speed . -10))
                    '(slow-regen poison-resistance fire-weakness))
         (make-race 'lantern-child "Lantern-Child"
-                   "Moth-eyed dreamers drawn to barrow-glow, light-footed and strangely fortunate."
-                   '((speed . 10) (luck . 10) (personality . -10))
-                   '(dark-sight jump-bonus))))
+                   "Light-footed moth-eyed dreamers who see in the dark and squint and miss by day."
+                   0.7 '((speed . 10) (luck . 10) (personality . -10))
+                   '(dark-sight jump-bonus day-blind))
+        (make-race 'quarry-kin "Quarry-Kin"
+                   "Slabs of walking stone. Nothing shoves or fells them, and nothing hurries them."
+                   1.25 '((strength . 10) (endurance . 10) (agility . -10))
+                   '(rooted slow-walk))
+        (make-race 'thornback "Thornback"
+                   "Squat and quilled. Whoever strikes one is pricked, but the belly underneath is soft."
+                   0.75 '((endurance . 10) (agility . 10) (personality . -10))
+                   '(quills soft-belly))
+        (make-race 'marsh-loper "Marsh-Loper"
+                   "All elbows and knees. Long arms strike from farther off; cold blood slows after dark."
+                   1.15 '((agility . 10) (speed . 10) (willpower . -10))
+                   '(long-arms cold-blood))
+        (make-race 'harkener "Harkener"
+                   "Great-eared folk who hear beasts through walls, and whom magic hurts the more."
+                   0.85 '((luck . 10) (intelligence . 10) (strength . -10))
+                   '(keen-ears tender-ears))
+        (make-race 'kiln-born "Kiln-Born"
+                   "Fired clay around live coals. Their blows burn, but healing takes only by half."
+                   1.0 '((strength . 10) (willpower . 10) (luck . -10))
+                   '(hot-hands no-knit))))
+
+    (define slow-walk-pace 0.85) ; of anyone else's
+    (define long-arms-reach 0.4) ; tiles
 
     (define default-race (car races))
 
@@ -376,7 +403,11 @@
 
     (define (character-health-set! c v) (%health-set! c (max 0 (min v (max-health c)))))
     (define (hurt! c amount) (character-health-set! c (- (character-health c) amount)))
-    (define (heal! c amount) (character-health-set! c (+ (character-health c) amount)))
+    (define (heal! c amount)
+      (character-health-set! c (+ (character-health c) (healing (character-traits c) amount))))
+    ;; What someone with these traits gets out of a cure.
+    (define (healing traits amount)
+      (if (memq 'no-knit traits) (exact (ceiling (/ amount 2))) amount))
     (define (alive? c) (> (character-health c) 0))
 
     (define (restore-all! c)

@@ -1,0 +1,208 @@
+^World {
+  :width 9
+  :height 7
+  :layers {:tiles (
+      "hhhhhhhhh"
+      "h...h...h"
+      "h...h...h"
+      "D.......h"
+      "h...h...h"
+      "h...h...h"
+      "hhhhhhhhh"
+    )}
+  :entities (
+    {
+      :id 1
+      :kind spawn
+      :x 1.5
+      :y 3.5
+      :z 0.0
+      :angle 0.0
+      :props {:name "Mirella's House"}
+    }
+    {
+      :id 2
+      :kind shelf
+      :x 2.0
+      :y 1.15
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 3
+      :kind clutter
+      :x 1.73
+      :y 1.25
+      :z 0.45
+      :angle 0.0
+      :props {:id bottle}
+    }
+    {
+      :id 4
+      :kind clutter
+      :x 1.91
+      :y 1.25
+      :z 0.2
+      :angle 0.0
+      :props {:id cup}
+    }
+    {
+      :id 5
+      :kind clutter
+      :x 2.09
+      :y 1.25
+      :z 0.45
+      :angle 0.0
+      :props {:id bottle}
+    }
+    {
+      :id 6
+      :kind clutter
+      :x 2.27
+      :y 1.25
+      :z 0.2
+      :angle 0.0
+      :props {:id plate}
+    }
+    {
+      :id 7
+      :kind shelf
+      :x 3.85
+      :y 1.8
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 8
+      :kind clutter
+      :x 3.75
+      :y 2.07
+      :z 0.45
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 9
+      :kind clutter
+      :x 3.75
+      :y 1.89
+      :z 0.2
+      :angle 0.0
+      :props {:id bottle}
+    }
+    {
+      :id 10
+      :kind clutter
+      :x 3.75
+      :y 1.71
+      :z 0.45
+      :angle 0.0
+      :props {:id cup}
+    }
+    {
+      :id 11
+      :kind clutter
+      :x 3.75
+      :y 1.53
+      :z 0.2
+      :angle 0.0
+      :props {:id bottle}
+    }
+    {
+      :id 12
+      :kind barrel
+      :x 1.5
+      :y 5.5
+      :z 0.0
+      :angle 0.0
+      :props {:clutter cup}
+    }
+    {
+      :id 13
+      :kind barrel
+      :x 2.5
+      :y 5.5
+      :z 0.0
+      :angle 0.0
+      :props {:potion 1}
+    }
+    {
+      :id 14
+      :kind table
+      :x 3.4
+      :y 4.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 15
+      :kind clutter
+      :x 3.2
+      :y 4.4
+      :z 0.35
+      :angle 0.0
+      :props {:id bottle}
+    }
+    {
+      :id 16
+      :kind clutter
+      :x 3.6
+      :y 4.42
+      :z 0.35
+      :angle 0.0
+      :props {:id cup}
+    }
+    {
+      :id 17
+      :kind potion
+      :x 3.4
+      :y 4.62
+      :z 0.35
+      :angle 0.0
+      :props {:amount 1}
+    }
+    {
+      :id 18
+      :kind bed
+      :x 7.3
+      :y 1.4
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 19
+      :kind table
+      :x 5.6
+      :y 1.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 20
+      :kind clutter
+      :x 5.4
+      :y 1.4
+      :z 0.35
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 21
+      :kind clutter
+      :x 5.8
+      :y 1.42
+      :z 0.35
+      :angle 0.0
+      :props {:id plate}
+    }
+    {
+      :id 22
+      :kind chest
+      :x 7.5
+      :y 5.5
+      :z 0.0
+      :angle 0.0
+      :props {:level 45 :key-id mirella-key :gold 70 :organ whispering-tendril}
+    }
+  )
+}

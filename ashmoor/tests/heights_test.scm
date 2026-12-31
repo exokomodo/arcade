@@ -37,6 +37,7 @@
 (check-equal "open ground" 0.0 (ground-height moor 10 10))
 (check-equal "a roof" 2.0 (ground-height moor 62.5 62.5))
 (check-true "nothing stands beyond the map" (> (ground-height moor -1 5) 1000))
+(check-true "nor does a building's, from inside" (> (ground-height (parse-world 'interior "Room" '("h.")) 0 0) 1000))
 (check-true "a dungeon wall has no top" (> (ground-height (parse-world 'dungeon "Pit" '("S@")) 0 0) 1000))
 
 ;; Landing, standing, and walking about on a roof.

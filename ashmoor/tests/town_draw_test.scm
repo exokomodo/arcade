@@ -1,6 +1,6 @@
 ;; Drives the real cartridge's drawing through a day in Cinderfell.
 ;; include resolves against the runfiles root, where Bazel runs tests.
-(import (scheme base) (scheme cxr) (check))
+(import (scheme base) (scheme cxr) (check) (rename (ashmoor place) (places all-places)) (only (ashmoor items) house-keys))
 (include "ashmoor/main.scm")
 
 ;; Colors of the window glow drawn over house walls, as (r g b a).
@@ -32,7 +32,7 @@
 (game-teleport! game 6.5 13.5 (* -0.5 pi))
 
 (define start (homes))
-(check-equal "four townsfolk" 4 (length start))
+(check-equal "everyone in town" 10 (length start))
 (check-equal "all at home at 9:00" start (places))
 (draw!)
 (check-equal "windows dark at 9:00" '() panes)
@@ -64,27 +64,58 @@
 
 ;; People face a way of their own: Orlo looks south, and turns to whoever speaks up.
 (game-teleport! game 9.5 11.8 (* -0.5 pi))
-(check-true "face from the south" (eq? (view-of 'orlo) (person-art 'orlo 'front)))
+(check-true "face from the south" (eq? (view-of 'orlo) (person-art 'hollow-kin 'front)))
 (game-teleport! game 9.5 9.3 (* 0.5 pi))
-(check-true "back from the north" (eq? (view-of 'orlo) (person-art 'orlo 'back)))
+(check-true "back from the north" (eq? (view-of 'orlo) (person-art 'hollow-kin 'back)))
 (draw!)
 (game-key! game 'e)
 (draw!)
 (game-key! game 'escape)
-(check-true "face once spoken to" (eq? (view-of 'orlo) (person-art 'orlo 'front)))
-(check-equal "each view is as wide as its rows" '(16 24 16) (map (lambda (v) (vector-ref (person-art 'orlo v) 1))
+(check-true "face once spoken to" (eq? (view-of 'orlo) (person-art 'hollow-kin 'front)))
+(check-equal "each view is as wide as its rows" '(14 24 14) (map (lambda (v) (vector-ref (person-art 'hollow-kin v) 1))
                                                              '(front down back)))
 (creature-hurt! (person-body (game-person game 'orlo)) 9999)
-(check-true "laid out when dead" (eq? (view-of 'orlo) (person-art 'orlo 'down)))
+(check-true "laid out when dead" (eq? (view-of 'orlo) (person-art 'hollow-kin 'down)))
 (draw!)
 (for-each
-  (lambda (id) (check-true (list id 'has 'a 'picture) (assq (person-look id) person-arts)))
-  (people-ids))
+  (lambda (r)
+    (let ((rows (cdr (assq (race-id r) species-art))))
+      (check-true (list (race-id r) 'even 'rows)
+                  (not (memv #f (map (lambda (row) (= (string-length row) (string-length (car rows)))) rows))))
+      (check-true (list (race-id r) 'in 'the 'palette)
+                  (not (memv #f (map (lambda (c) (or (char=? c #\.) (pair? (assv c palette))))
+                                     (string->list (apply string-append rows))))))))
+  races)
+
+;; Across a street each species has an outline and colors of its own: laid over one another
+;; at true size, most of any two pictures differs.
+(define (color-at r x y) ; x and y in 20ths of a tile, from the middle of the feet
+  (let* ((rows (cdr (assq (race-id r) species-art)))
+         (n (length rows)) (w (string-length (car rows)))
+         (unit (/ (race-height r) n 0.05)) ; 20ths of a tile to a pixel
+         (row (exact (floor (- n (/ (+ y 0.5) unit)))))
+         (col (exact (floor (+ (/ w 2) (/ (+ x 0.5) unit))))))
+    (if (and (< -1 row n) (< -1 col w)) (string-ref (list-ref rows row) col) #\.)))
+(define (likeness a b)
+  (let loop ((x -14) (y 0) (same 0) (filled 0))
+    (cond ((= y 26) (/ same filled))
+          ((= x 14) (loop -14 (+ y 1) same filled))
+          (else (let ((p (color-at a x y)) (q (color-at b x y)))
+                  (if (and (char=? p #\.) (char=? q #\.))
+                      (loop (+ x 1) y same filled)
+                      (loop (+ x 1) y (+ same (if (char=? p q) 1 0)) (+ filled 1))))))))
+(let loop ((rs races))
+  (when (pair? rs)
+    (for-each (lambda (other)
+                (check-true (list (race-id (car rs)) 'unlike (race-id other))
+                            (< (likeness (car rs) other) 1/4)))
+              (cdr rs))
+    (loop (cdr rs))))
 
 ;; Someone from a bare row, with nothing to talk about, still draws and says hello.
 (add-person! '(wren (name . "Wren") (species . spore-folk) (guild . #f) (rank . 0)
                     (home (cinderfell . 0) 20.5 13.5 0.0) (services) (lessons) (level . 1)
-                    (disposition . 50) (response . flee) (carries) (look . mirella)))
+                    (disposition . 50) (response . flee) (carries)))
 (start-run! game 42 (car classes))
 (game-teleport! game 20.5 14.5 (* -0.5 pi))
 (game-key! game 'e)
@@ -97,5 +128,38 @@
 (game-key! game 'e)
 (draw!)
 (check-equal "no windows underground" '() panes)
+
+;; Every floor of every building draws, whichever way one looks, and is no crypt.
+(start-run! game 42 (car classes))
+(for-each (lambda (k) (game-carry! game k 1)) house-keys)
+(define (go-through! e)
+  (game-teleport! game (entrance-x e) (entrance-y e) (+ pi (entrance-angle e)))
+  (when (eq? (string-ref (game-prompt game) 3) #\U) (game-key! game 'e))
+  (game-key! game 'e))
+(define names '())
+(define (look-around!)
+  (set! names (cons (world-name (game-world game)) names))
+  (check-false "a roof overhead" (outdoors?))
+  (check-equal "no crypt" 0 (dungeon-depth))
+  (do ((i 0 (+ i 1))) ((= i 4))
+    (draw!)
+    (check-equal "no glow on the inside" '() panes)
+    (game-turn! game (/ pi 2)))
+  (check-true "lit" (pair? sconces)))
+(for-each
+  (lambda (p)
+    (go-through! (passage-outer (car (place-passages p))))
+    (look-around!)
+    (for-each
+      (lambda (w)
+        (when (eq? (place-id p) (car (entrance-location (passage-outer w))))
+          (go-through! (passage-outer w))
+          (look-around!)
+          (go-through! (passage-inner w))))
+      (place-passages p))
+    (go-through! (passage-inner (car (place-passages p)))))
+  (filter (lambda (p) (eq? (place-kind p) 'interior)) all-places))
+(for-each (lambda (n) (check-true (list "drew" n) (member n names)))
+          '("Ilsa's House" "Orlo's Workshop" "Orlo's Cellar" "Mirella's House" "Barnaby's House" "Barnaby's Attic"))
 
 (check-done)

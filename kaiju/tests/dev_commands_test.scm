@@ -89,6 +89,12 @@
   (check-true "what is around the kaiju stays" (eq? mine things))
   (run! 0.2 '(119))
   (check-equal "the camera stays" eye (camera-eye (the-camera))))
+;; However low it looks from, it stays out of the ground.
+(for-each (lambda (back)
+            (set! free-view (vector frame back 3.0 1.0))
+            (let ((eye (camera-eye (the-camera))))
+              (check-true "above the ground" (> (sqrt (dot eye eye)) (terrain-radius world (normalize eye))))))
+          '(5.0 80.0 900.0 5000.0))
 (go! 'moon)
 (check-equal "but comes along to another place" (frame-up frame) (frame-up (vector-ref free-view 0)))
 (free-camera! #f)

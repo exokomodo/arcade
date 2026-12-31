@@ -11,7 +11,9 @@
 
 (define (see-afresh!)
   (set! split-budget 100000)
-  (unless (planet-idle?) (look-around!)))
+  (set! view-budget 100000)
+  (unless flight (look-around!))
+  (rest-camera!))
 
 (define (resize! h)
   (set! height (inexact h))
@@ -88,6 +90,29 @@
 (define (unmark-run!)
   (for-each (lambda (e) (when (entry-rest e) (apply (entry-do e) (entry-rest e)))) dev-entries)
   (set! dev-marked? #f))
+;; -- Starts and snapshots ----------------------------------------------------------------------
+
+(define (starts) start-ids)
+(define (start-at! id)
+  (begin-start! id)
+  (center-free-view!)
+  (see-afresh!))
+
+(define snapshot-names '()) ; as of the last look at the file, for the menu's buttons
+(define (snapshots)
+  (set! snapshot-names (map car (or (read-snapshots) '())))
+  snapshot-names)
+(define (snapshot-buttons) (map (lambda (name) (list name name)) snapshot-names))
+(define (take-snapshot! name)
+  (unless (write-snapshot! name (snapshot-data))
+    (error (string-append "The snapshot wasn't saved. Check that " (or (snapshot-path) "HOME") " can be written, and move it away if it is damaged")))
+  (snapshots))
+(define (restore-snapshot! name)
+  (let ((data (sexp->save (cadr (assoc name (read-snapshots))))))
+    (unless data (error (string-append "The snapshot \"" name "\" is damaged or from an older version. Take it again under the same name to replace it")))
+    (begin-run! data)
+    (center-free-view!)))
+
 (define (load-dev-save!)
   (unless (load-state! (dev-save-path)) (error "There is no dev save yet. O makes one, once the menu has changed a run"))
   (set! save-slot 'dev))
@@ -95,15 +120,15 @@
 ;; -- The list ----------------------------------------------------------------------------------
 ;; Each entry makes a command, its line in `(help)`, and its place in the menu:
 ;;   (dev-entry command example section label help arguments get do)
-;; `arguments` lists 'flag, (number-arg low high scale [resting value]), or (choice-arg ids). `get` returns
-;; the value now. A flag becomes a checkbox and a number a slider. Anything else ends with a procedure
+;; `arguments` lists 'flag, 'text, (number-arg low high scale [resting value]), or (choice-arg ids). `get` returns
+;; the value now. A flag becomes a checkbox, a number a slider, and text a box. Anything else ends with a procedure
 ;; that lists its buttons, each (label argument ...).
 
 (define dev-entries '())
 (define (run-entry! e args)
   (let ((wrong (problem e args))) (when wrong (error wrong)))
   (apply (entry-do e) args)
-  (mark-run!))
+  (unless (eq? (entry-name e) 'snapshot!) (mark-run!))) ; which changes nothing
 (define (add-dev-entry! . parts)
   (let ((e (apply make-entry (if (= (length parts) 8) (append parts '(#f)) parts))))
     (set! dev-entries (append dev-entries (list e)))
@@ -116,6 +141,18 @@
 
 (define (id-label id) (string-map (lambda (c) (if (char=? c #\-) #\space c)) (string-upcase (symbol->string id))))
 
+;; Not entries, since they only list things.
+(km/console-help! "(starts)" "list the stages that (start!) can begin at")
+(km/console-help! "(snapshots)" "list the snapshots that (restore!) can go back to")
+
+(dev-entry start! "(start! 'skyline)" "START" "Begin at a stage" "begin at a stage, as if it had just been reached"
+           (list (choice-arg starts)) #f start-at!
+           (lambda () (map (lambda (id) (list (id-label id) id)) (starts))))
+(dev-entry snapshot! "(snapshot! \"name\")" "START" "Save this moment as" "save this exact moment under a name"
+           '(text) #f take-snapshot!)
+(dev-entry restore! "(restore! \"name\")" "START" "Go back to" "go back to a snapshot"
+           (list (choice-arg snapshots)) #f restore-snapshot! snapshot-buttons)
+
 (dev-entry height! "(height! 900)" "SIZE" "Height" "be this many meters tall"
            (list (number-arg min-height max-height 'log)) (lambda () height) resize!)
 
@@ -125,15 +162,15 @@
 (dev-entry town! "(town! 3)" "PLACE" "Town" "go to a town on this planet, by number"
            (list (number-arg 1 (lambda () (town-count world)) 'whole)) (lambda () (min last-town (town-count world))) go-to-town!)
 
-(dev-entry god! "(god! #t)" "PLAYER" "Take no damage" "take no damage"
+(dev-entry god! "(god! #t)" "KAIJU" "Take no damage" "take no damage"
            '(flag) (lambda () god?) (lambda (on?) (set! god? on?)))
-(dev-entry breath! "(breath! #t)" "PLAYER" "Endless breath" "never run out of breath"
+(dev-entry breath! "(breath! #t)" "KAIJU" "Endless breath" "never run out of breath"
            '(flag) (lambda () endless-breath?) (lambda (on?) (set! endless-breath? on?) (when on? (set! fire full-gauge))))
-(dev-entry unlock! "(unlock! #t)" "PLAYER" "Everything unlocked" "have every part and perk to choose from"
+(dev-entry unlock! "(unlock! #t)" "KAIJU" "Everything unlocked" "have every part and perk to choose from"
            '(flag) (lambda () all-unlocked?) (lambda (on?) (set! all-unlocked? on?)))
-(dev-entry growth! "(growth! 10)" "PLAYER" "Growth" "grow this many times as fast, from 1 to 100"
+(dev-entry growth! "(growth! 10)" "KAIJU" "Growth" "grow this many times as fast, from 1 to 100"
            (list (number-arg 1 100 'linear 1.0)) (lambda () growth-rate) (lambda (x) (set! growth-rate (inexact x))))
-(dev-entry load-dev! "(load-dev!)" "PLAYER" "Dev save" "load the save that marked runs write"
+(dev-entry load-dev! "(load-dev!)" "KAIJU" "Dev save" "load the save that marked runs write"
            '() #f load-dev-save! (lambda () '(("LOAD DEV SAVE"))))
 
 (dev-entry freeze-enemies! "(freeze-enemies! #t)" "WORLD" "Freeze enemies" "stop enemies, and send no more"
@@ -157,7 +194,7 @@
 
 (dev-entry free-camera! "(free-camera! #t)" "VIEW" "Free camera" "leave the camera where the menu drags it"
            '(flag) (lambda () (and free-view #t))
-           (lambda (on?) (set! free-view (and on? (or free-view (vector frame (follow-distance) (comfort-camera-tilt comfort) (* 0.35 camera-h)))))))
+           (lambda (on?) (set! free-view (and on? (or free-view (vector frame (camera-distance) (camera-look) (* 0.35 camera-h)))))))
 (dev-entry shapes! "(shapes! #t)" "VIEW" "Collision shapes" "outline what things collide with"
            '(flag) (lambda () show-shapes?) (lambda (on?) (set! show-shapes? on?)))
 (dev-entry hit-areas! "(hit-areas! #t)" "VIEW" "Hit areas" "outline where attacks land"
@@ -190,6 +227,7 @@
   (set! dev-note "")
   (set! dev-typed '())
   (set! dev-drag #f)
+  (snapshots)
   (set! dev-open? #t))
 (define (close-dev-menu!)
   (set! dev-open? #f)
@@ -231,12 +269,27 @@
      (let* ((on? ((entry-get e))) (next (km/ui-checkbox id (entry-label e) on?)))
        (unless (eq? on? next) (menu-run! e next))))
     ((number) (draw-dev-number! e id))
+    ((text) (draw-dev-text! e id))
     (else
      (km/ui-row 18 1)
      (km/ui-label (entry-label e))
      (km/ui-row 24 3)
      (for-each (lambda (b) (when (km/ui-button (string-append id (car b)) (car b)) (apply menu-run! e (cdr b))))
                ((entry-buttons e))))))
+
+;; A box for a name, and a button that uses it.
+(define (draw-dev-text! e id)
+  (km/ui-row 18 1)
+  (km/ui-label (entry-label e))
+  (km/ui-row 24 2)
+  (let* ((typed (assq e dev-typed)) (shown (if typed (cdr typed) ""))
+         (next (km/ui-text-input (string-append id "-text") shown)))
+    (unless (string=? next shown)
+      (forget-typed! e)
+      (set! dev-typed (cons (cons e next) dev-typed)))
+    (when (km/ui-button (string-append id "-do") "SAVE")
+      (forget-typed! e)
+      (menu-run! e next))))
 
 ;; A slider, and a box to type in. Enter takes what was typed.
 (define (draw-dev-number! e id)
@@ -273,7 +326,7 @@
               (when (and (km/mouse-pressed? button) (< (km/mouse-x) panel-x)) (set! dev-drag button)))
             '(0 2))
   (when (and dev-drag (not (km/mouse-down? dev-drag))) (set! dev-drag #f))
-  (let* ((fr (vector-ref free-view 0)) (distance (vector-ref free-view 1)) (tilt (vector-ref free-view 2))
+  (let* ((fr (vector-ref free-view 0)) (distance (vector-ref free-view 1)) (look (vector-ref free-view 2))
          (dx (km/mouse-dx)) (dy (km/mouse-dy))
          (pixel (/ distance (vector-ref (free-camera) 12))) ; meters across, at the middle of the view
          (far (sqrt (+ (* dx dx) (* dy dy)))))
@@ -281,22 +334,10 @@
       (set! fr (frame-walk fr (/ (- dx) far) (/ dy far) (/ (* pixel far) (if flight feet (planet-radius))))))
     (when (eqv? dev-drag 2)
       (set! fr (frame-turn fr (* -0.005 dx)))
-      (set! tilt (clamp (+ tilt (* 0.2 dy)) 0.0 80.0)))
+      (set! look (clamp (+ look (* 0.2 dy)) lowest-look highest-look)))
     (when (< (km/mouse-x) panel-x)
       (set! distance (clamp (* distance (exp (* -0.12 (km/scroll-y)))) 2.0 (max (* 12.0 (planet-radius)) (* 40.0 height)))))
-    (set! free-view (vector fr distance tilt (vector-ref free-view 3)))))
-
-;; From the free camera there is other ground to see than what surrounds the kaiju.
-(define (draw-from-view!)
-  (if (not free-view)
-      (draw-game!)
-      (let ((old-ground ground) (old-things things) (old-shrink shrink) (old-finest finest))
-        (unless (planet-idle?) (look-from! (vector-ref free-view 0) (vector-ref free-view 1)))
-        (draw-game!)
-        (set! ground old-ground)
-        (set! things old-things)
-        (set! shrink old-shrink)
-        (set! finest old-finest))))
+    (set! free-view (vector fr distance look (vector-ref free-view 3)))))
 
 ;; -- Over the game -----------------------------------------------------------------------------
 
@@ -368,8 +409,8 @@
           (list (string-append "FRAME " (value-text (stat 'frame-ms)) " MS  SCRIPT " (value-text (stat 'script-ms)) " MS"))
           '())
       (if show-drawn?
-          (list (string-append "DRAWN: " (whole (stat 'draw-commands)) " COMMANDS, " (whole (length ground)) " GROUND, "
-                               (whole (length things)) " THINGS"))
+          (list (string-append "DRAWN: " (whole (stat 'draw-commands)) " COMMANDS, "
+                               (whole (length things)) " THINGS NEAR"))
           '())))))
 
 ;; The readouts, and the sign that marks a changed run.

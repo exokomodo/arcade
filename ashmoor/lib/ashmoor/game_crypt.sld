@@ -1,24 +1,50 @@
 ;; Levels for (ashmoor game): the level record and what stands in it, creature and loot
 ;; scaling by tier, and seeded placement of stairs, secrets, locks, traps, and anchors.
 (define-library (ashmoor game_crypt)
-  (export make-lock-entry lock-entry? lock-entry-lock lock-entry-x lock-entry-y lock-entry-loot make-trap-entry trap-entry?
+  (export make-lock-entry lock-entry? lock-entry-lock lock-entry-x lock-entry-y lock-entry-loot
+          lock-entry-hours lock-entry-state passage-locks make-trap-entry trap-entry?
           trap-entry-trap trap-entry-x trap-entry-y make-quest-site quest-site-quest quest-site-x
           quest-site-y game-site-choices make-level level-depth level-world
           level-items %level-items-set! level-item-grid level-creatures %level-creatures-set!
-          level-creature-grid level-locks level-traps level-secrets
+          level-creature-grid level-locks %level-locks-set! level-traps level-secrets
           level-down-spot level-anchors level-furniture make-item item-kind item-x item-y
-          item-amount item-z item-thing crypt-key-id crypt-key-name crypt-key town-level start-levels build-crypt-level filter)
+          item-amount item-z item-thing item-id level-taken arrow-item crypt-key-id crypt-key-name crypt-key town-level start-levels build-crypt-level filter)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor world)
           (ashmoor creature) (ashmoor grid) (ashmoor place) (ashmoor dungeon_interact) (ashmoor weapons)
-          (ashmoor alchemy) (ashmoor items))
+          (ashmoor alchemy) (ashmoor items) (ashmoor moor)
+          (only (komodo world) entity-id entity-kind entity-x entity-y entity-z entity-prop))
   (begin
+    ;; A lock in its place. hours says when it holds until someone opens it: always, day, or
+    ;; night, or never for a chest or barrel that was not locked to begin with.
     (define-record-type <lock-entry>
-      (make-lock-entry lock x y loot)
+      (%make-lock-entry lock x y loot hours)
       lock-entry?
       (lock lock-entry-lock)
       (x lock-entry-x)
       (y lock-entry-y)
-      (loot lock-entry-loot))
+      (loot lock-entry-loot)
+      (hours lock-entry-hours))
+
+    (define (make-lock-entry lock x y loot . hours)
+      (%make-lock-entry lock x y loot (if (pair? hours) (car hours) 'always)))
+
+    ;; locked, closed when it takes no more than a hand to open, or open. hours is the
+    ;; game's clock.
+    (define (lock-entry-state le hours)
+      (let ((day? (<= 6 (- hours (* 24 (floor (/ hours 24)))) 20)))
+        (cond ((lock-opened? (lock-entry-lock le)) 'open)
+              ((eq? (lock-entry-hours le) 'never) 'closed)
+              ((eq? (lock-entry-hours le) (if day? 'night 'day)) 'open)
+              (else 'locked))))
+
+    ;; The locks on the passages whose outer end is at a location.
+    (define (passage-locks location)
+      (map (lambda (w)
+             (let ((e (passage-outer w)) (l (passage-lock w)))
+               (make-lock-entry (make-lock 'door (cadr l) (caddr l))
+                                (+ (entrance-door-x e) 0.5) (+ (entrance-door-y e) 0.5) '() (car l))))
+           (filter (lambda (w) (and (passage-lock w) (equal? (entrance-location (passage-outer w)) location)))
+                   (apply append (map place-passages places)))))
 
     (define-record-type <trap-entry>
       (make-trap-entry trap x y)
@@ -37,7 +63,7 @@
 
     (define game-site-choices '(burn spare harvest))
 
-    ;; One level of a dungeon, or all of a town. Quests find their spots by name in
+    ;; One level of a dungeon, one floor of an interior, or all of a town. Quests find their spots by name in
     ;; anchors, which is ((name x y) ...).
     (define-record-type <crypt-level>
       (%make-level depth world item-grid creatures creature-grid locks traps secrets down-spot anchors furniture)
@@ -57,19 +83,21 @@
     ;; Something lying in the world. kind is weapon, armor, organ, brew, or misc for
     ;; amount copies of a thing (see (ashmoor items)); gold, potion, reliquary, and
     ;; crypt-key have no thing. A townsperson is an item too. z is the height it lies at.
+    ;; id is that of its entity in the outdoor world file, or #f for anything else.
     (define-record-type <item>
-      (%make-item kind x y amount z thing)
+      (%make-item kind x y amount z thing id)
       item?
       (kind item-kind)
       (x item-x)
       (y item-y)
       (amount item-amount)
       (z item-z)
-      (thing item-thing))
+      (thing item-thing)
+      (id item-id))
 
-    (define (make-item kind x y amount . z+thing)
-      (let ((given (append z+thing (list-tail '(0 #f) (length z+thing)))))
-        (%make-item kind x y amount (car given) (cadr given))))
+    (define (make-item kind x y amount . z+thing+id)
+      (let ((given (append z+thing+id (list-tail '(0 #f #f) (length z+thing+id)))))
+        (%make-item kind x y amount (car given) (cadr given) (caddr given))))
 
     (define (make-level depth world items creatures locks traps secrets down-spot anchors furniture)
       (%make-level depth world (grid-of world item-x item-y items)
@@ -233,6 +261,13 @@
         (else (append (map find-weapon '(whalers-bone-spear chitin-longblade))
                       (map find-armor '(iron-plate-cuirass pale-chitin-cuirass))))))
 
+    (define (tier-arrows depth)
+      (map find-arrow
+           (case depth
+             ((1) '(bone-arrow iron-arrow))
+             ((2) '(iron-arrow fang-arrow bile-arrow))
+             (else '(fang-arrow bile-arrow black-glass-arrow)))))
+
     ;; Furniture, and the things on it. Tables take things about their middle; shelves
     ;; stand (dx . dy) from the wall behind them and take things along it, board by board.
 
@@ -260,13 +295,29 @@
     (define (thing-item thing x y z)
       (make-item (thing-kind thing) x y 1 z thing))
 
-    (define town-furniture
-      (list (make-furnishing 'shelf 9.15 9.3) (make-furnishing 'table 17.6 10.4)))
+    ;; An arrow come to rest, or #f for one lost over the edge of the map.
+    (define (arrow-item w arrow x y z)
+      (and (< 0 x (world-w w)) (< 0 y (world-h w))
+           (thing-item arrow x y z)))
 
-    (define (town-clutter)
-      (append (stock-shelf 9.15 9.3 1 0 (map find-clutter '(hammer bottle tongs candle)))
-              (set-table 17.6 10.4 (map find-clutter '(plate candle cup)))
-              (list (thing-item (find-clutter 'bottle) 18.4 10.8 0))))
+    ;; The loose things that the world file puts in the open. The floor is an exact 0.
+    (define (town-items)
+      (map (lambda (e)
+             (let ((thing (find-clutter (entity-prop e 'id))))
+               (make-item (thing-kind thing) (entity-x e) (entity-y e) 1
+                          (if (= (entity-z e) 0) 0 (entity-z e)) thing (entity-id e))))
+           (moor-entities 'clutter)))
+
+    (define (town-furniture)
+      (map (lambda (e) (make-furnishing (entity-kind e) (entity-x e) (entity-y e)))
+           (moor-entities 'shelf 'table)))
+
+    ;; The entity IDs of what the world file put on a level and someone has since taken.
+    (define (level-taken lvl)
+      (if (= (level-depth lvl) 0)
+          (let ((left (filter (lambda (id) id) (map item-id (level-items lvl)))))
+            (filter (lambda (id) (not (memv id left))) (map item-id (town-items))))
+          '()))
 
     (define (tier-lock-loot depth rng)
       (let* ((scale (tier-loot-scale (tier-for-depth depth)))
@@ -492,9 +543,12 @@
                (shelf-y (+ (cdr shelf-cell) 0.5 (* 0.35 (cdr side))))
                (on-shelf (stock-shelf shelf-x shelf-y (- (car side)) (- (cdr side)) (any-clutter 4)))
                (gear (on-floor (rng-pick! rng (tier-gear depth))))
-               (organ (on-floor (rng-pick! rng (tier-organs depth)))))
+               (organ (on-floor (rng-pick! rng (tier-organs depth))))
+               (arrow-cell (pick-cell! (lambda (c) #t)))
+               (arrows (make-item 'misc (+ (car arrow-cell) 0.5) (+ (cdr arrow-cell) 0.5)
+                                  (rng-int! rng 4 9) 0 (rng-pick! rng (tier-arrows depth)))))
           (make-level depth world
-                      (append items on-table on-shelf (list gear organ key)) creatures
+                      (append items on-table on-shelf (list gear organ key arrows)) creatures
                       (reverse locks) (reverse traps) (reverse secrets) down-spot
                       (list (cons 'boss-room boss-room)
                             (cons 'shrine-1 shrine-1)
@@ -503,7 +557,8 @@
                             (make-furnishing 'shelf shelf-x shelf-y))))))
 
     ;; What a seed makes of a level. (ashmoor game_map) loads a baked map instead in most runs.
-    ;; ponytail: every dungeon shares Vel Aruun's tiers and seeds, which is enough to bake from.
+    ;; ponytail: every dungeon shares Vel Aruun's tiers and seeds. Mix the place into the seed
+    ;; when there is a second dungeon, or a shifting run gives them the same levels.
     (define (build-crypt-level seed location)
       (if (equal? location '(vel-aruun . 1))
           (first-level seed (make-rng seed))
@@ -524,10 +579,7 @@
                                (make-rng (+ (* seed 31) 1013)))))
 
     (define (town-level)
-      (let ((town (make-town)))
-        (make-level 0 town
-                    (append (placements->items (world-placements town)) (town-clutter))
-                    '() '() '() '() #f '() town-furniture)))
+      (make-level 0 (make-town) (town-items) '() (passage-locks '(cinderfell . 0)) '() '() #f '() (town-furniture)))
 
     ;; The levels a run with generated dungeons begins with, as (location . level). rng is the
     ;; run's own: the barrow's first level comes from it, and play continues from where that

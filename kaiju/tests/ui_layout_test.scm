@@ -40,20 +40,20 @@
                        (map (lambda (s) (starmap-list-rect sm s)) '(0 4))
                        (map (lambda (s) (molt-stage-rect mo s)) '(2 6)) (map (lambda (i) (molt-card-rect mo i)) '(0 2))
                        (list (molt-respec-rect mo))
-                       (map (lambda (row) (comfort-row-rect w h row)) '(0 8))))))
+                       (map (lambda (row) (comfort-row-rect w h row)) '(0 11))))))
  '(1280.0 960.0) '(720.0 540.0))
 
-;; Body parts come back far to near, and the build decides how many there are.
+;; The build decides which body parts there are.
 (define frame (make-frame '#(0.0 1.0 0.0) '#(0.0 0.0 1.0)))
-(define cam (make-camera frame (planet-radius) 60.0 1280.0 720.0))
 (define (parts build)
-  (kaiju-parts (make-pose frame (planet-radius) 10.0 0.0 0.0 #f 0.0 0.0 0.0 0.0 0.0 (build-skin build) build 0.0) cam 0.0))
+  (kaiju-parts (make-pose frame (planet-radius) 10.0 0.0 0.0 #f 0.0 0.0 0.0 0.0 0.0 (build-skin build) build 0.0) 0.0))
 (define plain (parts default-build))
 (check-true "has parts" (> (length plain) 20))
-(check-true "far to near"
-            (let loop ((ps plain))
-              (or (null? (cdr ps))
-                  (and (<= (vector-ref (car ps) 0) (vector-ref (cadr ps) 0)) (loop (cdr ps))))))
+(check-true "all of them near its feet"
+            (let ((feet (scale (frame-up frame) (planet-radius))))
+              (let loop ((ps plain))
+                (or (null? ps)
+                    (let ((d (add (vector-ref (car ps) 0) (scale feet -1.0)))) (and (< (dot d d) 400.0) (loop (cdr ps))))))))
 (check-true "wings add parts"
             (> (length (parts (build-with-part default-build 'back 'wings))) (- (length plain) 4)))
 (check-true "a second pair of arms adds parts"

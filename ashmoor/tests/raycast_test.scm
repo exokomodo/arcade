@@ -1,4 +1,4 @@
-(import (scheme base) (check) (ashmoor world) (ashmoor raycast))
+(import (scheme base) (check) (ashmoor world) (ashmoor moor) (ashmoor raycast))
 
 (define town (make-town))
 

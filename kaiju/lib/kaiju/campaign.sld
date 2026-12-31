@@ -16,7 +16,7 @@
 (define-library (kaiju campaign)
   (export new-campaign campaign-ref campaign-add campaign-mark campaign-marked? campaign-win
           campaign-play stage-seconds campaign-checkpoint campaign-damage max-damage
-          campaign-stages campaign-stage
+          campaign-stages campaign-stage stage-start
           campaign->entries entries->campaign next-seed format-time)
   (import (scheme base) (scheme inexact))
   (begin
@@ -32,6 +32,8 @@
     (define (campaign-stage height)
       (let loop ((ss stage-starts))
         (if (or (null? (cdr ss)) (< height (cdr (cadr ss)))) (caar ss) (loop (cdr ss)))))
+
+    (define (stage-start stage) (cdr (assq stage stage-starts)))
 
     (define (new-campaign . opt-cycle)
       (list (cons 'cycle (if (pair? opt-cycle) (car opt-cycle) 0))

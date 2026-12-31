@@ -8,7 +8,7 @@ A first-person, whimsical Lovecraftian RPG set on a volcanic moor. You are an ou
 
 Ashmoor is strange, tactile, and slightly dry-humored rather than grimdark. It keeps the systems that made old-school first-person RPGs feel like lived-in places, and swaps sterile loot tables for wet anatomy you can bolt onto a hilt.
 
-Ashmoor should feel and play like *Morrowind*. Today it is one walled town and one three-level barrow. The [open moor](#the-open-moor-planned), [Shifting Barrows](#baked-dungeons-and-shifting-barrows), and anything else marked *planned* are not built yet, and the [roadmap](#roadmap) lists the issues that add them.
+Ashmoor should feel and play like *Morrowind*. Today it is one walled town and one three-level barrow. The [open moor](#the-open-moor-planned) and anything else marked *planned* are not built yet, and the [roadmap](#roadmap) lists the issues that add them.
 
 ---
 
@@ -21,7 +21,7 @@ Ashmoor should feel and play like *Morrowind*. Today it is one walled town and o
 | **Modular tiled crypts** | `into-the-crypt` / Daggerfall | Seeded dungeons are assembled from authored 7×7 room templates with typed N/E/S/W connector sockets (`arch`, `narrow`, `sanctum`, `none`), 90° rotations, neighbor-shape rules, BFS expansion, loop links, clean boundary sealing, and a boss sanctum at max depth — guaranteeing 100% flood-fill reachability. |
 | **Directional & charged combat** | Morrowind | Movement selects your strike (`chop`, `slash`, `thrust`); holding to charge scales damage across the weapon's directional range and raises fatigue cost. Weapon skill classes, Block, and heavy-hit Stagger reward positioning and timing while odds still run through skill and fatigue rolls. |
 | **Organ-forged living weapons** | Lovecraftian whimsy | Slain horrors yield harvestable organs that can be grafted into modular weapons — for example, a sword whose hilt is an open toothed creature mouth (`gaping-maw`) with the blade protruding wetly from its gullet — complete with living traits and modular 16×24 first-person sprites. |
-| **Deep, peculiar character builds** | Morrowind | Choose from 5 weird races, 6 trade-off birthsigns, 17 skills, and 6 preset classes — or assemble a custom class with your own majors, minors, favored attributes, and specialization. |
+| **Deep, peculiar character builds** | Morrowind | Choose from 10 weird races, 6 trade-off birthsigns, 17 skills, and 6 preset classes — or assemble a custom class with your own majors, minors, favored attributes, and specialization. |
 | **Whimsical magic & spellmaking** | Morrowind | Cast classics reimagined for the ash moors (*Icarian Vault*, *Mark*/*Recall*, *Detect Horrors*, *Whisper-Veil*, *Maddening Murmur*, *Unlatch*, *Beckon Hand*, *Feather-Stride*), or compose multi-effect custom spells priced by magicka cost and gold value. |
 | **Hand-built town, talk & journal** | Morrowind | Cinderfell is authored on a single ASCII map with eccentric townsfolk, keyword-topic dialogue, joinable factions, and a dated journal. The only quest markers are the automap diamonds on faction quest shrines. |
 | **Persistent atomic saves** | Old-school RPGs | Versioned s-expression saves (`$HOME/.ashmoor-save.scm`) preserve seed, position, character build, inventory, organs, grafted weapons, Mark tether, quest stage, and journal using staged `.tmp` write, read-back verification, and graceful `#f` fallback. |
@@ -47,7 +47,7 @@ The crypt generator below is an authoring tool as well as a runtime system.
 
 - **Baked dungeons:** in the standard game, each dungeon is generated once from a chosen seed, written to a map file, and edited by hand. It is then the same for every player, and unique items have fixed locations. All three levels of Vel Aruun are baked. Next come 8–10 carefully made dungeons and about 90 smaller ones (planned).
 - **Map files:** `bazel run //ashmoor:bake -- <dungeon> <seed> <depth>` writes one level to `ashmoor/maps/<dungeon>-<depth>.dron`, a `(komodo world)` file. Its `tiles` layer is drawn in characters, and its entities are the spawn, stairs down, anchors, creatures, items, furniture, locks, traps, and secrets. `(ashmoor game_map)` lists the characters and entity kinds, and refuses a map with an unknown one, or with a door, secret, or stairs whose tile and entity disagree.
-- **Shifting Barrows (the option is planned):** a New Game option that generates every dungeon interior from the run's seed instead. The moor, the entrances, and the quests stay the same. The save stores the choice, and older saves keep their generated barrow.
+- **Shifting Barrows:** a New Game option, chosen on the title screen, that generates every dungeon interior from the run's seed instead. The moor, the entrances, and the quests stay the same. The save stores the choice, and older saves keep their generated barrow.
 - **Named anchors:** quests refer to places such as `boss-room` or `shrine`, never to coordinates, so every quest can be finished in either mode.
 
 ### Modular Tiled Crypts (`(ashmoor crypt)`, `(ashmoor world)`)
@@ -61,12 +61,20 @@ An `into-the-crypt`-style modular room assembler makes a dungeon level from a se
 - **Clean boundary sealing & sanctum:** Unconnected boundary exits are sealed with solid stone/moss walls. The deepest room from the entrance becomes the **Grand Reliquary Sanctum**, and flood-fill checks guarantee 100% reachability across every carved floor cell.
 - **Determinism:** The same seed always produces the same layout, placements, and boss room, so runs can be shared and replayed in headless tests.
 
+### Buildings (`(ashmoor place)`, `(ashmoor game_map)`)
+
+- **Interiors are places:** each building is a row in the place table, with floors counted from 1, where 1 is the one behind its front door. Each floor is a map file, `ashmoor/maps/<place>-<floor>.dron`, in the same format as a dungeon's. All four of Cinderfell's houses have one, in every kind of run.
+- **Passages:** the table pairs the two ends of every door and staircase, so a building can have any number of doors and floors, and leaving always comes out where one went in. Doors onto the street are `house-door` entities in the outdoor world file.
+- **Locks:** a front door is never locked, or locked by day (06:00 to 20:00) or by night. It takes the same keys, lockpicking, and *Unlatch* as a dungeon's doors, always opens from inside, and stays unlocked once opened. Orlo locks up by night and Mirella by day; each leaves a spare key with a neighbor.
+- **Furniture:** things lie on tables, shelves, and beds. Barrels and chests hold things, and only some are locked.
+- **People:** a person's home can be any floor of a building. The four townsfolk still stand outside at all hours, until they keep a schedule (#172).
+
 ### Large Outdoor Maps (`(ashmoor world)`, `(ashmoor grid)`, `(ashmoor raycast)`)
 
 - **Size:** maps of 2,560×2,560 tiles are supported. Tiles, wall heights, and automap memory take one byte per tile each and stay in memory, so nothing is streamed.
 - **Lookup by area:** creatures, people, and items are kept in 16×16-tile buckets. Each frame looks only at the buckets near the player, so its cost depends on what is near and not on the size of the map.
-- **Wall heights:** every wall has a whole number of one-tile stories, 2 outdoors and 1 underground unless `height-set!` says otherwise. A ray keeps going past a wall to whatever rises above it or, for a viewer higher up, lies behind it: towers and cliffs over ruins, and roofs and cliff tops from above. People, creatures, and items behind a wall are cut off at its top.
-- **Standing on things:** outdoors, the player passes over anything no higher than their feet, and lands and stands on walls, roofs, and cliffs. Walking off an edge starts a fall. Dungeon walls reach the ceiling, and nobody can leave the map.
+- **Wall heights:** every wall has a whole number of one-tile stories, 2 outdoors and 1 in dungeons and buildings unless `height-set!` says otherwise. A ray keeps going past a wall to whatever rises above it or, for a viewer higher up, lies behind it: towers and cliffs over ruins, and roofs and cliff tops from above. People, creatures, and items behind a wall are cut off at its top.
+- **Standing on things:** outdoors, the player passes over anything no higher than their feet, and lands and stands on walls, roofs, and cliffs. Walking off an edge starts a fall. Walls in dungeons and buildings reach the ceiling, and nobody can leave the map.
 - **Ground:** `tile:road`, `tile:water`, and `tile:marsh` are walked on like open floor, and have their own colors up close, from afar, and (roads and water) on the automap.
 - **The far land:** one picture with a pixel for each 4×4 block of tiles shows roads, water, regions, and settlements as flat colors. `komodo` draws it as a mesh under the rest of the view, so it costs no script time. It is painted when the player first comes to a map.
 - **Haze:** outdoors, haze thickens from 5 to 23 tiles away on the ground, and starts 30% farther off for each tile the player is up, which is about 2,200 tiles from 320 up. Over the last 16 of the 64 tiles drawn in detail, walls, creatures, and items fade into the far land, so none of them pop in.
@@ -76,12 +84,21 @@ An `into-the-crypt`-style modular room assembler makes a dungeon level from a se
 ### Character Creation & Leveling (`(ashmoor character)`)
 
 - **Attributes (8):** Strength, Intelligence, Willpower, Agility, Speed, Endurance, Personality, Luck. Base values start at 40 (+10 for the class's two favored attributes), adjusted by race and birthsign modifiers.
-- **Weird Races (5):**
-  - **Ashlander** — balanced moor-folk (`ash-lungs`: +25% fatigue regeneration outside the crypt).
-  - **Tide-Born** — amphibious gill-folk (+10 Agility/Willpower, −10 Endurance; `water-breath`, `cold-resistance`).
-  - **Hollow-Kin** — pale flute-ribbed husks (+10 Intelligence/Personality, −10 Strength; `spell-absorption`: 25% chance to turn magical or trap damage into that much magicka).
-  - **Spore-Folk** — mycelial wanderers (+10 Endurance/Willpower, −10 Speed; `slow-regen`; `poison-resistance`: half damage from bile, ichor, and caustic potions; `fire-weakness`: +25% fire damage, such as the Ocular Sentinel's searing gaze).
-  - **Lantern-Child** — moth-eyed barrow-dreamers (+10 Speed/Luck, −10 Personality; `dark-sight`: crypt darkness falls off half as fast and traps are noticed from 3.5 tiles instead of 2.5; `jump-bonus`).
+- **Weird Races (10):** all playable, and all living in Cinderfell. Each has one trait no other has (its gift), one that costs it, a height, and a picture. Names and descriptions are placeholders. The rules are the same for the player and for people, and live in `(ashmoor game_body)` and `resist-damage`.
+
+| Race | Attributes | Height | Gift | Cost |
+|---|---|---|---|---|
+| **Ashlander** | none | 0.95 | `ash-lungs`: +25% fatigue recovery outside crypts | `stale-breath`: -25% inside them |
+| **Tide-Born** | +10 Agility, Willpower; -10 Endurance | 0.9 | `slick-skin`: 20% of blows slide off | `dry-gills`: -30% fatigue recovery outdoors from 6:00 to 18:00 |
+| **Hollow-Kin** | +10 Intelligence, Personality; -10 Strength | 1.05 | `spell-absorption`: 25% chance to drink magical or trap damage, as magicka for the player | `hollow-bones`: blows shove and tire half again as much |
+| **Spore-Folk** | +10 Endurance, Willpower; -10 Speed | 0.8 | `slow-regen`: half a point of health a second. Also `poison-resistance`: half damage from bile, ichor, and caustic potions | `fire-weakness`: +25% fire damage |
+| **Lantern-Child** | +10 Speed, Luck; -10 Personality | 0.7 | `dark-sight`: crypt darkness falls off half as fast, traps are noticed from 3.5 tiles instead of 2.5, and people see as far by night as by day. Also `jump-bonus`, for the player only, since people do not jump | `day-blind`: -15% to hit in sunlight, and people see half as far |
+| **Quarry-Kin** | +10 Strength, Endurance; -10 Agility | 1.25 | `rooted`: never shoved or knocked down | `slow-walk`: 85% of walking speed |
+| **Thornback** | +10 Endurance, Agility; -10 Personality | 0.75 | `quills`: 2 damage to whoever lands a hand weapon, claw, or tooth on them | `soft-belly`: +20% damage from blows and arrows |
+| **Marsh-Loper** | +10 Agility, Speed; -10 Willpower | 1.15 | `long-arms`: +0.4 tiles of melee reach | `cold-blood`: 80% speed from 18:00 to 6:00 |
+| **Harkener** | +10 Luck, Intelligence; -10 Strength | 0.85 | `keen-ears`: hears within 9 tiles through walls. The player sees creatures on the automap; people notice the player | `tender-ears`: +25% magical damage |
+| **Kiln-Born** | +10 Strength, Willpower; -10 Luck | 1.0 | `hot-hands`: 3 fire damage more with each melee blow | `no-knit`: potions and spells heal half; rest and shrines heal in full |
+
 - **Trade-Off Birthsigns (6):**
   - **The Wanderer** — unremarkable sky, no hidden tether.
   - **The Hungry Star** — 3× max magicka, stunted magicka (no passive regeneration).
@@ -120,7 +137,8 @@ Melee follows Morrowind: the player's skill decides whether a blow lands. Animat
 - **Weight:** landed hits push creatures back by damage and weapon weight and pause them briefly. Anyone knocked to zero fatigue falls down, the player included. Creatures keep apart, circle between attacks, and some flee when badly hurt.
 - **Movement-driven strikes (`strike-kind`):** Strafe for a **slash**, step forward or back for a **thrust**, or stand/pivot for a **chop**. Each weapon defines separate `chop`, `slash`, and `thrust` damage ranges (e.g., spears favor thrusts, maces favor chops, mandibles tear on slashes).
 - **Bows, like Skyrim's:** holding attack draws the bow, for as long as the player likes, and releasing looses the arrow. Blocking lowers it instead. An early release gives a slower, weaker arrow (6–18 tiles/s). Marksman raises damage (`bow-damage`) and draw speed (`draw-rate`); heavier bows hit harder and draw slower. Drawing slows walking, and holding a full draw costs fatigue.
-- **Arrow flight:** arrows leave the eye toward the crosshair, up and down included, and drop with distance, so far shots need aiming high. They pass over low targets and stick where they land until the player leaves the area. Any arrow that touches its target hits, with no roll, then staggers and applies living traits like a melee strike. Spells still fly level and strike whatever stands in their way.
+- **Arrow flight:** arrows leave the eye toward the crosshair, up and down included, and drop with distance, so far shots need aiming high. They pass over low targets and stay where they land. Any arrow that touches its target hits, with no roll, then staggers and applies living traits like a melee strike. Spells still fly level and strike whatever stands in their way.
+- **Arrows are things (`arrow-catalog` in `(ashmoor items)`):** each shot spends one, and a bow with none does not draw. A kind's damage is added to the bow's before the draw and Marksman scale both, and its traits work beside the bow's, each trait once. A miss becomes a loose item. Of those that hit, 60% stay whole in the target, to be taken when its corpse is harvested, and the rest break. Only an arrow shot over the edge of the map is lost. Orlo sells bundles of ten and buys singles; each barrow level has one bunch lying about. Starting with a bow, or loading a save from before arrows ran out that has one, gives 20 iron arrows.
 - **Unseen shots *(planned, #170)*:** an arrow from a player nobody has noticed will do extra damage once sneaking exists.
 - **Hold-to-charge windup:** Charging interpolates between the minimum and maximum of the chosen directional range (`weapon-damage`), scales fatigue spent (`charge-fatigue`), and combines with Strength and a small jitter roll. Bows use the thrust range, scaled down further by a short draw.
 - **Skill classes & odds:** Hit chance (`weapon-hit-chance`) rolls against the equipped melee weapon's governing skill (`blade`, `short-blade`, `blunt`, or `spear`), Agility, Luck, fatigue fraction, and living weapon traits like `true-sight` (+8%). Armor absorbs damage as d² / (d + rating).
@@ -193,13 +211,27 @@ The walled village beneath the volcano expands beyond a single shrine-keeper int
   - **Graft-Guild** — barrow-barbers and organ-forgers pushing weapon anatomy past polite limits.
   - **Deep-Watchers** — watchers of the sunken bell, eyes, and creeping choir beneath the moor.
 
-Everyone is a row in the `(ashmoor people)` table: ID, name, species, guild and rank, home and facing, services, lessons, level, disposition, response to an attack, what they carry, and which picture to draw. Adding a person takes a row and nothing else. Someone with no lines of their own still greets the player, sells what their services name, and speaks for their guild.
+Everyone is a row in the `(ashmoor people)` table: ID, name, species, guild and rank, home and facing, services, lessons, level, disposition, response to an attack, and what they carry. Their species decides their size, traits, and picture. Adding a person takes a row and nothing else. Someone with no lines of their own uses shared ones (below), sells what their services name, and speaks for their guild.
 
-- **Bodies:** each person has a creature's body, with health and fighting skill set by level, so weapons, arrows, spells, staggers, and falls work on people too. They ignore the player until attacked. Then their liking (below) drops by 30, they stop talking, and they fight back or run, until the player is 14 tiles away.
+- **Bodies:** each person has a creature's body, with health and fighting skill set by level, so weapons, arrows, spells, staggers, and falls work on people too. They ignore the player until attacked. Then their liking (below) drops by 30, they stop talking, and they fight back or run, until the player is out of sight.
 - **Facing:** a person faces the way their row says, turns to whoever talks to them, and is drawn from behind when seen from there.
+- **Sight:** a person makes out the player from 14 tiles in daylight and 5 in the dark (`game-notice-range`). `dark-sight` keeps the 14 at night, `day-blind` halves it by day, and `keen-ears` hears from 9 whatever the light. An angry person who can no longer make out the player gives up. Theft (#170) will use the same range for witnesses.
 - **Death:** the dead stay dead and offer nothing. `E` searches the body once for what they carried. Killing someone an unfinished quest needs, the reliquary's giver or the last of a guild with quests left, shows a warning, and the game goes on. A faction quest can be reported to any living member of the guild.
 
 Dialogue stays keyword-topic based with Personality/reputation-gated lines, and quest stages append dated entries to the journal. A conversation is a scrolling transcript. Hearing a keyword teaches its topic, which is saved and then offered by everyone who knows it; services and quest actions are always listed.
+
+**Shared lines (`(ashmoor lines)`).** Anyone can be asked their name, their trade, their settlement, nearby places, and the latest rumor, without having heard of them first. Other topics are offered by whoever has a line on them. A line is a row of a topic, conditions, and text:
+
+| Condition | The speaker |
+|---|---|
+| `person` | is this one |
+| `species`, `guild` | belongs to it |
+| `rank` | holds at least this rank in their guild |
+| `settlement`, `region` | has their home there |
+| `disposition` | likes the player between these two values |
+| `bounty` | knows the player to owe at least this much (always 0 until bounties exist, #196) |
+
+The line with the most conditions wins, and one for a person beats any shared one. When counts tie, conditions rank in this order: bounty, disposition, settlement, rank, guild, species, region. Text can fill in the speaker's name, rank, settlement, and region, the name of any place in `(ashmoor place)`, and directions worked out from the speaker's home to each dungeon door there. A line naming an unknown place, species, or guild stops the game at startup. Every topic everyone can be asked needs one line with no conditions.
 
 **Persuasion, haggling, and trainers (`(ashmoor game_social)`).** A person's disposition is their faction's view of the player (Mirella has none), Personality, how far their row's disposition is from 50, and a personal *liking* from -100 to 100 that starts at zero. Saves keep liking as the optional character key `dispositions`.
 
@@ -246,11 +278,11 @@ Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versi
   (shifting? <boolean>))
 ```
 
-- **Locations:** a location pairs an ID from the `(ashmoor place)` table with a depth: 0 in the open, 1 and up in a dungeon, as in `(cinderfell . 0)` and `(vel-aruun . 2)`. Positions are measured within that level. A save naming an unknown place or depth is refused.
+- **Locations:** a location pairs an ID from the `(ashmoor place)` table with a depth: 0 in the open, 1 and up in a dungeon or a building, as in `(cinderfell . 0)`, `(vel-aruun . 2)`, and `(orlo-house . 1)`. Positions are measured within that level. A save naming an unknown place or depth is refused.
 - **Generated or baked:** `shifting?` is true when the run's dungeons are generated from its seed, and false when they are loaded from their maps.
-- **Level deltas:** towns and crypts are built afresh or loaded again, so each built level saves only what changed: `slain` creatures (index, corpse position, harvested), `opened` locks, `traps` (detected, disarmed, triggered), revealed `secrets`, the `items` lying there, and the `explored` automap as run lengths. Living creatures return to their posts at full health.
-- **Loose items:** an item row is `(kind x y amount)` on the floor, or `(kind x y amount z thing)`, where `z` is the height it lies at and `thing` is the weapon, armor, potion, organ, or misc item as the inventory saves it. Furniture is part of the level and is not saved.
-- **People:** everyone is saved by ID. Anyone a save does not mention is as the table has them, and an ID no longer in the table is skipped.
+- **Level deltas:** towns, crypts, and interiors are built afresh or loaded again, so each built level saves only what changed: `slain` creatures (index, corpse position, harvested), `opened` locks, `traps` (detected, disarmed, triggered), revealed `secrets`, the `items` lying there, and the `explored` automap as run lengths. Living creatures return to their posts at full health.
+- **Loose items:** an item row is `(kind x y amount)` on the floor, or `(kind x y amount z thing)`, where `z` is the height it lies at and `thing` is the weapon, armor, potion, organ, or misc item as the inventory saves it. Furniture is part of the level and is not saved. Arrows in a corpse are listed by ID at the end of its `slain` row; those in a living creature or in the air are saved as lying below it.
+- **People:** everyone is saved by ID. Anyone a save does not mention is as the table has them, and an ID no longer in the table is skipped. Arrows in a person are listed by ID at the end of their row.
 - **Exact potions and growth:** brewed potions save their full recipe results, and characters save the skill increases that drive level-up multipliers.
 - **Version 1 to 4 files:** these still load and are written back as version 5 with `shifting?` true, so they keep the barrow their seed made.
 - **Version 1 to 3 files:** everyone is alive and at home.
@@ -278,6 +310,7 @@ Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versi
 | `F` / `H` *(+ quick-slots)* | Cast spells (*Cinder Dart* / *Mend Flesh* and expanded spellbook) |
 | `E` | Talk, take, open, harvest fallen creatures, or search the dead |
 | `X` / `R` *(in inventory)* | Drop one of the selected item / the whole stack |
+| `T` | Ready the next kind of arrow |
 | `Q` | Drink a potion of mending |
 | `R` | Rest (8 hours; restores stats and triggers level-up if ready) |
 | `J` / `C` / `M` | Journal / character sheet / automap |
@@ -298,18 +331,20 @@ Opening a menu or conversation releases the mouse automatically, and closing it 
 | `(ashmoor crypt)` | Modular 7×7 room templates, typed N/E/S/W sockets, 90° rotations, BFS assembly, loops, sealing, and sanctum placement |
 | `(ashmoor world)` | Tile maps, wall heights, Cinderfell ASCII layout, `generate-dungeon` wrapper over `(ashmoor crypt)`, flood fill, and automap memory |
 | `(ashmoor grid)` | Creatures and items sorted into areas of the map, to find those near a spot |
-| `(ashmoor place)` | Table of exteriors, towns, and dungeons by ID, with their entrances and depth counts |
+| `(ashmoor place)` | Table of exteriors, towns, dungeons, and interiors by ID, with their entrances, passages, and depth counts |
 | `(ashmoor raycast)` | DDA ray casting (every visible wall and roof along a ray, with its distance, face, texture coordinate, and height) and line of sight |
 | `(ashmoor lighting)` | Perspective floor bands, deterministic wall sconce placement, and light pools that walls block |
-| `(ashmoor character)` | 5 races, 6 birthsigns, 17 skills, 6 preset classes, custom class builder, use-based progress, and leveling |
+| `(ashmoor character)` | 10 races, 6 birthsigns, 17 skills, 6 preset classes, custom class builder, use-based progress, and leveling |
+| `(ashmoor game_body)` | What species traits do to the player and to people: breath, pace, sight, hearing, reach |
 | `(ashmoor magic)` | 13 spell effects, 12 whimsical Morrowind-style spells, cast odds, and custom spellmaking |
 | `(ashmoor weapons)` | Organ parts, living traits, directional weapon profiles, `graft-weapon`, catalog, and modular 16×24 ASCII weapon sprites |
 | `(ashmoor combat)` | Directional `chop`/`slash`/`thrust`, charge scaling, hit/damage/armor rolls, Block, and Stagger |
 | `(ashmoor creature)` | Legacy + Lovecraftian bestiary, windup telegraphs, stagger timers, organ harvest tables, and wall-sliding AI |
-| `(ashmoor items)` | Name, weight, and value of anything that can be carried or lie loose, the clutter catalog, and furniture heights |
+| `(ashmoor items)` | Name, weight, and value of anything that can be carried or lie loose, the clutter and arrow catalogs, and furniture heights |
 | `(ashmoor item_art)` | Pixel art for loose items and furniture |
 | `(ashmoor creature_art)` | Walk, attack, hurt, and corpse pixel art for every creature |
 | `(ashmoor people)` | Table of people by ID, the services they can offer, and their bodies, and facing in a running game |
+| `(ashmoor lines)` | Dialogue lines shared by species, guild, and place, and which one a person uses |
 | `(ashmoor dialogue)` | Keyword topics, quest stages, journal entries, and word wrapping |
 | `(ashmoor save)` | Versioned s-expression save schema, strict validation, and staged `$HOME/.ashmoor-save.scm` I/O |
 | `(ashmoor game_crypt)` | Crypt level record, tier creature and loot scaling, and seeded lock, trap, secret, and anchor placement |
@@ -331,11 +366,11 @@ Epic #56 built the systems described above: modular crypts, directional combat, 
 
 1. **Mouse and conversation (complete):** Mouse support in every menu (#152, #153), scrolling conversations (#154), and the paper doll inventory (#155).
 2. **Combat feel (complete):** Swing phases (#156), movement weight (#157), trained starting weapons and visible dodges (#158), knockback and knockdowns (#159), and creature frames (#160).
-3. **Movement and bows:** Jump (#199), sprint (#200), Skyrim-style bows (#201, complete), and arrows as items (#202).
-4. **Places and dungeons:** Place IDs (#161) and the baked Vel Aruun (#165) are done. Next come Shifting Barrows (#166) and the remaining dungeons (#167).
-5. **World files and editor:** The console in every game (#242), the outdoor world file (#243), and editing the moor (#244) and its dungeons (#245) in place.
+3. **Movement and bows:** Jump (#199), sprint (#200), Skyrim-style bows (#201), and arrows as items (#202) are complete.
+4. **Places and dungeons:** Place IDs (#161), the baked Vel Aruun (#165), and Shifting Barrows (#166) are done. Next come the remaining dungeons (#167).
+5. **World files and editor:** The console in every game (#242), the outdoor world file (#243, complete), and editing the moor (#244) and its dungeons (#245) in place.
 6. **The open moor:** Large outdoor maps (#162) and support for the full-size map (#203) are done. Next come the first region with two dungeons (#163), and reasons to wander (#188). Then the full-size map's generator (#204), the remaining regions (#164), and the full set of settlements and dungeons (#205).
-7. **People, buildings, and crime:** Townsfolk as people (#190, done), species and their attitudes (#191, #193), shared dialogue (#192), guilds (#197, #198), interiors (#194), loose items (#195), theft (#170), and bounties (#196).
+7. **People, buildings, and crime:** Townsfolk as people (#190, done), species (#191, done) and their attitudes (#193), shared dialogue (#192, done), guilds (#197, #198), interiors (#194, done), loose items (#195, done), theft (#170), and bounties (#196).
 8. **Morrowind systems:** Spoken directions and paid travel (#168), danger by region and fixed unique loot (#169), persuasion and trainers (#171), and books, enchanting, wear, and routines (#172).
 9. **Leaping across the moor:** Seeing over and standing on walls, roofs, and cliffs (#206, complete), then the charged jump (#207).
 
@@ -346,5 +381,5 @@ Epic #56 built the systems described above: modular crypts, directional combat, 
 - **Flat ground, for now.** Outdoor ground stays flat, and cliffs, ruins, and tall landmarks give the moor its shape. Hills and slopes would need new drawing support in `summa`.
 - **Pure twitch melee.** Positioning, direction, and charge matter, while melee hits, blocks, and casts stay rooted in RPG rolls and fatigue. Bows are the exception: aim decides whether an arrow hits.
 - **A world that scales to the player.** Danger will depend on the place.
-- **Randomized dungeons by default.** They will be an option, and the standard game will be the same for everyone.
+- **Randomized dungeons by default.** They are an option, and the standard game is the same for everyone.
 - **Settled lore.** Names, history, and quest plots are placeholders until the story is decided.

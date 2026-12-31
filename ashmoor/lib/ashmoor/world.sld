@@ -1,11 +1,11 @@
-;; Tile maps: the hand-built town of Cinderfell and seeded barrow dungeons.
+;; Tile maps, and the seeded barrow dungeons. (ashmoor moor) has the outdoors.
 ;; Cell (x, y) spans [x, x+1) x [y, y+1); y grows southward.
 (define-library (ashmoor world)
   (export tile:floor tile:stone tile:house tile:cliff tile:door tile:stairs tile:shrine tile:moss
-          tile:locked-door tile:secret tile:stairs-down tile:road tile:water tile:marsh tile-set!
-          make-world world? world-kind world-name world-w world-h world-spawn-x world-spawn-y world-spawn-angle
+          tile:locked-door tile:secret tile:stairs-down tile:house-door tile:road tile:water tile:marsh tile-set!
+          make-world world? world-kind world-indoors? world-name world-w world-h world-spawn-x world-spawn-y world-spawn-angle
           world-placements world-tiles tile-at solid? ground-tile? ground-height edge-height cell-height tile-height height-set!
-          world-max-height parse-world make-town generate-dungeon
+          world-max-height char->tile parse-world generate-dungeon
           flood-distances reachable? world-explored explore! explored?)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor crypt))
   (begin
@@ -14,12 +14,13 @@
     (define tile:house 2)
     (define tile:cliff 3)
     (define tile:door 4)   ; barrow entrance, in town
-    (define tile:stairs 5) ; way back up, in a dungeon
+    (define tile:stairs 5) ; way up, in a dungeon or a building
     (define tile:shrine 6) ; the hearth shrine, in town
     (define tile:moss 7)
     (define tile:locked-door 8)
     (define tile:secret 9)
     (define tile:stairs-down 10)
+    (define tile:house-door 11) ; seen from either side
     ;; Ground to walk on, besides tile:floor. Every tile from here up is ground.
     (define tile:road 16)
     (define tile:water 17) ; ponytail: shallow everywhere; swimming needs rules of its own
@@ -53,7 +54,10 @@
         (%make-world kind name w h tiles (make-bytevector (* w h) stories) stories
                      (make-bytevector (* w h) 0) sx sy angle placements)))
 
-    (define (default-height kind) (if (eq? kind 'dungeon) 1 2))
+    (define (indoor-kind? kind) (and (memq kind '(dungeon interior)) #t))
+    (define (world-indoors? w) (indoor-kind? (world-kind w)))
+
+    (define (default-height kind) (if (indoor-kind? kind) 1 2))
 
     (define (cell v) (exact (floor v)))
 
@@ -97,10 +101,10 @@
       (not (ground-tile? (tile-at w x y))))
 
     ;; How high up someone stands at (x, y): on the ground, or on top of a wall or roof.
-    ;; Nobody can stand on the walls of a dungeon, which reach its ceiling, or off the map.
+    ;; Nobody can stand on walls indoors, which reach the ceiling, or off the map.
     (define (ground-height w x y)
       (cond ((not (solid? w x y)) 0.0)
-            ((or (eq? (world-kind w) 'dungeon) (not (in-bounds? w (cell x) (cell y)))) 1e30)
+            ((or (world-indoors? w) (not (in-bounds? w (cell x) (cell y)))) 1e30)
             (else (inexact (tile-height w x y)))))
 
     ;; Automap memory: marks cells within radius of (x, y).
@@ -115,56 +119,32 @@
       (and (in-bounds? w x y)
            (= 1 (bytevector-u8-ref (world-explored w) (+ x (* y (world-w w)))))))
 
-    ;; ASCII maps. # cliff, h house, w shrine, B barrow door, . floor, = road, ~ water, " marsh,
-    ;; @ spawn (facing north).
+    ;; What each character of an outdoor map stands for, or #f.
+    (define (char->tile c)
+      (case c
+        ((#\.) tile:floor)
+        ((#\#) tile:cliff)
+        ((#\h) tile:house)
+        ((#\D) tile:house-door)
+        ((#\w) tile:shrine)
+        ((#\B) tile:door)
+        ((#\S) tile:stone)
+        ((#\=) tile:road)
+        ((#\~) tile:water)
+        ((#\,) tile:marsh)
+        (else #f)))
+
+    ;; A map from rows of such characters, where any other is floor.
     (define (parse-world kind name rows)
       (let* ((h (length rows))
              (w (string-length (car rows)))
-             (tiles (make-bytevector (* w h) tile:floor))
-             (spawn (list 1.5 1.5)))
+             (tiles (make-bytevector (* w h) tile:floor)))
         (let row-loop ((y 0) (rows rows))
           (when (pair? rows)
-            (let col-loop ((x 0))
-              (when (< x w)
-                (let ((c (string-ref (car rows) x)))
-                  (bytevector-u8-set! tiles (+ x (* y w))
-                                      (case c
-                                        ((#\#) tile:cliff)
-                                        ((#\h) tile:house)
-                                        ((#\w) tile:shrine)
-                                        ((#\B) tile:door)
-                                        ((#\S) tile:stone)
-                                        ((#\=) tile:road)
-                                        ((#\~) tile:water)
-                                        ((#\") tile:marsh)
-                                        (else tile:floor)))
-                  (when (char=? c #\@) (set! spawn (list (+ x 0.5) (+ y 0.5)))))
-                (col-loop (+ x 1))))
+            (do ((x 0 (+ x 1))) ((= x w))
+              (bytevector-u8-set! tiles (+ x (* y w)) (or (char->tile (string-ref (car rows) x)) tile:floor)))
             (row-loop (+ y 1) (cdr rows))))
-        (make-world kind name w h tiles (car spawn) (cadr spawn) (* -0.5 pi) '())))
-
-    (define town-rows
-      '("########################"
-        "#......................#"
-        "#..hhhh.......hhhhh....#"
-        "#..hhhh.......hhhhh....#"
-        "#..hhhh.......hhhhh....#"
-        "#......................#"
-        "#.........ww...........#"
-        "#.........ww.......hhh.#"
-        "#..................hhh.#"
-        "#...hhhhh..........hhh.#"
-        "#...hhhhh..............#"
-        "#...hhhhh..............#"
-        "#......................#"
-        "#..........@...........#"
-        "#......................#"
-        "#........SSBSS.........#"
-        "#........SSSSS.........#"
-        "########################"))
-
-    (define (make-town)
-      (parse-world 'town "Cinderfell" town-rows))
+        (make-world kind name w h tiles 1.5 1.5 (* -0.5 pi) '())))
 
     ;; Breadth-first step counts from a cell; -1 where unreachable.
     (define (flood-distances w sx sy)

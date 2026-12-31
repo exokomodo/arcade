@@ -5,11 +5,11 @@
           draft-specialization %draft-specialization-set! draft-favored %draft-favored-set!
           draft-majors %draft-majors-set! draft-minors %draft-minors-set! draft-section
           %draft-section-set! draft-index %draft-index-set! game-state game-seed-input
-          %seed-input-set! game-class-index %class-index-set! game-race-index
+          %seed-input-set! game-new-shifting? %new-shifting-set! game-class-index %class-index-set! game-race-index
           %race-index-set! game-birthsign-index %birthsign-index-set! game-chargen-column
           %chargen-column-set! game-seed %seed-set! %rng %rng-set! game-character
           %character-set! game-town game-dungeon game-world game-projectiles
-          %projectiles-set! game-stuck-arrows %stuck-arrows-set! %pitch game-set-pitch!
+          %projectiles-set! %arrow-choice %arrow-choice-set! flying-arrows %pitch game-set-pitch!
           game-px %px-set! game-py %py-set! game-angle %angle-set!
           game-quest-stage %stage-set! game-journal %journal-set! game-messages
           %messages-set! game-callouts %callouts-set! game-hours %hours-set! game-potions
@@ -55,7 +55,7 @@
           game-shifting? %shifting-set! game-topics %topics-set! game-transcript %transcript-set!
           game-transcript-top %transcript-top-set! %likings %likings-set! %offer %offer-set! make-starter-inventory
           make-game emit-cue! game-drain-audio-cues! game-organs game-brewed-potions
-          game-spells game-active-spell game-select-spell! in-dungeon? current-level
+          game-spells game-active-spell game-select-spell! indoors? in-dungeon? current-level
           game-crypt-tier game-crypt-tier-name game-tier-hp-scale
           game-creature-effective-max-hp game-creatures creatures-near near-creatures
           settle-creatures! game-items items-near near-items add-items! remove-item!
@@ -69,7 +69,7 @@
   (import (scheme base) (scheme char) (scheme cxr) (ashmoor world) (ashmoor character)
           (ashmoor creature) (ashmoor dialogue) (ashmoor people) (ashmoor weapons) (ashmoor magic)
           (ashmoor alchemy) (ashmoor factions) (ashmoor grid) (ashmoor dungeon_interact)
-          (ashmoor game_crypt))
+          (ashmoor place) (ashmoor game_crypt))
   (begin
     (define (projectile-x p) (vector-ref p 0))
     (define (projectile-y p) (vector-ref p 1))
@@ -91,7 +91,7 @@
     ;; A DoT entry is a vector: #(creature ticks interval timer damage label).
     ;; With the label 'mend it heals instead, and may hold the player's character.
     (define-record-type <game>
-      (%make-game state seed-input class-index race-index birthsign-index chargen-column
+      (%make-game state seed-input new-shifting? class-index race-index birthsign-index chargen-column
                   dialogue-npc charging? charge blocking? block-time strike-kind
                   vault-z vault-vz vault-time detect-time veil-time murmur-time
                   spell-index mark inventory factions weapon weapons dots
@@ -109,10 +109,11 @@
                   step-acc audio-cues
                   custom-spells swift-time buff-mags class-draft blessed-at
                   list-top site-picked topics transcript transcript-top likings offer
-                  stuck-arrows pitch everyone people-index)
+                  arrow-choice pitch everyone people-index)
       game?
       (state game-state %state-set!)
       (seed-input game-seed-input %seed-input-set!)
+      (new-shifting? game-new-shifting? %new-shifting-set!) ; whether the next new game is a shifting one
       (class-index game-class-index %class-index-set!)
       (race-index game-race-index %race-index-set!)
       (birthsign-index game-birthsign-index %birthsign-index-set!)
@@ -122,7 +123,7 @@
       (character game-character %character-set!)
       (world game-world %world-set!)
       (projectiles game-projectiles %projectiles-set!)
-      (stuck-arrows game-stuck-arrows %stuck-arrows-set!) ; (x y z) where each landed, newest first
+      (arrow-choice %arrow-choice %arrow-choice-set!) ; ID of the arrow picked to shoot, or #f
       (px game-px %px-set!)
       (py game-py %py-set!)
       (angle game-angle %angle-set!)
@@ -239,7 +240,7 @@
         inv))
 
     (define (make-game)
-      (%make-game 'title "" 0 0 0 0
+      (%make-game 'title "" #f 0 0 0 0
                   'ilsa #f 0.0 #f 0.0 'chop
                   0.0 0.0 0.0 0.0 0.0 0.0
                   0 #f (make-starter-inventory starting-weapon) (make-faction-state)
@@ -258,7 +259,7 @@
                   '() 0.0 '()
                   (make-class-draft "Oath-Stitcher" 'combat '() '() '() 'name 0) #f
                   #f #f '() '() #f '() #f
-                  '() 0.0 '() #f))
+                  #f 0.0 '() #f))
 
     (define (emit-cue! g cue)
       (%audio-cues-set! g (cons cue (%audio-cues g))))
@@ -280,7 +281,8 @@
           (%spell-index-set! g idx))))
 
     (define (game-crypt-depth g) (cdr (game-location g)))
-    (define (in-dungeon? g) (> (game-crypt-depth g) 0))
+    (define (indoors? g) (> (game-crypt-depth g) 0)) ; in a dungeon or an interior
+    (define (in-dungeon? g) (eq? (place-kind (find-place (car (game-location g)))) 'dungeon))
 
     (define (current-level g)
       (let ((entry (assoc (game-location g) (%levels g))))
@@ -294,7 +296,7 @@
     (define (game-dungeon g) (world-of g '(vel-aruun . 1)))
 
     (define (game-crypt-tier g)
-      (and (> (game-crypt-depth g) 0)
+      (and (in-dungeon? g)
            (tier-for-depth (game-crypt-depth g))))
 
     (define (game-crypt-tier-name g)
@@ -342,6 +344,13 @@
 
     (define (remove-item! g it)
       (grid-remove! (level-item-grid (current-level g)) it))
+
+    ;; The player's arrows in the air, as items on the ground below them.
+    (define (flying-arrows g)
+      (filter (lambda (it) it)
+              (map (lambda (p)
+                     (arrow-item (game-world g) (cdr (vector-ref p 6)) (projectile-x p) (projectile-y p) 0))
+                   (filter (lambda (p) (eq? (projectile-kind p) 'arrow)) (game-projectiles g)))))
 
     (define (game-furniture g)
       (let ((lvl (current-level g)))
@@ -479,7 +488,6 @@
         (%py-set! g (if stuck? (world-spawn-y w) y))
         (%angle-set! g (if stuck? (world-spawn-angle w) angle))
         (%projectiles-set! g '())
-        (%stuck-arrows-set! g '())
         (halt! g)
         (%hit-pause-set! g 0.0)
         (%down-set! g 0.0)
