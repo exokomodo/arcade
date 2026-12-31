@@ -117,7 +117,8 @@ Melee follows Morrowind: the player's skill decides whether a blow lands. Animat
 - **Weight:** landed hits push creatures back by damage and weapon weight and pause them briefly. Anyone knocked to zero fatigue falls down, the player included. Creatures keep apart, circle between attacks, and some flee when badly hurt.
 - **Movement-driven strikes (`strike-kind`):** Strafe for a **slash**, step forward or back for a **thrust**, or stand/pivot for a **chop**. Each weapon defines separate `chop`, `slash`, and `thrust` damage ranges (e.g., spears favor thrusts, maces favor chops, mandibles tear on slashes).
 - **Bows, like Skyrim's:** holding attack draws the bow, for as long as the player likes, and releasing looses the arrow. Blocking lowers it instead. An early release gives a slower, weaker arrow (6–18 tiles/s). Marksman raises damage (`bow-damage`) and draw speed (`draw-rate`); heavier bows hit harder and draw slower. Drawing slows walking, and holding a full draw costs fatigue.
-- **Arrow flight:** arrows leave the eye toward the crosshair, up and down included, and drop with distance, so far shots need aiming high. They pass over low targets and stick where they land until the player leaves the area. Any arrow that touches its target hits, with no roll, then staggers and applies living traits like a melee strike. Spells still fly level and strike whatever stands in their way.
+- **Arrow flight:** arrows leave the eye toward the crosshair, up and down included, and drop with distance, so far shots need aiming high. They pass over low targets and stay where they land. Any arrow that touches its target hits, with no roll, then staggers and applies living traits like a melee strike. Spells still fly level and strike whatever stands in their way.
+- **Arrows are things (`arrow-catalog` in `(ashmoor items)`):** each shot spends one, and a bow with none does not draw. A kind's damage is added to the bow's before the draw and Marksman scale both, and its traits work beside the bow's, each trait once. A miss becomes a loose item. Of those that hit, 60% stay whole in the target, to be taken when its corpse is harvested, and the rest break. Only an arrow shot over the edge of the map is lost. Orlo sells bundles of ten and buys singles; each barrow level has one bunch lying about. Starting with a bow, or loading a save from before arrows ran out that has one, gives 20 iron arrows.
 - **Unseen shots *(planned, #170)*:** an arrow from a player nobody has noticed will do extra damage once sneaking exists.
 - **Hold-to-charge windup:** Charging interpolates between the minimum and maximum of the chosen directional range (`weapon-damage`), scales fatigue spent (`charge-fatigue`), and combines with Strength and a small jitter roll. Bows use the thrust range, scaled down further by a short draw.
 - **Skill classes & odds:** Hit chance (`weapon-hit-chance`) rolls against the equipped melee weapon's governing skill (`blade`, `short-blade`, `blunt`, or `spear`), Agility, Luck, fatigue fraction, and living weapon traits like `true-sight` (+8%). Armor absorbs damage as d² / (d + rating).
@@ -246,8 +247,8 @@ Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versi
 - **Locations:** a location pairs an ID from the `(ashmoor place)` table with a depth: 0 in the open, 1 and up in a dungeon, as in `(cinderfell . 0)` and `(vel-aruun . 2)`. Positions are measured within that level. A save naming an unknown place or depth is refused.
 - **Generated or baked:** `shifting?` is true when the run's dungeons are generated from its seed, and false when they are loaded from their maps.
 - **Level deltas:** towns and crypts are built afresh or loaded again, so each built level saves only what changed: `slain` creatures (index, corpse position, harvested), `opened` locks, `traps` (detected, disarmed, triggered), revealed `secrets`, the `items` lying there, and the `explored` automap as run lengths. Living creatures return to their posts at full health.
-- **Loose items:** an item row is `(kind x y amount)` on the floor, or `(kind x y amount z thing)`, where `z` is the height it lies at and `thing` is the weapon, armor, potion, organ, or misc item as the inventory saves it. Furniture is part of the level and is not saved.
-- **People:** everyone is saved by ID. Anyone a save does not mention is as the table has them, and an ID no longer in the table is skipped.
+- **Loose items:** an item row is `(kind x y amount)` on the floor, or `(kind x y amount z thing)`, where `z` is the height it lies at and `thing` is the weapon, armor, potion, organ, or misc item as the inventory saves it. Furniture is part of the level and is not saved. Arrows in a corpse are listed by ID at the end of its `slain` row; those in a living creature or in the air are saved as lying below it.
+- **People:** everyone is saved by ID. Anyone a save does not mention is as the table has them, and an ID no longer in the table is skipped. Arrows in a person are listed by ID at the end of their row.
 - **Exact potions and growth:** brewed potions save their full recipe results, and characters save the skill increases that drive level-up multipliers.
 - **Version 1 to 4 files:** these still load and are written back as version 5 with `shifting?` true, so they keep the barrow their seed made.
 - **Version 1 to 3 files:** everyone is alive and at home.
@@ -275,6 +276,7 @@ Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versi
 | `F` / `H` *(+ quick-slots)* | Cast spells (*Cinder Dart* / *Mend Flesh* and expanded spellbook) |
 | `E` | Talk, take, open, harvest fallen creatures, or search the dead |
 | `X` / `R` *(in inventory)* | Drop one of the selected item / the whole stack |
+| `T` | Ready the next kind of arrow |
 | `Q` | Drink a potion of mending |
 | `R` | Rest (8 hours; restores stats and triggers level-up if ready) |
 | `J` / `C` / `M` | Journal / character sheet / automap |
@@ -303,7 +305,7 @@ Opening a menu or conversation releases the mouse automatically, and closing it 
 | `(ashmoor weapons)` | Organ parts, living traits, directional weapon profiles, `graft-weapon`, catalog, and modular 16×24 ASCII weapon sprites |
 | `(ashmoor combat)` | Directional `chop`/`slash`/`thrust`, charge scaling, hit/damage/armor rolls, Block, and Stagger |
 | `(ashmoor creature)` | Legacy + Lovecraftian bestiary, windup telegraphs, stagger timers, organ harvest tables, and wall-sliding AI |
-| `(ashmoor items)` | Name, weight, and value of anything that can be carried or lie loose, the clutter catalog, and furniture heights |
+| `(ashmoor items)` | Name, weight, and value of anything that can be carried or lie loose, the clutter and arrow catalogs, and furniture heights |
 | `(ashmoor item_art)` | Pixel art for loose items and furniture |
 | `(ashmoor creature_art)` | Walk, attack, hurt, and corpse pixel art for every creature |
 | `(ashmoor people)` | Table of people by ID, the services they can offer, and their bodies, and facing in a running game |
@@ -328,7 +330,7 @@ Epic #56 built the systems described above: modular crypts, directional combat, 
 
 1. **Mouse and conversation (complete):** Mouse support in every menu (#152, #153), scrolling conversations (#154), and the paper doll inventory (#155).
 2. **Combat feel (complete):** Swing phases (#156), movement weight (#157), trained starting weapons and visible dodges (#158), knockback and knockdowns (#159), and creature frames (#160).
-3. **Movement and bows:** Jump (#199), sprint (#200), Skyrim-style bows (#201, complete), and arrows as items (#202).
+3. **Movement and bows:** Jump (#199), sprint (#200), Skyrim-style bows (#201), and arrows as items (#202) are complete.
 4. **Places and dungeons:** Place IDs (#161) and the baked Vel Aruun (#165) are done. Next come Shifting Barrows (#166) and the remaining dungeons (#167).
 5. **World files and editor:** The console in every game (#242), the outdoor world file (#243), and editing the moor (#244) and its dungeons (#245) in place.
 6. **The open moor:** Large outdoor maps (#162) and support for the full-size map (#203) are done. Next come the first region with two dungeons (#163), and reasons to wander (#188). Then the full-size map's generator (#204), the remaining regions (#164), and the full set of settlements and dungeons (#205).

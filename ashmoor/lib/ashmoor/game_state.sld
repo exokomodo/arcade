@@ -9,7 +9,7 @@
           %race-index-set! game-birthsign-index %birthsign-index-set! game-chargen-column
           %chargen-column-set! game-seed %seed-set! %rng %rng-set! game-character
           %character-set! game-town game-dungeon game-world game-projectiles
-          %projectiles-set! game-stuck-arrows %stuck-arrows-set! %pitch game-set-pitch!
+          %projectiles-set! %arrow-choice %arrow-choice-set! flying-arrows %pitch game-set-pitch!
           game-px %px-set! game-py %py-set! game-angle %angle-set!
           game-quest-stage %stage-set! game-journal %journal-set! game-messages
           %messages-set! game-callouts %callouts-set! game-hours %hours-set! game-potions
@@ -109,7 +109,7 @@
                   step-acc audio-cues
                   custom-spells swift-time buff-mags class-draft blessed-at
                   list-top site-picked topics transcript transcript-top likings offer
-                  stuck-arrows pitch everyone people-index)
+                  arrow-choice pitch everyone people-index)
       game?
       (state game-state %state-set!)
       (seed-input game-seed-input %seed-input-set!)
@@ -122,7 +122,7 @@
       (character game-character %character-set!)
       (world game-world %world-set!)
       (projectiles game-projectiles %projectiles-set!)
-      (stuck-arrows game-stuck-arrows %stuck-arrows-set!) ; (x y z) where each landed, newest first
+      (arrow-choice %arrow-choice %arrow-choice-set!) ; ID of the arrow picked to shoot, or #f
       (px game-px %px-set!)
       (py game-py %py-set!)
       (angle game-angle %angle-set!)
@@ -258,7 +258,7 @@
                   '() 0.0 '()
                   (make-class-draft "Oath-Stitcher" 'combat '() '() '() 'name 0) #f
                   #f #f '() '() #f '() #f
-                  '() 0.0 '() #f))
+                  #f 0.0 '() #f))
 
     (define (emit-cue! g cue)
       (%audio-cues-set! g (cons cue (%audio-cues g))))
@@ -342,6 +342,13 @@
 
     (define (remove-item! g it)
       (grid-remove! (level-item-grid (current-level g)) it))
+
+    ;; The player's arrows in the air, as items on the ground below them.
+    (define (flying-arrows g)
+      (filter (lambda (it) it)
+              (map (lambda (p)
+                     (arrow-item (game-world g) (cdr (vector-ref p 6)) (projectile-x p) (projectile-y p) 0))
+                   (filter (lambda (p) (eq? (projectile-kind p) 'arrow)) (game-projectiles g)))))
 
     (define (game-furniture g)
       (let ((lvl (current-level g)))
@@ -479,7 +486,6 @@
         (%py-set! g (if stuck? (world-spawn-y w) y))
         (%angle-set! g (if stuck? (world-spawn-angle w) angle))
         (%projectiles-set! g '())
-        (%stuck-arrows-set! g '())
         (halt! g)
         (%hit-pause-set! g 0.0)
         (%down-set! g 0.0)

@@ -105,6 +105,7 @@
                (lambda ()
                  (set! bow (find-weapon 'sinew-shortbow))
                  (game-equip-weapon! game bow)
+                 (game-carry! game (find-arrow 'iron-arrow) 5)
                  (game-begin-charge! game))
                (lambda () (game-release-charge! game))))
 (define anvil '((id . anvil) (name . "Anvil") (kind . misc) (weight . 1000)))

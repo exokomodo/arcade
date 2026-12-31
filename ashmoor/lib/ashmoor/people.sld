@@ -6,9 +6,9 @@
           services service? service-title service-action
           make-people person-id person-body person-angle person-face!
           person-location person-alive? person-hostile? person-coward?
-          person->row restore-person!)
+          person->row restore-person! arrow-ids restore-arrows!)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor character) (ashmoor creature) (ashmoor factions)
-          (ashmoor place))
+          (ashmoor items) (ashmoor place))
   (begin
     (define south (* 2 (atan 1)))
 
@@ -139,16 +139,23 @@
     (define (person-hostile? p) (and (person-alive? p) (creature-aggro? (person-body p))))
     (define (person-coward? p) (eq? (person-response (person-id p)) 'flee))
 
-    ;; Saves: (id location x y angle health hostile? searched?).
+    ;; Saves: (id location x y angle health hostile? searched?), then the IDs of arrows in them.
     (define (person->row p)
       (let ((b (person-body p)))
-        (list (person-id p) (person-location p) (creature-x b) (creature-y b) (person-angle p)
-              (creature-hp b) (person-hostile? p) (creature-harvested? b))))
+        (append (list (person-id p) (person-location p) (creature-x b) (creature-y b) (person-angle p)
+                      (creature-hp b) (person-hostile? p) (creature-harvested? b))
+                (arrow-ids b))))
+
+    ;; Arrows stuck in a body, as saves list them.
+    (define (arrow-ids b) (map (lambda (a) (cdr (assq 'id a))) (creature-arrows b)))
+    (define (restore-arrows! b ids)
+      (for-each (lambda (id) (let ((a (find-arrow id))) (when a (creature-lodge! b a)))) (reverse ids)))
 
     (define (restore-person! p row)
       (let ((b (person-body p)) (field (lambda (i) (list-ref row i))))
         (%location-set! p (field 1))
         (person-face! p (field 4))
+        (restore-arrows! b (list-tail row 8))
         (if (> (field 5) 0)
             (creature-restore! b (field 2) (field 3) (field 5) (field 6))
             (creature-restore-slain! b (field 2) (field 3) (field 7)))))))

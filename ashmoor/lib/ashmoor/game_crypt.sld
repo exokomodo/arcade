@@ -7,7 +7,7 @@
           level-items %level-items-set! level-item-grid level-creatures %level-creatures-set!
           level-creature-grid level-locks level-traps level-secrets
           level-down-spot level-anchors level-furniture make-item item-kind item-x item-y
-          item-amount item-z item-thing crypt-key-id crypt-key-name crypt-key town-level start-levels build-crypt-level filter)
+          item-amount item-z item-thing arrow-item crypt-key-id crypt-key-name crypt-key town-level start-levels build-crypt-level filter)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor world)
           (ashmoor creature) (ashmoor grid) (ashmoor place) (ashmoor dungeon_interact) (ashmoor weapons)
           (ashmoor alchemy) (ashmoor items))
@@ -233,6 +233,13 @@
         (else (append (map find-weapon '(whalers-bone-spear chitin-longblade))
                       (map find-armor '(iron-plate-cuirass pale-chitin-cuirass))))))
 
+    (define (tier-arrows depth)
+      (map find-arrow
+           (case depth
+             ((1) '(bone-arrow iron-arrow))
+             ((2) '(iron-arrow fang-arrow bile-arrow))
+             (else '(fang-arrow bile-arrow black-glass-arrow)))))
+
     ;; Furniture, and the things on it. Tables take things about their middle; shelves
     ;; stand (dx . dy) from the wall behind them and take things along it, board by board.
 
@@ -259,6 +266,11 @@
 
     (define (thing-item thing x y z)
       (make-item (thing-kind thing) x y 1 z thing))
+
+    ;; An arrow come to rest, or #f for one lost over the edge of the map.
+    (define (arrow-item w arrow x y z)
+      (and (< 0 x (world-w w)) (< 0 y (world-h w))
+           (thing-item arrow x y z)))
 
     (define town-furniture
       (list (make-furnishing 'shelf 9.15 9.3) (make-furnishing 'table 17.6 10.4)))
@@ -492,9 +504,12 @@
                (shelf-y (+ (cdr shelf-cell) 0.5 (* 0.35 (cdr side))))
                (on-shelf (stock-shelf shelf-x shelf-y (- (car side)) (- (cdr side)) (any-clutter 4)))
                (gear (on-floor (rng-pick! rng (tier-gear depth))))
-               (organ (on-floor (rng-pick! rng (tier-organs depth)))))
+               (organ (on-floor (rng-pick! rng (tier-organs depth))))
+               (arrow-cell (pick-cell! (lambda (c) #t)))
+               (arrows (make-item 'misc (+ (car arrow-cell) 0.5) (+ (cdr arrow-cell) 0.5)
+                                  (rng-int! rng 4 9) 0 (rng-pick! rng (tier-arrows depth)))))
           (make-level depth world
-                      (append items on-table on-shelf (list gear organ key)) creatures
+                      (append items on-table on-shelf (list gear organ key arrows)) creatures
                       (reverse locks) (reverse traps) (reverse secrets) down-spot
                       (list (cons 'boss-room boss-room)
                             (cons 'shrine-1 shrine-1)

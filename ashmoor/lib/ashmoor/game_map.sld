@@ -8,6 +8,7 @@
 ;;   anchor       a spot that quests know by name
 ;;   chest, locked-door    level is the lock's, the rest is the loot; the level's key fits its doors
 ;;   weapon, armor, organ, clutter    a loose thing, named by its id; z is the height it lies at
+;;   arrow        amount of them lying loose, named by their id
 ;;   table, shelf
 ;;   secret       on its tile, with the hint it gives when found
 ;; A door, a secret, and the stairs down need both the tile and the entity.
@@ -29,7 +30,7 @@
     (define paired-tiles
       (list (cons tile:stairs-down 'stairs-down) (cons tile:locked-door 'locked-door) (cons tile:secret 'secret)))
 
-    (define item-kinds '(reliquary gold potion crypt-key weapon armor organ clutter))
+    (define item-kinds '(reliquary gold potion crypt-key weapon armor organ clutter arrow))
     (define furniture-kinds '(table shelf))
     (define loot-kinds '(gold organ potion armor))
 
@@ -46,6 +47,7 @@
             ((weapon) (or (find-weapon id) (find-by-id plain-weapons weapon-id id)))
             ((armor) (find-armor id))
             ((organ) (and (or (find-organ-part id) (organ->alchemical-id id)) id))
+            ((arrow) (find-arrow id))
             (else (find-clutter id)))
           (error "the map names an unknown thing" kind id)))
 
@@ -57,7 +59,10 @@
           ((weapon) (list 'weapon (cons 'id (weapon-id thing))))
           ((armor) (list 'armor (cons 'id (armor-id thing))))
           ((organ) (list 'organ (cons 'id thing)))
-          ((misc) (list 'clutter (cons 'id (cdr (assq 'id thing)))))
+          ((misc)
+           (if (arrow? thing)
+               (list 'arrow (cons 'id (cdr (assq 'id thing))) (cons 'amount (item-amount it)))
+               (list 'clutter (cons 'id (cdr (assq 'id thing))))))
           ((reliquary crypt-key) (list (item-kind it)))
           (else (error "a map cannot hold this item" (item-kind it))))))
 
@@ -168,7 +173,7 @@
                        ((reliquary) (make-item kind x y 1 z #f))
                        (else
                         (let ((thing (find-thing kind (need e 'id))))
-                          (make-item (thing-kind thing) x y 1 z thing))))))
+                          (make-item (thing-kind thing) x y (if (eq? kind 'arrow) (need e 'amount) 1) z thing))))))
                  (of-kind item-kinds))
             (map (lambda (e) (make-creature (km:entity-kind e) (km:entity-x e) (km:entity-y e)))
                  (of-kind (map car creature-kinds)))

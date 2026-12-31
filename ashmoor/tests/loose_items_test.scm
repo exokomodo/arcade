@@ -66,8 +66,9 @@
         (check-equal (list kind "picked up alone") (length before) (length (game-items g2)))
         (check-equal (list kind "is the same thing") pack (pack->list g2))
         (check-near (list kind "weighs the same") weight (inv-weight (game-inventory g2))))))
-  (append (list dirk graft helm 'gaping-maw 'chitin-shard brew 'mending key keepsake) clutter-catalog)
-  (append '(weapon weapon armor organ organ brew potion misc misc) (map (lambda (c) 'misc) clutter-catalog)))
+  (append (list dirk graft helm 'gaping-maw 'chitin-shard brew 'mending key keepsake) clutter-catalog arrow-catalog)
+  (append '(weapon weapon armor organ organ brew potion misc misc)
+          (map (lambda (c) 'misc) (append clutter-catalog arrow-catalog))))
 
 (let ((ids (map (lambda (c) (cdr (assq 'id c))) clutter-catalog)))
   (for-each (lambda (id) (check-true (list id "is clutter") (memq id ids))) '(plate candle bottle hammer tongs)))

@@ -162,7 +162,7 @@
              max-health health max-magicka magicka max-fatigue fatigue gold))
 
     (define character-optional-keys
-      '(skill-xp level-progress increases spells traits factions blessed-at topics dispositions))
+      '(skill-xp level-progress increases spells traits factions blessed-at topics dispositions arrow))
 
     (define (valid-character? ch)
       (and (alist-keys-valid? ch character-required-keys character-optional-keys)
@@ -201,6 +201,8 @@
                (symbol-list? (alist-ref ch 'topics)))
            (or (not (alist-has? ch 'dispositions)) ; absent before persuasion
                (valid-bounded-int-alist? (alist-ref ch 'dispositions) -100 100 #f))
+           (or (not (alist-ref ch 'arrow)) ; absent before arrows ran out, or #f when none is picked
+               (symbol? (alist-ref ch 'arrow)))
            (or (not (alist-has? ch 'spells))
                (let ((sp (alist-ref ch 'spells)))
                  (and (list? sp) (all? valid-spell? sp))))))
@@ -299,7 +301,8 @@
 
     ;; What differs from the level as its map or seed has it, as (location . alist).
     ;; Places in the open have them too.
-    ;;   slain    (index x y harvested?), index into the level's creatures
+    ;;   slain    (index x y harvested?), index into the level's creatures, then the IDs
+    ;;            of arrows in the body, if any
     ;;   opened   (x y) cells of opened locks
     ;;   traps    (x y detected? disarmed? triggered?)
     ;;   secrets  (x y) cells of revealed secret walls
@@ -319,7 +322,15 @@
                    (and ((car ps) (car xs)) (loop (cdr ps) (cdr xs))))))))
 
     (define valid-cell? (row-of? nonneg-int? nonneg-int?))
-    (define valid-slain? (row-of? nonneg-int? nonneg-real? nonneg-real? boolean?))
+    ;; The same, with any number of arrow IDs after it.
+    (define (row-with-arrows? . preds)
+      (lambda (row)
+        (and (list? row)
+             (let loop ((ps preds) (xs row))
+               (cond ((null? ps) (symbol-list? xs))
+                     ((null? xs) #f)
+                     (else (and ((car ps) (car xs)) (loop (cdr ps) (cdr xs)))))))))
+    (define valid-slain? (row-with-arrows? nonneg-int? nonneg-real? nonneg-real? boolean?))
     (define valid-trap? (row-of? nonneg-int? nonneg-int? boolean? boolean? boolean?))
     (define (plain-kind? k) (memq k '(gold potion reliquary crypt-key)))
     (define valid-plain-item? (row-of? plain-kind? nonneg-real? nonneg-real? nonneg-int?))
@@ -361,11 +372,12 @@
                                (all? nonneg-int? (alist-ref delta 'explored))))
                         (loop (cdr rest) (cons (car entry) seen))))))))
 
-    ;; People as (id location x y angle health hostile? searched?). Anyone
+    ;; People as (id location x y angle health hostile? searched?), then
+    ;; the IDs of arrows in them, if any. Anyone
     ;; missing is as the table in (ashmoor people) has them.
     (define valid-person?
-      (row-of? symbol? location? nonneg-real? nonneg-real? finite-real? nonneg-real?
-               boolean? boolean?))
+      (row-with-arrows? symbol? location? nonneg-real? nonneg-real? finite-real? nonneg-real?
+                        boolean? boolean?))
 
     (define (valid-people? people)
       (and (list? people)
