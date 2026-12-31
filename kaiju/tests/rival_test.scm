@@ -92,9 +92,9 @@
   (let ((up (rival-up r)))
     (check-equal "stops attacking" '() (run! r 10 50.0 0.3))
     (check-near "stays put" 1.0 (dot up (rival-up r)))))
-(check-true "a rival is a big meal" (< 1.15 (reward 50.0 50.0) 1.4))
-(check-true "a small one less so" (< 1.0 (reward 10.0 50.0) 1.1))
-(check-true "a huge one is capped" (< (reward 5000.0 50.0) 1.5))
+(check-true "a larger rival is worth more" (< (reward 25.0 50.0) (reward 50.0 50.0) (reward 70.0 50.0)))
+(check-near "one of its own size is the usual" 1.0 (reward 50.0 50.0))
+(check-near "a huge one is capped" 1.5 (reward 5000.0 50.0))
 
 ;; It grows, slowly.
 (let ((r (rival-at 20.0 50.0)))

@@ -1,10 +1,10 @@
 ;; How the species see one another: attitudes, the guilds' terms, who lives in which quarter, and
 ;; the past they argue about. All of it comes from maps/species.dron, so it changes without code.
 (define-library (ashmoor attitudes)
-  (export load-attitudes species-attitude person-attitude refuses-at guild-asks history species-lines
+  (export plain load-attitudes species-attitude person-attitude refuses-at guild-asks history species-lines
           quarter-at quarter-name quarter-species)
   (import (scheme base) (scheme cxr) (scheme file) (ashmoor character) (ashmoor factions) (ashmoor moor)
-          (ashmoor people) (ashmoor place) (summa dron))
+          (ashmoor people) (ashmoor place) (only (komodo world) entity-prop entity-x entity-y) (summa dron))
   (begin
     (define fix "Restore it with `git checkout -- ashmoor/maps/species.dron`.")
     (define sections '(toward regions people refuses-at guilds quarters history lines))
@@ -111,15 +111,20 @@
                (cons (field row 'topic) (cons (field row 'when) (if (list? say) say (list say))))))
            (field data 'lines)))
 
-    ;; The part of a settlement that a spot is in, or #f.
+    ;; The part of a settlement that a spot is in, or #f. The settlement of that name in the world file has the
+    ;; middle that quarters are measured from.
     (define (quarter-at place x y)
-      (let loop ((qs (field data 'quarters)))
-        (and (pair? qs)
-             (let ((area (field (car qs) 'area)))
-               (if (and (eq? (field (car qs) 'settlement) place)
-                        (<= (car area) x) (< x (caddr area))
-                        (<= (cadr area) y) (< y (cadddr area)))
-                   (car qs)
-                   (loop (cdr qs)))))))
+      (let ((middle (let loop ((es (moor-entities 'settlement)))
+                      (cond ((null? es) #f)
+                            ((string=? (entity-prop (car es) 'name) (place-name (find-place place))) (car es))
+                            (else (loop (cdr es)))))))
+        (let loop ((qs (if middle (field data 'quarters) '())))
+          (and (pair? qs)
+               (let ((area (field (car qs) 'area)) (x (- x (entity-x middle))) (y (- y (entity-y middle))))
+                 (if (and (eq? (field (car qs) 'settlement) place)
+                          (<= (car area) x) (< x (caddr area))
+                          (<= (cadr area) y) (< y (cadddr area)))
+                     (car qs)
+                     (loop (cdr qs))))))))
     (define (quarter-name q) (field q 'name))
     (define (quarter-species q) (field q 'species))))

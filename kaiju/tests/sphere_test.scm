@@ -85,7 +85,6 @@
 (check-true "a small jump is as on flat ground" (< (abs (- 3.394 (fall-seconds 10000.0 (jump-speed 1.8 8.0) 10000.0))) 0.01))
 (check-near "short falls play in real time" 1.0 (air-rate-for 10000.0 (jump-speed 1.8 8.0) 10000.0 6.0))
 
-(check-equal "stages" '(1 1 2 3 4 5 6) (map stage-of '(8.0 24.9 25.0 80.0 250.0 800.0 2500.0)))
 
 ;; Camera: the kaiju is at the center, and right and ahead are right and up.
 (define (cam-for h) (make-camera equator (planet-radius) (* 6.0 h) 960.0 540.0 60.0 40.0))

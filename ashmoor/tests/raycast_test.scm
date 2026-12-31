@@ -63,4 +63,13 @@
 (check-true "clear sight to the square" (line-of-sight? town 111.5 113.5 111.5 108.5))
 (check-false "the shrine blocks sight" (line-of-sight? town 111.5 113.5 111.5 105.5))
 
+;; ---- Ground that covers the land is not drawn on its own; other ground is, tile:floor too ----
+(let ((w (row)))
+  (define (grounds . bare) (map (lambda (h) (vector-ref h 1)) (apply cast-ray w 0.5 0.5 1.0 0.0 0.5 30 -1e30 bare)))
+  (do ((x 0 (+ x 1))) ((= x (world-w w))) (tile-set! w x 0 (if (= x 6) tile:road (if (= x 20) tile:floor tile:ash))))
+  (check-equal "in ash" (list tile:floor tile:road) (grounds tile:ash))
+  (check-equal "without it, all of the ash, a piece at a time" (list tile:ash tile:ash tile:road tile:ash) (grounds))
+  (check-equal "is the ash underfoot" tile:ash (bare-ground w 3.5 0.5))
+  (check-equal "or beside the road" tile:ash (bare-ground w 6.5 0.5)))
+
 (check-done)

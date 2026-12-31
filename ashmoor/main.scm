@@ -71,7 +71,7 @@
 ;; Input
 
 ;; Note: 'b' (98) and mouse button 2 handle hold-to-block in explore mode;
-;; 'space' (32) jumps in explore mode and confirms in menus.
+;; 'space' (32) held charges a leap in explore mode, tapped it jumps, and in menus it confirms.
 ;; 'z' (122) sneaks or stands; 'm' (109) toggles automap; 't' (116) readies the next arrow; 'v' (118) toggles audio mute; 'o' saves; 'l' loads.
 ;; '-' (45) and '=' (61) zoom the open automap.
 (define key-codes
@@ -170,6 +170,7 @@
                       ((toggle-mute) (mixer-toggle-mute! audio-mixer))
                       ((zoom-out) (zoom-map! 1))
                       ((zoom-in) (zoom-map! -1))
+                      ((space) (if (eq? (game-state game) 'explore) (game-begin-leap! game) (game-key! game sym)))
                       (else (game-key! game sym))))))
               (if (or (game-custom-naming? game) (game-spellmake-naming? game))
                   name-key-codes
@@ -185,6 +186,7 @@
                 (km/mouse-capture! #t)))
           (unless (and (km/mouse-captured?) (km/mouse-down? 0))
             (game-release-charge! game))
+          (unless (km/key-down? 32) (game-release-leap! game))
           (game-set-block! game (or (km/key-down? 98) (km/mouse-down? 2)))
           (game-set-sprint! game (odd? (km/mods))) ; bit 0 is Shift
           (when (km/mouse-captured?)
@@ -783,11 +785,12 @@
          (filter (lambda (b) (> (opacity (caddr b)) 0))
                  (floor-bands horizon screen-h focal (+ 0.5 (eye-z)) floor-phase)))))
 
-;; Ash and packed dirt, which gives way to the far land.
+;; The ground that covers the land here, darker underfoot, which gives way to the far land.
 (define (draw-town-floor light)
+  (define color (land-color (bare-ground (game-world game) (game-px game) (game-py game))))
   (draw-floor (lambda (z)
-                (let ((t (clamp (/ z 16) 0 1)))
-                  (map (lambda (near far) (* light (lerp near far t))) '(58 46 38) (land-color tile:floor))))
+                (let ((n (* light (lerp 0.57 1 (clamp (/ z 16) 0 1)))))
+                  (map (lambda (c) (* n c)) color)))
               0.12 view-fade))
 
 (define (draw-crypt-floor depth-lvl)
@@ -897,7 +900,9 @@
     (for-each (lambda (entry) (vector-set! colors (car entry) (cdr entry)))
               `((,tile:stone 112 104 96) (,tile:house 142 74 46) (,tile:cliff 84 70 58)
                 (,tile:house-door 142 74 46) (,tile:door 112 104 95) (,tile:shrine 150 140 125) (,tile:moss 70 100 58)
-                (,tile:road 160 136 102) (,tile:water 52 80 98) (,tile:marsh 68 82 48)))
+                (,tile:road 160 136 102) (,tile:water 52 80 98) (,tile:marsh 68 82 48)
+                (,tile:ash 116 112 110) (,tile:heath 112 70 92) (,tile:sand 176 160 118) (,tile:glass 58 66 74)
+                (,tile:lava 226 88 24)))
     colors))
 (define (land-color tile) (vector-ref land-colors tile))
 
@@ -993,6 +998,7 @@
          (plx (* (- dy) plane-len)) (ply (* dx plane-len))
          (px (game-px game)) (py (game-py game))
          (w (game-world game)) (outside? (outdoors?))
+         (bare (if outside? (bare-ground w px py) tile:floor)) ; which the floor shows
          (eye (+ 0.5 (eye-z)))
          ;; A crypt's ceiling keeps anyone from looking over its walls.
          (sight (if outside? eye 0.5))
@@ -1043,8 +1049,9 @@
                  (far (if last? dist far))
                  (rects
                    (add-flat x (if last? top (y-of height far)) (min low (y-of height near))
-                             ;; Neighboring cells differ a little up close, to show motion.
-                             (if (< far 12)
+                             ;; Neighboring cells differ a little up close, to show motion. Open ground comes
+                             ;; in one piece, not in cells.
+                             (if (and (< far 12) (or (= tile tile:road) (not (ground-tile? tile))))
                                  (let* ((middle (/ (+ near far) 2))
                                         (odd (if (odd? (+ (int (+ px (* middle rdx))) (int (+ py (* middle rdy))))) -1 1)))
                                    (flat-color tile (+ 1 (* 0.06 odd (- 1 (/ far 12)))) near))
@@ -1102,7 +1109,7 @@
             ;; Far to near, so that nearer walls cover the feet of taller ones.
             ;; Roofs are drawn after every wall, but only where nothing nearer covers them.
             ;; y is where the first of hs ends on the screen.
-            (let* ((hs (cast-ray w px py rdx rdy sight view-limit lowest))
+            (let* ((hs (cast-ray w px py rdx rdy sight view-limit lowest bare))
                    (y (and (pair? hs) (top-of (car hs)))))
               (let hits ((hs hs) (y y) (behind '()) (fog-rects fog-rects))
                 (if (null? hs)
@@ -1529,6 +1536,17 @@
               (map (lambda (i) (cons #f (* i 0.25 pi))) '(-3 -1 1 3))))
     (km/pop-clip)))
 
+;; While a leap charges: how far it goes now, and the farthest it can.
+(define (draw-leap-meter)
+  (let ((charge (game-leap-charge game)))
+    (when (> charge 0)
+      (let* ((s (ui-scale)) (w (* 200 s)) (y (+ (crosshair-y) (* 60 s)))
+             (tiles (lambda (n) (number->string (int (round n))))))
+        (bar (/ (- screen-w w) 2) y w (* 8 s) charge 1 130 (if (= charge 1) 235 190) 235)
+        (text-center (string-append "LEAP  " (tiles (game-leap-distance game)) " of "
+                                    (tiles (game-leap-farthest game)) " tiles")
+                     (+ y (* 12 s)) (* 1.3 s) 215 240 250 255)))))
+
 ;; Name, health, and condition of the creature or person under the crosshair.
 (define (draw-nameplate)
   (let ((cr (game-target game)))
@@ -1692,6 +1710,7 @@
       (when detail (text-center detail (+ (crosshair-y) (* 38 s)) (* 1.15 s) 215 205 175 255))))
   (when (game-down? game)
     (text-center "KNOCKED DOWN" (* 0.36 screen-h) (* 3 (ui-scale)) 255 170 60 255))
+  (draw-leap-meter)
   (draw-callouts)
   (draw-messages)
   (draw-nameplate)
@@ -1831,6 +1850,7 @@
            (let ((t (tile-at w x y)))
              (cond ((= t tile:road) '(215 190 140 255))
                    ((= t tile:water) '(95 130 150 255))
+                   ((= t tile:lava) '(225 95 35 255))
                    ((ground-tile? t) map-ground)
                    ((or (= t tile:door) (= t tile:house-door) (= t tile:stairs)) '(230 140 40 255))
                    ((= t tile:stairs-down) '(70 215 225 255))
@@ -1926,7 +1946,7 @@
 
 (define (draw-key-hints)
   (let ((s (ui-scale)))
-    (text-center "WASD move  SHIFT sprint  Z sneak  SPACE jump  CLICK attack  B block  T arrow  1-9/0/[] spell  F cast  E use  I inv  M map  J journal  C self  O save  L load  V mute  ~ console"
+    (text-center "WASD move  SHIFT sprint  Z sneak  SPACE jump/leap  CLICK attack  B block  T arrow  1-9/0/[] spell  F cast  E use  I inv  M map  J journal  C self  O save  L load  V mute  ~ console"
                  (- screen-h (* 14 s)) (* 0.85 s) 180 160 130 200)))
 
 ;; The world view

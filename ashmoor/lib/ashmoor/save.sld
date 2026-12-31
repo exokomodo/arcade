@@ -15,7 +15,7 @@
   (import (scheme base) (scheme file) (scheme inexact) (scheme process-context)
           (scheme read) (scheme write) (ashmoor place) (only (ashmoor moor) moor-entities) (only (komodo world) entity-x entity-y))
   (begin
-    (define save-version 6)
+    (define save-version 7)
     (define save-tag 'ashmoor-save)
     (define save-filename ".ashmoor-save.scm")
 
@@ -525,37 +525,35 @@
               (bytevector-copy! flags start (make-bytevector (- end start) flag))
               (loop (cdr runs) (- 1 flag) end))))))
 
-    ;; Before v6 the outdoors was Cinderfell alone, 24 tiles by 18. It is now this far in from
-    ;; the corner of a map 256 tiles square.
-    (define town-w 24)
-    (define town-h 18)
-    (define town-x 100)
-    (define town-y 100)
-    (define moor-size 256)
+    ;; The outdoors has twice become part of a larger map: its old width and height, how far in from the corner
+    ;; of the new map it is, and how many tiles square that is. These never change, wherever things move since.
+    (define town->region '(24 18 100 100 256))      ; v6, from Cinderfell alone
+    (define region->moor '(256 256 1088 1216 2560)) ; v7, from the region around it
 
-    (define (move-outdoors fields)
+    (define (move-outdoors fields version old-w old-h dx dy size)
       (define (outdoors? location) (equal? location '(cinderfell . 0)))
       ;; A row with its x at index i and its y after it.
       (define (move-row row i)
         (if (= i 0)
-            (append (list (+ (car row) town-x) (+ (cadr row) town-y)) (cddr row))
+            (append (list (+ (car row) dx) (+ (cadr row) dy)) (cddr row))
             (cons (car row) (move-row (cdr row) (- i 1)))))
       (define (move-runs runs)
-        (let ((town (make-bytevector (* town-w town-h) 0)) (moor (make-bytevector (* moor-size moor-size) 0)))
-          (runs->flags! runs town)
-          (do ((y 0 (+ y 1))) ((= y town-h) (flags->runs moor))
-            (bytevector-copy! moor (+ town-x (* moor-size (+ y town-y))) town (* y town-w) (* (+ y 1) town-w)))))
+        (let ((old (make-bytevector (* old-w old-h) 0)) (new (make-bytevector (* size size) 0)))
+          (runs->flags! runs old)
+          (do ((y 0 (+ y 1))) ((= y old-h) (flags->runs new))
+            (bytevector-copy! new (+ dx (* size (+ y dy))) old (* y old-w) (* (+ y 1) old-w)))))
       (define (move-xy alist)
         (map (lambda (f)
                (case (car f)
-                 ((x) (cons 'x (+ (cdr f) town-x)))
-                 ((y) (cons 'y (+ (cdr f) town-y)))
+                 ((x) (cons 'x (+ (cdr f) dx)))
+                 ((y) (cons 'y (+ (cdr f) dy)))
                  (else f)))
              alist))
       (map (lambda (f)
              (let ((v (cdr f)))
                (cons (car f)
                      (case (car f)
+                       ((version) version)
                        ((mark) (if (and v (outdoors? (alist-ref v 'location))) (move-xy v) v))
                        ((people) (map (lambda (row) (if (outdoors? (cadr row)) (move-row row 2) row)) v))
                        ((crypts)
@@ -573,12 +571,12 @@
                        (else v)))))
            (if (outdoors? (alist-ref fields 'location)) (move-xy fields) fields)))
 
-    ;; Older fields become v6 fields, one version at a time; those of any other version pass
+    ;; Older fields become v7 fields, one version at a time; those of any other version pass
     ;; through. A v1 crypt forgets its changes, as it always did, and is generated afresh.
     ;; Before v3 there was one town and one barrow. A town position keeps its x and y, which
     ;; are then measured within Cinderfell. Before v4 nobody could be hurt, so nobody was saved.
     ;; Before v5 every dungeon came from the run's seed, and those runs keep theirs. v6 added
-    ;; the moor around Cinderfell.
+    ;; the region around Cinderfell, and v7 the rest of the moor.
     (define (migrate-fields fields)
       (case (alist-ref fields 'version)
         ((1) (upgrade fields 2 'crypts '()))
@@ -595,7 +593,8 @@
                 fields)))
         ((3) (upgrade fields 4 'people '()))
         ((4) (upgrade fields 5 'shifting? #t))
-        ((5) (map (lambda (f) (if (eq? (car f) 'version) (cons 'version 6) f)) (move-outdoors fields)))
+        ((5) (migrate-fields (apply move-outdoors fields 6 town->region)))
+        ((6) (apply move-outdoors fields 7 region->moor))
         (else fields)))
 
     ;; A dungeon or building made in the editor can be gone by the time a save is loaded. The save
