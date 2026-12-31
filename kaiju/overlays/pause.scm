@@ -4,7 +4,7 @@
 (define pause-items
   '(#(resume 27 "RESUME" #f)
     #(editor 99 "KAIJU EDITOR" #f)
-    #(starmap 110 "STAR MAP" #t)
+    #(starmap 110 "STAR MAP" #f)
     #(molt 112 "MOLT PERKS" #t)
     #(comfort 107 "COMFORT" #f)
     #(save 111 "SAVE" #t)

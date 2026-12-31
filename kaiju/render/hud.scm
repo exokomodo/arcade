@@ -19,8 +19,7 @@
         (km/text text (- 372 (* 9 (string-length text))) 44 1.5
                  (if ready? 255 160) (if ready? 214 176) (if ready? 90 196))))
     (km/text (if (>= height (planet-radius)) "taller than the planet's radius" (compare-size height)) 24 60 1.5 220 226 236)
-    (km/text (cond (flight (string-append "in space, " (meters-text (* body-unit (max 0.0 (- (flight-length flight) (flight-y flight))))) " from "
-                                          (planet-name (destination))))
+    (km/text (cond (flight (string-append "in space, near " (planet-name here)))
                    (yard (string-append "in the test yard, " (meters-text home) " from its start"))
                    ((= here 0) (string-append (meters-text home) " from the egg"))
                    (else (string-append "on " (planet-name here) ", " (meters-text home) " from town")))
@@ -28,9 +27,8 @@
     (draw-growth!)
     (when flight
       (km/rect 12 194 372 26 8 12 22 170)
-      (km/text "TRIP" 24 201 1.5 255 214 90)
-      (km/rect 84 201 288 12 40 44 58 255)
-      (km/rect 84 201 (* 288.0 (min 1.0 (/ (flight-y flight) (flight-length flight)))) 12 232 190 80 255))
+      (km/text (string-append (planet-name (destination)) " " (meters-text (max 0.0 (- (distance-to-world (destination)) (planet (destination) 3))))) 24 201 1.5 255 214 90)
+      (let ((speed (string-append (meters-text (flight-speed flight)) "/s"))) (km/text speed (- 372 (* 9 (string-length speed))) 201 1.5 196 224 255)))
     (km/rect 12 134 372 26 8 12 22 170)
     (km/text "HEALTH" 24 141 1.5 255 150 150)
     (km/rect 108 141 264 12 40 44 58 255)
@@ -56,6 +54,9 @@
                (if ready? (vector-ref mid 1) 104)
                (if ready? (vector-ref mid 2) 104) 255))
     (let ((p (held-piece))) (when p (draw-held-panel! p)))
+    (when held-rock
+      (km/rect 12 224 372 26 8 12 22 170)
+      (km/text (string-append "HOLDING: " (if (eq? 'moon (rock-kind held-rock)) "MOON" "ASTEROID") "  T throw" (if (<= (* 2.0 (rock-radius held-rock)) height) "  CLICK eat" "")) 24 231 1.5 255 214 90))
     (when gliding?
       (km/rect (- (/ w 2) 58) (- h 98) 116 22 24 64 96 190)
       (km/text "GLIDING" (- (/ w 2) 32) (- h 93) 1.5 190 236 255))
@@ -76,7 +77,7 @@
         (ed-text-cx subtitle-text (/ w 2.0) (- h 46.0) 1.3 255 242 200)))
     (km/rect 0 (- h 30) w 30 8 12 22 170)
     (km/text (if flight
-                 "WASD steer  SHIFT boost  SPACE dodge  CLICK attack  R-CLICK breath  K comfort  M mute  ESC pause  ~ console"
+                 (string-append "MOUSE look  W swim  S brake  A/D sideways  Q/R bank  " (if (> (swim-skill) 0) "SHIFT swim hard  " "") "SPACE roll, kick  T grab  CLICK attack  " (if (dive-target) "X DIVE  " "") "N stars  K comfort  ESC pause")
                  (string-append (if yard "B reset  " "") "WASD move  MOUSE look  SPACE jump  " (cond (wall "X dash  Z let go  ") ((or airborne? yard (campaign-ref campaign 'won)) "X dash  ") (else "T grab  ")) "CLICK/E attack  C edit  P perks  N stars  G globe  K comfort  O/L save  J slot "
                                 (slot-name save-slot) "  M mute  ESC pause  ~ console"))
              16 (- h 21) 1.3 200 208 222)

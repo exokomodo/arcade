@@ -64,6 +64,12 @@
               (unless (= r 0) (triangle! shape a (+ b 1) (+ a 1)))
               (unless (= r (- rings 1)) (triangle! shape a b (+ b 1))))))))))
 
+(define nowhere #(0.0 0.0 0.0))
+(define (minus a b) (add a (scale b -1.0)))
+(define (length-of v) (sqrt (dot v v)))
+;; Two unit vectors that make a right angle with `v`, which is a unit vector, and each other.
+(define (across v)
+  (let ((a (normalize (cross v (if (< (abs (vector-ref v 1)) 0.9) #(0.0 1.0 0.0) #(1.0 0.0 0.0)))))) (values a (cross a v))))
 ;; -- Textures ------------------------------------------------------------------------------------
 ;; Grays that multiply the colors underneath.
 (define (paint-texture size value)
@@ -251,6 +257,29 @@
 (define ball-mesh (shape->mesh (ball-shape 10 16)))
 (define small-ball-mesh (shape->mesh (ball-shape 6 9)))
 (define planet-mesh (shape->mesh (ball-shape 32 64)))
+;; A whole world from afar, in the colors of its ground.
+(define (globe-mesh look seed)
+  (let ((shape (ball-shape 24 48)))
+    (define (patches p) ; from -1 to 1
+      (let ((wave (lambda (k a b c) (sin (+ (* k (+ (* a (vector-ref p 0)) (* b (vector-ref p 1)) (* c (vector-ref p 2)))) (* 6.3 (hash seed k)))))))
+        (* 0.4 (+ (wave 3 1.0 0.4 -0.7) (wave 5 -0.5 1.0 0.6) (* 0.5 (wave 11 0.7 -0.6 1.0))))))
+    (define (color-of p) (vector-ref look (let ((n (patches p))) (cond ((> (abs (vector-ref p 1)) 0.93) 2) ((< n -0.05) 0) ((< n 0.25) 3) ((< n 0.55) 5) (else 7)))))
+    (define (each-three xs f) (if (null? xs) '() (append (f (vector (list-ref xs 2) (cadr xs) (car xs))) (each-three (list-tail xs 3) f)))) ; they are stored backwards
+    (vector-set! shape 2 (each-three (vector-ref shape 0) (lambda (p) (reverse (vector->list (color-of p))))))
+    (shape->mesh shape)))
+;; Small flat stars all over a ball around the eye, lit alike.
+(define stars-mesh
+  (let ((s (new-shape)))
+    (do ((i 0 (+ i 1))) ((= i 420) (shape->mesh s))
+      (let* ((z (- (* 2.0 (hash 31 i 0)) 1.0)) (turn (* 2.0 pi (hash 31 i 1))) (flat (sqrt (- 1.0 (* z z)))) (p (vector (* flat (cos turn)) z (* flat (sin turn))))
+             (big (+ 0.0011 (* 0.0022 (expt (hash 31 i 2) 4.0)))) (c (vector-map (lambda (x) (exact (round (* x (+ 0.45 (* 0.55 (hash 31 i 3))))))) (if (< (hash 31 i 4) 0.2) '#(255 214 180) '#(214 224 255)))))
+        (call-with-values (lambda () (across p))
+          (lambda (a b)
+            (let ((k (vertex! s (add p (scale a big)) '#(0.55 0.6 0.58) c 0.0 0.0)))
+              (vertex! s (add p (scale b big)) '#(0.55 0.6 0.58) c 0.0 0.0)
+              (vertex! s (minus p (scale a big)) '#(0.55 0.6 0.58) c 0.0 0.0)
+              (vertex! s (minus p (scale b big)) '#(0.55 0.6 0.58) c 0.0 0.0)
+              (triangle! s k (+ k 1) (+ k 2)) (triangle! s k (+ k 2) (+ k 3)))))))))
 (define beam-mesh ; from y = 0 to 1, half a unit in radius
   (make-things-mesh (lambda (s) (stack! s 6 '((0.5 0.0) (0.5 1.0)) white even))))
 (define disc-mesh
@@ -345,14 +374,8 @@
                 mesh))))
 
 ;; -- Placing them --------------------------------------------------------------------------------
-;; In space, everything that flies with the kaiju is drawn this far from where it is, so that one
-;; camera sees it and the planet that slides by underneath.
-(define nowhere #(0.0 0.0 0.0))
-(define space-shift nowhere)
 
 (define tiny 1e-9)
-(define (minus a b) (add a (scale b -1.0)))
-(define (length-of v) (sqrt (dot v v)))
 ;; Puts a mesh's x, y, and z axes at `a`, `b`, and `c`, and its origin at `p`.
 (define (transform a b c p)
   (list (vector-ref a 0) (vector-ref b 0) (vector-ref c 0) (vector-ref p 0)
@@ -360,16 +383,12 @@
         (vector-ref a 2) (vector-ref b 2) (vector-ref c 2) (vector-ref p 2)))
 (define (draw! mesh a b c p color light al)
   (when (> al 0)
-    (km/draw-mesh mesh (transform a b c (add p space-shift)) (tint color 0 light) (tint color 1 light) (tint color 2 light) (min 255 al))))
-;; Two unit vectors that make a right angle with `v`, which is a unit vector, and each other.
-(define (across v)
-  (let ((a (normalize (cross v (if (< (abs (vector-ref v 1)) 0.9) #(0.0 1.0 0.0) #(1.0 0.0 0.0)))))) (values a (cross a v))))
+    (km/draw-mesh mesh (transform a b c p) (tint color 0 light) (tint color 1 light) (tint color 2 light) (min 255 al))))
 
 (define (ball! p radius color light al)
   (when (> al 0)
-    (let ((q (add p space-shift)))
-      (km/draw-mesh ball-mesh (list (vector-ref q 0) (vector-ref q 1) (vector-ref q 2) 0 0 0 radius radius radius)
-                    (tint color 0 light) (tint color 1 light) (tint color 2 light) (min 255 al)))))
+    (km/draw-mesh ball-mesh (list (vector-ref p 0) (vector-ref p 1) (vector-ref p 2) 0 0 0 radius radius radius)
+                  (tint color 0 light) (tint color 1 light) (tint color 2 light) (min 255 al))))
 (define (beam! a b width color light al)
   (let* ((way (minus b a)) (far (length-of way)))
     (when (> far tiny)

@@ -110,6 +110,11 @@
 (check-false "mute toggles off" (comfort-toggle-mute! c))
 (check-false "mute getter false" (comfort-muted? c))
 
+(check-false "the horizon turns freely in space" (comfort-level-horizon? c))
+(check-true "until it is kept level" (comfort-toggle-level-horizon! c))
+(check-true "which is saved" (comfort-level-horizon? (sexp->comfort (comfort->sexp c))))
+(check-false "and can be let go" (comfort-toggle-level-horizon! c))
+
 (check-true "subtitles toggle on" (comfort-toggle-subtitles! c))
 (check-true "subtitles getter true" (comfort-subtitles? c))
 (check-false "subtitles toggle off" (comfort-toggle-subtitles! c))

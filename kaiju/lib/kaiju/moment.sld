@@ -36,11 +36,11 @@
       (row frame? positive? (from 0.0 100.0) (one-of 'roam 'fight 'dead) number? (one-of 'claw 'tail 'fire 'stomp #f) number? number? number? number?
            (maybe (lambda (x) (or (eq? x 'progenitor) (planet? x))))))
     (define flight?
-      (row number? number? number? number? number? number? number? number? number? positive? (list-of (row number? number?))))
-    (define rock? (row (one-of 'pebble 'small 'big) number? number? positive? number? number?))
+      (row point? point? number? number? number? number? number? number? number?))
+    (define rock? (row (one-of 'pebble 'small 'big 'moon) point? point? positive? (one-of 'me 'them #f) number?))
     (define encounter-row?
-      (row (apply one-of encounter-species-list) number? number? number? number? number? positive? (one-of 'approach 'stalk 'attack 'retreat 'dead)
-           (one-of 'ram 'breath 'hurl #f) number? number? number? number? positive? number? number? boolean? number?))
+      (row (apply one-of encounter-species-list) point? point? positive? number? positive? (one-of 'approach 'stalk 'attack 'retreat 'dead)
+           (one-of 'ram 'breath 'hurl #f) number? number? number? number? positive? point? boolean?))
     (define eaten? (row planet? (whole 20) number? number? number?))
     (define town-change? (row (one-of 'town) (whole 299) (whole 9999) (maybe (whole 9999)) number? (maybe number?)))
     (define (change? x)
@@ -55,7 +55,7 @@
        (map (lambda (name) (cons name number?))
             '(now no-grip-until corner-turn dash-left hard-left roll-left squash lag rise footing eye-line charge facing stride look move-time combo-until meal hurt-at trouble-at next-unit breath-use-acc
               hitstop shake bite-until message-until hatched-at
-              slide climb space-enc-hurt-at space-hurl-dmg space-recoil-x space-recoil-y off-x off-y star-x star-y
+              space-enc-hurt-at
               cam-look hurry pace-share spaciness space-pull
               rival-feet rival-fell next-rival rival-slow-until player-slow-until))
        (map (lambda (name) (cons name boolean?)) '(airborne? perched? escaping? gliding? landed-hit? queued? dashed? jump-was-down?))
@@ -71,7 +71,6 @@
         (cons 'wall (maybe point?))
         (cons 'left-edge-at (maybe number?))
         (cons 'boom positive?)
-        (cons 'body-unit positive?)
         (cons 'alert (from 0.0 5.0))
         (cons 'fire (row-vector (from 0.0 1.0) boolean? boolean? number?))
         (cons 'move (one-of 'right 'left 'tail 'slam #f))
@@ -85,10 +84,14 @@
         (cons 'flight (maybe flight?))
         (cons 'trip-from planet?)
         (cons 'selected-dest (maybe planet?))
-        (cons 'next-row (whole 100000))
+        (cons 'next-row (whole 1000000))
+        (cons 'next-enc (whole 1000000))
+        (cons 'level-up direction?)
+        (cons 'dive (maybe direction?))
+        (cons 'view-from (maybe (row-vector direction? direction? number?)))
+        (cons 'held-rock (maybe rock?))
         (cons 'rocks (list-of rock?))
         (cons 'space-enc (maybe encounter-row?))
-        (cons 'space-hurls (list-of (row-vector number? number? number? number? positive?)))
         (cons 'pending-eaten (list-of eaten?))
         (cons 'world (list-of change?)))))
 

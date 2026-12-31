@@ -1,16 +1,12 @@
-(import (scheme base) (scheme inexact) (check) (kaiju space) (kaiju encounter))
+(import (scheme base) (scheme inexact) (check) (kaiju sphere) (kaiju space) (kaiju encounter))
 
 (define dt (/ 1.0 60.0))
-
-(define (approx? a b eps) (< (abs (- a b)) eps))
-
-(define (enc-snapshot enc)
-  (and enc
-       (list (encounter-species enc)
-             (encounter-x enc)
-             (encounter-y enc)
-             (encounter-size enc)
-             (encounter-hp enc))))
+(define nowhere #(0.0 0.0 0.0))
+(define unit 100.0) ; the kaiju's height
+(define top (* 4.0 unit))
+(define (out n) (vector 0.0 0.0 (* n unit))) ; that many body heights along
+(define (minus a b) (add a (scale b -1.0)))
+(define (far v) (sqrt (dot v v)))
 
 ;; -- All three species -----------------------------------------------------------------------
 (check-equal "three space species"
@@ -28,7 +24,7 @@
 
 (for-each
  (lambda (sp)
-   (let ((e (make-encounter sp 4.0 50.0)))
+   (let ((e (make-encounter sp (out 50.0) unit)))
      (check-true "is encounter" (encounter? e))
      (check-equal "species stored" sp (encounter-species e))
      (check-equal "starts approaching" 'approach (encounter-mood e))
@@ -38,240 +34,99 @@
      (check-false "alive initially" (encounter-dead? e))
      (check-near "full hp" (species-max-hp sp) (encounter-hp e))
      (check-near "max hp matches" (species-max-hp sp) (encounter-max-hp e))
-     (check-near "spawn-y recorded" 50.0 (encounter-spawn-y e))
+     (check-near "as big as its unit says" (* unit (species-size sp)) (encounter-radius e))
      (check-near "zero initial progress" 0.0 (encounter-progress e))
      (check-true "positive hurl damage" (> (encounter-hurl-damage e) 0.0))))
  encounter-species-list)
 
-;; -- Spawn determinism & distribution --------------------------------------------------------
-(for-each
- (lambda (seed)
-   (check-equal "deterministic spawn"
-                (enc-snapshot (encounter-spawn-for-trip seed 0 1 250.0))
-                (enc-snapshot (encounter-spawn-for-trip seed 0 1 250.0))))
- '(1 2 3 7 19 42 99))
+;; -- What comes -------------------------------------------------------------------------------
+(define (stretches seed h) (let loop ((n 0) (out '())) (if (= n 60) out (loop (+ n 1) (cons (encounter-roll seed n h) out)))))
+(check-equal "deterministic" (stretches 7 250.0) (stretches 7 250.0))
+(check-false "another seed, others" (equal? (stretches 7 250.0) (stretches 8 250.0)))
+(for-each (lambda (what) (check-true "each comes, and sometimes nothing does" (member what (stretches 3 1250.0)))) (cons #f encounter-species-list))
+(define (wurms h) (let loop ((xs (append (stretches 1 h) (stretches 2 h) (stretches 3 h))) (n 0)) (if (null? xs) n (loop (cdr xs) (if (eq? (car xs) 'moon-wurm) (+ n 1) n)))))
+(check-true "giants meet bigger ones" (< (wurms 1250.0) (wurms 1e6)))
 
-;; Float inputs should coerce cleanly without crashing integer hash.
-(check-equal "float args coerce deterministically"
-             (enc-snapshot (encounter-spawn-for-trip 12.0 1.0 2.0 1000.0))
-             (enc-snapshot (encounter-spawn-for-trip 12 1 2 1000)))
-
-(let ((saw-none #f)
-      (seen '()))
-  (for-each
-   (lambda (h)
-     (do ((seed 0 (+ seed 1))) ((= seed 60))
-       (let ((e (encounter-spawn-for-trip seed (modulo seed 3) (modulo (+ seed 1) 5) h)))
-         (if (not e)
-             (set! saw-none #t)
-             (begin
-               (let ((sp (encounter-species e)))
-                 (unless (memq sp seen) (set! seen (cons sp seen))))
-               (check-true "spawn x inside lane" (<= (abs (encounter-x e)) lane))
-               (check-true "spawn y well inside trip"
-                           (< 20.0 (encounter-y e) (- trip-length 20.0))))))))
-   '(250.0 1000.0 2250.0))
-  (check-true "some trips are quiet" saw-none)
-  (check-true "void-stalker spawns" (and (memq 'void-stalker seen) #t))
-  (check-true "nebula-leviathan spawns" (and (memq 'nebula-leviathan seen) #t))
-  (check-true "moon-wurm spawns" (and (memq 'moon-wurm seen) #t)))
-
-;; -- Approach -> Stalk -> Attack lifecycle ---------------------------------------------------
+;; -- Chases ----------------------------------------------------------------------------------
+;; Swims straight away from one at `speed`, for up to a minute. Returns the encounter and what it did.
+(define (chase! sp start speed seconds)
+  (let ((e (make-encounter sp start unit)) (v (vector 0.0 0.0 speed)))
+    (let loop ((t 0.0) (at nowhere) (moods '()) (events '()))
+      (if (> t seconds) (list e at moods events)
+          (let* ((ev (encounter-step! e at v top dt 0.25)) (m (encounter-mood e)))
+            (loop (+ t dt) (add at (scale v dt)) (if (memq m moods) moods (cons m moods)) (if ev (cons ev events) events)))))))
 (for-each
  (lambda (sp)
-   (let ((e (make-encounter sp 8.0 60.0)))
-     ;; Far ahead: stays in approach quietly.
-     (do ((i 0 (+ i 1))) ((= i 60))
-       (check-false "waits quietly while far" (encounter-step! e 0.0 10.0 1.8 dt 0.2)))
-     (check-equal "still approaching" 'approach (encounter-mood e))
-     ;; Move player close and cruise unboosted; encounter should stalk and strike.
-     (let loop ((i 0) (fy 48.0) (saw-stalk? #f) (saw-attack? #f) (strikes '()))
-       (if (>= i (* 60 8))
-           (begin
-             (check-true "entered stalk" saw-stalk?)
-             (check-true "entered attack" saw-attack?)
-             (check-true "emitted at least one strike" (pair? strikes)))
-           (let ((ev (encounter-step! e 0.0 fy 1.8 dt 0.25))
-                 (m (encounter-mood e)))
-             (loop (+ i 1)
-                   (+ fy (* 1.8 dt))
-                   (or saw-stalk? (eq? m 'stalk))
-                   (or saw-attack? (eq? m 'attack))
-                   (if ev (cons ev strikes) strikes)))))))
+   (let ((met (chase! sp (out 32.0) (* 0.5 top) 25.0)))
+     (check-true "comes, circles, and attacks" (and (memq 'stalk (list-ref met 2)) (memq 'attack (list-ref met 2)) (pair? (list-ref met 3)))))
+   (let ((met (chase! sp (out -6.0) top 40.0)))
+     (check-true "keeps up with plain strokes" (and (encounter-active? (car met)) (< (far (minus (encounter-at (car met)) (cadr met))) (* 20.0 unit)))))
+   (let* ((met (chase! sp (out -6.0) (* 2.0 top) 40.0)) (e (car met)))
+     (check-equal "but is outrun by a swing or hard strokes" 'retreat (encounter-mood e))
+     (check-false "and stops attacking" (encounter-move e))
+     (check-false "for good" (encounter-step! e (encounter-at e) nowhere top dt 0.2))))
  encounter-species-list)
+(let ((e (make-encounter 'void-stalker (vector 0.0 (* 20.0 unit) 0.0) unit)))
+  (do ((i 0 (+ i 1))) ((= i 300)) (encounter-step! e nowhere nowhere top dt 0.0))
+  (check-true "it comes from any side" (< (far (encounter-at e)) (* 9.0 unit)))
+  (encounter-retreat! e)
+  (check-equal "it can be sent away" 'retreat (encounter-mood e)))
 
-;; -- Windup/telegraph -> strike transitions & ram/breath/hurl events -------------------------
+;; -- Windup, then strike -----------------------------------------------------------------------
 (define (run-move! sp kind)
-  (let ((e (make-encounter sp 0.0 54.0)))
+  (let ((e (make-encounter sp (out 4.0) unit)))
     (encounter-start-move! e kind)
     (check-equal "move starts in attack" 'attack (encounter-mood e))
     (check-true "starts winding up" (encounter-winding? e))
-    (let loop ((t 0.0)
-               (prev-prog 0.0)
-               (windup-events '())
-               (active-events '())
-               (wound-time #f))
+    (let loop ((t 0.0) (events '()) (wound #f))
       (if (or (not (eq? (encounter-mood e) 'attack)) (> t 6.0))
-          (list e windup-events (reverse active-events) wound-time)
-          (let* ((was-wind? (encounter-winding? e))
-                 (ev (encounter-step! e 0.0 50.0 1.8 dt 0.3))
-                 (now-wind? (encounter-winding? e))
-                 (prog (encounter-progress e)))
-            (when (and was-wind? now-wind?)
-              (check-true "progress increases in windup" (>= prog prev-prog))
-              (check-true "windup stays below 0.3" (< prog 0.31)))
-            (loop (+ t dt)
-                  prog
-                  (if (and now-wind? ev) (cons ev windup-events) windup-events)
-                  (if ev (cons ev active-events) active-events)
-                  (if (and (not wound-time) was-wind? (not now-wind?)) t wound-time)))))))
+          (list e (reverse events) wound)
+          (let ((ev (encounter-step! e nowhere nowhere top dt 0.3)))
+            (when (encounter-winding? e)
+              (check-false "silent during the windup" ev)
+              (check-true "which is the first 0.3" (< (encounter-progress e) 0.31)))
+            (loop (+ t dt) (if ev (cons ev events) events) (or wound (and (not (encounter-winding? e)) t))))))))
+(define strikes
+  (map (lambda (sp)
+         (let* ((ram (run-move! sp 'ram)) (breath (run-move! sp 'breath)) (hurl (run-move! sp 'hurl)))
+           (for-each (lambda (r)
+                       (check-true "half a second of warning" (>= (list-ref r 2) 0.5))
+                       (check-equal "back to circling" '(stalk #f) (list (encounter-mood (car r)) (encounter-move (car r))))
+                       (check-true "for a while" (> (encounter-cooldown (car r)) 0.0)))
+                     (list ram breath hurl))
+           (check-equal "a ram and a hurl strike once" '(1 1) (list (length (cadr ram)) (length (cadr hurl))))
+           (let ((r (car (cadr ram))) (h (car (cadr hurl))) (b (cadr breath)))
+             (check-true "at the kaiju" (and (< (vector-ref (list-ref r 1) 2) -0.99) (< (vector-ref (list-ref h 1) 2) (* -4.0 unit))))
+             (check-true "breath goes on" (> (length b) 10))
+             (check-true "and sweeps" (> (far (minus (list-ref (car b) 1) (list-ref (car (reverse b)) 1))) 0.1))
+             (let ((e (make-encounter sp nowhere unit)) (way (list-ref (car b) 1)) (reach (list-ref (car b) 2)))
+               (check-true "hits what is in it" (encounter-breath-hits? e (car b) (scale way (* 3.0 unit)) 28.0))
+               (check-false "not beside it" (encounter-breath-hits? e (car b) (add (scale way (* 3.0 unit)) (vector 0.0 (* 3.0 unit) 0.0)) 28.0))
+               (check-false "nor past it" (encounter-breath-hits? e (car b) (scale way (+ reach (* 2.0 unit))) 28.0)))
+             (list (list-ref r 2) (list-ref h 2)))))
+       encounter-species-list))
+(check-true "bigger ones hit harder" (apply < (map car strikes)))
+(check-true "and hurl bigger rocks" (apply < (map cadr strikes)))
 
-(define ram-dmgs '())
-(define hurl-radii '())
+;; -- Mutual recoil -----------------------------------------------------------------------------
+(let-values (((mine its) (apply-recoil #(3.0 4.0 0.0) nowhere 5.0)))
+  (check-near "pushed away" 0.0 (far (minus mine #(3.0 4.0 0.0))))
+  (check-near "both ways" 0.0 (far (add mine its))))
+(let-values (((mine its) (apply-recoil nowhere nowhere 4.0)))
+  (check-near "even from the very same spot" 4.0 (far mine)))
+(let ((e (make-encounter 'void-stalker (out 3.0) unit)))
+  (check-near "in body heights a second" (* -6.0 unit) (vector-ref (encounter-recoil! e nowhere 6.0) 2))
+  (check-near "and it goes the other way" (* 6.0 unit) (vector-ref (encounter-recoil e) 2))
+  (do ((i 0 (+ i 1))) ((= i 120)) (encounter-step! e nowhere nowhere top dt 0.2))
+  (check-true "which wears off" (< (far (encounter-recoil e)) unit)))
 
-(for-each
- (lambda (sp)
-   ;; RAM
-   (let* ((res (run-move! sp 'ram))
-          (e (list-ref res 0))
-          (w-evs (list-ref res 1))
-          (evs (list-ref res 2))
-          (wt (list-ref res 3)))
-     (check-equal "ram silent during windup" '() w-evs)
-     (check-true "ram telegraphed >= 0.5s" (and wt (>= wt 0.5)))
-     (check-equal "ram fires once" 1 (length evs))
-     (let ((ev (car evs)))
-       (check-equal "ram tag" 'ram (car ev))
-       (let ((dx (list-ref ev 1)) (dy (list-ref ev 2)) (dmg (list-ref ev 3)))
-         (check-true "ram unit direction" (approx? 1.0 (sqrt (+ (square dx) (square dy))) 1e-4))
-         (check-true "ram aims toward player (-y)" (< dy -0.5))
-         (check-true "ram dmg positive" (> dmg 0.0))
-         (set! ram-dmgs (cons dmg ram-dmgs))))
-     (check-equal "returns to stalk after ram" 'stalk (encounter-mood e))
-     (check-false "move cleared after ram" (encounter-move e))
-     (check-true "cooldown set after ram" (> (encounter-cooldown e) 0.0)))
-
-   ;; BREATH
-   (let* ((res (run-move! sp 'breath))
-          (e (list-ref res 0))
-          (w-evs (list-ref res 1))
-          (evs (list-ref res 2))
-          (wt (list-ref res 3)))
-     (check-equal "breath silent during windup" '() w-evs)
-     (check-true "breath telegraphed >= 0.7s" (and wt (>= wt 0.7)))
-     (check-true "breath emits continuously" (> (length evs) 10))
-     (let ((first (car evs)) (last (car (reverse evs))))
-       (check-equal "breath tag" 'breath (car first))
-       (check-true "breath sweeps angle"
-                   (> (+ (abs (- (list-ref first 1) (list-ref last 1)))
-                         (abs (- (list-ref first 2) (list-ref last 2))))
-                      0.1))
-       ;; Test breath hit helper along emitted vector vs off to the side and past range.
-       (let* ((bx (list-ref first 1))
-              (by (list-ref first 2))
-              (rng (list-ref first 3))
-              (ex (encounter-x e))
-              (ey (encounter-y e)))
-         (check-true "breath hits target in cone"
-                     (encounter-breath-hits? e first (+ ex (* bx 3.0)) (+ ey (* by 3.0)) 0.28))
-         (check-false "breath misses far side"
-                      (encounter-breath-hits? e first (+ ex (* by -4.0)) (+ ey (* bx 4.0)) 0.28))
-         (check-false "breath misses past range"
-                      (encounter-breath-hits? e first (+ ex (* bx (+ rng 2.0))) (+ ey (* by (+ rng 2.0))) 0.28))))
-     (check-equal "returns to stalk after breath" 'stalk (encounter-mood e)))
-
-   ;; HURL
-   (let* ((res (run-move! sp 'hurl))
-          (e (list-ref res 0))
-          (w-evs (list-ref res 1))
-          (evs (list-ref res 2))
-          (wt (list-ref res 3)))
-     (check-equal "hurl silent during windup" '() w-evs)
-     (check-true "hurl telegraphed >= 0.55s" (and wt (>= wt 0.55)))
-     (check-equal "hurl fires once" 1 (length evs))
-     (let ((ev (car evs)))
-       (check-equal "hurl tag" 'hurl (car ev))
-       (let ((vx (list-ref ev 1)) (vy (list-ref ev 2)) (rad (list-ref ev 3)))
-         (check-true "hurl has nonzero velocity" (> (sqrt (+ (square vx) (square vy))) 4.0))
-         (check-true "hurl flies toward player (-y)" (< vy -3.0))
-         (check-true "hurl radius positive" (> rad 0.2))
-         (set! hurl-radii (cons rad hurl-radii))))
-     (check-equal "returns to stalk after hurl" 'stalk (encounter-mood e))))
- encounter-species-list)
-
-;; ram-dmgs and hurl-radii were consed in order (stalker, leviathan, wurm), so reversed is ascending.
-(let ((rd (reverse ram-dmgs)) (hr (reverse hurl-radii)))
-  (check-true "ram dmg scales by species" (< (list-ref rd 0) (list-ref rd 1) (list-ref rd 2)))
-  (check-true "hurl boulder scales by species" (< (list-ref hr 0) (list-ref hr 1) (list-ref hr 2))))
-
-;; -- Mutual recoil ---------------------------------------------------------------------------
-(call-with-values (lambda () (apply-recoil 3.0 4.0 0.0 0.0 5.0))
-  (lambda (prx pry erx ery)
-    (check-near "player recoil x" 3.0 prx)
-    (check-near "player recoil y" 4.0 pry)
-    (check-near "encounter recoil opposite x" -3.0 erx)
-    (check-near "encounter recoil opposite y" -4.0 ery)))
-
-(call-with-values (lambda () (apply-recoil 2.0 2.0 2.0 2.0 4.0))
-  (lambda (prx pry erx ery)
-    (check-near "coincident player push magnitude" 4.0 (sqrt (+ (square prx) (square pry))))
-    (check-near "coincident opposite x" (- prx) erx)
-    (check-near "coincident opposite y" (- pry) ery)))
-
-(let ((e (make-encounter 'void-stalker 0.0 50.0)))
-  (encounter-hurt! e 1.0)
-  (call-with-values (lambda () (encounter-recoil! e 0.0 48.0 6.0))
-    (lambda (prx pry)
-      (check-near "player pushed -y" -6.0 pry)
-      (check-near "player lateral 0" 0.0 prx)
-      (check-near "encounter recoil vec y" 6.0 (vector-ref (encounter-recoil e) 1))))
-  (let ((y0 (encounter-y e)))
-    (encounter-step! e 0.0 48.0 0.0 dt 0.2)
-    (check-true "recoil moves encounter away" (> (encounter-y e) y0))
-    (let ((r1 (encounter-recoil-y e)))
-      (check-true "recoil decays over time" (< r1 6.0))
-      (do ((i 0 (+ i 1))) ((= i 120))
-        (encounter-step! e 0.0 48.0 0.0 dt 0.2))
-      (check-true "recoil settles near zero" (< (abs (encounter-recoil-y e)) 0.05)))))
-
-;; -- Touch helper ----------------------------------------------------------------------------
-(let ((e (make-encounter 'moon-wurm 0.0 50.0)))
-  (check-true "touches inside moon-wurm radius" (encounter-touches? e 2.5 50.0 0.28))
-  (check-false "misses outside moon-wurm radius" (encounter-touches? e 5.0 50.0 0.28)))
-
-;; -- Outrunning / escape through the asteroid field with (kaiju space) -----------------------
-(for-each
- (lambda (sp)
-   ;; Boosting pulls ahead and forces retreat.
-   (let ((f (make-flight))
-         (e (make-encounter sp 0.0 4.0)))
-     (encounter-hurt! e 1.0)
-     (let loop ((i 0) (retreated? #f) (post-retreat-hits 0))
-       (if (>= i (* 60 20))
-           (begin
-             (check-true "boosting outruns encounter" retreated?)
-             (check-equal "retreat clears move" #f (encounter-move e))
-             (check-equal "no attacks after retreat" 0 post-retreat-hits))
-           (begin
-             (flight-step! f 0.0 1.0 #t #f dt)
-             (let ((ev (encounter-step! e (flight-x f) (flight-y f)
-                                        (* 1.8 1.4 2.0) dt 0.4))
-                   (now-ret? (eq? (encounter-mood e) 'retreat)))
-               (loop (+ i 1)
-                     (or retreated? now-ret?)
-                     (if (and now-ret? ev) (+ post-retreat-hits 1) post-retreat-hits)))))))
-   ;; Cruising unboosted stays engaged.
-   (let ((f (make-flight))
-         (e (make-encounter sp 0.0 4.0)))
-     (encounter-hurt! e 1.0)
-     (do ((i 0 (+ i 1))) ((= i (* 60 12)))
-       (flight-step! f 0.0 0.0 #f #f dt)
-       (encounter-step! e (flight-x f) (flight-y f) 1.8 dt 0.4))
-     (check-true "cruising unboosted stays engaged" (encounter-active? e))))
- encounter-species-list)
+;; -- Touching ----------------------------------------------------------------------------------
+(let ((e (make-encounter 'moon-wurm (out 50.0) unit)))
+  (check-true "touches" (encounter-touches? e (out 47.5) 28.0))
+  (check-false "misses" (encounter-touches? e (out 45.0) 28.0)))
 
 ;; -- Hurt, defeat, and devour reward ---------------------------------------------------------
-(let ((e (make-encounter 'void-stalker 0.0 50.0)))
+(let ((e (make-encounter 'void-stalker (out 50.0) unit)))
   (check-false "zero damage does nothing" (encounter-hurt! e 0.0))
   (check-equal "still approaching on zero dmg" 'approach (encounter-mood e))
   (check-false "non-lethal hit" (encounter-hurt! e 15.0))
@@ -286,10 +141,10 @@
   (check-near "hp clamped at 0" 0.0 (encounter-hp e))
   (check-false "second lethal hit returns #f" (encounter-hurt! e 10.0))
   (do ((i 0 (+ i 1))) ((= i 60))
-    (check-false "dead emits no strikes" (encounter-step! e 0.0 48.0 1.8 dt 0.2))))
+    (check-false "dead emits no strikes" (encounter-step! e (out 48.0) nowhere top dt 0.2))))
 
 ;; Larger ones are worth more to devour.
-(let ((rewards (map (lambda (sp) (encounter-reward (make-encounter sp 0.0 50.0))) encounter-species-list)))
+(let ((rewards (map (lambda (sp) (encounter-reward (make-encounter sp (out 50.0) unit))) encounter-species-list)))
   (check-true "reward scales by species" (apply < rewards))
   (check-true "around a usual one" (and (<= 0.5 (apply min rewards)) (<= (apply max rewards) 1.5))))
 

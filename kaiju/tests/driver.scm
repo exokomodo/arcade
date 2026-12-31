@@ -24,6 +24,17 @@
 (define (go-to! up) (set! frame (make-frame up (frame-ahead frame))) (look-around!) (rest-camera!))
 (define (grow-to! h) (set! height h) (set! body-h h) (set! camera-h h) (set! feet (ground-here))
   (set! split-budget 100000) (look-around!) (rest-camera!))
+(define (quiet-space!) (set! rocks '()) (set! next-row 900000) (set! next-enc 900000) (set! space-enc #f))
+(define (face-point! p) (set! frame (frame-toward (minus p (flight-at flight)) (frame-up frame)))) ; looks at a point in space
+;; Swims to world `i`, as hard as it can and in big steps to keep this quick. Returns the seconds it took, or #f.
+(define (swim-to! i seconds)
+  (let ((mods km/mods))
+    (set! held '(119))
+    (set! km/mods (lambda () 1))
+    (let loop ((t 0.0))
+      (cond ((not flight) (set! held '()) (set! km/mods mods) (and (= here i) t))
+            ((> t seconds) (set! km/mods mods) #f)
+            (else (face-point! (world-place i)) (km-update 0.1) (loop (+ t 0.1)))))))
 (define (building? n) (eq? 'building (thing-kind (node-thing n))))
 
 (km-init)
