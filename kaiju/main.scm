@@ -1,7 +1,7 @@
 ;; Kaiju prototype: walk around a small round planet, seen from behind, and grow.
 ;; Rules and numbers come from the design tickets (exokomodo/arcade#4). Lengths are in meters.
 (import (scheme base) (scheme char) (scheme inexact) (scheme sort) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju growth) (kaiju army) (kaiju rival)
-        (kaiju space) (kaiju build) (kaiju campaign) (kaiju save)
+        (kaiju space) (kaiju build) (kaiju campaign) (kaiju save) (kaiju moment) (kaiju starts)
         (rename (kaiju solar) (body-radius solar-body-radius))
         (kaiju encounter)
         (kaiju progression) (kaiju map) (kaiju comfort) (kaiju monument) (kaiju sizes)
@@ -1784,10 +1784,11 @@
 
 (define (hatch!)
   (set! hatched-at now)
-  ;; Clear the hatching spot, so the kaiju never starts inside a rock.
+  ;; Clear the hatching spot, so the kaiju never starts inside a rock. Bigger ones, from (start!), only
+  ;; need room to stand.
   (look-around!)
   (for-each (lambda (n)
-              (when (< (distance-to n) (+ (* 2.0 height) (collision-radius n)))
+              (when (< (distance-to n) (+ (max (* 2.0 min-height) (* 0.5 height)) (collision-radius n)))
                 (thing-eat! (node-thing n) now)
                 (thing-changed! n)))
             things)
@@ -1825,6 +1826,49 @@
 (define (current-save-data)
   (make-save-data world-seed-base here height player-build health eaten-log
                   prog (discovered-ids) comfort campaign))
+
+;; -- Snapshots ----------------------------------------------------------------------------------
+;; What a snapshot adds to a save: ((name get set) ...), one for each part listed in (kaiju moment).
+(define-syntax moment-parts
+  (syntax-rules () ((_ name ...) (list (list 'name (lambda () name) (lambda (x) (set! name x))) ...))))
+(define moment-table
+  (append
+   (moment-parts now body-h camera-h frame feet rise footing eye-line airborne? perched? escaping? gliding? air-rate charge
+                 facing stride look move move-time landed-hit? queued? last-move combo-until fire meal hurt-at alert trouble-at
+                 next-unit down-until breath-use-acc hitstop shake bite-until message message-until hatched-at
+                 cam-look boom hurry pace-share spaciness space-pull
+                 rival-feet rival-fell next-rival rival-slow-until player-slow-until pending-eaten
+                 trip-from selected-dest body-unit slide climb next-row space-enc-hurt-at space-hurl-dmg
+                 space-recoil-x space-recoil-y off-x off-y star-x star-y)
+   ;; These are changed in place, so both ways make copies.
+   (let ((copies (lambda (vectors) (map vector-copy vectors))))
+     (list
+      (list 'shells (lambda () (copies shells)) (lambda (xs) (set! shells (copies xs))))
+      (list 'space-hurls (lambda () (copies space-hurls)) (lambda (xs) (set! space-hurls (copies xs))))))
+   (list
+    (list 'units (lambda () (map unit->list units)) (lambda (xs) (set! units (map list->unit xs))))
+    (list 'rival (lambda () (and rival (rival->list rival))) (lambda (x) (set! rival (and x (list->rival x)))))
+    (list 'rival-build (lambda () (build->alist rival-build)) (lambda (x) (set-rival-build! (parse-build x))))
+    (list 'flight (lambda () (and flight (flight->list flight))) (lambda (x) (set! flight (and x (list->flight x)))))
+    (list 'rocks (lambda () (map rock->list rocks)) (lambda (xs) (set! rocks (map list->rock xs))))
+    (list 'space-enc (lambda () (and space-enc (encounter->list space-enc))) (lambda (x) (set! space-enc (and x (list->encounter x)))))
+    (list 'world (lambda () (thing-changes world)) (lambda (xs) (for-each (lambda (x) (change-thing! world x)) xs))))))
+
+(define (snapshot-data)
+  (make-save-data world-seed-base here height player-build health eaten-log prog (discovered-ids) comfort campaign
+                  (map (lambda (part) (list (car part) ((cadr part)))) moment-table)))
+(define (restore-moment! moment)
+  (define elsewhere (filter-list (lambda (e) (not (= (car e) here))) eaten-log))
+  (for-each (lambda (part) ((caddr part) (moment-ref moment (car part)))) moment-table)
+  ;; The damage here is exact. What was eaten on other planets is still found by the log.
+  (set! pending-eaten (append (filter-list (lambda (e) (= (car e) here)) pending-eaten) elsewhere))
+  ;; The clock may have gone back, so these would wait for it.
+  (set! next-eat-sound 0.0)
+  (set! next-fire-sound 0.0)
+  (set! next-shot-sound 0.0)
+  (set! subtitle-until -100.0)
+  (set! split-budget 100000)
+  (if flight (set! things '()) (look-around!)))
 
 (define (slot-file slot) (if (eq? slot 'dev) (dev-save-path) (save-path slot)))
 (define (slot-name slot) (if (eq? slot 'dev) "DEV" (whole slot)))
@@ -1937,7 +1981,8 @@
   (set! cam #f)
   (set! cam-look start-look)
   (look-around!)
-  (rest-camera!))
+  (rest-camera!)
+  (when (save-data-moment data) (restore-moment! (save-data-moment data))))
 
 ;; Another egg, in another solar system. The build carries over; growth, perks, mastery, and quests
 ;; don't. The finished run is saved first, so loading goes back to it. With an old save in the way,
@@ -1961,6 +2006,19 @@
   (begin-run! (make-save-data world-seed-base 0 min-height build 100.0 '() (make-progression) '() comfort))
   (set! message-until now)
   (hatch!))
+
+;; Hatches at a later stage, under the same stars. Space starts on the way from Home to the next planet.
+(define (begin-start! id)
+  (begin-run! (start-save id world-seed-base comfort))
+  (hatch!)
+  (set! hatched-at -100.0)
+  (when (start-in-space? id)
+    (set! feet (flight-radius))
+    (set! things '())
+    (leave-planet! 0.0)
+    (set! space-pull 1.0)
+    (set! spaciness 1.0))
+  (say! (string-append (string-upcase (symbol->string id)) ": " (meters-text height) ".") 4.0))
 
 (define (save-game!)
   (when dev-marked? (set! save-slot 'dev))

@@ -15,7 +15,7 @@
           encounter-spawn-for-trip encounter-step!
           encounter-hurt! apply-recoil encounter-recoil!
           encounter-touches? encounter-breath-hits? encounter-hurl-damage
-          encounter-reward)
+          encounter-reward encounter->list list->encounter)
   (import (scheme base) (scheme inexact)
           (only (kaiju world) hash)
           (only (kaiju space) trip-length lane))
@@ -107,6 +107,14 @@
       (recoil-y encounter-recoil-y encounter-recoil-y-set!)
       (fired? encounter-fired? encounter-fired?-set!)
       (spawn-y encounter-spawn-y))
+
+    ;; For snapshots, in the order of the fields.
+    (define (encounter->list e)
+      (map (lambda (field) (field e))
+           (list encounter-species encounter-x encounter-y encounter-vx encounter-vy encounter-hp encounter-max-hp encounter-mood
+                 encounter-move encounter-move-time encounter-windup encounter-duration encounter-cooldown encounter-size
+                 encounter-recoil-x encounter-recoil-y encounter-fired? encounter-spawn-y)))
+    (define (list->encounter fields) (apply %make-encounter fields))
 
     (define (make-encounter species x y)
       (let ((hp (species-max-hp species))

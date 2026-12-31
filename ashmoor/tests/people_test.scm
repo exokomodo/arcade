@@ -106,7 +106,8 @@
 
 (approach! g 'wren)
 (press! g 'e)
-(check-equal "a person with nothing to offer can still be persuaded" (length persuade-approaches)
+(check-equal "a person with nothing to offer can still be persuaded, and asked the everyday things"
+             (+ 5 (length persuade-approaches))
              (length (game-current-dialogue-topics g)))
 (press! g 'escape)
 
@@ -224,8 +225,9 @@
 (define sexp (save->sexp (game->save-data (new-run))))
 (define (swap key value)
   (cons (car sexp) (map (lambda (f) (if (eq? (car f) key) (list key value) f)) (cdr sexp))))
-(define people (cadr (assq 'people (cdr sexp))))
-(check-equal "saved by ID" (people-ids) (map car people))
+(check-equal "no one is saved until something happens to them" '() (cadr (assq 'people (cdr sexp))))
+(define people (map person->row (game-people (new-run))))
+(check-equal "rows by ID" (people-ids) (map car people))
 (define row (car people))
 (define (row-with i v)
   (let loop ((r row) (i i)) (if (= i 0) (cons v (cdr r)) (cons (car r) (loop (cdr r) (- i 1))))))
@@ -250,8 +252,7 @@
                               ((memq (caar fs) '(people shifting?)) (loop (cdr fs)))
                               ((eq? (caar fs) 'version) (cons '(version 3) (loop (cdr fs))))
                               (else (cons (car fs) (loop (cdr fs))))))))))
-  (check-equal "version 3 has everyone, unchanged" people
-               (cadr (assq 'people (cdr (save->sexp (game->save-data g)))))))
+  (check-equal "version 3 has everyone, unchanged" people (map person->row (game-people g))))
 (check-false "version 3 with people" (sexp->save (swap 'version 3)))
 (let ((g (load! (save->sexp old-save))))
   (check-false "someone added since the save is there" (dead? g 'tam)))

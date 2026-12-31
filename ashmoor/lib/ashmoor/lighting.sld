@@ -86,7 +86,7 @@
     ;; always lit the same way and the game's RNG is never touched.
     (define (wall-sconces w)
       (reverse
-        (fold-faces w (lambda (t) (or (= t tile:stone) (= t tile:moss)))
+        (fold-faces w (lambda (t) (or (= t tile:stone) (= t tile:moss) (= t tile:house)))
           (lambda (x y face acc)
             (let ((p (face-point x y face)))
               (if (and (< (modulo (+ (* 7 x) (* 11 y) (* 3 x y) (car face) (* 2 (cdr face))) 5) 2)

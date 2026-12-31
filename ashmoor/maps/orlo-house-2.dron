@@ -1,0 +1,136 @@
+^World {
+  :width 9
+  :height 5
+  :layers {:tiles (
+      "#########"
+      "<...#...#"
+      "#...+...#"
+      "#...#...#"
+      "#########"
+    )}
+  :entities (
+    {
+      :id 1
+      :kind spawn
+      :x 1.5
+      :y 1.5
+      :z 0.0
+      :angle 0.0
+      :props {:name "Orlo's Cellar"}
+    }
+    {
+      :id 2
+      :kind locked-door
+      :x 4.5
+      :y 2.5
+      :z 0.0
+      :angle 0.0
+      :props {:level 40 :key-id orlo-key}
+    }
+    {
+      :id 3
+      :kind barrel
+      :x 1.5
+      :y 3.5
+      :z 0.0
+      :angle 0.0
+      :props {:organ ichor-sac}
+    }
+    {
+      :id 4
+      :kind barrel
+      :x 2.5
+      :y 3.5
+      :z 0.0
+      :angle 0.0
+      :props {:clutter bottle}
+    }
+    {
+      :id 5
+      :kind barrel
+      :x 3.5
+      :y 3.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 6
+      :kind shelf
+      :x 6.5
+      :y 1.15
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 7
+      :kind clutter
+      :x 6.23
+      :y 1.25
+      :z 0.45
+      :angle 0.0
+      :props {:id bottle}
+    }
+    {
+      :id 8
+      :kind clutter
+      :x 6.41
+      :y 1.25
+      :z 0.2
+      :angle 0.0
+      :props {:id bottle}
+    }
+    {
+      :id 9
+      :kind clutter
+      :x 6.59
+      :y 1.25
+      :z 0.45
+      :angle 0.0
+      :props {:id tongs}
+    }
+    {
+      :id 10
+      :kind clutter
+      :x 6.77
+      :y 1.25
+      :z 0.2
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 11
+      :kind table
+      :x 6.4
+      :y 3.4
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 12
+      :kind clutter
+      :x 6.2
+      :y 3.3
+      :z 0.35
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 13
+      :kind organ
+      :x 6.6
+      :y 3.32
+      :z 0.35
+      :angle 0.0
+      :props {:id coiled-tendril}
+    }
+    {
+      :id 14
+      :kind chest
+      :x 7.5
+      :y 2.5
+      :z 0.0
+      :angle 0.0
+      :props {:level 50 :gold 60 :organ rib-spine}
+    }
+  )
+}

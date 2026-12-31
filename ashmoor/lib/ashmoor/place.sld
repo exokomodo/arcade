@@ -1,21 +1,25 @@
-;; Every exterior, town, and dungeon by ID. A location is (place-id . depth): depth 0 is a
-;; place in the open, and a dungeon's levels count from 1.
+;; Every exterior, town, dungeon, and interior by ID. A location is (place-id . depth): depth
+;; 0 is a place in the open. A dungeon's levels and an interior's floors count from 1.
 (define-library (ashmoor place)
-  (export places find-place place-id place-kind place-name place-depth-count place-entrances
+  (export places find-place place-id place-kind place-name place-region region-name place-depth-count place-entrances
           entrance-location entrance-door-x entrance-door-y entrance-x entrance-y entrance-angle
-          location? dungeon-at)
-  (import (scheme base) (scheme inexact))
+          location? dungeon-at
+          place-passages passage-outer passage-inner passage-lock passage-from)
+  (import (scheme base) (scheme inexact) (ashmoor moor)
+          (only (komodo world) entity-x entity-y entity-angle entity-prop))
   (begin
     (define-record-type <place>
-      (make-place id kind name depth-count entrances)
+      (make-place id kind name region depth-count passages)
       place?
       (id place-id)
-      (kind place-kind) ; exterior, town, or dungeon
+      (kind place-kind) ; exterior, town, dungeon, or interior
       (name place-name)
-      (depth-count place-depth-count) ; levels of a dungeon, else 0
-      (entrances place-entrances))
+      (region place-region)
+      (depth-count place-depth-count) ; levels of a dungeon or floors of an interior, else 0
+      (passages place-passages)) ; the doors and stairs of an interior
 
-    ;; A door into a dungeon's first level: its location and cell, and where one stands on leaving.
+    ;; A door into a dungeon's first level, or one end of a passage: its location and cell, and
+    ;; where one stands on coming out of it.
     (define-record-type <entrance>
       (make-entrance location door-x door-y x y angle)
       entrance?
@@ -26,12 +30,67 @@
       (y entrance-y)
       (angle entrance-angle))
 
-    (define north (* -2 (atan 1)))
+    ;; Two ends that lead to each other. lock is #f, or (hours level key-id) for a lock on the
+    ;; outer end; see lock-entry-state in (ashmoor game_crypt). From inside it always opens.
+    (define-record-type <passage>
+      (make-passage outer inner lock)
+      passage?
+      (outer passage-outer)
+      (inner passage-inner)
+      (lock passage-lock))
+
+    ;; The end at cell (x, y), whose open floor is one step (dx, dy) away.
+    (define (end id depth x y dx dy)
+      (make-entrance (cons id depth) x y (+ x dx 0.5) (+ y dy 0.5) (atan dy dx)))
+
+    ;; The end outdoors that the world file has under this ID.
+    (define (street id)
+      (let loop ((es (moor-entities 'house-door)))
+        (if (eq? (entity-prop (car es) 'id) id)
+            (entity->entrance (car es))
+            (loop (cdr es)))))
+
+    ;; Floor 1 is the one the front door opens on. The others may be above or below it.
+    (define (interior id name floors . passages)
+      (make-place id 'interior name 'ashmoor floors passages))
+
+    (define (entity->entrance e)
+      (let ((x (entity-x e)) (y (entity-y e)) (angle (degrees->radians (entity-angle e))))
+        (make-entrance '(cinderfell . 0) (exact (floor x)) (exact (floor y))
+                       (+ x (cos angle)) (+ y (sin angle)) angle)))
+
+    ;; (id . name)
+    (define regions '((ashmoor . "Ashmoor")))
+
+    ;; #f for an unknown region.
+    (define (region-name id)
+      (let ((r (assq id regions))) (and r (cdr r))))
+
+    ;; The doors into a place, which the world file has. One leaves a step ahead of the door.
+    (define (place-entrances p)
+      (let loop ((es (moor-entities 'dungeon-entrance)))
+        (cond ((null? es) '())
+              ((eq? (entity-prop (car es) 'to) (place-id p))
+               (cons (entity->entrance (car es)) (loop (cdr es))))
+              (else (loop (cdr es))))))
 
     (define places
-      (list (make-place 'cinderfell 'town "Cinderfell" 0 '())
-            (make-place 'vel-aruun 'dungeon "Vel Aruun Barrow" 3
-                        (list (make-entrance '(cinderfell . 0) 11 15 11.5 14.5 north)))))
+      (list (make-place 'cinderfell 'town "Cinderfell" 'ashmoor 0 '())
+            (make-place 'vel-aruun 'dungeon "Vel Aruun Barrow" 'ashmoor 3 '())
+            (interior 'ilsa-house "Ilsa's House" 1
+                      (make-passage (street 'ilsa-door) (end 'ilsa-house 1 4 6 0 -1) #f))
+            (interior 'orlo-house "Orlo's Workshop" 2
+                      (make-passage (street 'orlo-door) (end 'orlo-house 1 3 6 0 -1)
+                                    '(night 30 orlo-key))
+                      (make-passage (end 'orlo-house 1 9 5 -1 0) (end 'orlo-house 2 0 1 1 0) #f))
+            ;; Mirella is out by day, so that is when she locks up.
+            (interior 'mirella-house "Mirella's House" 1
+                      (make-passage (street 'mirella-door) (end 'mirella-house 1 0 3 1 0)
+                                    '(day 25 mirella-key)))
+            (interior 'barnaby-house "Barnaby's House" 2
+                      (make-passage (street 'barnaby-door) (end 'barnaby-house 1 3 6 0 -1) #f)
+                      (make-passage (street 'barnaby-back-door) (end 'barnaby-house 1 6 0 0 1) #f)
+                      (make-passage (end 'barnaby-house 1 8 3 -1 0) (end 'barnaby-house 2 6 2 -1 0) #f))))
 
     (define (find-place id)
       (let loop ((ps places))
@@ -44,9 +103,21 @@
            (exact-integer? (cdr x))
            (let ((p (find-place (car x))))
              (and p
-                  (if (eq? (place-kind p) 'dungeon)
+                  (if (> (place-depth-count p) 0)
                       (<= 1 (cdr x) (place-depth-count p))
                       (= (cdr x) 0))))))
+
+    ;; Where the door or stairs at cell (x, y) come out: the other end of their passage, or #f.
+    (define (passage-from location x y)
+      (define (here? e)
+        (and (= (entrance-door-x e) x) (= (entrance-door-y e) y) (equal? (entrance-location e) location)))
+      (let next-place ((ps places))
+        (and (pair? ps)
+             (let loop ((ws (place-passages (car ps))))
+               (cond ((null? ws) (next-place (cdr ps)))
+                     ((here? (passage-outer (car ws))) (passage-inner (car ws)))
+                     ((here? (passage-inner (car ws))) (passage-outer (car ws)))
+                     (else (loop (cdr ws))))))))
 
     ;; The dungeon behind the door at cell (x, y), or #f.
     (define (dungeon-at location x y)

@@ -1,6 +1,7 @@
 ;; The people who object to being eaten.
 (define-library (kaiju army)
   (export make-unit unit-kind unit-up unit-heading unit-altitude unit-step! unit-size unit-ground?
+          unit->list list->unit
           unit-hp unit-max-hp unit-hurt! unit-windup unit-attack stomp-radius
           wanted-units pick-kind spawn-kind hit-damage height-after-defeat)
   (import (scheme base) (scheme inexact) (kaiju sphere))
@@ -17,6 +18,11 @@
       (hp unit-hp unit-hp-set!)
       (attack unit-attack unit-attack-set!)    ; what a mech is winding up: salvo, stomp, or #f
       (windup unit-wound unit-wound-set!))     ; seconds into the warning
+
+    ;; For snapshots, in the order of the fields.
+    (define (unit->list u)
+      (list (unit-kind u) (unit-up u) (unit-heading u) (unit-reload u) (unit-roll u) (unit-size u) (unit-hp u) (unit-attack u) (unit-wound u)))
+    (define (list->unit fields) (apply %make-unit fields))
 
     ;; #(size speed range reload damage reference-height hp). Sizes in meters. Against a big kaiju,
     ;; range and speed stretch so units stay in the fight.

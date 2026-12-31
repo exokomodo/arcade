@@ -269,11 +269,14 @@
               (map (lambda (sw) (list (secret-wall-x sw) (secret-wall-y sw)))
                    (filter secret-wall-revealed? (level-secrets lvl))))
         (cons 'items
-              (map encode-item (append (level-items lvl) (lodged-arrows lvl) falling)))
+              (map encode-item (append (filter (lambda (it) (not (item-id it))) (level-items lvl))
+                                       (lodged-arrows lvl) falling)))
+        (cons 'taken (level-taken lvl))
         (cons 'explored (flags->runs (world-explored (level-world lvl))))))
 
     ;; Replays a saved delta onto a freshly built level. Rows that match
-    ;; nothing there are skipped. c is the
+    ;; nothing there are skipped. What the world file put there stays unless it was taken, but
+    ;; a save without `taken` lists every loose thing itself, so then nothing does. c is the
     ;; player's character, whose skill sets the strength of the oldest brews.
     (define (apply-level-delta! c lvl delta)
       (let* ((w (level-world lvl))
@@ -287,7 +290,9 @@
                                             (when (at-cell row (x-of e) (y-of e)) (proc e row)))
                                           entries))
                               (rows key))))
-             (creatures (list->vector (level-creatures lvl))))
+             (creatures (list->vector (level-creatures lvl)))
+             (taken (assq 'taken delta))
+             (stays? (lambda (it) (and taken (item-id it) (not (memv (item-id it) (cdr taken)))))))
         (for-each
           (lambda (row)
             (when (< (car row) (vector-length creatures))
@@ -300,7 +305,7 @@
                      (lambda (le row)
                        (let ((lock (lock-entry-lock le)))
                          (restore-opened! lock)
-                         (when (eq? (lock-kind lock) 'door)
+                         (when (= (tile-at w (car row) (cadr row)) tile:locked-door)
                            (tile-set! w (car row) (cadr row) tile:floor)))))
         (for-matches 'traps (level-traps lvl) trap-entry-x trap-entry-y
                      (lambda (te row)
@@ -309,8 +314,9 @@
                      (lambda (sw row)
                        (reveal-secret! sw)
                        (tile-set! w (car row) (cadr row) tile:floor)))
-        (%level-items-set! lvl (filter (lambda (it) it)
-                                       (map (lambda (row) (decode-item c row)) (rows 'items))))
+        (%level-items-set! lvl (append (filter stays? (level-items lvl))
+                                       (filter (lambda (it) it)
+                                               (map (lambda (row) (decode-item c row)) (rows 'items)))))
         (runs->flags! (rows 'explored) (world-explored w))))
 
     (define (game->save-data g)
@@ -377,7 +383,7 @@
                        (cons (car e)
                              (apply encode-level (cdr e) (if (eq? (cdr e) (current-level g)) (flying-arrows g) '()))))
                      (%levels g))
-                (map person->row (game-everyone g))
+                (map person->row (filter person-changed? (game-everyone g)))
                 (and (game-shifting? g) #t))))))
 
     (define (game-save-exists? . opt-path)

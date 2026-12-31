@@ -90,6 +90,29 @@
 (define (unmark-run!)
   (for-each (lambda (e) (when (entry-rest e) (apply (entry-do e) (entry-rest e)))) dev-entries)
   (set! dev-marked? #f))
+;; -- Starts and snapshots ----------------------------------------------------------------------
+
+(define (starts) start-ids)
+(define (start-at! id)
+  (begin-start! id)
+  (center-free-view!)
+  (see-afresh!))
+
+(define snapshot-names '()) ; as of the last look at the file, for the menu's buttons
+(define (snapshots)
+  (set! snapshot-names (map car (or (read-snapshots) '())))
+  snapshot-names)
+(define (snapshot-buttons) (map (lambda (name) (list name name)) snapshot-names))
+(define (take-snapshot! name)
+  (unless (write-snapshot! name (snapshot-data))
+    (error (string-append "The snapshot wasn't saved. Check that " (or (snapshot-path) "HOME") " can be written, and move it away if it is damaged")))
+  (snapshots))
+(define (restore-snapshot! name)
+  (let ((data (sexp->save (cadr (assoc name (read-snapshots))))))
+    (unless data (error (string-append "The snapshot \"" name "\" is damaged or from an older version. Take it again under the same name to replace it")))
+    (begin-run! data)
+    (center-free-view!)))
+
 (define (load-dev-save!)
   (unless (load-state! (dev-save-path)) (error "There is no dev save yet. O makes one, once the menu has changed a run"))
   (set! save-slot 'dev))
@@ -97,15 +120,15 @@
 ;; -- The list ----------------------------------------------------------------------------------
 ;; Each entry makes a command, its line in `(help)`, and its place in the menu:
 ;;   (dev-entry command example section label help arguments get do)
-;; `arguments` lists 'flag, (number-arg low high scale [resting value]), or (choice-arg ids). `get` returns
-;; the value now. A flag becomes a checkbox and a number a slider. Anything else ends with a procedure
+;; `arguments` lists 'flag, 'text, (number-arg low high scale [resting value]), or (choice-arg ids). `get` returns
+;; the value now. A flag becomes a checkbox, a number a slider, and text a box. Anything else ends with a procedure
 ;; that lists its buttons, each (label argument ...).
 
 (define dev-entries '())
 (define (run-entry! e args)
   (let ((wrong (problem e args))) (when wrong (error wrong)))
   (apply (entry-do e) args)
-  (mark-run!))
+  (unless (eq? (entry-name e) 'snapshot!) (mark-run!))) ; which changes nothing
 (define (add-dev-entry! . parts)
   (let ((e (apply make-entry (if (= (length parts) 8) (append parts '(#f)) parts))))
     (set! dev-entries (append dev-entries (list e)))
@@ -118,6 +141,18 @@
 
 (define (id-label id) (string-map (lambda (c) (if (char=? c #\-) #\space c)) (string-upcase (symbol->string id))))
 
+;; Not entries, since they only list things.
+(km/console-help! "(starts)" "list the stages that (start!) can begin at")
+(km/console-help! "(snapshots)" "list the snapshots that (restore!) can go back to")
+
+(dev-entry start! "(start! 'skyline)" "START" "Begin at a stage" "begin at a stage, as if it had just been reached"
+           (list (choice-arg starts)) #f start-at!
+           (lambda () (map (lambda (id) (list (id-label id) id)) (starts))))
+(dev-entry snapshot! "(snapshot! \"name\")" "START" "Save this moment as" "save this exact moment under a name"
+           '(text) #f take-snapshot!)
+(dev-entry restore! "(restore! \"name\")" "START" "Go back to" "go back to a snapshot"
+           (list (choice-arg snapshots)) #f restore-snapshot! snapshot-buttons)
+
 (dev-entry height! "(height! 900)" "SIZE" "Height" "be this many meters tall"
            (list (number-arg min-height max-height 'log)) (lambda () height) resize!)
 
@@ -127,15 +162,15 @@
 (dev-entry town! "(town! 3)" "PLACE" "Town" "go to a town on this planet, by number"
            (list (number-arg 1 (lambda () (town-count world)) 'whole)) (lambda () (min last-town (town-count world))) go-to-town!)
 
-(dev-entry god! "(god! #t)" "PLAYER" "Take no damage" "take no damage"
+(dev-entry god! "(god! #t)" "KAIJU" "Take no damage" "take no damage"
            '(flag) (lambda () god?) (lambda (on?) (set! god? on?)))
-(dev-entry breath! "(breath! #t)" "PLAYER" "Endless breath" "never run out of breath"
+(dev-entry breath! "(breath! #t)" "KAIJU" "Endless breath" "never run out of breath"
            '(flag) (lambda () endless-breath?) (lambda (on?) (set! endless-breath? on?) (when on? (set! fire full-gauge))))
-(dev-entry unlock! "(unlock! #t)" "PLAYER" "Everything unlocked" "have every part and perk to choose from"
+(dev-entry unlock! "(unlock! #t)" "KAIJU" "Everything unlocked" "have every part and perk to choose from"
            '(flag) (lambda () all-unlocked?) (lambda (on?) (set! all-unlocked? on?)))
-(dev-entry growth! "(growth! 10)" "PLAYER" "Growth" "grow this many times as fast, from 1 to 100"
+(dev-entry growth! "(growth! 10)" "KAIJU" "Growth" "grow this many times as fast, from 1 to 100"
            (list (number-arg 1 100 'linear 1.0)) (lambda () growth-rate) (lambda (x) (set! growth-rate (inexact x))))
-(dev-entry load-dev! "(load-dev!)" "PLAYER" "Dev save" "load the save that marked runs write"
+(dev-entry load-dev! "(load-dev!)" "KAIJU" "Dev save" "load the save that marked runs write"
            '() #f load-dev-save! (lambda () '(("LOAD DEV SAVE"))))
 
 (dev-entry freeze-enemies! "(freeze-enemies! #t)" "WORLD" "Freeze enemies" "stop enemies, and send no more"
@@ -192,6 +227,7 @@
   (set! dev-note "")
   (set! dev-typed '())
   (set! dev-drag #f)
+  (snapshots)
   (set! dev-open? #t))
 (define (close-dev-menu!)
   (set! dev-open? #f)
@@ -233,12 +269,27 @@
      (let* ((on? ((entry-get e))) (next (km/ui-checkbox id (entry-label e) on?)))
        (unless (eq? on? next) (menu-run! e next))))
     ((number) (draw-dev-number! e id))
+    ((text) (draw-dev-text! e id))
     (else
      (km/ui-row 18 1)
      (km/ui-label (entry-label e))
      (km/ui-row 24 3)
      (for-each (lambda (b) (when (km/ui-button (string-append id (car b)) (car b)) (apply menu-run! e (cdr b))))
                ((entry-buttons e))))))
+
+;; A box for a name, and a button that uses it.
+(define (draw-dev-text! e id)
+  (km/ui-row 18 1)
+  (km/ui-label (entry-label e))
+  (km/ui-row 24 2)
+  (let* ((typed (assq e dev-typed)) (shown (if typed (cdr typed) ""))
+         (next (km/ui-text-input (string-append id "-text") shown)))
+    (unless (string=? next shown)
+      (forget-typed! e)
+      (set! dev-typed (cons (cons e next) dev-typed)))
+    (when (km/ui-button (string-append id "-do") "SAVE")
+      (forget-typed! e)
+      (menu-run! e next))))
 
 ;; A slider, and a box to type in. Enter takes what was typed.
 (define (draw-dev-number! e id)

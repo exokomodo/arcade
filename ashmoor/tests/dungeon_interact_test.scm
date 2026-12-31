@@ -49,7 +49,7 @@
 
 ;; 1. Locked doors and treasure chests.
 
-(check-equal "lock kinds" '(door chest) lock-kinds)
+(check-equal "lock kinds" '(door chest barrel) lock-kinds)
 
 (let ((door (make-lock 'door 30 'brass-ossuary-key))
       (chest (make-lock 'chest 45 "reliquary-ward-key"))

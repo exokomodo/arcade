@@ -5,6 +5,7 @@ filegroup(
     srcs = glob([
         "lib/**/*.sld",
         "maps/*.dron",
+        "maps/*.dronb",
     ]),
 )
 

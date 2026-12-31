@@ -5,7 +5,8 @@
           make-flight flight-x flight-y flight-vx flight-step! flight-step-scaled! flight-safe? dodge-ready? arrived? bump!
           flight-length flight-rings flight-boosted? flight-dodging?
           make-ring ring? ring-x ring-y ring-radius make-rings take-ring!
-          make-row make-rock rock? rock-kind rock-x rock-y rock-radius rock-step! touches? rock-damage)
+          make-row make-rock rock? rock-kind rock-x rock-y rock-radius rock-step! touches? rock-damage
+          flight->list list->flight rock->list list->rock)
   (import (scheme base) (scheme inexact) (only (kaiju world) hash))
   (begin
     (define trip-length 130.0)  ; unless the route says otherwise
@@ -36,6 +37,16 @@
       (%make-flight 0.0 0.0 0.0 0.0 0.0 1.0 0.0 0.0 0.0
                     (if (pair? options) (car options) trip-length)
                     (if (and (pair? options) (pair? (cdr options))) (cadr options) '())))
+    ;; For snapshots, in the order of the fields, with each ring as (x y).
+    (define (flight->list f)
+      (list (flight-x f) (flight-y f) (flight-vx f) (flight-vy f) (flight-dodge f) (flight-way f) (flight-rest f) (flight-safe f)
+            (flight-boost f) (flight-length f) (map (lambda (r) (list (ring-x r) (ring-y r))) (flight-rings f))))
+    (define (list->flight fields)
+      (let ((f (apply %make-flight fields)))
+        (flight-rings-set! f (map (lambda (r) (apply make-ring r)) (flight-rings f)))
+        f))
+    (define (rock->list r) (list (rock-kind r) (rock-x r) (rock-y r) (rock-radius r) (rock-vx r) (rock-vy r)))
+    (define (list->rock fields) (apply %make-rock fields))
     (define (flight-boosted? f) (> (flight-boost f) 0.0))
     (define (flight-dodging? f) (> (flight-dodge f) 0.0))
     (define (flight-safe? f) (> (flight-safe f) 0.0))
