@@ -39,8 +39,8 @@
         (slip "Slip" 8 100 #f air-dash "Dash or dodge into what won't break" route "Through ridges that close in behind you")
         (slow-blink "Slow Blink" 8 120 #f #f "Dodge a blow as it lands" enemy "What its body sends, slowed for 3 seconds")
         ;; Open space
-        (comet "Comet Dive" 9 100 #f #f "Dodge into an asteroid" route "The thick of the belt")
-        (gravity-jaws "Gravity Jaws" 9 130 #f #f "Fly near a golden pebble" activity "Grazing the belt at full speed")))
+        (comet "Comet Dive" 9 100 #f #f "Roll into an asteroid" route "Straight through the thickest rocks")
+        (gravity-jaws "Gravity Jaws" 9 130 #f #f "Swim near rocks small enough to eat" activity "Grazing on rocks at full speed")))
     (define (move-id m) (list-ref m 0))
     (define (move-name m) (list-ref m 1))
     (define (move-stage m) (list-ref m 2))

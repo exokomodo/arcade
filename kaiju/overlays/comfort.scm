@@ -29,7 +29,8 @@
         (list "REDUCED MOTION" (reduced-motion-on?) (lambda () (toggle-reduced-motion! comfort)))
         (list "TOGGLE SPRINT (SHIFT)" (comfort-sprint-toggle? comfort) (lambda () (comfort-toggle-sprint! comfort)))
         (list "TOGGLE BREATH (E)" (comfort-breath-toggle? comfort) (lambda () (comfort-toggle-breath! comfort)))
-        (list "INVERT LOOK" (comfort-invert-look? comfort) (lambda () (comfort-toggle-invert-look! comfort)))))
+        (list "INVERT LOOK" (comfort-invert-look? comfort) (lambda () (comfort-toggle-invert-look! comfort)))
+        (list "LEVEL HORIZON IN SPACE" (comfort-level-horizon? comfort) (lambda () (comfort-toggle-level-horizon! comfort)))))
 
 (define (comfort-slider-apply! slider mx rx rw)
   (let ((minus-x (+ rx (* 0.35 rw)))

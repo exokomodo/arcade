@@ -15,9 +15,6 @@
 (define regions (cdr (assq 'regions land)))
 (define size (cdr (assq 'size land)))
 (define tiles (world-layer moor 'tiles))
-(define (total key) (apply + (map (lambda (r) (cdr (assq key r))) regions)))
-(define sites (moor-entities 'site))
-(define (sites-for use) (keep (lambda (e) (eq? use (entity-prop e 'use))) sites))
 
 (check-equal "full size" '(2560 2560 2560) (list size (world-width moor) (world-height moor)))
 ;; Looks for a way on foot, around lava, from the start of a new game to every site, entrance, landmark, and bit of ground.
@@ -38,9 +35,7 @@
 
 ;; ---- Sites ----
 (define settlements (moor-entities 'settlement))
-(define built (- (length settlements) 1)) ; on sites of their own; Cinderfell never had one
-(check-equal "a site for each settlement, dungeon, and small place" (list (- (total 'settlements) built) (total 'dungeons) (total 'places))
-             (map (lambda (use) (length (sites-for use))) '(settlement dungeon place)))
+(check-equal "none are still empty; filled_moor_test has what is there" '() (moor-entities 'site))
 
 ;; ---- Roads ----
 ;; Floods the roads from the way out of Cinderfell. Hand-made land counts as road, because section 1 walked it.
@@ -54,14 +49,14 @@
     (flood! roads seen size (list (+ x0 100 (* size (+ y0 100)))) 0))
   (for-each (lambda (e) (check-equal (list "a road leads to" (entity-prop e 'name)) 1
                                      (bytevector-u8-ref seen (+ (cell (entity-x e)) (* size (cell (entity-y e)))))))
-            (append settlements (sites-for 'settlement))))
+            settlements))
 
 (define (away e o) (sqrt (+ (square (- (entity-x e) (entity-x o))) (square (- (entity-y e) (entity-y o))))))
 (define (within xs e tiles) (keep (lambda (o) (<= (away e o) tiles)) xs))
 ;; ---- Something to stop for along every stretch of road ----
 (define landmarks (moor-entities 'landmark 'wayside))
-(define loot (moor-entities 'gold 'potion 'clutter))
-(define sights (map (lambda (e) (cons (entity-x e) (entity-y e))) (append landmarks settlements (moor-entities 'dungeon-entrance))))
+(define loot (moor-entities 'gold 'potion 'clutter 'chest 'plant))
+(define sights (map (lambda (e) (cons (entity-x e) (entity-y e))) (append landmarks settlements (moor-entities 'dungeon-entrance 'dungeon))))
 (define (near-sight? s x y) (<= (+ (square (- x (car s))) (square (- y (cdr s)))) 4096))
 ;; The sight nearest the last bit of road is tried first, because it is mostly the same one.
 (let loop ((i 0) (last (car sights)) (lonely '()))
@@ -102,7 +97,6 @@
 (define (residents id) (keep (lambda (p) (eq? id (place-id (person-settlement p)))) (people-ids)))
 (define (skills-taught id) (apply append (map (lambda (p) (map car (person-lessons p))) (residents id))))
 (define (unique xs) (cond ((null? xs) '()) ((member (car xs) (cdr xs)) (unique (cdr xs))) (else (cons (car xs) (unique (cdr xs))))))
-(check-equal "three on the map" 3 (length settlements))
 (for-each
   (lambda (id)
     (let* ((name (place-name (find-place id))) (e (car (keep (lambda (s) (string=? name (entity-prop s 'name))) settlements))) (folk (residents id)))

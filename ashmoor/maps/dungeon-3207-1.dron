@@ -1,0 +1,458 @@
+^World {
+  :width 35
+  :height 35
+  :layers {:tiles (
+      "#####m######m####################m#"
+      "###############.....#######mm#m###m"
+      "#####m######m##.m.m.###m####mm#####"
+      "###########m##m..#..########m######"
+      "###############.m.m.mm#####m##m####"
+      "####m##########.....###############"
+      "###########m#####.m#####m#####m#mm#"
+      "######m#####m###m.#####m#####m#####"
+      "#m######?...#m#.....############m##"
+      "##mm####..#..##m.#.m##m######m####m"
+      "########.....##..#..#m#######m#m###"
+      "########..#..#mm.m.mmm#############"
+      "#m#######...###.....####m###m##mm#m"
+      "##m#######.######.#######m#########"
+      "#######m#m.+#m###.##m#m##########m#"
+      "#m...m##.....?#....#######m#######m"
+      "#........#.#....#...##m##########mm"
+      "#..#................<#####m########"
+      "#........#.m....#...########m######"
+      "#m...m##.....##....#m#m###########m"
+      "###m###m##.m#mm##.############m##m#"
+      "#######m##.m#####.####m#####mm#####"
+      "#m#m###m##.####.....##m...#m#m...m#"
+      "####m###.....m#.###....m.m........m"
+      "#m#m####.....m#.#.................m"
+      "########.....##.#m#....m.m........m"
+      "#########...m##..m..###...m##m...m#"
+      "##m##################m######m#...##"
+      "m#m#########m############m####...mm"
+      "#m###########################m...m#"
+      "#m#m################m#######m.....#"
+      "##m###m#####m####m#######m###.....#"
+      "#m########m#mm#m#########m###.....#"
+      "###mmm#############m#########m...m#"
+      "#m########mm#########m########m#>##"
+    )}
+  :entities (
+    {
+      :id 1
+      :kind spawn
+      :x 19.5
+      :y 17.5
+      :z 0.0
+      :angle 180.0
+      :props {:name "The Orchard Vault, level 1"}
+    }
+    {
+      :id 2
+      :kind stairs-down
+      :x 32.5
+      :y 34.5
+      :z 0.0
+      :angle -90.0
+    }
+    {
+      :id 3
+      :kind anchor
+      :x 31.5
+      :y 31.5
+      :z 0.0
+      :angle 0.0
+      :props {:name boss-room}
+    }
+    {
+      :id 4
+      :kind anchor
+      :x 23.5
+      :y 26.5
+      :z 0.0
+      :angle 0.0
+      :props {:name shrine-1}
+    }
+    {
+      :id 5
+      :kind anchor
+      :x 31.5
+      :y 28.5
+      :z 0.0
+      :angle 0.0
+      :props {:name shrine-2}
+    }
+    {
+      :id 6
+      :kind lantern-maw
+      :x 19.5
+      :y 26.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 7
+      :kind skeleton
+      :x 19.5
+      :y 26.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 8
+      :kind skeleton
+      :x 18.5
+      :y 8.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 9
+      :kind pale-choirist
+      :x 11.5
+      :y 19.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 10
+      :kind lantern-maw
+      :x 10.5
+      :y 19.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 11
+      :kind skeleton
+      :x 25.5
+      :y 22.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 12
+      :kind pale-choirist
+      :x 24.5
+      :y 24.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 13
+      :kind skeleton
+      :x 19.5
+      :y 1.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 14
+      :kind pale-choirist
+      :x 9.5
+      :y 24.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 15
+      :kind chitin-stalker
+      :x 5.5
+      :y 16.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 16
+      :kind pale-choirist
+      :x 11.5
+      :y 10.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 17
+      :kind skeleton
+      :x 31.5
+      :y 24.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 18
+      :kind pale-choirist
+      :x 32.5
+      :y 31.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 19
+      :kind clutter
+      :x 8.25
+      :y 11.23
+      :z 0.45
+      :angle 0.0
+      :props {:id tongs}
+    }
+    {
+      :id 20
+      :kind clutter
+      :x 8.25
+      :y 11.41
+      :z 0.2
+      :angle 0.0
+      :props {:id hammer}
+    }
+    {
+      :id 21
+      :kind clutter
+      :x 8.25
+      :y 11.59
+      :z 0.45
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 22
+      :kind clutter
+      :x 8.25
+      :y 11.77
+      :z 0.2
+      :angle 0.0
+      :props {:id tongs}
+    }
+    {
+      :id 23
+      :kind armor
+      :x 10.5
+      :y 13.5
+      :z 0.0
+      :angle 0.0
+      :props {:id iron-plate-shield}
+    }
+    {
+      :id 24
+      :kind potion
+      :x 18.5
+      :y 10.5
+      :z 0.0
+      :angle 0.0
+      :props {:amount 1}
+    }
+    {
+      :id 25
+      :kind potion
+      :x 16.5
+      :y 3.5
+      :z 0.0
+      :angle 0.0
+      :props {:amount 1}
+    }
+    {
+      :id 26
+      :kind gold
+      :x 19.5
+      :y 4.5
+      :z 0.0
+      :angle 0.0
+      :props {:amount 10}
+    }
+    {
+      :id 27
+      :kind clutter
+      :x 18.3
+      :y 5.4
+      :z 0.35
+      :angle 0.0
+      :props {:id tongs}
+    }
+    {
+      :id 28
+      :kind clutter
+      :x 18.7
+      :y 5.42
+      :z 0.35
+      :angle 0.0
+      :props {:id tongs}
+    }
+    {
+      :id 29
+      :kind clutter
+      :x 18.5
+      :y 5.62
+      :z 0.35
+      :angle 0.0
+      :props {:id cup}
+    }
+    {
+      :id 30
+      :kind arrow
+      :x 16.5
+      :y 9.5
+      :z 0.0
+      :angle 0.0
+      :props {
+        :id bile-arrow
+        :amount 6
+      }
+    }
+    {
+      :id 31
+      :kind gold
+      :x 12.5
+      :y 16.5
+      :z 0.0
+      :angle 0.0
+      :props {:amount 9}
+    }
+    {
+      :id 32
+      :kind gold
+      :x 12.5
+      :y 25.5
+      :z 0.0
+      :angle 0.0
+      :props {:amount 8}
+    }
+    {
+      :id 33
+      :kind gold
+      :x 3.5
+      :y 16.5
+      :z 0.0
+      :angle 0.0
+      :props {:amount 21}
+    }
+    {
+      :id 34
+      :kind organ
+      :x 11.5
+      :y 17.5
+      :z 0.0
+      :angle 0.0
+      :props {:id serrated-mandible}
+    }
+    {
+      :id 35
+      :kind crypt-key
+      :x 10.5
+      :y 22.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 36
+      :kind table
+      :x 18.5
+      :y 5.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 37
+      :kind shelf
+      :x 8.15
+      :y 11.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 38
+      :kind locked-door
+      :x 11.5
+      :y 14.5
+      :z 0.0
+      :angle 0.0
+      :props {
+        :level 51
+        :potion 1
+        :gold 52
+        :organ serrated-mandible
+      }
+    }
+    {
+      :id 39
+      :kind chest
+      :x 14.5
+      :y 18.5
+      :z 0.0
+      :angle 0.0
+      :props {
+        :level 52
+        :potion 1
+        :gold 62
+        :organ serrated-mandible
+      }
+    }
+    {
+      :id 40
+      :kind chest
+      :x 7.5
+      :y 16.5
+      :z 0.0
+      :angle 0.0
+      :props {
+        :level 31
+        :armor ash-scale-shield
+        :gold 34
+        :organ vitreous-eye
+      }
+    }
+    {
+      :id 41
+      :kind maw-snare
+      :x 29.5
+      :y 31.5
+      :z 0.0
+      :angle 0.0
+      :props {:level 50}
+    }
+    {
+      :id 42
+      :kind ichor-vent
+      :x 2.5
+      :y 18.5
+      :z 0.0
+      :angle 0.0
+      :props {:level 36}
+    }
+    {
+      :id 43
+      :kind whisper-eye
+      :x 17.5
+      :y 5.5
+      :z 0.0
+      :angle 0.0
+      :props {:level 55}
+    }
+    {
+      :id 44
+      :kind maw-snare
+      :x 25.5
+      :y 26.5
+      :z 0.0
+      :angle 0.0
+      :props {:level 43}
+    }
+    {
+      :id 45
+      :kind secret
+      :x 8.5
+      :y 8.5
+      :z 0.0
+      :angle 0.0
+      :props {:hint "The mortar shimmers like oil on swamp water, and a cold draft whispers through."}
+    }
+    {
+      :id 46
+      :kind secret
+      :x 13.5
+      :y 15.5
+      :z 0.0
+      :angle 0.0
+      :props {:hint "Scratch marks circle a loose keystone; faint humming leaks from the gap behind."}
+    }
+  )
+}

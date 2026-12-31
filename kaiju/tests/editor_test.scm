@@ -186,7 +186,7 @@
   (set! km/height h))
 
 ;; With the ruler beaten and no pool, rivals keep their planet's own build.
-(set! campaign (campaign-mark campaign 'rulers here))
+(set! campaign (campaign-mark (campaign-mark campaign 'rulers here) 'moves (move-id (ruler-move here))))
 (define (spawn-stray!)
   (set! rival #f)
   (set! next-rival (- now 1.0))
@@ -198,7 +198,7 @@
 (for-each
  (lambda (planet)
    (set! here planet)
-   (set! campaign (campaign-mark campaign 'rulers here))
+   (set! campaign (campaign-mark (campaign-mark campaign 'rulers here) 'moves (move-id (ruler-move here))))
    (spawn-stray!)
    (check-true "each planet has its own rival" (build-equal? (rival-build-for planet) rival-build))
    (check-near "rival stats follow its build" (stats-breath-length (build-stats rival-build)) (stats-breath-length rival-stats)))

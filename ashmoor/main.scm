@@ -2351,7 +2351,7 @@
         (let* ((win (menu-window game)) (start (cadr win)) (end (caddr win)))
           (let loop ((i start))
             (when (< i end)
-              (let* ((item (list-ref shop-stock i))
+              (let* ((item (list-ref (game-shop-stock game) i))
                      (r (menu-row-rect game screen-w screen-h (- i start)))
                      (y (cadr r))
                      (sel? (= i (car win)))

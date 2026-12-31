@@ -9,7 +9,7 @@
           person->row person-changed? restore-person! arrow-ids restore-arrows!)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor character) (ashmoor creature) (ashmoor factions)
           (ashmoor items) (ashmoor moor) (ashmoor place)
-          (only (komodo world) entity-id entity-x entity-y entity-angle entity-prop))
+          (only (komodo world) entity-id entity-kind entity-x entity-y entity-angle entity-prop))
   (begin
     ;; (id title action); (ashmoor game) carries out the action.
     (define services
@@ -104,13 +104,14 @@
 
     (define (person-bed id)
       (let ((bed (assq 'bed (cdr (assq id table))))) (and bed (cdr bed))))
-    ;; (location x y) of someone's home as seen from the moor: the front door, if they live in a
-    ;; building that the world file put there.
+    ;; (location x y) of someone's home as seen from the moor: the front door, if they live in a building.
     (define (person-outdoors id)
-      (let* ((home (person-home id)) (door (place-door (find-place (car (car home))))))
-        (if door
-            (list '(cinderfell . 0) (entity-x door) (entity-y door))
-            home)))
+      (let* ((home (person-home id)) (p (find-place (car (car home)))) (door (place-door p)))
+        (cond (door (list '(cinderfell . 0) (entity-x door) (entity-y door)))
+              ((eq? (place-kind p) 'interior)
+               (let ((front (passage-outer (car (place-passages p)))))
+                 (list (entrance-location front) (+ (entrance-door-x front) 0.5) (+ (entrance-door-y front) 0.5))))
+              (else home))))
 
     ;; The place someone is from: the settlement around their home, or else the location's own.
     (define (person-settlement id)
@@ -172,7 +173,20 @@
               (disposition . 50) (response . flee) (carries (gold . 9)))
         (cinna (name . "Cinna Ashpot") (species . kiln-born) (guild . #f) (rank . 0)
                (home . moor) (services) (lessons) (level . 6)
-               (disposition . 50) (response . fight) (carries (gold . 16)))))
+               (disposition . 50) (response . fight) (carries (gold . 16)))
+        ;; Those who are at home while the four with houses are out.
+        (wren-marrow (name . "Wren Marrow") (species . ashlander) (guild . #f) (rank . 0)
+              (home (ilsa-house . 1) 6.5 1.6 1.57) (services) (lessons) (level . 3)
+              (disposition . 50) (response . flee) (carries (gold . 5)))
+        (stitch (name . "Stitch") (species . hollow-kin) (guild . #f) (rank . 0)
+                (home (orlo-house . 1) 8.5 1.6 1.57) (services) (lessons) (level . 4)
+                (disposition . 50) (response . flee) (carries (gold . 7)))
+        (coral-odd (name . "Coral Odd") (species . tide-born) (guild . #f) (rank . 0)
+               (home (mirella-house . 1) 6.5 4.6 -1.57) (services) (lessons) (level . 3)
+               (disposition . 50) (response . flee) (carries (gold . 12)))
+        (little-moth (name . "Moth") (species . lantern-child) (guild . #f) (rank . 0)
+              (home (barnaby-house . 1) 6.5 4.5 3.14) (services) (lessons) (level . 2)
+              (disposition . 50) (response . flee) (carries (gold . 3)))))
 
     ;; Who keeps each guild's hall in a settlement: its head, who mostly stays by the hearth, someone
     ;; who minds the stores, and someone new, upstairs. Each is (id name species rank (service ...)
@@ -269,7 +283,37 @@
                           (loop (cdr es) (cons staff manned)))
                   (loop (cdr es) manned))))))
 
-    ;; The world file's townsfolk, guards, and guild halls' staff, as rows of the table. Call it again when the file changes.
+    ;; Where those who live in a building of each plan stand, in the order of the world file, as (floor x y angle).
+    (define plan-spots
+      `((cottage (1 1.6 3.5 0.0) (1 5.4 3.4 3.14))
+        (longhouse (1 5.5 3.5 1.57) (1 9.5 5.4 3.14) (1 2.5 5.4 0.0))
+        (shop (1 4.5 2.5 1.57) (1 7.4 5.4 3.14))
+        (tavern (1 9.5 5.5 3.14) (1 3.5 5.5 0.0) (2 3.5 4.5 0.0))
+        (manor (1 7.5 2.6 1.57) (1 2.5 6.5 0.0) (2 4.5 3.5 1.57))
+        (ilsa-house (1 6.5 5.5 3.14) (1 5.5 2.5 1.57))
+        (orlo-house (1 4.5 4.5 3.14) (1 8.5 4.5 3.14))
+        (mirella-house (1 3.5 3.5 3.14) (1 3.5 2.5 3.14))
+        (guild-hall ,@hall-spots)))
+
+    ;; The residents of the world file that have a building, with the home of each.
+    (define homes '())
+    (define (housed)
+      (set! homes
+        (apply append
+               (map (lambda (b)
+                      (define spots (cdr (assq (entity-prop b 'plan) plan-spots)))
+                      (let loop ((rs (moor-entities 'resident)) (left spots))
+                        (cond ((null? rs) '())
+                              ((not (on-step? (car rs) b)) (loop (cdr rs) left))
+                              (else
+                               (let ((spot (car left)))
+                                 (cons (cons (car rs) (cons (cons (place-id (entity-place b)) (car spot)) (cdr spot)))
+                                       (loop (cdr rs) (if (null? (cdr left)) spots (cdr left)))))))))
+                    (moor-entities 'building))))
+      (map car homes))
+    (define (resident-home e) (cdr (assq e homes)))
+
+    ;; The world file's townsfolk, residents, guards, and guild halls' staff, as rows of the table. Call it again when the file changes.
     (define townsfolk '()) ; their IDs
     (define (sync-townsfolk!)
       (set! table (let loop ((rows table))
@@ -278,18 +322,20 @@
                           (else (cons (car rows) (loop (cdr rows)))))))
       (set! townsfolk
         (map (lambda (e)
-               (let ((id (string->symbol (string-append "townsfolk-" (number->string (entity-id e)))))
+               (let ((id (townsfolk-id e))
                      (guild (entity-prop e 'guild)))
                  (add-person!
                    `(,id (name . ,(entity-prop e 'name)) (species . ,(entity-prop e 'species))
-                         (guild . ,(and (not (eq? guild 'none)) guild)) (rank . ,(if (eq? guild 'none) 0 1))
-                         (home (cinderfell . 0) ,(entity-x e) ,(entity-y e) ,(degrees->radians (entity-angle e)))
+                         (guild . ,(and (not (eq? guild 'none)) guild)) (rank . ,(if (eq? guild 'none) 0 (or (entity-prop e 'rank) 1)))
+                         (home ,@(if (eq? (entity-kind e) 'resident)
+                                     (resident-home e)
+                                     (list '(cinderfell . 0) (entity-x e) (entity-y e) (degrees->radians (entity-angle e)))))
                          (services ,@(let ((s (entity-prop e 'service))) (if (eq? s 'none) '() (list s))))
                          (lessons ,@(let ((s (entity-prop e 'lesson))) (if (eq? s 'none) '() (list (cons s (min 100 (* 10 (entity-prop e 'level))))))))
                          (level . ,(entity-prop e 'level)) (disposition . 50)
                          (response . ,(entity-prop e 'response)) (carries (gold . ,(+ 4 (entity-prop e 'level))))))
                  id))
-             (moor-entities 'townsfolk)))
+             (append (moor-entities 'townsfolk) (housed))))
       (set! townsfolk
         (append
           townsfolk

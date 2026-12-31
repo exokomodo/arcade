@@ -38,11 +38,11 @@
   (check-true (string-append name " is a marked run") dev-marked?)
   (check-equal (string-append name " has nothing left over") '(() () #f 0.0) (list units shells rival alert))
   (km-draw)
-  (let ((at (frame-up frame)) (h height) (y (and flight (flight-y flight))))
+  (let ((at (frame-up frame)) (h height) (y (and flight (flight-at flight))))
     (run! 3 '(119)) ; W
     (km-draw)
     (check-true (string-append name " moves")
-                (if flight (> (flight-y flight) (+ y 2.0)) (> (meters-from at (frame-up frame)) (* 0.5 h)))))
+                (if flight (> (length-of (minus (flight-at flight) y)) (* 2.0 height)) (> (meters-from at (frame-up frame)) (* 0.5 h)))))
   (run! 1 '(32 119)) ; Space
   (run! 1 '(101 119)) ; E
   (check-equal (string-append name " breathes, if it has learned to") (knows? 'breath) (< (gauge-level fire) 1.0))

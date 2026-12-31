@@ -1,11 +1,14 @@
 ;; The generate command: makes the whole outdoors from a seed and a list of regions, for people to edit.
 ;; The land is worked out in blocks of 8 tiles square. Roads and rocks keep to blocks that are open all over, or to
 ;; the middle of one, so whatever was joined stays joined.
+;; What fills the land comes after all that is in it, with random numbers of its own, so that the land of a seed
+;; stays the same when what fills it changes.
 (define-library (ashmoor generate)
   (export read-land generate-land merge-land! run-generate)
   (import (scheme base) (scheme cxr) (scheme file) (scheme inexact) (summa dron) (ashmoor rng)
-          (only (ashmoor world) char->tile) (only (ashmoor creature) creature-kinds) (only (ashmoor items) clutter-catalog) (only (ashmoor moor) moor-problems)
-          (only (ashmoor attitudes) plain) (only (ashmoor moor_editor) moor-check walkable-byte? flood!)
+          (only (ashmoor world) char->tile) (only (ashmoor creature) creature-kinds) (only (ashmoor items) clutter-catalog)
+          (only (ashmoor moor) moor-problems entity-kinds) (only (ashmoor place) plain) (only (ashmoor weapons) shop-weapons weapon-id) (only (ashmoor lines) compass)
+          (only (ashmoor alchemy) alchemical-plants armor-catalog armor-id) (only (ashmoor moor_editor) moor-check walkable-byte? flood!)
           (prefix (komodo world) km:))
   (begin
     (define block 8)
@@ -26,15 +29,30 @@
 
     (define known-fields
       '((name . text) (x . number) (y . number) (ground . tiles) (cliffs . tiles) (rough . number) (pools . tiles) (wet . number)
-        (stones . tiles) (stony . number) (settlements . number) (dungeons . number) (places . number)
+        (stones . tiles) (stony . number) (settlements . settlements) (dungeons . dungeons) (places . number)
         (landmark . art) (landmarks . texts) (creatures . creatures) (lairs . number) (pack . number) (danger . danger) (folk . texts)))
+    ;; Of one within another.
+    (define part-fields
+      '((id . id) (within . text) (name . text) (x . number) (y . number) (ground . tiles) (cliffs . tiles) (stones . tiles)
+        (landmark . art) (landmarks . texts) (creatures . creatures) (pack . number) (danger . danger) (folk . texts)))
     (define stop-fields '((name . text) (rumor . text) (picture . art) (holds . things)))
+    (define find-fields '((name . text) (rumor . text) (picture . art) (holds . finds)))
+    (define settlement-fields
+      '((id . id) (name . text) (size . size) (walls . tiles) (species . species) (ruler . text) (ruler-species . one-species) (seat . text)
+        (halls . guilds) (services . services) (lessons . lessons) (goods . goods) (about . text) (rule . text) (rumor . text)))
 
     (define (all? ok? xs) (or (null? xs) (and (ok? (car xs)) (all? ok? (cdr xs)))))
+    (define (exists? ok? xs) (not (all? (lambda (x) (not (ok? x))) xs)))
     (define (tiles? s) (and (string? s) (< 0 (string-length s)) (all? char->tile (string->list s))))
     (define (amount? n) (and (real? n) (>= n 0)))
 
     (define things (append '(gold potion) (map (lambda (c) (cdr (assq 'id c))) clutter-catalog))) ; what a stop can hold
+
+    (define found-things (append '(chest plant campfire) things)) ; and what a find can
+    ;; The values that a property of a kind of entity can have.
+    (define (choices kind key) (cdr (assq key (cdr (assq kind entity-kinds)))))
+    (define (part? r) (assq 'within r))
+    (define (optional row key other) (let ((f (assq key row))) (if f (cdr f) other)))
 
     ;; A file like maps/regions.dron, which says what each field means, once it makes sense.
     (define (read-land path)
@@ -42,7 +60,7 @@
         (define (get row key what)
           (let ((f (and (list? row) (assq key row)))) (if f (cdr f) (fail what " has no :" (symbol->string key)))))
         (define size (get land 'size "the list"))
-        (define (check-fields r what fields)
+        (define (check-fields r what fields . more) ; more are those it can do without
           (let ((name (get r 'name what)))
             (for-each
               (lambda (known)
@@ -54,16 +72,48 @@
                             ((tiles) (tiles? v))
                             ((texts) (and (list? v) (all? string? v)))
                             ((creatures) (and (pair? v) (all? (lambda (kind) (assq kind creature-kinds)) v)))
-                            ((things) (and (pair? v) (<= (length v) (length spots)) (all? (lambda (id) (memq id things)) v)))
+                            ((things finds)
+                             (and (pair? v) (<= (length v) (length spots)) (all? (lambda (id) (memq id (if (eq? (cdr known) 'things) things found-things))) v)))
+                            ((id) (symbol? v))
+                            ((size) (memq v '(hamlet town city)))
+                            ((one-species) (memq v (choices 'resident 'species)))
+                            ((species) (and (pair? v) (all? (lambda (id) (memq id (choices 'resident 'species))) v)))
+                            ((guilds) (all-of? v (cdr (choices 'resident 'guild))))
+                            ((services) (all-of? v (cdr (choices 'townsfolk 'service))))
+                            ((lessons) (all-of? v (cdr (choices 'resident 'lesson))))
+                            ((goods) (all-of? v (map weapon-id shop-weapons)))
+                            ((settlements) (or (amount? v) (and (list? v) (all? (lambda (s) (check-settlement s) #t) v))))
+                            ((dungeons)
+                             (or (amount? v)
+                                 (and (list? v)
+                                      (all? (lambda (d) (and (list? d) (= 4 (length d)) (string? (car d)) (memq (cadr d) (choices 'dungeon 'theme))
+                                                             (memv (caddr d) '(1 2 3 4)) (memv (cadddr d) '(1 2 3))))
+                                            v))))
                             (else (and (list? v) (all? string? v) (all? (lambda (row) (<= (string-length row) 11)) v) (<= (length v) 11)
                                        (= 1 (apply + (map (lambda (row) (length (filter (lambda (c) (char=? c #\@)) (string->list row)))) v))))))
                     (fail name " has a bad :" (symbol->string (car known))))))
               fields)
-            (for-each (lambda (f) (unless (assq (car f) fields) (fail name " has the unknown field :" (symbol->string (car f))))) r)))
+            (for-each (lambda (f) (unless (or (assq (car f) fields) (memq (car f) more)) (fail name " has the unknown field :" (symbol->string (car f))))) r)))
+        (define (all-of? v known) (and (list? v) (all? (lambda (id) (memq id known)) v)))
+        (define (check-settlement s)
+          (unless (eq? 'by-hand (get s 'size "a settlement"))
+            (check-fields s "a settlement" settlement-fields 'tavern)))
         (unless (and (exact-integer? size) (<= 256 size 32768) (= 0 (modulo size block))) (fail "the :size must be a multiple of " block))
-        (for-each (lambda (r) (check-fields r "a region" known-fields)) (get land 'regions "the list"))
+        (for-each (lambda (r)
+                    (cond ((not (part? r)) (check-fields r "a region" known-fields 'id))
+                          ((member (cdr (part? r)) (map (lambda (r) (get r 'name "a region")) (filter (lambda (r) (not (part? r))) (of land 'regions))))
+                           (check-fields r "a region" part-fields))
+                          (else (fail (get r 'name "a region") " has a bad :within"))))
+                  (get land 'regions "the list"))
+        (for-each (lambda (r) (check-fields r "a find" find-fields)) (optional land 'finds '()))
+        (when (exists? (lambda (r) (and (pair? (optional r 'settlements '())))) (of land 'regions))
+          (for-each (lambda (species)
+                      (let ((names (get (get land 'names "the list") species ":names")))
+                        (unless (and (list? names) (= 2 (length names)) (all? (lambda (ns) (and (pair? ns) (all? string? ns))) names))
+                          (fail ":names has a bad :" (symbol->string species)))))
+                    (choices 'resident 'species)))
         (for-each (lambda (r) (check-fields r "a stop" stop-fields)) (get land 'stops "the list"))
-        (when (null? (get land 'regions "the list")) (fail "the list has no regions"))
+        (when (all? part? (get land 'regions "the list")) (fail "the list has no regions"))
         (for-each (lambda (a)
                     (unless (all? (lambda (key) (let ((n (get a key "a hand-made area"))) (and (exact-integer? n) (= 0 (modulo n block)))))
                                   '(x y width height))
@@ -73,7 +123,7 @@
 
     (define (of row key) (cdr (assq key row)))
 
-    ;; Where in its tile each thing at a stop lies.
+    ;; Where in its tile each thing at a stop or find lies.
     (define spots '((0.25 . 0.25) (0.75 . 0.25) (0.5 . 0.75)))
 
     ;; ── Noise ──
@@ -97,15 +147,20 @@
     ;; ── The land ──
 
     ;; Makes the land from nothing. current is a world with the hand-made areas in it, for where their roads leave.
-    ;; Returns its tiles, with those areas blank, and its entities as (kind name x y props).
-    (define (generate-land seed land current)
+    ;; record, if there is one, is what the last run made, for telling what else in current was made by hand.
+    ;; Returns its tiles, with those areas blank, and its entities as (kind name x y props [angle]).
+    (define (generate-land seed land current . record)
       (define rng (make-rng seed))
+      (define late (make-rng (+ seed 7919))) ; for all that has no say in how the land lies
       (define size (of land 'size))
       (define across (quotient size block))
       (define n (* across across))
       (define tiles (make-bytevector (* size size) hand-made))
       (define areas (of land 'hand-made))
-      (define regions (list->vector (of land 'regions)))
+      (define regions (list->vector (filter (lambda (r) (not (part? r))) (of land 'regions))))
+      ;; Each with its parts after it.
+      (define skins
+        (vector-map (lambda (r) (cons r (filter (lambda (p) (and (part? p) (string=? (of r 'name) (of p 'within)))) (of land 'regions)))) regions))
       (define (tile-ref x y) (bytevector-u8-ref tiles (+ x (* y size))))
       (define (tile-put! x y b) (bytevector-u8-set! tiles (+ x (* y size)) b))
 
@@ -122,7 +177,7 @@
       (define bend-x (make-noise rng))
       (define bend-y (make-noise rng))
       (define bend (/ size 6))
-      (define (nearest-region x y)
+      (define (nearest-region x y regions)
         (let ((x (+ x (* bend (- (rough-noise bend-x (/ x 170) (/ y 170)) 0.5))))
               (y (+ y (* bend (- (rough-noise bend-y (/ x 170) (/ y 170)) 0.5)))))
           (let loop ((i 0) (best 0) (best-d 1e30))
@@ -130,6 +185,9 @@
                 best
                 (let* ((r (vector-ref regions i)) (d (+ (square (- (of r 'x) x)) (square (- (of r 'y) y)))))
                   (if (< d best-d) (loop (+ i 1) i d) (loop (+ i 1) best best-d)))))))
+      (define skin-at (make-vector n #f)) ; the region or part of one that a block looks like
+      (define (skin-of bx by)
+        (vector-ref skin-at (+ (max 0 (min (- across 1) bx)) (* across (max 0 (min (- across 1) by))))))
       (define region-at (make-bytevector n))
       (define (region-of bx by)
         (bytevector-u8-ref region-at (+ (max 0 (min (- across 1) bx)) (* across (max 0 (min (- across 1) by))))))
@@ -175,13 +233,18 @@
         (if (and (<= 0 bx) (< bx across) (<= 0 by) (< by across)) (bytevector-u8-ref kinds (+ bx (* across by))) shut))
 
       (define (one-region? bx by)
-        (let ((r (region-of bx by)))
-          (all? (lambda (d) (and (= r (region-of (+ bx (car d)) (+ by (cdr d)))) (= r (region-of (+ bx (* 2 (car d))) (+ by (* 2 (cdr d)))))))
+        (let ((r (skin-of bx by)))
+          (all? (lambda (d) (and (eq? r (skin-of (+ bx (car d)) (+ by (cdr d)))) (eq? r (skin-of (+ bx (* 2 (car d))) (+ by (* 2 (cdr d)))))))
                 '((2 . 0) (-2 . 0) (0 . 2) (0 . -2) (2 . 2) (2 . -2) (-2 . 2) (-2 . -2)))))
 
       (define (first-byte r key) (byte (string-ref (of r key) 0)))
       ;; Of a string of tiles, the one this far from its first to its last.
       (define (graded s t) (byte (string-ref s (max 0 (min (- (string-length s) 1) (cell (* t (string-length s))))))))
+
+      ;; What is underfoot. One of several kinds lies in patches.
+      (define mottle (make-noise late))
+      (define (ground-at r x y)
+        (if (= 1 (string-length (of r 'ground))) (first-byte r 'ground) (graded (of r 'ground) (noise-at mottle (/ x 7) (/ y 7)))))
 
       (define (lay-land! sea cliff pools stray-x stray-y)
         (define (paint-block! bx by)
@@ -203,16 +266,16 @@
           (define kind open)
           (define (worse! k) (set! kind (max k kind)))
           (define (tile-for x y tx ty)
-            (let* ((r (vector-ref regions (region-of (quotient (exact (round (+ x (between stray-x tx ty)))) block)
-                                                     (quotient (exact (round (+ y (between stray-y tx ty)))) block))))
+            (let* ((bx (quotient (exact (round (+ x (between stray-x tx ty)))) block)) (by (quotient (exact (round (+ y (between stray-y tx ty)))) block))
+                   (r (vector-ref regions (region-of bx by))) (skin (skin-of bx by))
                    (depth (if dry? -1 (between sea tx ty)))
                    (rise (if flat? -1 (between cliff tx ty))))
               (cond ((> depth 0) (worse! shut) water)
-                    ((> rise 0) (worse! shut) (graded (of r 'cliffs) (* rise 14)))
+                    ((> rise 0) (worse! shut) (graded (of skin 'cliffs) (* rise 14)))
                     ((and (not plain?) (> (between pools tx ty) 0))
                      (let ((b (first-byte r 'pools))) (worse! (if (walkable-byte? b) wet shut)) b))
                     ((> depth -0.018) sand)
-                    (else (first-byte r 'ground)))))
+                    (else (ground-at skin x y)))))
           (cond ((near-area? (* bx block) (* by block) 0))
                 ;; ponytail: the sea ends in a reef, because the map ends in a cliff
                 ((or (= bx 0) (= by 0) (= bx (- across 1)) (= by (- across 1)))
@@ -221,8 +284,8 @@
                      (do ((x x0 (+ x 1))) ((= x (+ x0 block)))
                        (tile-put! x y (if (< (min x y (- size x 1) (- size y 1)) (+ 2 (rng-int! rng 0 2))) (byte #\^) water))))))
                 (deep? (fill-block! water))
-                ((and dry? flat? plain? (one-region? bx by))
-                 (fill-block! (first-byte (vector-ref regions (region-of bx by)) 'ground))
+                ((and dry? flat? plain? (= 1 (string-length (of (skin-of bx by) 'ground))) (one-region? bx by))
+                 (fill-block! (first-byte (skin-of bx by) 'ground))
                  (bytevector-u8-set! kinds (+ bx (* across by)) open))
                 (else
                  (do ((dy 0 (+ dy 1))) ((= dy block))
@@ -269,7 +332,7 @@
 
       ;; 6. Sites, each in the middle of a square of open blocks that nothing else is put on.
       (define taken (make-bytevector n 0))
-      (define sites '()) ; (kind name bx by region), newest first
+      (define sites '()) ; (kind name bx by region), newest first. In place of a name it can be a row from the list
       (define (room? bx by reach)
         (let loop ((i (- reach)) (j (- reach)))
           (cond ((> j reach) #t)
@@ -292,7 +355,7 @@
         (let loop ((i 0) (names names))
           (when (pair? names)
             (when (>= i (vector-length blocks))
-              (fail "There is no room for " (car names) ". Lower the counts or :rough of " (region-name r) ", or try another seed"))
+              (fail "There is no room for " (site-name (car names)) ". Lower the counts or :rough of " (region-name r) ", or try another seed"))
             (let* ((b (vector-ref blocks i)) (bx (modulo b across)) (by (quotient b across)))
               (if (and (room? bx by reach) (not (near-area? (* bx block) (* by block) 64)) (far-from? sites bx by gap)
                        (far-from? (filter (lambda (s) (eq? kind (car s))) sites) bx by spacing))
@@ -302,9 +365,10 @@
                       (do ((i (- reach) (+ i 1))) ((> i reach)) (bytevector-u8-set! taken (+ bx i (* across (+ by j))) 1)))
                     (loop (+ i 1) (cdr names)))
                   (loop (+ i 1) names))))))
+      (define (site-name x) (cond ((string? x) x) ((string? (car x)) (car x)) (else (of x 'name))))
       (define (numbered r kind key)
         (let loop ((i (of (vector-ref regions r) key)) (acc '()))
-          (if (= i 0) acc (loop (- i 1) (cons (string-append (region-name r) " " kind " " (number->string i)) acc)))))
+          (if (or (list? i) (= i 0)) (if (list? i) i acc) (loop (- i 1) (cons (string-append (region-name r) " " kind " " (number->string i)) acc)))))
       (define (each-region f)
         (do ((r 0 (+ r 1))) ((= r (vector-length regions))) (f r)))
       (define (place-all-sites!)
@@ -385,9 +449,9 @@
       ;; 8. Lone rocks, in the middle of blocks, so that there is a way around each.
       (define (drop-rocks!)
         (do ((b 0 (+ b 1))) ((= b n))
-          (let ((r (vector-ref regions (bytevector-u8-ref region-at b))))
+          (let ((r (vector-ref regions (bytevector-u8-ref region-at b))) (skin (vector-ref skin-at b)))
             (when (and (= open (bytevector-u8-ref kinds b)) (= 0 (bytevector-u8-ref taken b)) (< (* 100 (rng-float! rng)) (of r 'stony)))
-              (let* ((w (rng-int! rng 1 3)) (h (rng-int! rng 1 3)) (tile (graded (of r 'stones) (rng-float! rng)))
+              (let* ((w (rng-int! rng 1 3)) (h (rng-int! rng 1 3)) (tile (graded (of skin 'stones) (rng-float! rng)))
                      (x (+ (* block (modulo b across)) (rng-int! rng 1 (- 7 w)))) (y (+ (* block (quotient b across)) (rng-int! rng 1 (- 7 h)))))
                 (do ((j 0 (+ j 1))) ((= j h))
                   (do ((i 0 (+ i 1))) ((= i w))
@@ -430,6 +494,28 @@
       (define (middle-of b) (+ 4 (* block b)))
       (define (clear-of? xys x y tiles) (all? (lambda (at) (>= (away x y (car at) (cdr at)) tiles)) xys))
 
+      (define (clear-block! bx by skin) ; of rocks
+        (do ((y (* by block) (+ y 1))) ((= y (* (+ by 1) block)))
+          (do ((x (* bx block) (+ x 1))) ((= x (* (+ bx 1) block)))
+            (unless (= road (tile-ref x y)) (tile-put! x y (ground-at skin x y))))))
+      ;; Builds a stop or find on a block, and returns its entities.
+      (define (small-place! bx by skin whose row rng)
+        (let ((at (draw-picture! (of row 'picture) skin bx by)) (name (string-append whose " " (of row 'name))))
+          (cons (list 'wayside name (+ (car at) 0.5) (+ (cdr at) 0.5) (list (cons 'name name) '(radius . 5) (cons 'rumor (of row 'rumor))))
+                (map (lambda (id spot)
+                       (let ((x (+ (car at) (car spot))) (y (+ (cdr at) (cdr spot))))
+                         (case id
+                           ((gold) (list 'gold #f x y (list (cons 'amount (rng-int! rng 5 25)))))
+                           ((potion) (list 'potion #f x y '((amount . 1))))
+                           ((campfire) (list 'campfire #f x y '()))
+                           ((plant) (list 'plant #f x y (list (cons 'id (rng-pick! rng alchemical-plants)))))
+                           ((chest)
+                            (list 'chest #f x y
+                                  (list (cons 'level (* 10 (rng-int! rng 0 5))) (cons 'gold (rng-int! rng 10 60)) (cons 'potions (rng-int! rng 0 1))
+                                        (cons 'armor (if (= 1 (rng-int! rng 1 4)) (armor-id (rng-pick! rng armor-catalog)) 'none)))))
+                           (else (list 'clutter #f x y (list (cons 'id id) '(owner . none)))))))
+                     (of row 'holds) spots))))
+
       ;; 11. Small places to stop at, wherever a road would go on for too long with nothing beside it. known is where there
       ;; is something already, as (x . y). Returns the entities of each.
       (define stop-spacing 56) ; tiles. Blocks up to 5 away are within it, so a new stop always covers the road it is for
@@ -447,7 +533,7 @@
             (map (lambda (r)
                    (define pairs (apply append (map (lambda (who) (map (lambda (stop) (cons who stop)) (of land 'stops))) (of r 'folk))))
                    (vector->list (shuffle (list->vector pairs))))
-                 (of land 'regions))))
+                 (vector->list regions))))
         (define (free? bx by)
           (and (= open (kind-of bx by)) (reached? (+ bx (* across by))) (= 0 (bytevector-u8-ref taken (+ bx (* across by))))
                (not (road-near? bx by 1))))
@@ -460,22 +546,12 @@
                           (+ b (caar ds) (* across (cdar ds))))
                          (else (loop (cdr ds))))))))
         (define (build-stop! b)
-          (let* ((bx (modulo b across)) (by (quotient b across)) (ri (region-of bx by)) (r (vector-ref regions ri)) (left (vector-ref names ri)))
+          (let* ((bx (modulo b across)) (by (quotient b across)) (ri (region-of bx by)) (r (vector-ref regions ri)) (left (vector-ref names ri)) (skin (skin-of bx by)))
             (when (null? left) (fail (of r 'name) " needs more names in :folk for the stops along its roads"))
             (vector-set! names ri (cdr left))
             (bytevector-u8-set! taken b 1)
-            (do ((y (* by block) (+ y 1))) ((= y (* (+ by 1) block))) ; what rocks there were
-              (do ((x (* bx block) (+ x 1))) ((= x (* (+ bx 1) block))) (tile-put! x y (first-byte r 'ground))))
-            (let* ((stop (cdr (car left))) (at (draw-picture! (of stop 'picture) r bx by)))
-              (cons (let ((name (string-append (car (car left)) " " (of stop 'name))))
-                      (list 'wayside name (+ (car at) 0.5) (+ (cdr at) 0.5) (list (cons 'name name) '(radius . 5) (cons 'rumor (of stop 'rumor)))))
-                    (map (lambda (id spot)
-                           (let ((x (+ (car at) (car spot))) (y (+ (cdr at) (cdr spot))))
-                             (case id
-                               ((gold) (list 'gold #f x y (list (cons 'amount (rng-int! rng 5 25)))))
-                               ((potion) (list 'potion #f x y '((amount . 1))))
-                               (else (list 'clutter #f x y (list (cons 'id id) '(owner . none)))))))
-                         (of stop 'holds) spots)))))
+            (clear-block! bx by skin)
+            (small-place! bx by skin (car (car left)) (cdr (car left)) rng)))
         (let loop ((b 0) (known known) (made '()))
           (if (= b n)
               made
@@ -491,12 +567,12 @@
       ;; its corners, where there is never a rock.
       (define (place-lairs! known)
         (define homes (map (lambda (s) (cons (middle-of (caddr s)) (middle-of (cadddr s)))) (filter (lambda (s) (eq? 'settlement (car s))) sites)))
-        (define (settle r b)
-          (let loop ((left (rng-int! rng 1 (of r 'pack))) (corners '((0 . 0) (7 . 7) (7 . 0) (0 . 7))) (acc '()))
+        (define (settle r skin b)
+          (let loop ((left (let ((most (rng-int! rng 1 (of r 'pack)))) (if (eq? r skin) most (rng-int! late 1 (of skin 'pack))))) (corners '((0 . 0) (7 . 7) (7 . 0) (0 . 7))) (acc '()))
             (if (or (= left 0) (null? corners))
                 acc
                 (loop (- left 1) (cdr corners)
-                      (cons (list (rng-pick! rng (of r 'creatures)) #f
+                      (cons (list (let ((kind (rng-pick! rng (of r 'creatures)))) (if (eq? r skin) kind (rng-pick! late (of skin 'creatures)))) #f
                                   (+ (* block (modulo b across)) (caar corners) 0.5) (+ (* block (quotient b across)) (cdar corners) 0.5) '())
                             acc)))))
         (define made '())
@@ -510,9 +586,361 @@
                 (let* ((b (vector-ref blocks i)) (bx (modulo b across)) (by (quotient b across)) (x (middle-of bx)) (y (middle-of by)))
                   (if (and (= open (kind-of bx by)) (= 0 (bytevector-u8-ref taken b)) (not (road-near? bx by 2)) (not (near-area? x y 32))
                            (clear-of? known x y 24) (clear-of? homes x y 80) (clear-of? lairs x y 40))
-                      (begin (set! made (append (settle r b) made)) (loop (+ i 1) (- left 1) (cons (cons x y) lairs)))
+                      (begin (set! made (append (settle r (vector-ref skin-at b) b) made)) (loop (+ i 1) (- left 1) (cons (cons x y) lairs)))
                       (loop (+ i 1) left lairs)))))))
         made)
+
+      ;; ── What fills it ──
+
+      ;; Sites with no row to say what is there, and landmarks.
+      (define (as-it-was? site)
+        (or (eq? 'landmark (car site)) (and (string? (cadr site)) (not (and (eq? 'place (car site)) (pair? (optional land 'finds '())))))))
+
+      (define (pick xs) (rng-pick! late xs))
+      (define (chance? of-100) (< (rng-int! late 0 99) of-100))
+      ;; A copy of a list in random order.
+      (define (mixed xs)
+        (let ((v (list->vector xs)))
+          (do ((i (- (vector-length v) 1) (- i 1))) ((<= i 0) (vector->list v))
+            (let* ((j (rng-int! late 0 i)) (x (vector-ref v i))) (vector-set! v i (vector-ref v j)) (vector-set! v j x)))))
+
+      ;; 13. Everything that stands on the land: what each settlement and dungeon of the list says, small places, and what
+      ;; the parts of regions have of their own. done is what there is already, and starts are
+      ;; blocks to walk from. Returns the new entities.
+      (define (fill-land! done starts)
+        (define made '())
+        (define (make! . entity) (set! made (cons entity made)))
+        ;; Blocks that something small, or somebody's work, is on.
+        (define busy (make-bytevector n 0))
+        (define (busy! x y reach)
+          (let ((bx (quotient (cell x) block)) (by (quotient (cell y) block)))
+            (do ((j (max 0 (- by reach)) (+ j 1))) ((> j (min (- across 1) (+ by reach))))
+              (do ((i (max 0 (- bx reach)) (+ i 1))) ((> i (min (- across 1) (+ bx reach)))) (bytevector-u8-set! busy (+ i (* across j)) 1)))))
+        (define (busy? x y) (= 1 (bytevector-u8-ref busy (+ (quotient x block) (* across (quotient y block))))))
+        (define (sight? kind) (memq kind '(landmark wayside settlement dungeon dungeon-entrance)))
+        ;; Entities of current that people put there.
+        (define by-hand
+          (filter (lambda (e) (or (near-area? (km:entity-x e) (km:entity-y e) 0)
+                                  (and (pair? record) (not (equal? e (km:world-entity (car record) (km:entity-id e)))))))
+                  (vector->list (km:world-entities current))))
+
+        ;; ── Settlements ──
+        (define used-names '())
+        ;; A name nobody else has, of the family called last unless that is #f.
+        (define (new-name species last)
+          (define names (of (of land 'names) species))
+          (let loop ((left 200))
+            (let ((name (string-append (pick (car names)) " " (or last (pick (cadr names))))))
+              (cond ((not (member name used-names)) (set! used-names (cons name used-names)) name)
+                    ((= left 0) (fail ":names has too few for " (symbol->string species)))
+                    (else (loop (- left 1)))))))
+        (define (last-name name)
+          (let loop ((i (- (string-length name) 1))) (if (char=? #\space (string-ref name i)) (substring name (+ i 1) (string-length name)) (loop (- i 1)))))
+        ;; Offsets from the middle of a settlement, nearest first.
+        (define lots
+          (let loop ((r 46) (acc '()))
+            (if (< r 8)
+                acc
+                (loop (- r 1)
+                      (append (mixed (let ring ((i (- r)) (j (- r)) (acc '()))
+                                       (cond ((> j r) acc)
+                                             ((> i r) (ring (- r) (+ j 1) acc))
+                                             (else (ring (+ i 1) j (if (= r (cell (away 0 0 i j))) (cons (cons i j) acc) acc))))))
+                              acc)))))
+        ;; Is there nothing but ground in the w by h tiles from (x, y), and as far as margin around it, and no road next to it?
+        (define (lot-clear? x y w h margin)
+          (let loop ((i (- margin)) (j (- margin)))
+            (cond ((= j (+ h margin)) #t)
+                  ((= i (+ w margin)) (loop (- margin) (+ j 1)))
+                  (else
+                   (let ((x (+ x i)) (y (+ y j)))
+                     (and (< 0 x size) (< 0 y size) (not (busy? x y)) (walkable-byte? (tile-ref x y)) (not (near-area? x y 0))
+                          (reached? (+ (quotient x block) (* across (quotient y block))))
+                          (not (and (= road (tile-ref x y)) (<= -1 i w) (<= -1 j h)))
+                          (loop (+ i 1) j)))))))
+        (define footprints '((cottage 5 . 4) (longhouse 8 . 5) (shop 6 . 5) (tavern 9 . 6) (manor 11 . 7) (guild-hall 7 . 6)))
+
+        (define (settle! row cx cy)
+          (define-values (houses halls idlers guards radius)
+            (case (of row 'size)
+              ((hamlet) (values 3 0 2 1 26))
+              ((town) (values 5 0 3 2 34))
+              (else (values 7 3 4 3 48))))
+          (define seat (if (eq? 'hamlet (of row 'size)) 'longhouse 'manor))
+          (define services (filter (lambda (s) (not (eq? s 'travel))) (of row 'services)))
+          (define lessons (of row 'lessons))
+          (define (next-lesson!) (if (null? lessons) 'none (let ((l (car lessons))) (set! lessons (cdr lessons)) l)))
+          (define walls (string->list (of row 'walls)))
+          (define (someone) (pick (of row 'species)))
+          (define spots '()) ; where somebody stands
+          (define (stand-near x y from to) ; ponytail: tries at random, which is plenty for a dozen people
+            (let loop ((left 400))
+              (when (= left 0) (fail "There is nowhere to stand in " (of row 'name)))
+              (let ((sx (+ x (rng-int! late (- to) to))) (sy (+ y (rng-int! late (- to) to))))
+                (if (and (>= (away x y sx sy) from) (lot-clear? sx sy 1 1 1) (clear-of? spots sx sy 3))
+                    (begin (set! spots (cons (cons sx sy) spots)) (cons (+ sx 0.5) (+ sy 0.5)))
+                    (loop (- left 1))))))
+          ;; People are (name species guild rank level response service lesson).
+          (define (build! plan name owner people)
+            (define foot (cdr (assq plan footprints)))
+            (define wall (byte (pick walls)))
+            (let loop ((ls lots))
+              (when (null? ls) (fail "There is no room for " name " in " (of row 'name) ". Try another seed, or a smaller :size"))
+              (let* ((dx (caar ls)) (dy (cdar ls)) (side? (> (abs dx) (abs dy)))
+                     (w (if side? (cdr foot) (car foot))) (h (if side? (car foot) (cdr foot)))
+                     (x (- (+ cx dx) (quotient w 2))) (y (- (+ cy dy) (quotient h 2))))
+                (if (not (and (lot-clear? x y w h 2)
+                              (all? (lambda (s) (not (and (<= (- x 2) (car s) (+ x w 1)) (<= (- y 2) (cdr s) (+ y h 1))))) spots)))
+                    (loop (cdr ls))
+                    (let* ((out-x (if side? (if (< dx 0) 1 -1) 0)) (out-y (if side? 0 (if (< dy 0) 1 -1)))
+                           (door-x (if side? (if (< dx 0) (+ x w -1) x) (+ x (quotient w 2))))
+                           (door-y (if side? (+ y (quotient h 2)) (if (< dy 0) (+ y h -1) y)))
+                           (step-x (+ door-x out-x 0.5)) (step-y (+ door-y out-y 0.5)))
+                      (do ((j 0 (+ j 1))) ((= j h))
+                        (do ((i 0 (+ i 1))) ((= i w))
+                          ;; Where somebody rules, the corners are towers.
+                          (tile-put! (+ x i) (+ y j) (if (and (eq? plan 'manor) (memv i (list 0 (- w 1))) (memv j (list 0 (- h 1)))) (byte #\P) wall))))
+                      (set! spots (cons (cons (cell step-x) (cell step-y)) spots))
+                      (make! 'building name (+ door-x 0.5) (+ door-y 0.5) (list (cons 'name name) (cons 'plan plan) (cons 'owner owner))
+                             (cond ((> out-x 0) 0.0) ((< out-x 0) 180.0) ((> out-y 0) 90.0) (else -90.0)))
+                      (let people-loop ((ps people) (off -0.2))
+                        (when (pair? ps)
+                          (apply (lambda (name species guild rank level response service lesson)
+                                   (make! 'resident name (+ step-x off) step-y
+                                          (list (cons 'name name) (cons 'species species) (cons 'guild guild) (cons 'rank rank) (cons 'level level)
+                                                (cons 'response response) (cons 'service service) (cons 'lesson lesson))))
+                                 (car ps))
+                          (people-loop (cdr ps) (+ off 0.2)))))))))
+          (define (temper) (if (chance? 35) 'fight 'flee))
+          (define (person level service lesson)
+            (let ((species (someone))) (list (new-name species #f) species 'none 1 level (temper) service lesson)))
+          (define (household count)
+            (let* ((species (someone)) (first (new-name species #f)))
+              (define (member name) (list name species 'none 1 (rng-int! late 3 9) (temper) 'none (next-lesson!)))
+              (let loop ((left (- count 1)) (acc (list (member first))))
+                (if (= left 0) (reverse acc) (loop (- left 1) (cons (member (new-name species (last-name first))) acc))))))
+          (define (house! plan count) (let ((home (household count))) (build! plan (string-append (car (car home)) "'s House") 'resident home)))
+          (define (guild-member guild rank level service)
+            (let ((species (someone))) (list (new-name species #f) species guild rank level (temper) service (if (= rank 1) 'none (next-lesson!)))))
+          (define (outdoors kind from to props)
+            (let ((at (stand-near cx cy from to)))
+              (make! kind (of props 'name) (car at) (cdr at) props (inexact (- (* 45 (rng-int! late 0 7)) 135)))))
+          (define (folk service level)
+            (let ((species (someone)))
+              (list (cons 'name (new-name species #f)) (cons 'species species) '(guild . none) (cons 'level level)
+                    (cons 'response (temper)) (cons 'service service) '(lesson . none))))
+          ;; A square, for the roads to meet in.
+          (do ((y (- cy 4) (+ y 1))) ((> y (+ cy 4)))
+            (do ((x (- cx 4) (+ x 1))) ((> x (+ cx 4)))
+              (when (and (<= (away x y cx cy) 4.3) (walkable-byte? (tile-ref x y))) (tile-put! x y road))))
+          (make! 'settlement (of row 'name) (+ cx 0.5) (+ cy 0.5) (list (cons 'name (of row 'name)) (cons 'radius radius)))
+          (make! 'campfire #f (+ cx 0.5) (- cy 2.5) '())
+          ;; Those outdoors come first, so that there is room for them.
+          (when (memq 'travel (of row 'services)) (outdoors 'townsfolk 5 9 (folk 'travel 8)))
+          (do ((i 0 (+ i 1))) ((= i idlers)) (outdoors 'townsfolk 5 15 (folk 'none (rng-int! late 2 8))))
+          (do ((i 0 (+ i 1))) ((= i guards))
+            (outdoors 'guard 5 13 (let ((species (someone))) (list (cons 'name (string-append "Guard " (new-name species #f))) (cons 'species species) '(level . 16)))))
+          (let ((at (stand-near cx cy 5 10))) (set! posts (cons (list (of row 'name) (car at) (cdr at)) posts)))
+          (build! seat (of row 'seat) 'resident
+                  (cons (list (of row 'ruler) (of row 'ruler-species) 'none 1 (case (of row 'size) ((hamlet) 9) ((town) 14) (else 20)) 'fight 'none 'none)
+                        (map (lambda (_) (person (rng-int! late 4 8) 'none 'none)) (if (eq? seat 'manor) '(1 2) '(1)))))
+          (for-each
+            (lambda (guild)
+              (build! 'guild-hall (string-append (of row 'name) (case guild ((hearth-keepers) " Hearth Hall") ((graft-guild) " Graft Hall") (else " Watch House"))) guild
+                      (list (guild-member guild 4 8 'none) (guild-member guild 2 5 'guild-stores) (guild-member guild 1 4 'none))))
+            (of row 'halls))
+          (for-each
+            (lambda (service)
+              (let ((keeper (person (rng-int! late 5 8) service (next-lesson!))))
+                (build! 'shop (string-append (car keeper) (case service ((graft-bench) "'s Graft Bench") ((buy-potion) "'s Remedies") ((brew-alchemy) "'s Still") (else "'s Study")))
+                        'resident (list keeper))))
+            services)
+          (let ((tavern (optional row 'tavern #f)))
+            (when tavern (build! 'tavern tavern 'resident (list (person 6 'none (next-lesson!)) (person 4 'none 'none) (person 5 'none 'none)))))
+          (do ((i 0 (+ i 1))) ((= i halls)) (house! 'longhouse 3))
+          (do ((i 0 (+ i 1))) ((= i houses)) (house! 'cottage 2))
+          (unless (null? lessons) (fail "Nobody is left in " (of row 'name) " to teach " (symbol->string (car lessons))))
+          ;; Nothing else is put this near.
+          (busy! cx cy (quotient (- radius 8) block)))
+        (define posts '()) ; (settlement x y) of the signposts to put up once every settlement stands
+
+        (define rows (filter (lambda (s) (and (eq? 'settlement (car s)) (pair? (cadr s)))) (reverse sites)))
+        (define new-rows (filter (lambda (s) (not (eq? 'by-hand (of (cadr s) 'size)))) rows))
+        (define (put-signposts!)
+          (define names (map (lambda (s) (of (cadr s) 'name)) new-rows))
+          (define towns ; (name x y) of each on the map
+            (append (map (lambda (s) (list (of (cadr s) 'name) (+ 0.5 (middle-of (caddr s))) (+ 0.5 (middle-of (cadddr s))))) new-rows)
+                    (map (lambda (e) (list (km:entity-prop e 'name) (km:entity-x e) (km:entity-y e)))
+                         (filter (lambda (e) (and (eq? 'settlement (km:entity-kind e)) (not (member (km:entity-prop e 'name) names))))
+                                 (vector->list (km:world-entities current))))))
+          (for-each
+            (lambda (post)
+              (define x (cadr post))
+              (define y (caddr post))
+              (define (far t) (away x y (cadr t) (caddr t)))
+              (define (nearest ts) (let loop ((ts (cdr ts)) (best (car ts))) (cond ((null? ts) best) ((< (far (car ts)) (far best)) (loop (cdr ts) (car ts))) (else (loop (cdr ts) best)))))
+              (define (way t) (string-append (car t) " " (compass (- (cadr t) x) (- (caddr t) y))))
+              (let* ((others (filter (lambda (t) (not (string=? (car t) (car post)))) towns)) (first (nearest others))
+                     (second (nearest (filter (lambda (t) (not (eq? t first))) others))))
+                (make! 'signpost #f x y (list (cons 'text (string-append (way first) ", " (way second)))))))
+            (reverse posts)))
+
+        ;; ── Dungeons ──
+        ;; The way in, by theme. Here @ is the door, which faces down.
+        (define ways-in
+          '((barrow "..#.." ".###." "##@##") (den ".mMm." "mMMMm" "MM@MM") (flooded "#~~~#" "#####" "##@##") (workings "#hhh#" "##h##" "##@##")
+            (choir "T.P.T" "PTTTP" "PT@TP")))
+        (define (dig! site)
+          (let* ((row (cadr site)) (name (car row)) (skin (skin-of (caddr site) (cadddr site)))
+                 (at (draw-picture! (of ways-in (cadr row)) skin (caddr site) (cadddr site))) (x (+ (car at) 0.5)) (y (+ (cdr at) 0.5)))
+            (tile-put! (car at) (cdr at) (first-byte skin 'stones))
+            (busy! x y 1)
+            (make! 'dungeon name x y
+                   (list (cons 'name name) (cons 'theme (cadr row)) (cons 'seed (rng-int! late 0 999999)) (cons 'levels (caddr row)) (cons 'danger (cadddr row))) 90.0)
+            (when (>= (+ (caddr row) (cadddr row)) 4) ; see deadly-dungeons in (ashmoor danger)
+              (make! 'signpost #f (+ x 2) (+ y 2) (list (cons 'text (string-append "Beware: " name)))))))
+
+        ;; ── Small places ──
+        ;; Every pairing of a region's folk with a kind of find, as for stops, by region.
+        (define pairs
+          (map (lambda (r) (cons r (mixed (apply append (map (lambda (who) (map (lambda (row) (cons who row)) (optional land 'finds '()))) (of r 'folk))))))
+               (of land 'regions)))
+        (define (find! bx by skin)
+          (let ((left (assq skin pairs)))
+            (when (null? (cdr left)) (fail (of skin 'name) " needs more names in :folk for its small places"))
+            (let ((pair (cadr left)))
+              (set-cdr! left (cddr left))
+              (busy! (+ 4 (* block bx)) (+ 4 (* block by)) 0)
+              (set! made (append (reverse (small-place! bx by skin (car pair) (cdr pair) late)) made)))))
+        (define (clear-find! bx by) (let ((skin (skin-of bx by))) (clear-block! bx by skin) (find! bx by skin)))
+        (define (free-block? b)
+          (and (reached? b) (= open (bytevector-u8-ref kinds b)) (= 0 (bytevector-u8-ref taken b)) (= 0 (bytevector-u8-ref busy b))
+               (let ((bx (modulo b across)) (by (quotient b across))) (and (not (road-near? bx by 1)) (not (near-area? (* block bx) (* block by) 16))))))
+
+        ;; The landmarks of a part of a region.
+        (define (mark! skin)
+          (define spots '())
+          (let loop ((names (of skin 'landmarks))
+                     (bs (mixed (let all ((b 0) (acc '())) (cond ((= b n) acc) ((and (eq? skin (vector-ref skin-at b)) (free-block? b)) (all (+ b 1) (cons b acc))) (else (all (+ b 1) acc)))))))
+            (when (pair? names)
+              (when (null? bs) (fail "There is no room for " (car names)))
+              (let* ((b (car bs)) (bx (modulo b across)) (by (quotient b across)))
+                (if (and (room? bx by 1) (far-from? sites bx by 5) (all? (lambda (d) (free-block? (+ b (car d) (* across (cdr d))))) '((-1 . -1) (0 . -1) (1 . -1) (-1 . 0) (1 . 0) (-1 . 1) (0 . 1) (1 . 1)))
+                         (clear-of? spots bx by 16))
+                    (let ((at (begin
+                                (do ((y (* block (- by 1)) (+ y 1))) ((= y (* block (+ by 2))))
+                                  (do ((x (* block (- bx 1)) (+ x 1))) ((= x (* block (+ bx 2)))) (tile-put! x y (ground-at skin x y))))
+                                (draw-picture! (of skin 'landmark) skin bx by))))
+                      (busy! (* block bx) (* block by) 1)
+                      (set! spots (cons (cons bx by) spots))
+                      (make! 'landmark (car names) (+ (car at) 0.5) (+ (cdr at) 0.5) (list (cons 'name (car names)) '(radius . 8)))
+                      (loop (cdr names) (cdr bs)))
+                    (loop names (cdr bs)))))))
+
+        ;; More finds, wherever one would walk for too long without anything. Goes by blocks, each side of which is 8 tiles.
+        (define far-blocks 15)
+        (define (fill-gaps!)
+          (define steps (make-bytevector n 255)) ; to the nearest thing worth finding
+          (define (spread! b)
+            (bytevector-u8-set! steps b 0)
+            (let loop ((edge (list b)) (d 1))
+              (when (and (pair? edge) (<= d far-blocks))
+                (loop (let next ((edge edge) (acc '()))
+                        (if (null? edge)
+                            acc
+                            (next (cdr edge)
+                                  (let try ((ds (list 1 -1 across (- across))) (acc acc))
+                                    (if (null? ds)
+                                        acc
+                                        (let ((to (+ (car edge) (car ds))))
+                                          (if (and (< -1 to n) (< (kind-of (modulo to across) (quotient to across)) shut) (> (bytevector-u8-ref steps to) d))
+                                              (begin (bytevector-u8-set! steps to d) (try (cdr ds) (cons to acc)))
+                                              (try (cdr ds) acc))))))))
+                      (+ d 1)))))
+          (define (spread-from! x y) (spread! (+ (quotient (cell x) block) (* across (quotient (cell y) block)))))
+          (for-each (lambda (e) (when (sight? (car e)) (spread-from! (caddr e) (cadddr e)))) (append done made))
+          (for-each (lambda (e) (when (sight? (km:entity-kind e)) (spread-from! (km:entity-x e) (km:entity-y e)))) by-hand)
+          (do ((b 0 (+ b 1))) ((= b n))
+            (when (and (reached? b) (= 255 (bytevector-u8-ref steps b)))
+              (let ((spot (let ring ((r 0))
+                            (and (<= r 6)
+                                 (let ((free (filter free-block?
+                                                     (filter (lambda (c) (< -1 c n))
+                                                             (let loop ((i (- r)) (j (- r)) (acc '()))
+                                                               (cond ((> j r) acc) ((> i r) (loop (- r) (+ j 1) acc))
+                                                                     (else (loop (+ i 1) j (if (= r (max (abs i) (abs j))) (cons (+ b i (* across j)) acc) acc)))))))))
+                                   (if (pair? free) (pick free) (ring (+ r 1))))))))
+                (when spot
+                  (clear-find! (modulo spot across) (quotient spot across))
+                  (spread! spot))))))
+
+        ;; The same tile by tile, for what blocks miss: strips along cliffs, and land across the shallows.
+        (define far-tiles 170)
+        (define (fill-strips!)
+          (define seen (make-bytevector (* size size) 0))
+          (define (visit i next)
+            (if (and (= 0 (bytevector-u8-ref seen i)) (or (walkable-byte? (bytevector-u8-ref tiles i)) (= hand-made (bytevector-u8-ref tiles i))))
+                (begin (bytevector-u8-set! seen i 1) (cons i next))
+                next))
+          (define (beside i next) (visit (- i 1) (visit (+ i 1) (visit (- i size) (visit (+ i size) next)))))
+          (define (spread! edge)
+            (let loop ((edge edge) (d 0))
+              (when (and (pair? edge) (< d far-tiles))
+                (loop (let next ((edge edge) (acc '())) (if (null? edge) acc (next (cdr edge) (beside (car edge) acc)))) (+ d 1)))))
+          (define (start x y next) (let ((i (+ (cell x) (* size (cell y))))) (beside i (visit i next))))
+          (define (dry? i) (let ((b (bytevector-u8-ref tiles i))) (and (walkable-byte? b) (not (= b water)) (not (= b road)))))
+          ;; Is there room for a picture around tile i?
+          (define (room-around? i)
+            (let ((x (- (modulo i size) 4)) (y (- (quotient i size) 4)))
+              (let loop ((a 0) (b 0))
+                (cond ((= b block) #t) ((= a block) (loop 0 (+ b 1)))
+                      (else (and (dry? (+ x a (* size (+ y b)))) (not (busy? (+ x a) (+ y b))) (loop (+ a 1) b)))))))
+          ;; The nearest tile to i with room, among those that can be walked to in 40 steps, or #f.
+          (define looked (make-bytevector (* size size) 0))
+          (define touched '()) ; what looked has marked
+          (define (roomy i)
+            (define (look j next)
+              (if (and (dry? j) (= 0 (bytevector-u8-ref looked j))) (begin (bytevector-u8-set! looked j 1) (set! touched (cons j touched)) (cons j next)) next))
+            (for-each (lambda (j) (bytevector-u8-set! looked j 0)) touched)
+            (set! touched '())
+            (let loop ((edge (look i '())) (d 0))
+              (and (pair? edge) (< d 40)
+                   (let ((good (filter room-around? edge)))
+                     (if (pair? good)
+                         (car good)
+                         (loop (let next ((edge edge) (acc '()))
+                                 (if (null? edge) acc (let ((j (car edge))) (next (cdr edge) (look (- j 1) (look (+ j 1) (look (- j size) (look (+ j size) acc))))))))
+                               (+ d 1)))))))
+          (spread! (let loop ((es (append (map (lambda (e) (cons (caddr e) (cadddr e))) (filter (lambda (e) (sight? (car e))) (append done made)))
+                                          (map (lambda (e) (cons (km:entity-x e) (km:entity-y e))) (filter (lambda (e) (sight? (km:entity-kind e))) by-hand))))
+                              (acc '()))
+                     (if (null? es) acc (loop (cdr es) (start (car (car es)) (cdr (car es)) acc)))))
+          (do ((i 0 (+ i 1))) ((= i (* size size)))
+            (when (and (dry? i) (= 0 (bytevector-u8-ref seen i)))
+              (let* ((at (roomy i)) (x (modulo (or at i) size)) (y (quotient (or at i) size)) (skin (skin-of (quotient x block) (quotient y block))))
+                (cond (at
+                       (find! (/ (- x 4) block) (/ (- y 4) block) skin) ; the block around the tile, which need not start at a multiple of 8
+                       (spread! (start x y '())))
+                      (else ; too narrow for anything, so rock
+                       (for-each (lambda (j) (when (= 0 (bytevector-u8-ref seen j)) (bytevector-u8-set! tiles j (first-byte skin 'stones)))) touched)))))))
+
+        (for-each (lambda (e) (busy! (caddr e) (cadddr e) (if (eq? 'landmark (car e)) 1 0))) (landmark-entities done))
+        (for-each (lambda (e) (busy! (km:entity-x e) (km:entity-y e) 0)) by-hand)
+        (when (pair? record)
+          (let ((now (km:world-layer current 'tiles)) (then (km:world-layer (car record) 'tiles)))
+            (do ((i 0 (+ i 1))) ((= i (* size size)))
+              (unless (eq? (bytevector-u8-ref now i) (bytevector-u8-ref then i)) (busy! (modulo i size) (quotient i size) 0)))))
+        (for-each (lambda (s) (settle! (cadr s) (middle-of (caddr s)) (middle-of (cadddr s)))) new-rows)
+        (put-signposts!)
+        (for-each dig! (filter (lambda (s) (and (eq? 'dungeon (car s)) (pair? (cadr s)))) (reverse sites)))
+        (when (pair? (optional land 'finds '()))
+          (for-each mark! (filter part? (of land 'regions)))
+          (for-each (lambda (s) (when (= 0 (bytevector-u8-ref busy (+ (caddr s) (* across (cadddr s))))) (clear-find! (caddr s) (cadddr s))))
+                    (filter (lambda (s) (eq? 'place (car s))) (reverse sites)))
+          (fill-gaps!)
+          (fill-pockets! starts)
+          (fill-strips!))
+        (reverse made))
 
       ;; 10. Ground that nobody can walk to becomes rock.
       (define (fill-pockets! starts)
@@ -525,7 +953,9 @@
               (loop (- i 1))))))
 
       (do ((b 0 (+ b 1))) ((= b n))
-        (bytevector-u8-set! region-at b (nearest-region (+ 4 (* block (modulo b across))) (+ 4 (* block (quotient b across)))))
+        (let* ((x (+ 4 (* block (modulo b across)))) (y (+ 4 (* block (quotient b across)))) (r (nearest-region x y regions)) (parts (vector-ref skins r)))
+          (bytevector-u8-set! region-at b r)
+          (vector-set! skin-at b (if (null? (cdr parts)) (car parts) (list-ref parts (nearest-region x y (list->vector parts))))))
         (bytevector-u8-set! bumps b (rng-int! rng 0 9)))
       (let* ((sea (make-field sea-at)) (cliff (make-field cliff-at)) (pools (make-field pool-at))
              (stray-x (make-field stray)) (stray-y (make-field stray)))
@@ -540,19 +970,24 @@
                                  (filter (lambda (s) (eq? 'settlement (car s))) sites)))))
           (when (pair? (cdr ends)) (join! (list (car ends)) (cdr ends))))
         (drop-rocks!)
-        (let* ((built (map build! (reverse sites)))
+        (let* ((built (map build! (filter as-it-was? (reverse sites))))
                ;; Hand-made things elsewhere do not count, or a second run would find its own.
                (known (append (map (lambda (e) (cons (km:entity-x e) (km:entity-y e)))
                                    (filter (lambda (e) (and (memq (km:entity-kind e) '(landmark settlement dungeon-entrance dungeon))
                                                             (near-area? (km:entity-x e) (km:entity-y e) 0)))
                                            (vector->list (km:world-entities current))))
                               (landmark-spots built)))
-               (stops (place-stops! known)))
+               (stops (place-stops! known))
+               (lairs (place-lairs! (append known (landmark-spots stops))))
+               (filled (fill-land! (append built stops) (map car (car ends))))
+               (sights (landmark-spots filled)))
           (fill-pockets! (map car (car ends)))
-          (values tiles (append built stops (place-lairs! (append known (landmark-spots stops))))))))
+          (values tiles (append built stops
+                                (filter (lambda (c) (all? (lambda (at) (>= (away (caddr c) (cadddr c) (car at) (cdr at)) 9)) sights)) lairs)
+                                filled)))))
 
-    (define (landmark-spots entities)
-      (map (lambda (e) (cons (caddr e) (cadddr e))) (filter (lambda (e) (memq (car e) '(landmark wayside))) entities)))
+    (define (landmark-entities entities) (filter (lambda (e) (memq (car e) '(landmark wayside))) entities))
+    (define (landmark-spots entities) (map (lambda (e) (cons (caddr e) (cadddr e))) (landmark-entities entities)))
 
     ;; ── Edits ──
 
@@ -589,7 +1024,7 @@
           (for-each (lambda (new)
                       (let* ((before (find (lambda (e) (same-thing? e new)) old))
                              (id (if before (km:entity-id before) next-id))
-                             (e (km:make-entity id (car new) (caddr new) (cadddr new) 0.0 0.0 (list-ref new 4))))
+                             (e (km:make-entity id (car new) (caddr new) (cadddr new) 0.0 (if (pair? (list-tail new 5)) (list-ref new 5) 0.0) (list-ref new 4))))
                         (unless before (set! next-id (+ next-id 1)))
                         (unless (and before (edited? before))
                           (km:world-put-entity! current e)
@@ -621,7 +1056,7 @@
                       (unless (= (of land 'size) (km:world-width w) (km:world-height w))
                         (fail "The list is for a map " (of land 'size) " tiles square, but the one in " dir " is " (km:world-width w) " by " (km:world-height w))))
                     (list current record))
-          (let*-values (((tiles entities) (generate-land seed land current))
+          (let*-values (((tiles entities) (generate-land seed land current record))
                         ((kept edits) (merge-land! current record tiles entities)))
             (let ((fatal (moor-problems current)))
               (when (pair? fatal) (fail "The game could not use the result: " (car (car fatal)))))
