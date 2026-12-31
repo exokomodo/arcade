@@ -217,7 +217,7 @@ Everyone is a row in the `(ashmoor people)` table: ID, name, species, guild and 
 
 Dialogue stays keyword-topic based with Personality/reputation-gated lines, and quest stages append dated entries to the journal. A conversation is a scrolling transcript. Hearing a keyword teaches its topic, which is saved and then offered by everyone who knows it; services and quest actions are always listed.
 
-**Shared lines (`(ashmoor lines)`).** Anyone can be asked their name, their trade, their settlement, nearby places, and the latest rumor, without having heard of them first. Other topics are offered by whoever has a line on them. A line is a row of a topic, conditions, and text:
+**Shared lines (`(ashmoor lines)`).** Anyone can be asked their name, their trade, their settlement, nearby places, the other peoples, who lives where, and the latest rumor, without having heard of them first. Other topics are offered by whoever has a line on them. A line is a row of a topic, conditions, and text:
 
 | Condition | The speaker |
 |---|---|
@@ -226,11 +226,31 @@ Dialogue stays keyword-topic based with Personality/reputation-gated lines, and 
 | `rank` | holds at least this rank in their guild |
 | `settlement`, `region` | has their home there |
 | `disposition` | likes the player between these two values |
+| `player` | is speaking to a player of this species |
+| `attitude` | sees the player's species between these two values, whatever the player has done |
 | `bounty` | knows the player to owe at least this much (always 0 until bounties exist, #196) |
 
-The line with the most conditions wins, and one for a person beats any shared one. When counts tie, conditions rank in this order: bounty, disposition, settlement, rank, guild, species, region. Text can fill in the speaker's name, rank, settlement, and region, the name of any place in `(ashmoor place)`, and directions worked out from the speaker's home to each dungeon door there. A line naming an unknown place, species, or guild stops the game at startup. Every topic everyone can be asked needs one line with no conditions.
+The line with the most conditions wins, and one for a person beats any shared one. When counts tie, conditions rank in this order: bounty, disposition, player, attitude, settlement, rank, guild, species, region. Text can fill in the speaker's name, rank, settlement, and region, the player's species where a condition is about it, the name of any place in `(ashmoor place)`, and directions worked out from the speaker's home to each dungeon door there. A line naming an unknown place, species, or guild stops the game at startup. Every topic everyone can be asked needs one line with no conditions.
 
-**Persuasion, haggling, and trainers (`(ashmoor game_social)`).** A person's disposition is their faction's view of the player (Mirella has none), Personality, how far their row's disposition is from 50, and a personal *liking* from -100 to 100 that starts at zero. Saves keep liking as the optional character key `dispositions`.
+**Species attitudes (`(ashmoor attitudes)`).** What the species make of one another is in [`maps/species.dron`](maps/species.dron), checked at startup. The grudges and history there are placeholders until the story is settled, and changing them takes no code.
+
+| Section | Holds |
+|---|---|
+| `:toward` | Every species' attitude toward every other, from -50 to 50. Nobody minds their own |
+| `:regions` | Attitudes that differ among those who live in a region |
+| `:people` | Attitudes of one person that differ from their people's, for better or worse |
+| `:refuses-at` | How badly someone must see the player before they refuse to trade or teach |
+| `:guilds` | The disposition a guild's member needs before swearing in each species |
+| `:quarters` | The parts of a settlement, by area, and who lives in each. The HUD names the one the player is in |
+| `:history` | Past events, which become topics once somebody names them |
+| `:lines` | Rows for shared lines: asides, refusals, opinions, mutterings, and each species' own account of each event |
+
+- **Standing:** what a species makes of the player's deeds, from -100 to 100, wherever its people live. Attacking someone costs 5 with their species and killing them 15 more. Finishing a guild quest earns 10 with the species of whoever hears the report, and the reliquary's return earns 15. The character sheet lists it, and saves keep it as the optional character key `standings`.
+- **Refusals:** someone refuses when their attitude, half their species' standing, and any liking above zero add up to `:refuses-at` or less. So deeds win over a people, and charm wins over one person. Quests and talk are never refused.
+- **Muttering:** every 20 seconds or so, someone calm within 4 tiles says aloud what they think of the neighbors, once each.
+- **Nothing essential is locked:** every species can finish the main quest, join at least half the guilds, and buy potions and arrows somewhere, before winning anyone over. `attitudes_test` plays each species through every settlement to prove it.
+
+**Persuasion, haggling, and trainers (`(ashmoor game_social)`).** A person's disposition is their faction's view of the player (Mirella has none), Personality, how far their row's disposition is from 50, their attitude to the player's species, half the player's standing with theirs, and a personal *liking* from -100 to 100 that starts at zero. Saves keep liking as the optional character key `dispositions`.
 
 | Approach | Chance to work | Works | Fails |
 |---|---|---|---|
@@ -341,6 +361,7 @@ Opening a menu or conversation releases the mouse automatically, and closing it 
 | `(ashmoor item_art)` | Pixel art for loose items and furniture |
 | `(ashmoor creature_art)` | Walk, attack, hurt, and corpse pixel art for every creature |
 | `(ashmoor people)` | Table of people by ID, the services they can offer, and their bodies, and facing in a running game |
+| `(ashmoor attitudes)` | How the species see one another, guild terms, quarters, and history, from `maps/species.dron` |
 | `(ashmoor lines)` | Dialogue lines shared by species, guild, and place, and which one a person uses |
 | `(ashmoor dialogue)` | Keyword topics, quest stages, journal entries, and word wrapping |
 | `(ashmoor save)` | Versioned s-expression save schema, strict validation, and staged `$HOME/.ashmoor-save.scm` I/O |
@@ -367,7 +388,7 @@ Epic #56 built the systems described above: modular crypts, directional combat, 
 4. **Places and dungeons:** Place IDs (#161), the baked Vel Aruun (#165), and Shifting Barrows (#166) are done. Next come the remaining dungeons (#167).
 5. **World files and editor:** The console in every game (#242), the outdoor world file (#243, complete), and editing the moor (#244) and its dungeons (#245) in place.
 6. **The open moor:** Large outdoor maps (#162) and support for the full-size map (#203) are done. Next come the first region with two dungeons (#163), and reasons to wander (#188). Then the full-size map's generator (#204), the remaining regions (#164), and the full set of settlements and dungeons (#205).
-7. **People, buildings, and crime:** Townsfolk as people (#190, done), species (#191, done) and their attitudes (#193), shared dialogue (#192, done), guilds (#197, #198), interiors (#194, done), loose items (#195, done), theft (#170), and bounties (#196).
+7. **People, buildings, and crime:** Townsfolk as people (#190, done), species (#191, done) and their attitudes (#193, done), shared dialogue (#192, done), guilds (#197, #198), interiors (#194, done), loose items (#195, done), theft (#170), and bounties (#196).
 8. **Morrowind systems:** Spoken directions and paid travel (#168), danger by region and fixed unique loot (#169), persuasion and trainers (#171), and books, enchanting, wear, and routines (#172).
 9. **Leaping across the moor:** Seeing over and standing on walls, roofs, and cliffs (#206), then the charged jump (#207).
 
