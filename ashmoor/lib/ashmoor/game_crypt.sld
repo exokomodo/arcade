@@ -8,7 +8,7 @@
           level-items %level-items-set! level-item-grid level-creatures %level-creatures-set!
           level-creature-grid level-locks %level-locks-set! level-traps level-secrets
           level-down-spot level-anchors level-furniture make-item item-kind item-x item-y
-          item-amount item-z item-thing item-id item-owner level-taken arrow-item crypt-key-id crypt-key-name crypt-key town-level start-levels build-crypt-level filter)
+          item-amount item-z item-thing item-id item-owner entity->item level-taken arrow-item crypt-key-id crypt-key-name crypt-key town-level start-levels build-crypt-level filter)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor world)
           (ashmoor creature) (ashmoor grid) (ashmoor place) (ashmoor dungeon_interact) (ashmoor weapons)
           (ashmoor alchemy) (ashmoor items) (ashmoor moor)
@@ -38,8 +38,7 @@
 
     ;; Whether a lock that holds always, by day, or by night holds at this hour.
     (define (shut-at? when hours)
-      (let ((day? (<= 6 (- hours (* 24 (floor (/ hours 24)))) 20)))
-        (not (eq? when (if day? 'night 'day)))))
+      (not (eq? when (if (day-hour? hours) 'night 'day))))
 
     ;; The locks on the passages whose outer end is at a location.
     (define (passage-locks location)
@@ -311,18 +310,28 @@
       (and (< 0 x (world-w w)) (< 0 y (world-h w))
            (thing-item arrow x y z)))
 
-    ;; The loose things that the world file puts in the open. The floor is an exact 0.
-    (define (town-items)
+    ;; A loose thing or a plant of the world file, where that puts it. The floor is an exact 0.
+    (define (entity->item e)
+      (let ((thing (if (eq? (entity-kind e) 'plant) (entity-prop e 'id) (find-clutter (entity-prop e 'id)))))
+        (make-item (thing-kind thing) (entity-x e) (entity-y e) 1
+                   (if (= (entity-z e) 0) 0 (entity-z e)) thing (entity-id e)
+                   (let ((owner (entity-prop e 'owner))) (and (not (memq owner '(#f none))) owner))))) ; plants have none
+
+    (define (town-items) (map entity->item (moor-entities 'clutter 'plant)))
+
+    (define (moor-chests)
       (map (lambda (e)
-             (let ((thing (find-clutter (entity-prop e 'id))))
-               (make-item (thing-kind thing) (entity-x e) (entity-y e) 1
-                          (if (= (entity-z e) 0) 0 (entity-z e)) thing (entity-id e)
-                          (let ((owner (entity-prop e 'owner))) (and (not (eq? owner 'none)) owner)))))
-           (moor-entities 'clutter)))
+             (define (some kind n) (if (= n 0) '() (list (cons kind n))))
+             (let ((level (entity-prop e 'level)) (armor (entity-prop e 'armor)))
+               (make-lock-entry (make-lock 'chest (max 1 level)) (entity-x e) (entity-y e)
+                                (append (some 'gold (entity-prop e 'gold)) (some 'potion (entity-prop e 'potions))
+                                        (if (eq? armor 'none) '() (list (cons 'armor armor))))
+                                (if (= level 0) 'never 'always))))
+           (moor-entities 'chest)))
 
     (define (town-furniture)
       (map (lambda (e) (make-furnishing (entity-kind e) (entity-x e) (entity-y e)))
-           (moor-entities 'shelf 'table 'signpost)))
+           (moor-entities 'shelf 'table 'signpost 'inscription 'campfire)))
 
     ;; The entity IDs of what the world file put on a level and someone has since taken.
     (define (level-taken lvl)
@@ -590,7 +599,8 @@
                                (make-rng (+ (* seed 31) 1013)))))
 
     (define (town-level)
-      (make-level 0 (make-town) (town-items) (wild-creatures) (passage-locks '(cinderfell . 0)) '() '() #f '() (town-furniture)))
+      (make-level 0 (make-town) (town-items) (wild-creatures)
+                  (append (passage-locks '(cinderfell . 0)) (moor-chests)) '() '() #f '() (town-furniture)))
 
     ;; The levels a run with generated dungeons begins with, as (location . level). rng is the
     ;; run's own: the barrow's first level comes from it, and play continues from where that

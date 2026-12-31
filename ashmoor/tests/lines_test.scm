@@ -2,7 +2,7 @@
 ;; world can answer everything they offer.
 (import (scheme base) (scheme cxr) (check) (ashmoor character) (ashmoor dialogue) (ashmoor factions)
         (ashmoor lines) (ashmoor people) (ashmoor place) (ashmoor game)
-        (ashmoor game_state))
+        (ashmoor game_state) (only (ashmoor moor) moor-entities) (only (komodo world) entity-prop))
 
 (define (contains? text part)
   (let ((n (string-length part)))
@@ -14,7 +14,9 @@
   (cond ((null? xs) '())
         ((keep? (car xs)) (cons (car xs) (filter keep? (cdr xs))))
         (else (filter keep? (cdr xs)))))
-(define (names-place? text) (any? (lambda (p) (contains? text (place-name p))) places))
+(define (names-place? text)
+  (or (any? (lambda (p) (contains? text (place-name p))) places)
+      (any? (lambda (e) (contains? text (entity-prop e 'name))) (moor-entities 'wayside 'landmark))))
 (define (refused? row) (guard (e (#t #t)) (add-line! row) #f))
 (define (ask npc topic . feelings) (apply npc-topic-response npc topic 0 feelings))
 
@@ -37,7 +39,7 @@
       (set! n (+ n 1))
       (let ((id (string->symbol (string-append "crowd-" (number->string n)))))
         (add-person! `(,id (name . ,(string-append "Neighbor " (number->string n))) (species . ,species)
-                           (guild . ,guild) (rank . ,rank) (home ,home 5.5 13.5 0.0) (services) (lessons)
+                           (guild . ,guild) (rank . ,rank) (home ,home ,@(if (eq? (car home) 'cinderfell) '(105.5 113.5) '(5.5 13.5)) 0.0) (services) (lessons)
                            (level . 1) (disposition . 50) (response . flee) (carries)))
         id))
     (append
