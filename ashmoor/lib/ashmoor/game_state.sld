@@ -304,8 +304,7 @@
            (tier-for-depth (game-crypt-depth g))))
 
     (define (game-crypt-tier-name g)
-      (let ((t (game-crypt-tier g)))
-        (and t (tier-name t))))
+      (and (in-dungeon? g) (level-name (game-location g))))
 
     (define (game-tier-hp-scale g)
       (let ((t (game-crypt-tier g)))

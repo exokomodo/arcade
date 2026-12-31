@@ -96,7 +96,7 @@
   (start-run! g 42 (find-class "Ashguard"))
   (check-equal "starts at depth 0 in town" 0 (game-crypt-depth g))
   (check-false "no crypt tier in town" (game-crypt-tier g))
-  (game-teleport! g 11.5 14.5 south)
+  (game-teleport! g 111.5 114.5 south)
   (press! g 'e)
   (check-equal "entered Tier 1" 1 (game-crypt-depth g))
   (check-equal "Tier 1 name" "Sunken Ossuary" (game-crypt-tier-name g))
@@ -203,7 +203,7 @@
       (check-true "feather buff active" (> (game-feather-time g) 0.0))
       (check-true "Feather-Stride boosts walk speed" (> (game-walk-speed g) speed-base)))
     ;; Enter Tier 1 crypt.
-    (game-teleport! g 11.5 14.5 south)
+    (game-teleport! g 111.5 114.5 south)
     (press! g 'e)
     ;; Lockpicking a chest via E (retry until opened).
     (let ((chest (find-lock-by-kind g 'chest)))
@@ -248,7 +248,7 @@
   (let ((c (game-character g)))
     (train-skill! c 'mysticism 85)
     (restore-all! c)
-    (game-teleport! g 11.5 14.5 south)
+    (game-teleport! g 111.5 114.5 south)
     (press! g 'e)
     (let ((snare (find-trap-by-kind g 'maw-snare))
           (vent (find-trap-by-kind g 'ichor-vent))
@@ -293,7 +293,7 @@
   (let ((c (game-character g)))
     (train-skill! c 'mysticism 85)
     (restore-all! c)
-    (game-teleport! g 11.5 14.5 south)
+    (game-teleport! g 111.5 114.5 south)
     (press! g 'e)
     (let ((secrets (game-secrets g)))
       (check-true "at least one secret wall seeded" (pair? secrets))
@@ -358,10 +358,10 @@
     (game-accept-faction-quest! g 'cold-brazier)
     (game-resolve-faction-quest! g 'cold-brazier 'burn)
     ;; Mark in town, then descend to Tier 2
-    (game-teleport! g 11.5 12.5 north)
+    (game-teleport! g 111.5 112.5 north)
     (restore-all! c)
     (check-true "cast Mark in town" (game-cast-spell! g "Mark"))
-    (game-teleport! g 11.5 14.5 south)
+    (game-teleport! g 111.5 114.5 south)
     (press! g 'e)
     (let ((t1-down (find-tile (game-world g) tile:stairs-down)))
       (stand-facing-cell! g (car t1-down) (cdr t1-down))
@@ -421,8 +421,8 @@
         (restore-all! (game-character g2))
         (check-true "Recall works after load" (game-cast-spell! g2 "Recall"))
         (check-equal "Recalled to town depth 0" 0 (game-crypt-depth g2))
-        (check-near "Recalled x" 11.5 (game-px g2))
-        (check-near "Recalled y" 12.5 (game-py g2))
+        (check-near "Recalled x" 111.5 (game-px g2))
+        (check-near "Recalled y" 112.5 (game-py g2))
         ;; Corrupt & missing file safety: never mutates live game!
         (let ((before-gold (character-gold (game-character g2)))
               (before-depth (game-crypt-depth g2))
@@ -448,7 +448,7 @@
 
 ;; ---- 6. Crypt Keys: spawn per tier, pickup, matching door, and save/load ----
 (define (enter-depth! g depth)
-  (game-teleport! g 11.5 14.5 south)
+  (game-teleport! g 111.5 114.5 south)
   (press! g 'e)
   (let down () (when (< (game-crypt-depth g) depth) (game-descend-crypt! g) (down))))
 
@@ -549,7 +549,7 @@
 (let ((g (make-game)) (g2 (make-game)) (path (string-append tmp-dir "/ashmoor-wall-save.scm")))
   (start-run! g 42 (find-class "Ashguard"))
   (enter-depth! g 1)
-  (game-teleport! g 0.5 0.5 0)
+  (game-teleport! g 100.5 100.5 0)
   (check-true "save inside a wall" (game-save! g path))
   (check-true "load inside a wall" (game-load! g2 path))
   (check-near "moved to spawn x" (world-spawn-x (game-world g2)) (game-px g2))
@@ -581,7 +581,7 @@
                 (game-graft! g 'longsword 'gaping-maw 'ash-iron 'none)
                 (and (memq 'graft (game-drain-audio-cues! g)) #t)))
   ;; Enter crypt -> step-stone, maw-chomp on hit, harvest cue
-  (game-teleport! g 11.5 14.5 south)
+  (game-teleport! g 111.5 114.5 south)
   (press! g 'e)
   (check-true "entering crypt emits step-stone"
               (and (memq 'step-stone (game-drain-audio-cues! g)) #t))

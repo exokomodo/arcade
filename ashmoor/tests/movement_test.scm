@@ -17,7 +17,7 @@
 
 (for-each
   (lambda (dt)
-    (town! 11.5 12.5 north)
+    (town! 111.5 112.5 north)
     (let ((top (game-walk-speed game)))
       (check-equal "at rest" 0.0 (game-pace game))
       (check-true "starts below top speed" (< 0 (speed-now dt 1 0) (* 0.5 top)))
@@ -34,7 +34,7 @@
   '(1/60 1/30))
 
 (define (path dt)
-  (town! 11.5 12.5 north)
+  (town! 111.5 112.5 north)
   (run! 1/5 dt 1 0) (run! 1/5 dt 0 1) (run! 1/5 dt 0 0)
   (cons (game-px game) (game-py game)))
 (let ((a (path 1/60)) (b (path 1/30)))
@@ -43,7 +43,7 @@
 
 ;; Walls take the momentum into them, leave the rest, and let go at once.
 (define (walk-into-wall! dt)
-  (town! 11.5 14.0 (* 0.5 pi)) ; the barrow door is to the south
+  (town! 111.5 114.0 (* 0.5 pi)) ; the barrow door is to the south
   (run! 2 dt 1 0))
 (for-each
   (lambda (dt)
@@ -60,28 +60,28 @@
       (check-true "slides along it" (> (abs (- (game-px game) x)) 0.2))))
   '(1/60 1/30))
 (walk-into-wall! 1/30)
-(town! 11.5 14.0 (* 0.5 pi))
+(town! 111.5 114.0 (* 0.5 pi))
 (game-update! game 2.0 1 0 0)
 (check-false "a very long frame does not tunnel"
              (solid? (game-world game) (game-px game) (game-py game)))
 
 ;; Momentum does not outlive the place it was gathered in.
 (define (drift-after what move!)
-  (town! 11.5 12.5 north)
+  (town! 111.5 112.5 north)
   (run! 1/2 1/60 1 0)
   (move!)
   (let ((x (game-px game)) (y (game-py game)))
     (game-update! game 1/60 0 0 0)
     (check-equal what (list x y) (list (game-px game) (game-py game)))))
-(drift-after "teleport" (lambda () (game-teleport! game 11.5 12.5 0)))
-(drift-after "world change" (lambda () (game-teleport! game 11.5 14.5 (* 0.5 pi)) (game-key! game 'e)))
+(drift-after "teleport" (lambda () (game-teleport! game 111.5 112.5 0)))
+(drift-after "world change" (lambda () (game-teleport! game 111.5 114.5 (* 0.5 pi)) (game-key! game 'e)))
 (drift-after "load" (lambda ()
                       (let ((path (string-append (get-environment-variable "TEST_TMPDIR") "/walk.scm")))
                         (game-save! game path)
                         (game-load! game path))))
 
 ;; Bob and sway.
-(town! 11.5 12.5 north)
+(town! 111.5 112.5 north)
 (check-equal "a still view" 0.0 (inexact (view-bob)))
 (update-sway! 10.0)
 (let ((rest (weapon-pose)) (aim (game-angle game)) (lo 0) (hi 0) (moved? #f))
@@ -94,7 +94,7 @@
   (check-true "gently" (<= (- hi lo) (* 0.02 screen-h)))
   (check-true "the weapon sways with steps" moved?)
   (check-equal "aim is untouched" aim (game-angle game)))
-(town! 11.5 12.5 north)
+(town! 111.5 112.5 north)
 (update-sway! 10.0)
 (let ((rest (car (weapon-pose))))
   (game-turn! game 0.3)

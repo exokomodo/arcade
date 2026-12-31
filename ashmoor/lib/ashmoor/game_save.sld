@@ -180,31 +180,6 @@
 
     (define (cell v) (exact (floor v)))
 
-    (define block 64)
-    (define blocks (list (make-bytevector block 0) (make-bytevector block 1)))
-
-    ;; Bytes of 0 and 1 as alternating run lengths, starting with a run of 0. Whole blocks
-    ;; are passed over at once, since a large map has millions of tiles.
-    (define (flags->runs flags)
-      (let ((n (bytevector-length flags)))
-        (define (solid-block? i flag)
-          (and (= 0 (modulo i block))
-               (<= (+ i block) n)
-               (equal? (bytevector-copy flags i (+ i block)) (list-ref blocks flag))))
-        (let loop ((i 0) (flag 0) (start 0) (acc '()))
-          (cond ((= i n) (reverse (cons (- n start) acc)))
-                ((not (= flag (bytevector-u8-ref flags i))) (loop i (- 1 flag) i (cons (- i start) acc)))
-                ((solid-block? i flag) (loop (+ i block) flag start acc))
-                (else (loop (+ i 1) flag start acc))))))
-
-    (define (runs->flags! runs flags)
-      (let ((n (bytevector-length flags)))
-        (let loop ((runs runs) (flag 0) (start 0))
-          (when (pair? runs)
-            (let ((end (min n (+ start (car runs)))))
-              (bytevector-copy! flags start (make-bytevector (- end start) flag))
-              (loop (cdr runs) (- 1 flag) end))))))
-
     (define (encode-item it)
       (append (list (item-kind it) (item-x it) (item-y it) (item-amount it))
               (if (or (item-thing it) (> (item-z it) 0))
@@ -251,7 +226,7 @@
                       (else
                        (let ((cr (car crs)))
                          (loop (cdr crs) (+ i 1)
-                               (cons (append (list i (creature-x cr) (creature-y cr) (creature-harvested? cr))
+                               (cons (append (list (or (creature-id cr) i) (creature-x cr) (creature-y cr) (creature-harvested? cr))
                                              (arrow-ids cr))
                                      acc)))))))
         (cons 'opened
@@ -292,12 +267,19 @@
                                           entries))
                               (rows key))))
              (creatures (list->vector (level-creatures lvl)))
+             (wild (filter creature-id (level-creatures lvl)))
+             ;; Those of the world file go by its IDs, and the rest by their order.
+             (creature-for (lambda (n)
+                             (let ((named (filter (lambda (cr) (= (creature-id cr) n)) wild)))
+                               (cond ((pair? named) (car named))
+                                     ((or (pair? wild) (>= n (vector-length creatures))) #f)
+                                     (else (vector-ref creatures n))))))
              (taken (assq 'taken delta))
              (stays? (lambda (it) (and taken (item-id it) (not (memv (item-id it) (cdr taken)))))))
         (for-each
           (lambda (row)
-            (when (< (car row) (vector-length creatures))
-              (let ((cr (vector-ref creatures (car row))))
+            (let ((cr (creature-for (car row))))
+              (when cr
                 (creature-restore-slain! cr (cadr row) (caddr row) (cadddr row))
                 (restore-arrows! cr (cddddr row)))))
           (rows 'slain))

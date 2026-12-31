@@ -147,7 +147,7 @@
     ;; Orlo UI tab cycle: graft -> shop -> armor -> sell -> graft.
     (game-add-organ! g 'ichor-sac)
     (character-gold-set! c 500)
-    (game-teleport! g 9.5 11.8 north)
+    (game-teleport! g 109.5 111.8 north)
     (press! g 'e 'return)
     (check-equal "starts on graft tab" 'graft (game-graft-tab g))
     (press! g 'tab)
@@ -179,7 +179,7 @@
   (start-run! g 42 (find-class "Graft-Surgeon"))
   (let ((c (game-character g)))
     ;; Harvest a slain gulp-hound in the crypt.
-    (game-teleport! g 11.5 14.5 south)
+    (game-teleport! g 111.5 114.5 south)
     (press! g 'e)
     (let ((gh (let loop ((cs (game-creatures g)))
                 (cond ((null? cs) #f)
@@ -271,7 +271,7 @@
     (check-equal "promoted to hearth-keepers rank 2" 2 (game-advance-rank! g 'hearth-keepers))
     (check-equal "rank 2 title" "Ember-Bearer" (faction-rank-name fst 'hearth-keepers))
     ;; Rank 2 unlocks lore and second quest on Ilsa's dynamic dialogue topics.
-    (game-teleport! g 9.5 6.0 north)
+    (game-teleport! g 109.5 106.0 north)
     (press! g 'e)
     (check-true "shrine-rites lore unlocked at rank 2"
                 (and (find-topic-index g (lambda (id) (equal? id '(faction-topic hearth-keepers shrine-rites)))) #t))
@@ -314,7 +314,7 @@
   (let ((c (game-character g))
         (fst (game-factions g)))
     ;; Hearth-Keepers 'cold-brazier -> 'burn via Ilsa dialogue UI.
-    (game-teleport! g 9.5 6.0 north)
+    (game-teleport! g 109.5 106.0 north)
     (press! g 'e)
     (move-dialogue-to! g (lambda (id) (equal? id '(faction-join hearth-keepers))))
     (press! g 'return)
@@ -324,14 +324,14 @@
     (check-equal "cold-brazier active stage 10" 10 (quest-stage fst 'cold-brazier))
     (press! g 'escape)
     ;; Burn it out at its shrine in the Sunken Ossuary, then report back.
-    (game-teleport! g 11.5 14.5 south)
+    (game-teleport! g 111.5 114.5 south)
     (press! g 'e)
     (let ((site (car (game-quest-sites g))))
       (game-teleport! g (- (quest-site-x site) 0.7) (quest-site-y site) 0)
       (press! g 'e 'return))
     (check-equal "cold-brazier advanced to stage 20" 20 (quest-stage fst 'cold-brazier))
     (game-ascend-crypt! g)
-    (game-teleport! g 9.5 6.0 north)
+    (game-teleport! g 109.5 106.0 north)
     (press! g 'e)
     (let ((gold0 (character-gold c)))
       (move-dialogue-to! g (lambda (id) (equal? id '(faction-report-quest cold-brazier))))
@@ -400,7 +400,7 @@
   ;; Jump straight into Alchemy tab via Mirella's "Brew Organ Draught".
   (game-add-organ! g 'gaping-maw)
   (game-add-organ! g 'ichor-sac)
-  (game-teleport! g 16.5 9.8 north)
+  (game-teleport! g 116.5 109.8 north)
   (press! g 'e 'down 'return)
   (check-equal "Mirella opens inventory" 'inventory (game-state g))
   (check-equal "Mirella jumps to alchemy tab" 'alchemy (game-inv-tab g))

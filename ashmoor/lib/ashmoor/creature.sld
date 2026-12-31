@@ -1,7 +1,7 @@
 ;; Barrow denizens & Lovecraftian horrors: stats, organ harvest tables,
 ;; telegraphed windups, special attacks, stagger states, and wake-on-sight AI.
 (define-library (ashmoor creature)
-  (export creature-kinds make-creature make-body creature? creature-kind creature-name
+  (export creature-kinds make-creature make-body creature? creature-kind creature-name creature-id
           creature-x creature-y creature-hp creature-max-hp creature-attack creature-defense
           creature-min-damage creature-max-damage creature-scale creature-height creature-flash
           creature-alive? creature-aggro? creature-hurt! creature-heal! creature-wake! creature-scare! creature-update! move-with-collision footing
@@ -59,7 +59,8 @@
       (%make-creature kind stats x y hp aggro cooldown flash harvested windup stagger
                       special special-cooldown event dash dash-x dash-y
                       frenzy-timer dodge dodge-side
-                      knock-x knock-y fatigue down side flee fled walked arrows)
+                      knock-x knock-y fatigue down side flee fled walked arrows
+                      post homing)
       creature?
       (kind creature-kind)
       (stats %stats)
@@ -94,19 +95,25 @@
       (flee %flee %flee-set!) ; seconds left of running away, done only once
       (fled %fled? %fled-set!)
       (walked %walked %walked-set!) ; tiles
-      (arrows creature-arrows %arrows-set!)) ; whole ones stuck in it, newest first
+      (arrows creature-arrows %arrows-set!) ; whole ones stuck in it, newest first
+      (post %post) ; #(id x y) of its entity in the outdoor world file, or #f in a dungeon
+      (homing %homing? %homing-set!)) ; called off a chase that led too far from its post
 
-    (define (make-creature kind x y)
+    ;; Given an entity ID, one that lives at (x, y) in the open and stays around there.
+    (define (make-creature kind x y . id)
       (let ((entry (assq kind creature-kinds)))
         (unless entry (error "unknown creature kind" kind))
-        (make-body kind (cdr entry) x y)))
+        (apply make-body kind (cdr entry) x y id)))
+
+    (define (creature-id c) (and (%post c) (vector-ref (%post c) 0)))
 
     ;; A creature with stats of its own, listed as in creature-kinds from the name on.
-    (define (make-body kind stats x y)
+    (define (make-body kind stats x y . id)
       (%make-creature kind stats x y (list-ref stats 1) #f 0.5 0.0 #f 0.0 0.0
                       #f 2.0 #f 0.0 0.0 0.0 0.0 0.0 1
                       0.0 0.0 (max-fatigue-for (list-ref stats 1)) 0.0
-                      (if (even? (exact (floor (+ x y)))) 1 -1) 0.0 #f 0.0 '()))
+                      (if (even? (exact (floor (+ x y)))) 1 -1) 0.0 #f 0.0 '()
+                      (and (pair? id) (vector (car id) x y)) #f))
 
     ;; Shooters advance at half pace while the target is in their firing band.
     (define (walk-speed c dist)
@@ -163,6 +170,7 @@
     (define (creature-hurt! c amount)
       (%hp-set! c (max 0 (- (creature-hp c) amount)))
       (%aggro-set! c #t)
+      (%homing-set! c #f)
       (%flash-set! c 0.2)
       (when (and (creature-alive? c)
                  (not (%fled? c))
@@ -376,6 +384,25 @@
              #f))
           (else (%event-set! c special) #f))))
 
+    (define roam 16) ; tiles from its post that a creature in the open will go
+
+    ;; Walks a creature that is after nobody back to its post.
+    ;; ponytail: in a straight line, sliding along walls; it stays wherever that gets it stuck
+    (define (go-home! c dt w)
+      (let ((post (%post c)))
+        (when post
+          (let* ((dx (- (vector-ref post 1) (creature-x c))) (dy (- (vector-ref post 2) (creature-y c)))
+                 (left (sqrt (+ (* dx dx) (* dy dy)))))
+            (if (or (< left 0.5)
+                    (not (stride! c w (* (speed c) dt (/ dx left)) (* (speed c) dt (/ dy left)))))
+                (%homing-set! c #f))))))
+
+    (define (too-far-from-post? c)
+      (let ((post (%post c)))
+        (and post
+             (> (+ (square (- (creature-x c) (vector-ref post 1))) (square (- (creature-y c) (vector-ref post 2))))
+                (square roam)))))
+
     ;; Steps the creature toward (px, py), and pz up if given, with telegraphed windups and stagger. It
     ;; circles between attacks, and may run when badly hurt.
     ;; Returns #t when a melee strike or pounce lands; see creature-event for
@@ -400,12 +427,14 @@
         (else
          (let* ((dx (- px (creature-x c))) (dy (- py (creature-y c)))
                 (dist (sqrt (+ (* dx dx) (* dy dy) (* pz pz)))))
-           (when (and (not (creature-aggro? c)) (< dist 8)
+           (when (and (not (creature-aggro? c)) (not (%homing? c)) (< dist 8)
                       (line-of-sight? w (creature-x c) (creature-y c) px py 0.5 (+ 0.5 pz)))
              (%aggro-set! c #t))
-           (when (> dist 14)
+           (when (too-far-from-post? c) (%homing-set! c #t))
+           (when (or (> dist 14) (%homing? c))
              (%aggro-set! c #f)
              (interrupt! c))
+           (unless (creature-aggro? c) (go-home! c dt w))
            (and (creature-aggro? c)
                 (cond
                   ((and (> (%flee c) 0.0) (> dist 0.001) (not (creature-frenzied? c)))

@@ -13,7 +13,7 @@
   (let ((g (make-game)))
     (start-run! g 42 (car classes))
     (game-equip-weapon! g weapon)
-    (game-teleport! g 11.5 14.5 south)
+    (game-teleport! g 111.5 114.5 south)
     (game-key! g 'e)
     g))
 

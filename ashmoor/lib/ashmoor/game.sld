@@ -51,7 +51,7 @@
           game-spellmake-preview game-spellmake-price game-craft-spell!
           game-spell-cost game-cast-chance
           game-mark game-location game-vault-time game-vault-z game-airborne? game-detect-time game-veil-time game-murmur-time
-          game-crypt-depth game-crypt-tier game-crypt-tier-name
+          game-crypt-depth game-crypt-tier game-crypt-tier-name game-place-name
           game-tier-hp-scale game-creature-effective-max-hp
           game-locks game-traps game-secrets game-crypt-keys
           lock-entry? lock-entry-lock lock-entry-x lock-entry-y lock-entry-loot game-lock-state
@@ -67,10 +67,11 @@
           game-prompt game-prompt-detail game-key! game-click! game-list-top game-set-list-top!
           game-row-item game-worn-item game-compared-item game-item-stats
           game-topics game-transcript game-transcript-top game-set-transcript-top! game-turn! game-set-pitch! game-teleport! game-set-creatures! game-update! hours->clock)
-  (import (scheme base) (scheme char) (scheme cxr) (scheme inexact) (ashmoor attitudes) (ashmoor rng) (ashmoor world) (ashmoor raycast)
+  (import (scheme base) (scheme char) (scheme cxr) (scheme inexact)
+          (only (komodo world) entity-x entity-y entity-prop) (ashmoor attitudes) (ashmoor rng) (ashmoor world) (ashmoor raycast)
           (ashmoor character) (ashmoor combat) (ashmoor creature) (ashmoor dialogue)
           (ashmoor people) (ashmoor weapons) (ashmoor magic) (ashmoor alchemy) (ashmoor factions)
-          (ashmoor dungeon_interact) (ashmoor place) (ashmoor items) (ashmoor game_crypt) (ashmoor game_map) (ashmoor game_state) (ashmoor game_body)
+          (ashmoor dungeon_interact) (ashmoor moor) (ashmoor place) (ashmoor items) (ashmoor game_crypt) (ashmoor game_map) (ashmoor game_state) (ashmoor game_body)
           (ashmoor game_trade) (ashmoor game_social) (ashmoor game_save))
   (begin
     (define pi (* 4 (atan 1)))
@@ -87,10 +88,25 @@
     (define eye-height 0.5)
     (define crypt-height 1)
 
-    ;; Tier names of the keys carried, shallowest first.
+    ;; Names of the levels whose keys are carried, dungeon by dungeon.
     (define (game-crypt-keys g)
-      (map (lambda (depth) (tier-name (tier-for-depth depth)))
-           (filter (lambda (depth) (matching-key-in-inventory g (crypt-key-id depth))) '(1 2 3))))
+      (map level-name
+           (filter (lambda (l) (matching-key-in-inventory g (crypt-key-id l))) (dungeon-levels))))
+
+    ;; Where the player is, as the screen shows it: a dungeon's level, the settlement or
+    ;; landmark they are beside, or else the region.
+    ;; ponytail: looks at every entity on the moor; keep these in a grid once there are thousands
+    (define (game-place-name g)
+      (cond
+        ((in-dungeon? g) (level-name (game-location g)))
+        ((indoors? g) (world-name (game-world g)))
+        (else
+          (let ((spot (nearest (filter (lambda (e) (<= (distance g (entity-x e) (entity-y e)) (entity-prop e 'radius)))
+                                       (moor-entities 'settlement 'landmark))
+                               (lambda (e) (distance g (entity-x e) (entity-y e))))))
+            (if spot
+                (entity-prop spot 'name)
+                (region-name (place-region (find-place (car (game-location g))))))))))
 
     ;; Runs
 
@@ -700,9 +716,8 @@
                      (string-append "Report to " (person-name (person-id (car members))))
                      "No one is left to report to")))
               (else
-               (let ((depth (faction-quest-depth q)))
-                 (string-append "Seek: " (tier-name (tier-for-depth depth))
-                                " (Depth " (number->string depth) ")"))))))
+               (string-append "Seek: " (level-name (faction-quest-location q))
+                              " (Depth " (number->string (faction-quest-depth q)) ")")))))
 
     ;; E opened this prompt and choices are final, so only ENTER or SPACE confirms.
     (define (quest-site-key! g key)
@@ -1750,7 +1765,7 @@
 
     ;; What E would act on: (talk . person), (search . person), (site . quest-site), (take . item), (harvest . creature),
     ;; (lock . lock-entry), (trap . trap-entry), (secret . secret-wall), (passage . its far end),
-    ;; (door . place), (stairs), (stairs-down), (shrine), or #f.
+    ;; (door . place), (stairs), (stairs-down), (shrine), (read . signpost), or #f.
     (define (activation-target g)
       (let* ((reach-mult (beckon-reach-mult g))
              (nearest-person
@@ -1788,6 +1803,10 @@
                                                           (* 2.0 reach-mult) 0.75))))
                                       (game-traps g))
                               (lambda (te) (distance g (trap-entry-x te) (trap-entry-y te)))))
+             (sign (and (not (indoors? g))
+                        (nearest (filter (lambda (e) (in-front? g (entity-x e) (entity-y e) 2.5 0.6))
+                                         (moor-entities 'signpost))
+                                 (lambda (e) (distance g (entity-x e) (entity-y e))))))
              (ax (+ (game-px g) (* 0.9 (cos (game-angle g)))))
              (ay (+ (game-py g) (* 0.9 (sin (game-angle g)))))
              (cx (exact (floor ax)))
@@ -1801,6 +1820,7 @@
                     (corpse (cons 'harvest corpse))
                      (lock-t (cons 'lock lock-t))
                      (trap-t (cons 'trap trap-t))
+                     (sign (cons 'read sign))
                      ((passage-from (game-location g) cx cy)
                       => (lambda (end)
                            ;; The lock counts even when seen too far aside to be found above.
@@ -1835,7 +1855,7 @@
                ((site)
                 (string-append "E: Examine "
                                (faction-quest-title (find-faction-quest (quest-site-quest (cdr target))))))
-               ((take) (string-append "E: Take " (item-title (cdr target))))
+               ((take) (string-append "E: Take " (item-title g (cdr target))))
                ((harvest) (string-append "E: Harvest " (creature-name (cdr target))))
                ((lock)
                 (let* ((le (cdr target)) (l (lock-entry-lock le)))
@@ -1846,6 +1866,7 @@
                ((trap)
                 (string-append "E: Disarm " (title-words (trap-kind (trap-entry-trap (cdr target))))))
                ((secret) "E: Inspect Cracked Wall")
+               ((read) "E: Read the signpost")
                ((door) (string-append "E: Enter " (place-name (cdr target))))
                ((passage)
                 (case (passage-way g (cdr target))
@@ -1861,13 +1882,13 @@
                       "E: Warm yourself at the Hearth Shrine")))
                ((stairs-down)
                 (string-append "E: Descend to "
-                               (tier-name (tier-for-depth (+ (game-crypt-depth g) 1)))))
+                               (level-name (cons (car (game-location g)) (+ (game-crypt-depth g) 1)))))
                (else
                 (if (= (game-crypt-depth g) 1)
                     (string-append "E: Climb back to "
                                    (place-name (find-place (car (entrance-location (way-out g))))))
                     (string-append "E: Ascend to "
-                                   (tier-name (tier-for-depth (- (game-crypt-depth g) 1))))))))))
+                                   (level-name (cons (car (game-location g)) (- (game-crypt-depth g) 1))))))))))
 
     ;; How a passage to its far end leads from here: in, out, up, down, or through.
     (define (passage-way g end)
@@ -1893,19 +1914,19 @@
                   ((down) "You go down the stairs.")
                   (else "You go through the door.")))))
 
-    (define (item-title it)
+    (define (item-title g it)
       (case (item-kind it)
         ((reliquary) "the Ember Reliquary")
         ((gold) (string-append (number->string (item-amount it)) " marks"))
-        ((crypt-key) (string-append "the " (crypt-key-name (item-amount it))))
-        (else (stack-name (item->thing it) (item-count it)))))
+        ((crypt-key) (string-append "the " (crypt-key-name (cons (car (game-location g)) (item-amount it)))))
+        (else (stack-name (item->thing g it) (item-count it)))))
 
     ;; What the player carries after taking an item, and how many. Not for gold or the
     ;; reliquary, which are kept apart from the pack.
-    (define (item->thing it)
+    (define (item->thing g it)
       (case (item-kind it)
         ((potion) 'mending)
-        ((crypt-key) (crypt-key (item-amount it)))
+        ((crypt-key) (crypt-key (cons (car (game-location g)) (item-amount it))))
         (else (item-thing it))))
     (define (item-count it)
       (if (eq? (item-kind it) 'crypt-key) 1 (item-amount it)))
@@ -1919,7 +1940,7 @@
                ((gold) (string-append "Weight 0   Value " (number->string (item-amount it))))
                ((reliquary) "Weight 0   Priceless")
                (else
-                (let ((thing (item->thing it)) (n (item-count it)))
+                (let ((thing (item->thing g it)) (n (item-count it)))
                   (string-append "Weight " (number->string (hundredths (* n (thing-weight thing))))
                                  "   Value " (number->string (* n (thing-value thing))))))))))
 
@@ -2002,6 +2023,7 @@
                      (say! g (string-append "You fail to disarm the " name "."))))))
             ((secret)
              (reveal-secret-wall! g (cdr target)))
+            ((read) (say! g (string-append "The signpost reads: " (entity-prop (cdr target) 'text) ".")))
             ((door)
              (go-to! g (cons (place-id (cdr target)) 1))
              (emit-cue! g 'step-stone)
@@ -2013,7 +2035,7 @@
 
     (define (take! g it)
       (remove-item! g it)
-      (say! g (string-append "You take " (item-title it) "."))
+      (say! g (string-append "You take " (item-title g it) "."))
       (case (item-kind it)
         ((gold)
          (let ((c (game-character g)))
@@ -2021,7 +2043,7 @@
         ((reliquary)
          (%reliquary-set! g #t)
          (when (< (game-quest-stage g) 20) (set-stage! g 20)))
-        (else (game-carry! g (item->thing it) (item-count it)))))
+        (else (game-carry! g (item->thing g it) (item-count it)))))
 
     ;; Simulation. forward and strafe are -1, 0, or 1; turn is radians.
 

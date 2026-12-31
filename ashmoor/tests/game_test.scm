@@ -24,17 +24,21 @@
 (check-equal "exploring" 'explore (game-state g))
 (check-equal "as an Ashguard" "Ashguard" (class-name (character-class (game-character g))))
 (check-true "in town" (eq? (game-world g) (game-town g)))
-(check-equal "no creatures in town" '() (game-creatures g))
+(check-true "no creatures near town"
+            (let far? ((cs (game-creatures g)))
+              (or (null? cs)
+                  (and (> (+ (abs (- (creature-x (car cs)) (game-px g))) (abs (- (creature-y (car cs)) (game-py g)))) 50)
+                       (far? (cdr cs))))))
 
 ;; Walking north for a second from the spawn.
 (let ((y0 (game-py g)))
   (do ((i 0 (+ i 1))) ((= i 60)) (game-update! g 1/60 1 0 0))
   (check-true "walked north" (< (game-py g) (- y0 2)))
-  (check-near "kept to the column" 11.5 (game-px g)))
+  (check-near "kept to the column" 111.5 (game-px g)))
 (check-true "time passes" (> (game-hours g) 9.0))
 
 ;; Ilsa Marrow gives the quest.
-(game-teleport! g 9.5 6.0 north)
+(game-teleport! g 109.5 106.0 north)
 (check-equal "prompt to talk" "E: Talk to Ilsa Marrow" (game-prompt g))
 (press! g 'e)
 (check-equal "talking" 'dialogue (game-state g))
@@ -45,7 +49,7 @@
 (check-equal "done talking" 'explore (game-state g))
 
 ;; Into the barrow.
-(game-teleport! g 11.5 14.5 south)
+(game-teleport! g 111.5 114.5 south)
 (check-equal "prompt at the door" "E: Enter Vel Aruun Barrow" (game-prompt g))
 (press! g 'e)
 (check-true "in the barrow" (eq? (game-world g) (game-dungeon g)))
@@ -67,10 +71,10 @@
   (check-equal "prompt at the stairs" "E: Climb back to Cinderfell" (game-prompt g))
   (press! g 'e)
   (check-true "back in town" (eq? (game-world g) (game-town g)))
-  (check-equal "outside the door" '(11.5 14.5) (list (game-px g) (game-py g))))
+  (check-equal "outside the door" '(111.5 114.5) (list (game-px g) (game-py g))))
 
 ;; Returning the reliquary.
-(game-teleport! g 9.5 6.0 north)
+(game-teleport! g 109.5 106.0 north)
 (press! g 'e 'down 'down 'return)
 (check-equal "quest done" 30 (game-quest-stage g))
 (check-false "reliquary handed over" (game-has-reliquary? g))
@@ -107,7 +111,7 @@
 (check-equal "back to the moor" 'explore (game-state g))
 
 ;; A fight in the barrow: swing at the nearest creature until it falls.
-(game-teleport! g 11.5 14.5 south)
+(game-teleport! g 111.5 114.5 south)
 (press! g 'e)
 (let* ((cr (let loop ((cs (game-creatures g)) (best #f))
              (cond ((null? cs) best)
@@ -168,7 +172,7 @@
                   (check-false "town npc on walkable cell" (solid? town (creature-x b) (creature-y b)))))
               (game-people gt)))
   ;; Orlo the Bone-Graft opens the graft/shop screen.
-  (game-teleport! gt 9.5 11.8 north)
+  (game-teleport! gt 109.5 111.8 north)
   (check-equal "prompt for Orlo" "E: Talk to Orlo the Bone-Graft" (game-prompt gt))
   (press! gt 'e)
   (check-equal "talking to Orlo" 'orlo (game-dialogue-npc gt))
@@ -179,14 +183,14 @@
   ;; Mirella the Odd-Broker sells a mending potion for 25 marks.
   (character-gold-set! (game-character gt) 40)
   (let ((p0 (game-potions gt)))
-    (game-teleport! gt 16.5 9.8 north)
+    (game-teleport! gt 116.5 109.8 north)
     (check-equal "prompt for Mirella" "E: Talk to Mirella the Odd-Broker" (game-prompt gt))
     (press! gt 'e 'return)
     (check-equal "bought potion" (+ p0 1) (game-potions gt))
     (check-equal "paid Mirella" 15 (character-gold (game-character gt)))
     (press! gt 'escape))
   ;; Brother Barnaby shares cosmic lore.
-  (game-teleport! gt 14.5 7.8 north)
+  (game-teleport! gt 114.5 107.8 north)
   (check-equal "prompt for Barnaby" "E: Talk to Brother Barnaby" (game-prompt gt))
   (press! gt 'e)
   (check-equal "talking to Barnaby" 'barnaby (game-dialogue-npc gt))
@@ -216,7 +220,7 @@
   (check-false "block toggled off" (game-blocking? gt))
 
   ;; Enter dungeon, check Lovecraftian spawns, and harvest organs from a slain Gulp-Hound.
-  (game-teleport! gt 11.5 14.5 south)
+  (game-teleport! gt 111.5 114.5 south)
   (press! gt 'e)
   (let ((gh (let loop ((cs (game-creatures gt)))
               (cond ((null? cs) #f)
@@ -243,11 +247,11 @@
 
   ;; Also exercise grafting through the UI keys and buying from Orlo's shop.
   (game-add-organ! gt 'serrated-mandible)
-  (game-teleport! gt 11.5 14.5 south)
+  (game-teleport! gt 111.5 114.5 south)
   (let ((d (game-dungeon gt)))
     (game-teleport! gt (world-spawn-x d) (world-spawn-y d) (+ pi (world-spawn-angle d)))
     (press! gt 'e))
-  (game-teleport! gt 9.5 11.8 north)
+  (game-teleport! gt 109.5 111.8 north)
   (press! gt 'e 'return) ; open Orlo's graft bench
   (check-equal "on graft tab" 'graft (game-graft-tab gt))
   (press! gt 'down 'down 'return) ; select edge row (index 0 is serrated-mandible) and graft
@@ -271,12 +275,12 @@
       (exercise! c 'destruction 1000))
     (restore-all! c)
     ;; Mark in town, go to dungeon, Recall back to town.
-    (game-teleport! gm 11.5 12.5 north)
+    (game-teleport! gm 111.5 112.5 north)
     (press! gm #\5)
     (check-equal "selected Mark" "Mark" (magic-spell-name (game-active-spell gm)))
     (check-true "cast Mark" (game-cast-spell! gm (game-active-spell gm)))
     (check-true "mark saved" (and (game-mark gm) #t))
-    (game-teleport! gm 11.5 14.5 south)
+    (game-teleport! gm 111.5 114.5 south)
     (press! gm 'e)
     (check-true "entered dungeon before recall" (eq? (game-world gm) (game-dungeon gm)))
     (game-update! gm 1.0 0 0 0)
@@ -284,8 +288,8 @@
     (check-equal "selected Recall" "Recall" (magic-spell-name (game-active-spell gm)))
     (check-true "cast Recall" (game-cast-spell! gm (game-active-spell gm)))
     (check-true "recalled to town" (eq? (game-world gm) (game-town gm)))
-    (check-near "recalled x" 11.5 (game-px gm))
-    (check-near "recalled y" 12.5 (game-py gm))
+    (check-near "recalled x" 111.5 (game-px gm))
+    (check-near "recalled y" 112.5 (game-py gm))
 
     ;; Icarian Vault lifts player and boosts walk speed.
     (game-update! gm 1.0 0 0 0)
@@ -303,7 +307,7 @@
     (check-true "detect buff active" (> (game-detect-time gm) 0.0))
 
     ;; Enter dungeon for Whisper-Veil, Maddening Murmur, and Gulp-Bile Bolt.
-    (game-teleport! gm 11.5 14.5 south)
+    (game-teleport! gm 111.5 114.5 south)
     (press! gm 'e)
     (game-update! gm 1.0 0 0 0)
     (check-true "cast Whisper-Veil" (game-cast-spell! gm "Whisper-Veil"))
@@ -344,7 +348,7 @@
   (check-equal "spell 10 is Beckon Hand" "Beckon Hand" (magic-spell-name (list-ref (game-spells gw) 10)))
   (check-equal "spell 11 is Feather-Stride" "Feather-Stride" (magic-spell-name (list-ref (game-spells gw) 11)))
   (check-equal "depth 0 in town" 0 (game-crypt-depth gw))
-  (game-teleport! gw 11.5 14.5 south)
+  (game-teleport! gw 111.5 114.5 south)
   (press! gw 'e)
   (check-equal "depth 1 in Sunken Ossuary" 1 (game-crypt-depth gw))
   (check-true "tier 1 is game-dungeon" (eq? (game-world gw) (game-dungeon gw))))
@@ -355,7 +359,7 @@
 ;; and `prey` `gap` tiles further along the same open row or column.
 (define (stage-infight! g brute-kind prey-kind gap)
   (start-run! g 42 (car classes))
-  (game-teleport! g 11.5 14.5 south)
+  (game-teleport! g 111.5 114.5 south)
   (press! g 'e)
   (let* ((cs (game-creatures g)) (w (game-world g))
          (open? (lambda (x y dx dy)

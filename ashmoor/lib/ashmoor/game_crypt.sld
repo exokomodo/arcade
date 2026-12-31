@@ -231,17 +231,22 @@
     (define (all? pred xs)
       (or (null? xs) (and (pred (car xs)) (all? pred (cdr xs)))))
 
-    ;; A Crypt Key on the floor is a 'crypt-key item whose amount is its tier's depth.
-    ;; In the pack it is an alist entry whose id matches the tier's locked door.
-    (define (crypt-key-id depth)
-      (string->symbol (string-append "crypt-key-d" (number->string depth))))
+    ;; A Crypt Key on the floor is a 'crypt-key item whose amount is its level's depth.
+    ;; In the pack it is an alist entry whose id matches that level's locked door. Those of
+    ;; Vel Aruun have no place in their IDs, from when it was the only dungeon.
+    (define (crypt-key-id location)
+      (string->symbol (string-append "crypt-key-"
+                                     (if (eq? (car location) 'vel-aruun)
+                                         ""
+                                         (string-append (symbol->string (car location)) "-"))
+                                     "d" (number->string (cdr location)))))
 
-    (define (crypt-key-name depth)
-      (string-append (tier-name (tier-for-depth depth)) " Crypt Key"))
+    (define (crypt-key-name location)
+      (string-append (level-name location) " Crypt Key"))
 
-    (define (crypt-key depth)
-      (list (cons 'id (crypt-key-id depth))
-            (cons 'name (crypt-key-name depth))
+    (define (crypt-key location)
+      (list (cons 'id (crypt-key-id location))
+            (cons 'name (crypt-key-name location))
             (cons 'kind 'key)
             (cons 'weight 0.1)))
 
@@ -310,7 +315,7 @@
 
     (define (town-furniture)
       (map (lambda (e) (make-furnishing (entity-kind e) (entity-x e) (entity-y e)))
-           (moor-entities 'shelf 'table)))
+           (moor-entities 'shelf 'table 'signpost)))
 
     ;; The entity IDs of what the world file put on a level and someone has since taken.
     (define (level-taken lvl)
@@ -453,7 +458,7 @@
             (let* ((pick (rng-pick! rng door-cands))
                    (dx (list-ref pick 0))
                    (dy (list-ref pick 1))
-                   (lock (make-lock 'door (rng-int! rng lvl-lo lvl-hi) (crypt-key-id depth)))
+                   (lock (make-lock 'door (rng-int! rng lvl-lo lvl-hi) (crypt-key-id location)))
                    (loot (tier-lock-loot depth rng)))
               (tile-set! world dx dy tile:locked-door)
               (mark-used! dx dy)
@@ -557,15 +562,14 @@
                             (make-furnishing 'shelf shelf-x shelf-y))))))
 
     ;; What a seed makes of a level. (ashmoor game_map) loads a baked map instead in most runs.
-    ;; ponytail: every dungeon shares Vel Aruun's tiers and seeds. Mix the place into the seed
-    ;; when there is a second dungeon, or a shifting run gives them the same levels.
+    ;; ponytail: every dungeon shares Vel Aruun's tiers, which is enough to bake from.
     (define (build-crypt-level seed location)
       (if (equal? location '(vel-aruun . 1))
           (first-level seed (make-rng seed))
           (let* ((depth (cdr location))
-                 (tier-rng (make-rng (+ (* seed 131) (* depth 4099))))
+                 (tier-rng (make-rng (+ (* seed 131) (* depth 4099) (* 7919 (dungeon-index (car location))))))
                  (tier (tier-for-depth depth))
-                 (w (generate-dungeon tier-rng (tier-room-count tier) (tier-name tier)))
+                 (w (generate-dungeon tier-rng (tier-room-count tier) (level-name location)))
                  (its (placements->tier-items tier (world-placements w)))
                  (crs (placements->tier-creatures tier-rng tier (world-placements w))))
             (decorate-crypt-level! location w its crs tier-rng))))
@@ -579,7 +583,7 @@
                                (make-rng (+ (* seed 31) 1013)))))
 
     (define (town-level)
-      (make-level 0 (make-town) (town-items) '() (passage-locks '(cinderfell . 0)) '() '() #f '() (town-furniture)))
+      (make-level 0 (make-town) (town-items) (wild-creatures) (passage-locks '(cinderfell . 0)) '() '() #f '() (town-furniture)))
 
     ;; The levels a run with generated dungeons begins with, as (location . level). rng is the
     ;; run's own: the barrow's first level comes from it, and play continues from where that

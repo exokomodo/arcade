@@ -102,7 +102,7 @@
     (define (person-disposition id) (person-field id 'disposition))
     (define (person-response id) (person-field id 'response))
 
-    ;; The world file has Cinderfell's folk on floor cells clear of column x=11.5, which
+    ;; The world file has Cinderfell's folk on floor cells clear of column x=111.5, which
     ;; smoke_test walks.
     (for-each add-person!
       `((ilsa (name . "Ilsa Marrow") (species . ashlander) (guild . hearth-keepers) (rank . 3)
@@ -124,22 +124,22 @@
         ;; One of each species not yet in town, with placeholder names and no lines of their own.
         ;; Each lives in their people's quarter; see maps/species.dron.
         (bosk (name . "Bosk") (species . spore-folk) (guild . #f) (rank . 0)
-              (home (cinderfell . 0) 21.5 11.5 ,(* 2 south)) (services) (lessons) (level . 4)
+              (home (cinderfell . 0) 121.5 111.5 ,(* 2 south)) (services) (lessons) (level . 4)
               (disposition . 50) (response . flee) (carries (gold . 8)))
         (dolm (name . "Dolm") (species . quarry-kin) (guild . #f) (rank . 0)
-              (home (cinderfell . 0) 2.5 14.5 0.0) (services) (lessons) (level . 9)
+              (home (cinderfell . 0) 102.5 114.5 0.0) (services) (lessons) (level . 9)
               (disposition . 50) (response . fight) (carries (gold . 20)))
         (tansy (name . "Tansy Quill") (species . thornback) (guild . #f) (rank . 0)
-               (home (cinderfell . 0) 2.5 7.5 0.0) (services buy-potion) (lessons) (level . 5)
+               (home (cinderfell . 0) 102.5 107.5 0.0) (services buy-potion) (lessons) (level . 5)
                (disposition . 50) (response . fight) (carries (gold . 14)))
         (yarrick (name . "Yarrick Longshank") (species . marsh-loper) (guild . #f) (rank . 0)
-                 (home (cinderfell . 0) 17.5 14.5 ,south) (services) (lessons) (level . 6)
+                 (home (cinderfell . 0) 117.5 114.5 ,south) (services) (lessons) (level . 6)
                  (disposition . 50) (response . flee) (carries (gold . 11)))
         (pell (name . "Pell") (species . harkener) (guild . #f) (rank . 0)
-              (home (cinderfell . 0) 13.5 5.5 ,south) (services) (lessons) (level . 4)
+              (home (cinderfell . 0) 113.5 105.5 ,south) (services) (lessons) (level . 4)
               (disposition . 50) (response . flee) (carries (gold . 9)))
         (cinna (name . "Cinna Ashpot") (species . kiln-born) (guild . #f) (rank . 0)
-               (home (cinderfell . 0) 7.5 7.5 ,south) (services) (lessons) (level . 6)
+               (home (cinderfell . 0) 107.5 107.5 ,south) (services) (lessons) (level . 6)
                (disposition . 50) (response . fight) (carries (gold . 16)))))
 
     ;; In a running game

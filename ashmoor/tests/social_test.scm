@@ -15,7 +15,7 @@
 (define (raise! g s level)
   (let ((c (game-character g)))
     (let loop () (when (< (character-skill c s) level) (exercise! c s 1000) (loop)))))
-(define spots '((orlo 9.5 11.8) (barnaby 14.5 7.8) (ilsa 9.5 6.0) (mirella 16.5 9.8)))
+(define spots '((orlo 109.5 111.8) (barnaby 114.5 107.8) (ilsa 109.5 106.0) (mirella 116.5 109.8)))
 (define (talk! g npc)
   (let ((spot (cdr (assq npc spots))))
     (game-teleport! g (car spot) (cadr spot) north)

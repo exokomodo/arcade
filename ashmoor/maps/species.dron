@@ -46,11 +46,11 @@
   ; Who lives where in a settlement. :area is x and y from, then x and y to. A spot in several is in
   ; the first, so the houses of Hearthside folk among the Kilns come before the Kilns.
   :quarters (
-    {:settlement cinderfell :name "the Hearthside" :species (ashlander hollow-kin lantern-child harkener) :area (3 0 19 6)}
-    {:settlement cinderfell :name "the Hearthside" :species (ashlander hollow-kin lantern-child harkener) :area (4 9 16 13)}
-    {:settlement cinderfell :name "the Kilns" :species (kiln-born quarry-kin thornback) :area (0 0 8.5 18)}
-    {:settlement cinderfell :name "the Hearthside" :species (ashlander hollow-kin lantern-child harkener) :area (8.5 0 16 18)}
-    {:settlement cinderfell :name "the Wet End" :species (tide-born spore-folk marsh-loper) :area (16 0 24 18)}
+    {:settlement cinderfell :name "the Hearthside" :species (ashlander hollow-kin lantern-child harkener) :area (103 100 119 106)}
+    {:settlement cinderfell :name "the Hearthside" :species (ashlander hollow-kin lantern-child harkener) :area (104 109 116 113)}
+    {:settlement cinderfell :name "the Kilns" :species (kiln-born quarry-kin thornback) :area (100 100 108.5 118)}
+    {:settlement cinderfell :name "the Hearthside" :species (ashlander hollow-kin lantern-child harkener) :area (108.5 100 116 118)}
+    {:settlement cinderfell :name "the Wet End" :species (tide-born spore-folk marsh-loper) :area (116 100 124 118)}
   )
 
   ; Past events, which become topics once someone names them. Each needs accounts under :lines.

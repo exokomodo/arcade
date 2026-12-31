@@ -231,13 +231,13 @@
 (press! equals)
 (check-equal "back in" 0 map-zoom)
 
-;; The town still fits, whole.
-(game-teleport! game 11.5 12.5 0.0)
-(explore! (game-town game) 12 9 24)
-(enter-world! game (game-town game) 11.5 12.5 0.0)
+;; A small place still fits, whole.
+(define yard (make-world 'exterior "Yard" 24 18 (make-bytevector (* 24 18) 0) 11.5 12.5 0.0 '()))
+(explore! yard 12 9 24)
+(enter-world! game yard 11.5 12.5 0.0)
 (draw! draw-automap)
 (let ((cell (cadddr (car hazes))))
-  (check-near "every tile of the town" (* cell cell 24 18)
+  (check-near "every tile of it" (* cell cell 24 18)
               (let loop ((hs hazes) (area 0))
                 (if (null? hs) area (loop (cdr hs) (+ area (* (caddr (car hs)) (cadddr (car hs)))))))))
 

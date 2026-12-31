@@ -125,7 +125,7 @@
     (define-record-type <furnishing>
       (make-furnishing kind x y)
       furnishing?
-      (kind furnishing-kind) ; table, shelf, or bed
+      (kind furnishing-kind) ; table, shelf, bed, or signpost
       (x furnishing-x)
       (y furnishing-y))
 
@@ -135,13 +135,15 @@
         ((table) '(0.35))
         ((shelf) '(0.45 0.2))
         ((bed) '(0.225))
+        ((signpost) '())
         (else (error "unknown furniture" kind))))
 
     ;; Height of what a thing set down at (x, y) comes to rest on; 0 is the floor.
     (define (surface-height furniture x y)
       (let loop ((fs furniture))
         (cond ((null? fs) 0)
-              ((< (+ (square (- x (furnishing-x (car fs)))) (square (- y (furnishing-y (car fs)))))
-                  (square 0.32))
+              ((and (pair? (furnishing-heights (furnishing-kind (car fs))))
+                    (< (+ (square (- x (furnishing-x (car fs)))) (square (- y (furnishing-y (car fs)))))
+                       (square 0.32)))
                (car (furnishing-heights (furnishing-kind (car fs)))))
               (else (loop (cdr fs))))))))
