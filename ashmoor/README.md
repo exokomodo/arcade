@@ -10,7 +10,7 @@ See [`DESIGN.md`](DESIGN.md) for the pillars, systems, and roadmap, including th
 bazel run -c opt //ashmoor
 ```
 
-Keep the `-c opt`: a town frame takes about 3.5 ms of script time in an optimized build on an M2 Pro, and several times that without it. A 256x256 outdoor map takes 2 to 3 ms, plus about 2 ms with the automap open.
+Keep the `-c opt`: drawing a frame takes about 6.5 ms in town and 4 to 5 ms out on the moor in an optimized build on an M2 Pro, and several times that without it. The open automap adds about 2 ms.
 
 Type an optional seed on the title screen, then build your outlander across three columns: **Class** (6 presets, or **+ Custom Class** to build your own), **Race** (10 weird moor lineages, each with one thing only its body does and one real cost), and **Birthsign** (6 trade-off constellations). `Tab` on the title screen picks the world: **Standard World**, with the same dungeons for every player, or **Shifting Barrows**, which generates every dungeon from your seed. Default selection remains **Ashguard / Ashlander / The Wanderer**.
 
