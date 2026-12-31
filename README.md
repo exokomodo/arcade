@@ -28,7 +28,7 @@ Any cartridge can import `(komodo world)` and `(komodo editor)`: they are built 
 
 ### [`ashmoor`](ashmoor/)
 
-A first-person RPG on a volcanic moor and a spiritual successor to *Daggerfall* and *Morrowind*. Skills rise by use, levels come from resting, conversation uses keyword topics, quests advance through a journal, and barrows are seeded and generated. It's rendered by a textured raycaster written in `summa/scheme`.
+A first-person RPG on a volcanic moor and a spiritual successor to *Daggerfall* and *Morrowind*. Skills rise by use, levels come from resting, conversation uses keyword topics, quests advance through a journal, and barrows are generated from a seed, then edited by hand. It's rendered by a textured raycaster written in `summa/scheme`.
 
 - **Design document:** [`ashmoor/DESIGN.md`](ashmoor/DESIGN.md)
 - **Cartridge:** [`ashmoor/main.scm`](ashmoor/main.scm), with game rules in [`ashmoor/lib/ashmoor/`](ashmoor/lib/ashmoor/)

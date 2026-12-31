@@ -34,12 +34,14 @@ def _script(ctx, body, files = []):
         content = """#!/usr/bin/env bash
 set -euo pipefail
 ROOT="${{RUNFILES_DIR:-${{TEST_SRCDIR:-$0.runfiles}}}}/{workspace}"
+export KOMODO_CARTRIDGE_DIR="$ROOT/{package}" # where a cartridge finds its data files
 run_cartridge() {{
   "$ROOT/{komodo}" run "$ROOT/{entry}" --width {width} --height {height}{lib_paths} "$@"
 }}
 {body}
 """.format(
             workspace = ctx.workspace_name,
+            package = ctx.label.package,
             komodo = ctx.executable._komodo.short_path,
             entry = ctx.file.entry.short_path,
             width = ctx.attr.width,
@@ -60,6 +62,17 @@ def _komodo_cartridge_impl(ctx):
 komodo_cartridge = rule(
     doc = "`bazel run` a cartridge; extra arguments go to komodo.",
     implementation = _komodo_cartridge_impl,
+    executable = True,
+    attrs = _ATTRS,
+)
+
+def _komodo_command_impl(ctx):
+    return _script(ctx, """export KOMODO_ARGS="$(printf '%s\\n' "$@")"
+run_cartridge --headless""")
+
+komodo_command = rule(
+    doc = "`bazel run` a headless command. Its arguments are in KOMODO_ARGS, one to a line.",
+    implementation = _komodo_command_impl,
     executable = True,
     attrs = _ATTRS,
 )

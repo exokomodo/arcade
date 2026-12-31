@@ -3,7 +3,7 @@
 ;; inventory / journal / sheet / levelup / paused, explore -> dead.
 ;; Menus stop the clock, as in the old games.
 (define-library (ashmoor game)
-  (export make-game start-run! game-state game-seed game-seed-input game-class-index
+  (export make-game start-run! game-state game-seed game-shifting? game-seed-input game-class-index
           game-race-index game-birthsign-index game-chargen-column
           game-custom-name game-custom-specialization game-custom-favored
           game-custom-majors game-custom-minors game-custom-section game-custom-index
@@ -68,7 +68,7 @@
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor world) (ashmoor raycast)
           (ashmoor character) (ashmoor combat) (ashmoor creature) (ashmoor dialogue)
           (ashmoor people) (ashmoor weapons) (ashmoor magic) (ashmoor alchemy) (ashmoor factions)
-          (ashmoor dungeon_interact) (ashmoor place) (ashmoor items) (ashmoor game_crypt) (ashmoor game_state)
+          (ashmoor dungeon_interact) (ashmoor place) (ashmoor items) (ashmoor game_crypt) (ashmoor game_map) (ashmoor game_state)
           (ashmoor game_trade) (ashmoor game_social) (ashmoor game_save))
   (begin
     (define pi (* 4 (atan 1)))
@@ -96,7 +96,7 @@
       (let ((existing (assoc location (%levels g))))
         (if existing
             (cdr existing)
-            (let ((lvl (build-crypt-level (game-seed g) location)))
+            (let ((lvl (run-level (game-seed g) location (game-shifting? g))))
               (%levels-set! g (cons (cons location lvl) (%levels g)))
               lvl))))
 
@@ -114,15 +114,19 @@
     (define (way-out g)
       (car (place-entrances (find-place (car (game-location g))))))
 
+    ;; Optional: a race, a birthsign, and whether every dungeon is generated from the seed
+    ;; instead of loaded from its map.
     (define (start-run! g seed class . opts)
       (let* ((race (if (pair? opts) (car opts) default-race))
              (sign (if (and (pair? opts) (pair? (cdr opts))) (cadr opts) default-birthsign))
+             (shifting? (and (= (length opts) 3) (list-ref opts 2)))
              (rng (make-rng seed))
-             (levels (start-levels seed rng)))
+             (levels (run-levels seed rng shifting?)))
         (%seed-set! g seed)
         (%rng-set! g rng)
         (%character-set! g (make-character class race sign))
         (%levels-set! g levels)
+        (%shifting-set! g shifting?)
         (%everyone-set! g (make-people))
         (%projectiles-set! g '())
         (%dots-set! g '())

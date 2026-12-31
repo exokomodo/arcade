@@ -52,7 +52,7 @@
           game-spellmake-row %spellmake-row-set! game-spellmake-field %spellmake-field-set!
           game-spellmake-note %spellmake-note-set! %class-draft %blessed-at %blessed-at-set!
           game-list-top %list-top-set! game-site-picked? %site-picked-set!
-          game-topics %topics-set! game-transcript %transcript-set!
+          game-shifting? %shifting-set! game-topics %topics-set! game-transcript %transcript-set!
           game-transcript-top %transcript-top-set! %likings %likings-set! %offer %offer-set! make-starter-inventory
           make-game emit-cue! game-drain-audio-cues! game-organs game-brewed-potions
           game-spells game-active-spell game-select-spell! in-dungeon? current-level
@@ -102,7 +102,7 @@
                   shield-time shield-bonus fortify-time fortify-bonus
                   side-effect-time active-side-effect
                   regen-acc
-                  location levels
+                  location levels shifting?
                   beckon-time feather-time
                   trap-status trap-status-time trap-scan-cd
                   step-acc audio-cues
@@ -200,6 +200,7 @@
       (regen-acc %regen-acc %regen-acc-set!)
       (location game-location %location-set!) ; (place-id . depth), see (ashmoor place)
       (levels %levels %levels-set!) ; built so far: ((location . level) ...)
+      (shifting? game-shifting? %shifting-set!) ; dungeons are generated from the seed, not loaded
       (beckon-time game-beckon-time %beckon-time-set!)
       (feather-time game-feather-time %feather-time-set!)
       (trap-status game-trap-status %trap-status-set!)
@@ -248,7 +249,7 @@
                   0.0 0 0.0 0
                   0.0 #f
                   0.0
-                  '(cinderfell . 0) '()
+                  '(cinderfell . 0) '() #f
                   0.0 0.0
                   #f 0.0 0.0
                   0.0 '()

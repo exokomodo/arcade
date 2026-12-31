@@ -247,7 +247,7 @@
 (let ((g (load! (cons (car sexp)
                       (let loop ((fs (cdr sexp)))
                         (cond ((null? fs) '())
-                              ((eq? (caar fs) 'people) (loop (cdr fs)))
+                              ((memq (caar fs) '(people shifting?)) (loop (cdr fs)))
                               ((eq? (caar fs) 'version) (cons '(version 3) (loop (cdr fs))))
                               (else (cons (car fs) (loop (cdr fs))))))))))
   (check-equal "version 3 has everyone, unchanged" people

@@ -1,6 +1,6 @@
 # Ashmoor
 
-A first-person RPG on a volcanic moor, written in `summa/scheme` for the Komodo engine. It's a spiritual successor to *The Elder Scrolls II: Daggerfall* and *III: Morrowind*: skills improve by use, quests advance through a journal, conversation uses keyword topics, and dungeons are seeded and procedurally generated.
+A first-person RPG on a volcanic moor, written in `summa/scheme` for the Komodo engine. It's a spiritual successor to *The Elder Scrolls II: Daggerfall* and *III: Morrowind*: skills improve by use, quests advance through a journal, conversation uses keyword topics, and dungeons are built from seeded, generated maps edited by hand.
 
 See [`DESIGN.md`](DESIGN.md) for the pillars, systems, and roadmap, including the open moor that is planned but not built yet.
 
@@ -64,10 +64,20 @@ In Cinderfell, seek out **Ilsa Marrow** (north, *The Ember Reliquary*), **Orlo t
 | `Esc` | Release mouse; pause / close panel |
 | `~` | Open / close the [console](../README.md#console) |
 
+## Edit the dungeons
+
+Each dungeon level is a text map in [`maps/`](maps/), the same for every player. To replace one with a newly generated level, give the dungeon's ID, a seed, and a depth:
+
+```bash
+bazel run //ashmoor:bake -- vel-aruun 42 1 --force
+```
+
+Without `--force` it never overwrites a map. Run it with no arguments for the list of dungeons. Then edit the map by hand and run `bazel test //ashmoor:game_map_test`, which checks that everything can be reached. [`game_map.sld`](lib/ashmoor/game_map.sld) explains the characters and entities.
+
 ## Test
 
 ```bash
 bazel test //ashmoor/...
 ```
 
-Every library under [`lib/ashmoor/`](lib/ashmoor/) has a headless test in [`tests/`](tests/). `game_test` exercises the core quest, directional combat, organ harvesting, grafting, weapon shopping, whimsical spells, and townsfolk; `jump_test` covers jumping, falls, and landing; `custom_class_test` covers the class creator; `game_modules_test` covers the crypt, trade, and save libraries behind `(ashmoor game)`; `rpg_systems_test` covers armor, alchemy, and factions; `place_test` covers the place table and quest anchors; `people_test` covers adding, fighting, killing, and saving people; `save_v3_test` covers converting older saves; `quest_site_test` covers the in-crypt quest shrines; `hearth_shrine_test` covers the town shrine's blessing; `town_draw_test` covers window light and how townsfolk idle, face, and fall; `topics_test` covers learned topics and the conversation transcript; `social_test` covers persuasion, haggling, and trainers; `menu_mouse_test` and `menu_draw_test` cover menu clicks, hit-rect layout on every menu, hover highlights, mouse-look recapture, the scroll wheel, and the inventory's tooltips, double-clicks, and drags; `loose_items_test` covers taking, dropping, selling, and saving an item of every kind; `item_art_test` covers their art and the inventory's Misc tab; `sprint_test` covers sprinting on Shift; `large_map_test` covers updates near the player, haze, wall heights, and the automap on a 256x256 map; `graft_compare_test` covers the Graft Bench's weapon comparison and its text fit; `crypt_save_audio_test` covers multi-level crypts, locks, Crypt Keys, traps, secret walls, full save/load round-trips, and audio cues; `ranged_combat_test` and `bow_draw_test` cover bows, arrow flight, and how they are drawn; and `smoke_test` replays [`tests/smoke.dron`](tests/smoke.dron) twice and requires identical frames (`custom_class_smoke_test` and `menu_mouse_smoke_test` do the same for the creator screen and mouse clicks).
+Every library under [`lib/ashmoor/`](lib/ashmoor/) has a headless test in [`tests/`](tests/). `game_test` exercises the core quest, directional combat, organ harvesting, grafting, weapon shopping, whimsical spells, and townsfolk; `jump_test` covers jumping, falls, and landing; `custom_class_test` covers the class creator; `game_modules_test` covers the crypt, trade, and save libraries behind `(ashmoor game)`; `rpg_systems_test` covers armor, alchemy, and factions; `place_test` covers the place table and quest anchors; `people_test` covers adding, fighting, killing, and saving people; `game_map_test` covers baking, loading, and the maps that ship with the game; `save_v3_test` covers converting older saves; `quest_site_test` covers the in-crypt quest shrines; `hearth_shrine_test` covers the town shrine's blessing; `town_draw_test` covers window light and how townsfolk idle, face, and fall; `topics_test` covers learned topics and the conversation transcript; `social_test` covers persuasion, haggling, and trainers; `menu_mouse_test` and `menu_draw_test` cover menu clicks, hit-rect layout on every menu, hover highlights, mouse-look recapture, the scroll wheel, and the inventory's tooltips, double-clicks, and drags; `loose_items_test` covers taking, dropping, selling, and saving an item of every kind; `item_art_test` covers their art and the inventory's Misc tab; `sprint_test` covers sprinting on Shift; `large_map_test` covers updates near the player, haze, wall heights, and the automap on a 256x256 map; `graft_compare_test` covers the Graft Bench's weapon comparison and its text fit; `crypt_save_audio_test` covers multi-level crypts, locks, Crypt Keys, traps, secret walls, full save/load round-trips, and audio cues; `ranged_combat_test` and `bow_draw_test` cover bows, arrow flight, and how they are drawn; and `smoke_test` replays [`tests/smoke.dron`](tests/smoke.dron) twice and requires identical frames (`custom_class_smoke_test` and `menu_mouse_smoke_test` do the same for the creator screen and mouse clicks).
