@@ -55,7 +55,7 @@
           game-list-top %list-top-set! game-site-picked? %site-picked-set!
           game-shifting? %shifting-set! game-topics %topics-set! game-transcript %transcript-set!
           game-transcript-top %transcript-top-set! %likings %likings-set! %standings %standings-set! %muttered %muttered-set!
-          %mutter-wait %mutter-wait-set! %found %found-set! %gathered %gathered-set! %offer %offer-set! make-starter-inventory
+          %mutter-wait %mutter-wait-set! %found %found-set! %gathered %gathered-set! %supplies %supplies-set! %chests %chests-set! %offer %offer-set! make-starter-inventory
           make-game emit-cue! game-drain-audio-cues! game-organs game-brewed-potions
           game-spells game-active-spell game-select-spell! indoors? in-dungeon? current-level
           game-crypt-tier game-crypt-tier-name game-tier-hp-scale
@@ -112,7 +112,7 @@
                   custom-spells swift-time buff-mags class-draft blessed-at
                   list-top site-picked topics transcript transcript-top likings offer
                   arrow-choice pitch everyone people-index standings muttered mutter-wait
-                  sneaking stolen leap-held leap bounties assaulted trespassed chaser found gathered)
+                  sneaking stolen leap-held leap bounties assaulted trespassed chaser found gathered supplies chests)
       game?
       (state game-state %state-set!)
       (seed-input game-seed-input %seed-input-set!)
@@ -240,6 +240,8 @@
       (sneaking game-sneaking? %sneaking-set!)
       (stolen %stolen %stolen-set!) ; a (thing . owner) for each stolen thing carried
       (found %found %found-set!) ; entity IDs of the places outdoors the player has been to
+      (supplies %supplies %supplies-set!) ; what was opened in guild halls, as ((location x y) . hours when)
+      (chests %chests %chests-set!) ; the player's own chest with each guild, as (guild item ...); see (ashmoor game_guild)
       (gathered %gathered %gathered-set!) ; plants yet to grow back, as (entity ID . hours when taken)
       (bounties %bounties %bounties-set!) ; (settlement entity ID . marks), see (ashmoor game_law)
       (assaulted %assaulted %assaulted-set!) ; IDs of people whose assault in this fight was seen
@@ -276,7 +278,7 @@
                   (make-class-draft "Oath-Stitcher" 'combat '() '() '() 'name 0) #f
                   #f #f '() '() #f '() #f
                   #f 0.0 '() #f '() '() 0.0
-                  #f '() #f #f '() '() #f #f '() '()))
+                  #f '() #f #f '() '() #f #f '() '() '() '()))
 
     (define (emit-cue! g cue)
       (%audio-cues-set! g (cons cue (%audio-cues g))))

@@ -140,7 +140,7 @@
   (check-equal "and all that has since been put on the moor"
                (length (keep (lambda (e) (not (settlement-at (entity-x e) (entity-y e)))) (moor-entities 'clutter 'plant)))
                (length (keep (lambda (it) (not (settlement-at (item-x it) (item-y it)))) (game-items g))))
-  (check-equal "and everyone in town" (length (people-ids)) (length (game-people g)))
+  (check-equal "and everyone in town" (length (keep (lambda (id) (equal? '(cinderfell . 0) (car (person-home id)))) (people-ids))) (length (game-people g)))
   (check-true "saves again" (game-save! g save-file))
   (check-true "loads again" (game-load! g2 save-file))
   (check-equal "still only that" '(cup) (map thing-id (loose g2))))

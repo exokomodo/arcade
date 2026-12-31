@@ -1,6 +1,6 @@
 ;; Session state machine:
 ;; title -> chargen (<-> custom-class) -> explore <-> dialogue / quest-site / graft / spellmake /
-;; inventory / journal / sheet / levelup / arrest / paused, explore -> dead.
+;; inventory / journal / sheet / levelup / arrest / chest / paused, explore -> dead.
 ;; Menus stop the clock, as in the old games.
 (define-library (ashmoor game)
   (export make-game start-run! game-state game-seed game-shifting? game-seed-input game-new-shifting? game-class-index
@@ -25,7 +25,7 @@
           shop-stock arrow-bundle game-stock-price game-buy-arrows! quiver-size game-arrow-count game-arrow
           game-carry! game-drop-item! game-misc-stacks game-sell-item! game-item-sell-price stack-name
           game-stolen-count game-stolen-note
-          game-bounty game-bounties arrest-choices arrest-title arrest-text
+          game-bounty game-bounties chest-rows duty-objective arrest-choices arrest-title arrest-text
           game-inv-tab game-inv-index game-alchemy-row
           game-brewable-organs game-alchemy-slot-1 game-alchemy-slot-2
           game-brew-potion! game-drink-brewed-potion! organ->alchemical-id
@@ -75,7 +75,7 @@
           (ashmoor character) (ashmoor combat) (ashmoor creature) (ashmoor dialogue)
           (ashmoor people) (ashmoor weapons) (ashmoor magic) (ashmoor alchemy) (ashmoor factions)
           (ashmoor dungeon_interact) (ashmoor moor) (ashmoor place) (ashmoor items) (ashmoor game_crypt) (ashmoor game_map) (ashmoor game_state) (ashmoor game_body)
-          (ashmoor game_trade) (ashmoor game_social) (ashmoor game_law) (ashmoor game_theft) (ashmoor game_guard) (ashmoor game_save))
+          (ashmoor game_trade) (ashmoor game_social) (ashmoor game_law) (ashmoor game_guild) (ashmoor game_theft) (ashmoor game_guard) (ashmoor game_save))
   (begin
     (define pi (* 4 (atan 1)))
     (define timescale 30) ; game seconds per real second
@@ -161,7 +161,9 @@
         (apply enter-world! g w
                (if (pair? spot)
                    spot
-                   (list (world-spawn-x w) (world-spawn-y w) (world-spawn-angle w))))))
+                   (list (world-spawn-x w) (world-spawn-y w) (world-spawn-angle w))))
+        (restock! g)
+        (note-deed! g 'visit location)))
 
     ;; Where the current dungeon's first level comes out.
     ;; ponytail: always its first entrance, until a dungeon has two
@@ -267,6 +269,8 @@
         (hush! g)
         (%regen-acc-set! g 0.0)
         (%gathered-set! g '())
+        (%supplies-set! g '())
+        (%chests-set! g '())
         (go-to! g '(cinderfell . 0))
         (%found-set! g (let ((spot (spot-here g))) (if spot (list (entity-id spot)) '()))) ; nobody needs telling
         (say! g "You arrive in Cinderfell as the ash falls.")
@@ -325,6 +329,7 @@
          (when (memq key '(escape return j c tab)) (set-state! g 'explore)))
         ((levelup) (levelup-key! g key))
         ((arrest) (arrest-key! g key))
+        ((chest) (chest-key! g key))
         ((paused)
          (case key
            ((escape return) (set-state! g 'explore))
@@ -682,15 +687,17 @@
         (if (not fid)
             base
             (let* ((fst (game-factions g))
-                   (rank (faction-rank fst fid))
+                   (rank (active-rank fst fid))
                    (f (find-faction fid))
                    (actions
                      (if (= rank 0)
-                         (list (cons (list 'faction-join fid)
+                         (if (faction-member? fst fid) ; in name alone, until they make amends
+                             '()
+                             (list (cons (list 'faction-join fid)
                                      (string-append "[Join " (faction-name f) "]"
                                                     (if (guild-admits? g npc fid)
                                                         ""
-                                                        (string-append " (needs Disp " (number->string (join-terms g fid)) ")")))))
+                                                        (string-append " (needs Disp " (number->string (join-terms g fid)) ")"))))))
                          (append
                            (if (< rank 5)
                                (list (cons (list 'faction-advance fid) "[Request Advancement]"))
@@ -724,7 +731,7 @@
                                  (loop (cdr ts) acc)
                                  (loop (cdr ts)
                                        (cons (cons (list 'faction-topic fid tid) title) acc))))))))
-              (append base actions lore)))))
+              (append base (guild-topics g npc) actions lore)))))
 
     ;; The disposition a guild asks before it swears in the player.
     (define (join-terms g fid) (guild-asks fid (race-id (character-race (game-character g)))))
@@ -819,6 +826,7 @@
                ((pair? id)
                  (case (car id)
                    ((persuade) (%dialogue-text-set! g (persuade! g npc (cadr id))))
+                   ((duty-take duty-report duty-deliver stock amends) (%dialogue-text-set! g (guild-reply! g npc id)))
                    ((train) (%dialogue-text-set! g (train! g npc (cadr id))))
                    ((faction-join)
                     (let* ((fid (cadr id))
@@ -887,6 +895,7 @@
                       (%graft-catalyst-index-set! g 0)
                       (set-state! g 'graft))
                      ((eq? action 'open-spellmake) (open-spellmake! g))
+                     ((eq? action 'guild-stores) (%dialogue-text-set! g (stores-reply g npc)))
                      ((eq? action 'open-alchemy)
                       (%inv-tab-set! g 'alchemy)
                       (%inv-index-set! g 0)
@@ -980,7 +989,9 @@
     (define (count-kill! g cr)
       (let ((p (body-owner g cr)))
         (%kills-set! g (+ (game-kills g) 1))
-        (when p (change-standing! g (person-species (person-id p)) kill-deed))
+        (if p
+            (change-standing! g (person-species (person-id p)) kill-deed)
+            (note-deed! g 'slay (creature-kind cr)))
         (say! g (string-append (the-name g cr "The") " falls."))
         (when (and p (quests-need? g (person-id p)))
           (say! g (string-append "With " (creature-name cr)
@@ -1594,6 +1605,27 @@
                     (%levelup-chosen-set! g '())
                     (set-state! g 'levelup))))))))
 
+    ;; A guild's bed does more than the floor: it clears what ails the player, and they wake stronger.
+    (define well-rested-seconds 600.0)
+    (define well-rested-bonus 10)
+    (define (sleep-in-bed! g)
+      (if (< (hall-rank g) bed-rank)
+          (say! g "These beds are for members of a higher rank.")
+          (let ((hours (game-hours g)))
+            (rest! g)
+            (when (> (game-hours g) hours)
+              (clear-ailments! g)
+              (%fortify-time-set! g (max (game-fortify-time g) well-rested-seconds))
+              (%fortify-bonus-set! g (max (game-fortify-bonus g) well-rested-bonus))
+              (say! g "You wake well rested, and stronger for it.")))))
+
+    (define (clear-ailments! g)
+      (%trap-status-set! g #f)
+      (%trap-status-time-set! g 0.0)
+      (%side-effect-time-set! g 0.0)
+      (%active-side-effect-set! g #f)
+      (%murmur-time-set! g 0.0))
+
     (define interruption-chance 30) ; percent, resting out on the moor
     (define prowl 20) ; tiles from which a creature comes to look at a sleeper
     (define wake-gap 5) ; how near it is when the sleeper wakes
@@ -1645,11 +1677,7 @@
             (say! g (string-append "Hearth's Warmth still clings to you. Return in "
                                    (hours->duration left) "."))
             (begin
-              (%trap-status-set! g #f)
-              (%trap-status-time-set! g 0.0)
-              (%side-effect-time-set! g 0.0)
-              (%active-side-effect-set! g #f)
-              (%murmur-time-set! g 0.0)
+              (clear-ailments! g)
               (character-health-set! c (max-health c))
               (character-fatigue-set! c (max-fatigue c))
               (unless (character-has-trait? c 'stunted-magicka)
@@ -1680,8 +1708,10 @@
                         (by (+ (game-py g) (* t (- ly (game-py g))))))
                    (line-of-sight? (game-world g) (game-px g) (game-py g) bx by))))))
 
-    ;; See lock-entry-state.
-    (define (game-lock-state g le) (lock-entry-state le (game-hours g)))
+    ;; See lock-entry-state. A lock that goes by rank stands open to those who hold it.
+    (define (game-lock-state g le)
+      (let ((state (lock-entry-state le (game-hours g))) (hours (lock-entry-hours le)))
+        (if (and (eq? state 'locked) (integer? hours) (not (barred? g hours))) 'open state)))
 
     (define (find-lock-at g cx cy)
       (let loop ((ls (game-locks g)))
@@ -1728,6 +1758,7 @@
         (let ((loot (join-strings (collect-loot! g (lock-entry-loot le) owner))))
           (say! g (string-append "Opened the " (string-downcase (lock-title le))
                                  (if (string=? loot "") "." (string-append " (" loot ").")))))
+        (note-supplies! g le)
         (when owner (commit-theft! g owner))))
 
     ;; Takes the arrows out of a body. Returns what to call them.
@@ -1827,7 +1858,8 @@
 
     ;; What E would act on: (talk . person), (pick . person) while sneaking, (search . person), (site . quest-site), (take . item), (harvest . creature),
     ;; (lock . lock-entry), (trap . trap-entry), (secret . secret-wall), (passage . its far end),
-    ;; (door . place), (stairs), (stairs-down), (shrine), (read . signpost or inscription), or #f.
+    ;; (door . place), (stairs), (stairs-down), (shrine), (read . signpost or inscription),
+    ;; (bed . furnishing) or (locker . furnishing) in a guild's hall, or #f.
     (define (activation-target g)
       (let* ((reach-mult (beckon-reach-mult g))
              (nearest-person
@@ -1878,12 +1910,18 @@
              (t (if (< (game-vault-z g) (ground-height (game-world g) ax ay))
                     (tile-at (game-world g) ax ay)
                     tile:floor))
+             (own (and (hall-guild g)
+                       (nearest (filter (lambda (f) (and (memq (furnishing-kind f) '(bed locker))
+                                                         (in-front? g (furnishing-x f) (furnishing-y f) 1.6 0.6)))
+                                        (game-furniture g))
+                                (lambda (f) (distance g (furnishing-x f) (furnishing-y f))))))
              (fixture
                (cond (body (cons 'search body))
                     (corpse (cons 'harvest corpse))
                      (lock-t (cons 'lock lock-t))
                      (trap-t (cons 'trap trap-t))
                      (sign (cons 'read sign))
+                     (own (cons (furnishing-kind own) own))
                      ((and (not (= t tile:floor)) (passage-from (game-location g) cx cy))
                       => (lambda (end)
                            ;; The lock counts even when seen too far aside to be found above.
@@ -1935,6 +1973,8 @@
                ((trap)
                 (string-append "E: Disarm " (title-words (trap-kind (trap-entry-trap (cdr target))))))
                ((secret) "E: Inspect Cracked Wall")
+               ((bed) (if (>= (hall-rank g) bed-rank) "E: Sleep in a guild bed" "E: Guild bed (needs a higher rank)"))
+               ((locker) "E: Open your own chest")
                ((read) (string-append "E: Read the " (symbol->string (entity-kind (cdr target)))))
                ((door) (string-append "E: Enter " (place-name (cdr target))))
                ((passage)
@@ -1970,7 +2010,7 @@
                        ((= t tile:stairs-down) 'down)
                        (else 'through)))))))
 
-    (define (end-name end) (place-name (find-place (car (entrance-location end)))))
+    (define (end-name end) (place-name (place-around (entrance-location end) (entrance-x end) (entrance-y end))))
 
     (define (take-passage! g end)
       (let ((way (passage-way g end)))
@@ -2088,6 +2128,8 @@
                      (say! g (string-append "You fail to disarm the " name "."))))))
             ((secret)
              (reveal-secret-wall! g (cdr target)))
+            ((bed) (sleep-in-bed! g))
+            ((locker) (open-chest! g))
             ((read)
              (say! g (string-append "The " (symbol->string (entity-kind (cdr target))) " reads: "
                                     (entity-prop (cdr target) 'text) ".")))

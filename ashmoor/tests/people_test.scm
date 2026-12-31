@@ -1,8 +1,9 @@
 ;; People come from a table: a row alone makes someone who can be met, fought, killed, and saved.
 (import (scheme base) (scheme cxr) (scheme file) (scheme inexact) (scheme process-context)
         (scheme write) (check)
-        (ashmoor attitudes) (ashmoor character) (ashmoor creature) (ashmoor dialogue) (ashmoor factions) (ashmoor people)
-        (ashmoor save) (ashmoor world) (ashmoor game) (ashmoor game_social))
+        (ashmoor attitudes) (ashmoor character) (ashmoor creature) (ashmoor dialogue) (ashmoor factions) (ashmoor people) (ashmoor place)
+        (ashmoor save) (ashmoor world) (ashmoor game) (ashmoor game_social)
+        (only (ashmoor game_state) game-everyone))
 
 (define save-file
   (string-append (or (get-environment-variable "TEST_TMPDIR") "/tmp") "/people.scm"))
@@ -51,15 +52,17 @@
     (cond ((null? ids) '())
           ((contains? (symbol->string (car ids)) "townsfolk-") (loop (cdr ids)))
           (else (cons (car ids) (loop (cdr ids)))))))
-(check-equal "the townsfolk" '(ilsa orlo mirella barnaby bosk dolm tansy yarrick pell cinna guard-527 guard-528) table-folk)
+(check-equal "the townsfolk" '(ilsa orlo mirella barnaby bosk dolm tansy yarrick pell cinna guard-527 guard-528
+                             orla wick cole vex nib tully soren taper dov) table-folk)
 (for-each
   (lambda (id guild)
     (check-equal (list id 'guild) guild (npc-faction id))
     (check-true (list id 'species) (race? (find-race (person-species id))))
     (check-true (list id 'rank) (if guild (<= 1 (person-rank id) 5) (= 0 (person-rank id))))
-    (check-equal (list id 'home) '(cinderfell . 0) (car (person-home id)))
+    (check-equal (list id 'home) 'cinderfell (place-id (person-settlement id)))
     (check-true (list id 'level) (>= (person-level id) 1)))
-  table-folk '(hearth-keepers graft-guild #f deep-watchers #f #f #f #f #f #f #f #f))
+  table-folk '(hearth-keepers graft-guild #f deep-watchers #f #f #f #f #f #f #f #f
+               hearth-keepers hearth-keepers hearth-keepers graft-guild graft-guild graft-guild deep-watchers deep-watchers deep-watchers))
 
 (define tam
   '(tam (name . "Tam Reed") (species . tide-born) (guild . graft-guild) (rank . 2)
@@ -91,7 +94,7 @@
                     (disposition . 50) (response . flee) (carries)))
 
 (define g (new-run))
-(check-equal "everyone is there" (length (people-ids)) (length (game-people g)))
+(check-equal "everyone is there" (length (people-ids)) (length (game-everyone g)))
 (check-equal "disposition" (+ 40 (person-attitude 'tam 'ashlander)) (game-disposition g 'tam))
 (check-equal "faces as the row says" 0.0 (person-angle (game-person g 'tam)))
 (approach! g 'tam)
@@ -223,7 +226,9 @@
   (check-equal "report to the first of the guild" "Report to Orlo the Bone-Graft" (game-quest-objective g quest))
   (attack-until! g 'orlo (lambda () (dead? g 'orlo)))
   (check-false "another of the guild remains" (said? g "thread"))
-  (check-equal "so report to them" "Report to Tam Reed" (game-quest-objective g quest))
+  (check-equal "so report to them" "Report to Chirurgeon Vex" (game-quest-objective g quest))
+  (for-each (lambda (id) (creature-hurt! (person-body (game-person g id)) 9999)) '(vex nib tully))
+  (check-equal "or to them" "Report to Tam Reed" (game-quest-objective g quest))
   (attack-until! g 'tam (lambda () (dead? g 'tam)))
   (check-true "the last one warns" (said? g "thread"))
   (check-equal "nobody left" "No one is left to report to" (game-quest-objective g quest)))
@@ -233,7 +238,7 @@
 (define (swap key value)
   (cons (car sexp) (map (lambda (f) (if (eq? (car f) key) (list key value) f)) (cdr sexp))))
 (check-equal "no one is saved until something happens to them" '() (cadr (assq 'people (cdr sexp))))
-(define people (map person->row (game-people (new-run))))
+(define people (map person->row (game-everyone (new-run))))
 (check-equal "rows by ID" (people-ids) (map car people))
 (define row (car people))
 (define (row-with i v)
@@ -259,12 +264,12 @@
                               ((memq (caar fs) '(people shifting?)) (loop (cdr fs)))
                               ((eq? (caar fs) 'version) (cons '(version 3) (loop (cdr fs))))
                               (else (cons (car fs) (loop (cdr fs))))))))))
-  (check-equal "version 3 has everyone, unchanged" people (map person->row (game-people g))))
+  (check-equal "version 3 has everyone, unchanged" people (map person->row (game-everyone g))))
 (check-false "version 3 with people" (sexp->save (swap 'version 3)))
 (let ((g (load! (save->sexp old-save))))
   (check-false "someone added since the save is there" (dead? g 'tam)))
 (let ((g (load! (swap 'people (list (row-with 0 'nobody) row)))))
-  (check-equal "someone since removed is skipped" (length (people-ids)) (length (game-people g))))
+  (check-equal "someone since removed is skipped" (length (people-ids)) (length (game-everyone g))))
 
 (when (file-exists? save-file) (delete-file save-file))
 (check-done)

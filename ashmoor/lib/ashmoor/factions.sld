@@ -10,6 +10,9 @@
           faction-member? join-faction! faction-rank faction-rank-name
           faction-rep adjust-rep! faction-disposition
           can-advance-rank? advance-rank!
+          faction-title faction-standing active-rank rank-relation punish-member! amends-fee amends-left make-amends! restore-standing!
+          duties find-duty duty-id duty-giver duty-guild duty-rank duty-kind duty-target duty-count duty-rep duty-gold
+          duty-title duty-text duty-rest duty-state duty-progress accept-duty! count-duties! finish-duty! duty-code restore-duty!
           merchant-buy-price merchant-sell-price
           faction-quests quests-for-faction faction-quest? find-faction-quest
           faction-quest-id faction-quest-faction faction-quest-title
@@ -367,19 +370,25 @@
     ;; Mutable faction state
 
     (define-record-type <faction-state>
-      (%make-faction-state ranks reps quest-stages quest-outcomes)
+      (%make-faction-state ranks reps quest-stages quest-outcomes standings amends duty-codes)
       faction-state?
       (ranks %ranks)
       (reps %reps)
       (quest-stages %quest-stages)
-      (quest-outcomes %quest-outcomes-vec))
+      (quest-outcomes %quest-outcomes-vec)
+      (standings %standings) ; good, suspended, or expelled
+      (amends %amends)       ; how many times amends have been made
+      (duty-codes %duty-codes %duty-codes-set!)) ; (duty ID . code); see duty-code
 
     (define (make-faction-state)
       (%make-faction-state
         (make-vector (length faction-ids) 0)
         (make-vector (length faction-ids) 0)
         (make-vector (length quest-ids) 0)
-        (make-vector (length quest-ids) #f)))
+        (make-vector (length quest-ids) #f)
+        (make-vector (length faction-ids) 'good)
+        (make-vector (length faction-ids) 0)
+        '()))
 
     (define (faction-index ref)
       (index-of (faction-id (find-faction ref)) faction-ids))
@@ -390,6 +399,158 @@
     (define (faction-rank st ref)
       (assert-state st)
       (vector-ref (%ranks st) (faction-index ref)))
+
+    ;; Standing. A suspended or expelled member keeps their rank in name, to come back to.
+
+    (define (faction-standing st ref) (vector-ref (%standings st) (faction-index ref)))
+
+    ;; The rank that counts for anything: 0 outside good standing.
+    (define (active-rank st ref)
+      (if (eq? (faction-standing st ref) 'good) (faction-rank st ref) 0))
+
+    ;; How the player stands to a member of this rank, or #f for no guild: outsider, suspended,
+    ;; expelled, or below, level with, or above them.
+    (define (rank-relation st ref their-rank)
+      (and ref
+           (let ((rank (faction-rank st ref)) (standing (faction-standing st ref)))
+             (cond ((not (eq? standing 'good)) standing)
+                   ((= rank 0) 'outsider)
+                   ((< rank their-rank) 'below)
+                   ((> rank their-rank) 'above)
+                   (else 'level)))))
+
+    ;; For the screen: the rank, or Outsider, with any trouble in front.
+    (define (faction-title st ref)
+      (let ((name (or (faction-rank-name st ref) "Outsider")))
+        (case (faction-standing st ref)
+          ((suspended) (string-append "Suspended " name))
+          ((expelled) (string-append "Expelled " name))
+          (else name))))
+
+    ;; For a crime against the guild. The new standing, or #f if there is nothing left to take.
+    (define (punish-member! st ref)
+      (let ((i (faction-index ref)) (standing (faction-standing st ref)))
+        (and (faction-member? st ref)
+             (not (eq? standing 'expelled))
+             (let ((next (if (eq? standing 'good) 'suspended 'expelled)))
+               (vector-set! (%standings st) i next)
+               next))))
+
+    (define most-amends 2)
+    (define (amends-left st ref) (- most-amends (vector-ref (%amends st) (faction-index ref))))
+
+    ;; In marks.
+    (define (amends-fee st ref)
+      (* (if (eq? (faction-standing st ref) 'expelled) 150 50) (faction-rank st ref)))
+
+    ;; good, or #f with nothing to amend or no chances left. The fee is up to the caller.
+    (define (make-amends! st ref)
+      (let ((i (faction-index ref)))
+        (and (not (eq? (faction-standing st ref) 'good))
+             (> (amends-left st ref) 0)
+             (begin
+               (vector-set! (%amends st) i (+ 1 (vector-ref (%amends st) i)))
+               (vector-set! (%standings st) i 'good)
+               'good))))
+
+    ;; From a save.
+    (define (restore-standing! st ref standing amends)
+      (vector-set! (%standings st) (faction-index ref) standing)
+      (vector-set! (%amends st) (faction-index ref) (min most-amends amends)))
+
+    ;; Duties: work that comes round again, from the people of the guild halls.
+
+    ;; giver is someone in (ashmoor people). A duty is to slay count of a creature, to bring count
+    ;; of a thing (an organ or plant, or mending for potions), to visit a location, or to deliver
+    ;; word to a member in a settlement.
+    (define-record-type <duty>
+      (make-duty id guild giver rank kind target count rep gold title text)
+      duty?
+      (id duty-id) (guild duty-guild) (giver duty-giver)
+      (rank duty-rank) ; the lowest that is asked
+      (kind duty-kind) (target duty-target) (count duty-count)
+      (rep duty-rep) (gold duty-gold) (title duty-title) (text duty-text))
+
+    (define duties
+      (map (lambda (row) (apply make-duty row))
+        '((rout-the-dead hearth-keepers orla 1 slay skeleton 3 8 60 "Rout the Dead"
+           "Three of the restless dead are up again, in Vel Aruun or wherever you find them. Lay them down, and do it properly this time.")
+          (heather-for-the-hearth hearth-keepers wick 1 bring ember-heather 3 5 20 "Heather for the Hearth"
+           "The coals want ember-heather. Three sprigs from the open moor, dry, with the roots left in.")
+          (mend-the-menders hearth-keepers wick 2 bring mending 2 6 60 "Mend the Menders"
+           "The shelf is short two mending potions. Buy them or brew an excuse, but bring them here.")
+          (word-to-orla hearth-keepers sorrel 1 deliver cinderfell 1 6 45 "Hushwick's Tally"
+           "Take our count of the graves to the hall in Cinderfell. It is one more than last month, and nobody died.")
+          (cold-flues hearth-keepers edda 3 visit (skarn-kiln . 1) 1 9 90 "Look at the Cold Flues"
+           "Go down to the Cold Flues in Skarn Kiln and see whether they are still cold. Come back and say so.")
+          (knuckles-by-the-bag graft-guild vex 1 bring rib-knuckle 2 6 45 "Knuckles by the Bag"
+           "Two rib-knuckles, from rats or thralls. I do not mind which, and neither do they.")
+          (moss-for-packing graft-guild nib 1 bring grave-moss 3 5 20 "Moss for Packing"
+           "Grave-moss, three handfuls. It keeps a liver fresh for a week and quiet for two.")
+          (fresh-maws graft-guild vex 3 slay gulp-hound 3 9 90 "Thin the Hounds"
+           "Three gulp-hounds, felled. What you cut out of them is yours. I only want the howling to stop.")
+          (stalkers-in-the-dunes graft-guild marl 2 slay chitin-stalker 2 8 80 "Stalkers in the Dunes"
+           "Two chitin-stalkers have been at the drying racks. Kill two. They need not be the same two.")
+          (a-jar-for-vex graft-guild pinch 1 deliver cinderfell 1 6 45 "A Jar for Vex"
+           "Carry this jar to the hall in Cinderfell. Do not shake it, and if it speaks, do not agree to anything.")
+          (count-the-catacombs deep-watchers soren 1 visit (vel-aruun . 2) 1 8 60 "Count the Catacombs"
+           "Stand in the Whispering Catacombs, count the doors, and come back. Do not write the number down until you are out.")
+          (lanterns-from-the-bog deep-watchers taper 1 bring bog-lantern 3 5 20 "Lanterns from the Bog"
+           "Three bog-lanterns, picked while lit. We put them in the windows so that it knows we are awake.")
+          (close-an-eye deep-watchers soren 3 slay ocular-sentinel 2 9 90 "Close an Eye"
+           "Two ocular sentinels are watching us watch. Close them.")
+          (sing-less deep-watchers hark 2 slay pale-choirist 2 8 80 "Fewer Voices"
+           "The choir was two voices louder at the new moon. Make it two quieter.")
+          (the-hushwick-chart deep-watchers mim 1 deliver cinderfell 1 6 45 "The Hushwick Chart"
+           "Take this chart to the hall in Cinderfell, folded. If it has more rooms when you arrive, say so."))))
+
+    (define (find-duty id)
+      (let loop ((ds duties)) (and (pair? ds) (if (eq? (duty-id (car ds)) id) (car ds) (loop (cdr ds))))))
+
+    (define duty-rest 72) ; hours from a report until the same duty comes round again
+
+    ;; One whole number, for saves: 0 before anyone takes it, 1 and up for what is done so far
+    ;; plus one, or 1000 plus the hour it was last reported.
+    (define (duty-code st d) (let ((e (assq (duty-id d) (%duty-codes st)))) (if e (cdr e) 0)))
+    (define (restore-duty! st d code)
+      (%duty-codes-set! st (cons (cons (duty-id d) code)
+                                 (let drop ((es (%duty-codes st)))
+                                   (cond ((null? es) '()) ((eq? (caar es) (duty-id d)) (cdr es)) (else (cons (car es) (drop (cdr es)))))))))
+
+    ;; open to take, active, done but not reported, or resting. What someone is to bring is done
+    ;; when it is handed over, so that stays active.
+    (define (duty-state st d hours)
+      (let ((code (duty-code st d)))
+        (cond ((= code 0) 'open)
+              ((>= code 1000) (if (>= hours (+ (- code 1000) duty-rest)) 'open 'resting))
+              ((and (> code (duty-count d)) (not (eq? (duty-kind d) 'bring))) 'done)
+              (else 'active))))
+
+    (define (duty-progress st d) (max 0 (- (modulo (duty-code st d) 1000) 1)))
+
+    (define (accept-duty! st d hours)
+      (and (>= (active-rank st (duty-guild d)) (duty-rank d))
+           (eq? (duty-state st d hours) 'open)
+           (begin (restore-duty! st d 1) #t)))
+
+    ;; Counts a deed toward every active duty that asks for it. Returns those.
+    (define (count-duties! st kind target)
+      (let loop ((ds duties) (counted '()))
+        (cond ((null? ds) (reverse counted))
+              ((and (eq? (duty-kind (car ds)) kind) (equal? (duty-target (car ds)) target)
+                    (<= 1 (duty-code st (car ds)) (duty-count (car ds))))
+               (restore-duty! st (car ds) (+ 1 (duty-code st (car ds))))
+               (loop (cdr ds) (cons (car ds) counted)))
+              (else (loop (cdr ds) counted)))))
+
+    ;; Reports one that is done, or whose things have just been handed over. The gold is up to the caller.
+    (define (finish-duty! st d hours)
+      (and (> (active-rank st (duty-guild d)) 0)
+           (eq? (duty-state st d hours) (if (eq? (duty-kind d) 'bring) 'active 'done))
+           (begin
+             (restore-duty! st d (+ 1000 (exact (floor hours))))
+             (adjust-rep! st (duty-guild d) (duty-rep d))
+             #t)))
 
     (define (faction-member? st ref)
       (> (faction-rank st ref) 0))
@@ -439,8 +600,9 @@
                      (let ((gid (car ids)))
                        (loop (cdr ids)
                              (+ sum (* (faction-reaction fid gid)
-                                       (faction-rank st gid)))))))))
-        (clamp (apply + 50 rep-term matrix-term pers-term liking) 0 100)))
+                                       (active-rank st gid))))))))
+             (standing-term (case (if fid (faction-standing st fid) 'good) ((suspended) -20) ((expelled) -40) (else 0))))
+        (clamp (apply + 50 rep-term matrix-term pers-term standing-term liking) 0 100)))
 
     ;; Morrowind-style rank advancement
 
@@ -464,7 +626,7 @@
       (assert-character char)
       (let* ((f (find-faction ref))
              (fid (faction-id f))
-             (rank (faction-rank st fid)))
+             (rank (active-rank st fid)))
         (if (or (= rank 0) (>= rank 5))
             #f
             (let* ((reqs (faction-rank-requirements (+ rank 1)))
@@ -500,10 +662,14 @@
       (when (not (and (real? base-value) (> base-value 0)))
         (error "base item value must be a positive real number" base-value)))
 
+    ;; A guild takes this much off for its own, per rank, but never sells below what a thing is worth.
+    (define rank-discount 1/25)
+
     (define (merchant-buy-price base-value char st faction-ref . liking)
       (validate-base-value base-value)
       (let* ((score (barter-score char st faction-ref liking))
-             (buy-mult (- 7/4 (* 7/10 score))))
+             (rank (if faction-ref (active-rank st faction-ref) 0))
+             (buy-mult (max 1 (* (- 7/4 (* 7/10 score)) (- 1 (* rank-discount rank))))))
         (max 1 (exact (ceiling (* base-value buy-mult))))))
 
     (define (merchant-sell-price base-value char st faction-ref . liking)
@@ -562,7 +728,7 @@
       (let* ((q (find-faction-quest q-ref))
              (i (index-of (faction-quest-id q) quest-ids))
              (stage (vector-ref (%quest-stages st) i))
-             (rank (faction-rank st (faction-quest-faction q))))
+             (rank (active-rank st (faction-quest-faction q))))
         (if (and (= stage 0) (>= rank (faction-quest-min-rank q)))
             (begin
               (vector-set! (%quest-stages st) i 10)
@@ -647,7 +813,7 @@
       (assert-state st)
       (let* ((f (find-faction ref))
              (fid (faction-id f))
-             (rank (faction-rank st fid))
+             (rank (active-rank st fid))
              (base (list (cons fid (faction-name f))))
              (mid
                (if (= rank 0)
@@ -677,6 +843,16 @@
                              lore secret q-topics)))))
         (append base mid (list (cons 'rumors "moor rumors")))))
 
+    ;; What a rank has earned, for the duties topic. (ashmoor game_guild) holds to it.
+    (define (rank-privileges rank)
+      (string-append
+        "Your rank takes a little off every price of ours, and opens the members' floor and its supply chests"
+        (if (>= rank 2) ", and a bed" ". The next gives you a bed there")
+        (cond ((>= rank 4) ", a chest of your own, and the inner room.")
+              ((= rank 3) ", and a chest of your own. The next opens the inner room.")
+              ((= rank 2) ". The next gives you a chest of your own.")
+              (else "."))))
+
     (define (find-quest-by-clue fid topic-id)
       (let loop ((qs (quests-for-faction fid)))
         (cond ((null? qs) #f)
@@ -688,7 +864,7 @@
       (assert-character char)
       (let* ((f (find-faction ref))
              (fid (faction-id f))
-             (rank (faction-rank st fid))
+             (rank (active-rank st fid))
              (disp (apply faction-disposition st char fid liking))
              (npc (faction-npc-name f)))
         (cond
@@ -709,7 +885,8 @@
                "Only sworn members bear our duties."
                (string-append "As " (faction-rank-name st fid)
                               ", you answer the call of " (faction-name f)
-                              " across Cinderfell and the barrows beneath.")))
+                              " across Cinderfell and the barrows beneath. Ask in our halls for work. "
+                              (rank-privileges rank))))
           ((eq? topic-id 'advancement)
            (cond ((= rank 0) "Join first before asking for a higher seat.")
                  ((>= rank 5) "None stand higher within our order.")

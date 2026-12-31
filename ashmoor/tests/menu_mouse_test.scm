@@ -3,7 +3,7 @@
 (import (scheme base) (scheme cxr) (scheme inexact) (check)
         (ashmoor character) (ashmoor weapons) (ashmoor alchemy) (ashmoor factions)
         (ashmoor game) (ashmoor world) (ashmoor magic)
-        (only (ashmoor game_state) add-journal! set-state! %dialogue-npc-set!) (only (ashmoor game_law) add-bounty! settlement-here) (ashmoor menu))
+        (only (ashmoor game_state) add-journal! set-state! %dialogue-npc-set! %chests-set! %graft-tab-set!) (only (ashmoor game_crypt) make-item) (only (ashmoor game_law) add-bounty! settlement-here) (ashmoor menu))
 
 (define sizes '((960 540) (1920 1080) (1280 1024) (800 600) (720 405))) ; the scale stops shrinking at 720x405
 
@@ -576,6 +576,24 @@
 (check-equal "chosen" '(arrest 5) (list (game-state g) (game-bounty g)))
 (click! g '(key return))
 (check-equal "paid" '(explore 0) (list (game-state g) (game-bounty g)))
+
+;; A chest of one's own in a guild hall: Tab and the tabs change sides, and the buttons move things.
+(join-faction! (game-factions g) 'hearth-keepers)
+(punish-member! (game-factions g) 'hearth-keepers) ; stays shut to new things
+(%chests-set! g (list (list #f (make-item 'potion 0 0 1) (make-item 'potion 0 0 1) (make-item 'organ 0 0 1 0 'rib-knuckle))))
+(%graft-tab-set! g 'take)
+(set-state! g 'chest)
+(check-layout 'chest g)
+(let ((had (game-potions g)))
+  (click! g '(row 0))
+  (click! g '(key return))
+  (check-equal "one out" (+ had 1) (game-potions g))
+  (click! g '(key r))
+  (check-equal "and the rest" (+ had 2) (game-potions g)))
+(click! g '(tab put))
+(check-layout 'chest-put g)
+(press! g 'escape)
+(check-equal "closed" 'explore (game-state g))
 
 ;; Death
 (set-state! g 'dead)

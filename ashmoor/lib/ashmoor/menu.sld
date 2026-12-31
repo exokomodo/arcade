@@ -45,7 +45,7 @@
 
     (define (menu-tab g)
       (case (game-state g)
-        ((graft) (game-graft-tab g))
+        ((graft chest) (game-graft-tab g))
         ((inventory) (game-inv-tab g))
         (else #f)))
 
@@ -91,6 +91,7 @@
         ((journal) ; opens on the newest line
          (let ((n (length (journal-lines g)))) (list (- n 1) n 30)))
         ((sheet) (list (game-spell-index g) (length (game-spells g)) 12))
+        ((chest) (list (game-sell-index g) (length (chest-rows g)) 8))
         ((graft inventory)
          (case (menu-tab g)
            ((shop) (list (game-shop-index g) (length shop-stock) 8))
@@ -401,6 +402,12 @@
                    ((graft) (append (cycle-row-targets g w h 4) (confirm-target g w h "Graft")))
                    ((sell) (append (list-targets g w h "Sell") (offer-targets g w h)))
                    (else (append (list-targets g w h "Buy") (offer-targets g w h))))))
+        ((chest)
+         (append (tab-targets g w h 136 '((put . "Put Away") (take . "Take Out")))
+                 (list-targets g w h (if (eq? (menu-tab g) 'take) "Take" "Put Away"))
+                 (if (> (cadr (menu-list g)) 0)
+                     (list (target (in-panel g w h 530 430 126 24) '(key r) "R: All of Them"))
+                     '())))
         ((inventory)
          (append (tab-targets g w h 90 '((armor . "Armor") (weapons . "Weapons")
                                          (potions . "Potions") (misc . "Misc") (alchemy . "Alchemy")))

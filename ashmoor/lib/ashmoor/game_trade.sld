@@ -16,6 +16,7 @@
           shop-stock arrow-bundle game-stock-price game-buy-arrows!
           quiver-size fill-quiver! game-arrow-count game-arrow game-ready-arrow! cycle-arrow!
           game-carry! collect-loot! join-strings game-drop-item! settle-stolen! confiscate-stolen! game-stolen-count game-stolen-note refuse-stolen! game-misc-stacks game-sell-item! game-item-sell-price
+          buying-price mending-value carried-count remove-carried! unmark-stolen!
           stack-name hundredths
           game-row-item game-worn-item game-compared-item game-item-stats select-worn!
           wear-selected! take-off! game-offer haggle! close-deal!)
@@ -49,10 +50,10 @@
       (merchant-sell-price value (game-character g) (game-factions g) (npc-faction npc)
                            (game-favor g npc)))
 
-    (define potion-value 79/5)
+    (define mending-value 79/5)
     ;; Base value 79/5 (15.8) gives exact 25 marks for a default Ashguard with Mirella.
     (define (game-potion-price g)
-      (buying-price g (service-provider g 'buy-potion) potion-value))
+      (buying-price g (service-provider g 'buy-potion) mending-value))
 
     (define (game-weapon-price g weapon-or-id)
       (let ((w (cond ((weapon? weapon-or-id) weapon-or-id)
@@ -109,7 +110,7 @@
         ((dialogue)
          (and (memq 'buy-potion (person-services (game-dialogue-npc g)))
               (not (refuses-service? g (game-dialogue-npc g)))
-              (list (game-dialogue-npc g) #t potion-value (game-potion-price g))))
+              (list (game-dialogue-npc g) #t mending-value (game-potion-price g))))
         ((graft)
          (case (game-graft-tab g)
            ((shop) (buying (list-ref shop-stock (game-shop-index g)) stock-value game-stock-price))
@@ -433,6 +434,12 @@
     ;; Stolen goods
 
     (define (marks-on g thing) (filter (lambda (s) (same-thing? (car s) thing)) (%stolen g)))
+
+    ;; Takes the mark off one stolen thing carried, and returns whose it was, or #f with none.
+    (define (unmark-stolen! g thing)
+      (let ((marks (marks-on g thing)))
+        (and (pair? marks)
+             (begin (%stolen-set! g (remove-eq (car marks) (%stolen g))) (cdr (car marks))))))
 
     ;; How many of a thing carried are stolen. The honest ones are used up first.
     (define (game-stolen-count g thing) (min (length (marks-on g thing)) (carried-count g thing)))
@@ -783,7 +790,7 @@
     (define (select-tab! g tab)
       (%list-top-set! g #f)
       (%offer-set! g #f)
-      (if (eq? (game-state g) 'graft)
+      (if (memq (game-state g) '(graft chest))
           (begin
             (%graft-tab-set! g tab)
             (%sell-index-set! g 0))
@@ -796,6 +803,7 @@
       (case (game-state g)
         ((dialogue) (%dialogue-index-set! g i))
         ((arrest) (%dialogue-index-set! g i))
+        ((chest) (%sell-index-set! g i))
         ((levelup) (%levelup-index-set! g i))
         ((quest-site)
          (%site-index-set! g i)

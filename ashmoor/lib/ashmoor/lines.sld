@@ -32,9 +32,10 @@
 
     ;; What a line can require of its speaker, each with how much it narrows things down.
     ;; More conditions always beat fewer, and a person beats everything. Guards live in settlements, so
-    ;; duty and abroad never meet.
+    ;; neither duty and abroad nor duty
+    ;; and standing ever meet.
     (define weights
-      '((person . 100000) (duty . 1512) (abroad . 1512) (bounty . 1256) (disposition . 1128) (player . 1064) (attitude . 1032) (settlement . 1016)
+      '((person . 100000) (duty . 1512) (abroad . 1512) (standing . 1512) (bounty . 1256) (disposition . 1128) (player . 1064) (attitude . 1032) (settlement . 1016)
         (rank . 1008) (guild . 1004) (species . 1002) (region . 1001)))
 
     (define (weight conditions)
@@ -42,7 +43,7 @@
 
     ;; Whether someone lives out on the moor and not in a settlement: a traveler or a hermit.
     (define (abroad? id)
-      (let ((home (person-home id)))
+      (let ((home (person-outdoors id)))
         (and (equal? (car home) '(cinderfell . 0)) (not (settlement-at (cadr home) (caddr home))))))
 
     (define (valid-condition? c)
@@ -59,6 +60,7 @@
           ((abroad) (eq? v #t))
           ((disposition) (and (list? v) (= (length v) 2) (<= 0 (car v) (cadr v) 100))) ; from, to
           ((bounty) (and (exact-integer? v) (> v 0))) ; at least
+          ((standing) (memq v '(outsider below level above suspended expelled))) ; the player's in the speaker's guild; see rank-relation in (ashmoor factions)
           (else #f))))
 
     ;; A line is a list of strings and words to fill in:
@@ -97,8 +99,8 @@
           (cons (car lines) (insert line (cdr lines)))))
 
     ;; Whether someone meets every condition, given their disposition and the player's bounty and
-    ;; species. The species is #f if unknown, and then no line about it fits.
-    (define (meets? id disposition bounty player conditions)
+    ;; species, and how the player stands in their guild. The last two are #f if unknown, and then no line about them fits.
+    (define (meets? id disposition bounty player standing conditions)
       (or (null? conditions)
           (let ((v (cdr (car conditions))))
             (and (case (car (car conditions))
@@ -112,22 +114,23 @@
                    ((region) (eq? (place-region (person-settlement id)) v))
                    ((disposition) (<= (car v) disposition (cadr v)))
                    ((player) (eq? player v))
+                   ((standing) (eq? standing v))
                    ((attitude) (and player (<= (car v) (person-attitude id player) (cadr v))))
                    (else (>= bounty v)))
-                 (meets? id disposition bounty player (cdr conditions))))))
+                 (meets? id disposition bounty player standing (cdr conditions))))))
 
     ;; The most specific line someone has on a topic of the table, or #f.
-    (define (best-line id topic disposition bounty player)
+    (define (best-line id topic disposition bounty player standing)
       (let loop ((lines (cddr topic)))
         (cond ((null? lines) #f)
-              ((meets? id disposition bounty player (car (car lines))) (car lines))
+              ((meets? id disposition bounty player standing (car (car lines))) (car lines))
               (else (loop (cdr lines))))))
 
     ;; What someone has a line on, as (id . title).
-    (define (line-topics id disposition bounty player)
+    (define (line-topics id disposition bounty player standing)
       (let loop ((ts table))
         (cond ((null? ts) '())
-              ((and (cadr (car ts)) (best-line id (car ts) disposition bounty player))
+              ((and (cadr (car ts)) (best-line id (car ts) disposition bounty player standing))
                (cons (if (eq? (car (car ts)) 'settlement)
                          (cons (place-id (person-settlement id)) (place-name (person-settlement id)))
                          (cons (car (car ts)) (cadr (car ts))))
@@ -142,9 +145,9 @@
       (and (memq (table-id id topic) everyday) #t))
 
     ;; What someone says on a topic, or #f.
-    (define (line-text id topic disposition bounty player)
+    (define (line-text id topic disposition bounty player standing)
       (let* ((topic (assq (table-id id topic) table))
-             (line (and topic (best-line id topic disposition bounty player))))
+             (line (and topic (best-line id topic disposition bounty player standing))))
         (and line (apply string-append (map (lambda (part) (fill-in id player part)) (cdr line))))))
 
     (define (fill-in id player part)
@@ -166,7 +169,7 @@
                (else (directions id))))))
 
     (define (gap id e)
-      (let ((home (person-home id)))
+      (let ((home (person-outdoors id)))
         (sqrt (+ (square (- (entity-x e) (cadr home))) (square (- (entity-y e) (caddr home)))))))
 
     ;; The entities of these kinds, nearest to someone's home first, but for the one they are at.
@@ -179,14 +182,14 @@
               (else (loop (cdr es) (insert-near (car es) acc))))))
 
     (define (way-to-entity id e)
-      (let ((home (person-home id)))
+      (let ((home (person-outdoors id)))
         (string-append (entity-prop e 'name) " lies to the "
                        (compass (- (entity-x e) (cadr home)) (- (entity-y e) (caddr home))) ".")))
 
     ;; The way from someone's home to the three nearest dungeons, and out of the dungeon they
     ;; live in.
     (define (directions id)
-      (let* ((home (person-home id)) (location (car home)))
+      (let* ((home (person-outdoors id)) (location (car home)))
         (define (east e) (- (+ (entrance-door-x e) 0.5) (cadr home)))
         (define (south e) (- (+ (entrance-door-y e) 0.5) (caddr home)))
         (define (far e) (+ (square (east e)) (square (south e))))
@@ -246,6 +249,34 @@
         (greeting ((guild . hearth-keepers)) "Hearth keep you warm, outlander. Wipe your feet.")
         (greeting ((guild . graft-guild)) "All your fingers still attached? A pity. What can I do for you?")
         (greeting ((guild . deep-watchers)) "Quietly, now. It has only just stopped listening.")
+
+        ;; Rank. Those below the player defer, and those above give orders. The three of Cinderfell who
+        ;; greet in words of their own say it first.
+        (greeting ((standing . level)) "One of ours. Good. Then we can both complain about the ones upstairs.")
+        (greeting ((standing . below)) "There you are. Straighten your collar and listen, because I will say it once. There is work, and it is yours.")
+        (greeting ((guild . hearth-keepers) (standing . below)) "Feet wiped? Then stop warming your hands and make yourself useful. There are coals to carry and dead to put back.")
+        (greeting ((guild . graft-guild) (standing . below)) "Ah, hands. Attached, even. Wash them, and then do as you are told with them.")
+        (greeting ((guild . deep-watchers) (standing . below)) "Stand there. No, there. Now be quiet, and I will tell you where to go and what to count.")
+        (greeting ((standing . above)) "Oh! I did not hear you come in. Is there anything you need? Anything at all?")
+        (greeting ((guild . hearth-keepers) (standing . above)) "Forgive the state of the hearth, I was about to see to it. Take the warm chair. It is yours, by rights.")
+        (greeting ((guild . graft-guild) (standing . above)) "I was not touching it. That is, good day. Shall I clear the bench for you?")
+        (greeting ((guild . deep-watchers) (standing . above)) "I have kept the lamps as you like them. Nothing has moved. I counted twice, in case you asked.")
+        (greeting ((standing . suspended)) "You are not to be here, and I am not to talk to you. Make amends to someone with a seat, or make yourself scarce.")
+        (greeting ((standing . expelled)) "We struck your name out. I held the candle. Say what you came to say to someone who can forgive it, if any will.")
+        (aside ((person . ilsa) (standing . below)) "There is work for you in the Ember Hall, and I expect it done.")
+        (aside ((person . orlo) (standing . below)) "Vex wants hands at the Whetstone. Yours will do.")
+        (aside ((person . barnaby) (standing . below)) "The Sounding House has a chair with your name on it, and a list.")
+        (aside ((person . ilsa) (standing . above)) "High rank or not, you still track in ash. Forgive me. Old habit.")
+        (aside ((person . orlo) (standing . above)) "You outrank me now. I have hidden the good saw, out of respect.")
+        (aside ((person . barnaby) (standing . above)) "I would stand for you, but I am standing already. Consider it done twice.")
+        (aside ((person . ilsa) (standing . suspended)) "You are suspended from the Hearth-Keepers. I would take it up with your conscience, and then with me.")
+        (aside ((person . orlo) (standing . suspended)) "You are suspended from the Graft-Guild. It is cheaper than being dismantled.")
+        (aside ((person . barnaby) (standing . suspended)) "You are suspended from the Deep-Watchers, friend. The lamps have been told.")
+        (aside ((person . ilsa) (standing . expelled)) "The Hearth-Keepers have put you out. I still light the shrine for everyone, so stand there, and not here.")
+        (aside ((person . orlo) (standing . expelled)) "The Graft-Guild has put you out. I am told to keep my hands to myself, and so are you.")
+        (aside ((person . barnaby) (standing . expelled)) "The Deep-Watchers have put you out. I did not see you, friend, and I am looking right at you.")
+        (refusal ((standing . suspended)) "Not while you are suspended. Make your amends first.")
+        (refusal ((standing . expelled)) "The guild does not trade with those it has put out.")
 
         (my-name () "I am " name ", of " settlement ". And you are an outlander, by the boots.")
         (my-name ((abroad . #t)) name ". Of nowhere much, lately. I move when the ash gets over my boots.")
