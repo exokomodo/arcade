@@ -38,10 +38,10 @@
   (train-skill! c 'armor 60))
 
 ;; 1. Faction catalog metadata & cross-faction reaction matrix.
-(check-equal "3 faction ids"
-             '(hearth-keepers graft-guild deep-watchers)
+(check-equal "faction ids"
+             '(hearth-keepers graft-guild deep-watchers iron-oath glass-college quiet-hands salt-company last-courtesy)
              faction-ids)
-(check-equal "3 factions" 3 (length factions))
+(check-equal "in the same order" faction-ids (map faction-id factions))
 (for-each (lambda (f)
             (check-true "faction predicate" (faction? f))
             (check-true "find-faction round-trips" (eq? f (find-faction (faction-id f))))
@@ -276,10 +276,10 @@
   (check-true "unknown merchant faction errors"
               (raises-error? (lambda () (merchant-buy-price 10 c-mid st-mid 'no-such-guild)))))
 
-;; 6. All 9 branching quests with alternate outcomes.
-(check-equal "9 quests total" 9 (length faction-quests))
+;; 6. All 14 branching quests with alternate outcomes.
+(check-equal "14 quests total" 14 (length faction-quests))
 (for-each (lambda (fid)
-            (check-equal "3 quests per faction" 3 (length (quests-for-faction fid))))
+            (check-true "each faction has some" (pair? (quests-for-faction fid))))
           faction-ids)
 (check-true "unknown quest errors" (raises-error? (lambda () (find-faction-quest 'lost-sock))))
 
@@ -287,7 +287,8 @@
   (let ((fid (faction-quest-faction q))
         (c (make-character ashguard)))
     (join-faction! st fid)
-    (when (>= (faction-quest-min-rank q) 2)
+    (when (> (faction-quest-min-rank q) 2) (restore-rank! st fid (faction-quest-min-rank q)))
+    (when (= (faction-quest-min-rank q) 2)
       (adjust-rep! st fid 20)
       (cond ((eq? fid 'hearth-keepers)
              (advance-rank! st c fid))
@@ -325,7 +326,7 @@
   (check-true "invalid choice at stage 20 errors"
               (raises-error? (lambda () (advance-faction-quest! st 'cold-brazier 'dance)))))
 
-;; Exhaustively exercise every branch of all 9 quests.
+;; Exhaustively exercise every branch of all 14 quests.
 (for-each
   (lambda (q)
     (let* ((qid (faction-quest-id q))

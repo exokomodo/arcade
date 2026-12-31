@@ -176,7 +176,7 @@
        (make-raw-code 30 30 40 120 0 0 0 0 0 0 0 0 0 0)  ; q-jaw > 70
        (make-raw-code 30 30 40 30 0 0 0 0 0 0 0 6 0 0)   ; belly >= 6
        (make-raw-code 30 30 40 30 0 0 0 0 0 0 0 0 7 0)   ; plate >= 7
-       (make-raw-code 30 30 40 30 0 0 0 0 0 0 0 0 0 1))) ; reserved != 0
+       (make-raw-code 30 30 40 30 0 1 0 0 0 0 0 0 0 1))) ; claws >= 5, with the high bit in the last place
 
 ;; -- Pure save serialization ---------------------------------------------------------------
 (define sample-build (vector-ref (list-ref build-presets 3) 2))

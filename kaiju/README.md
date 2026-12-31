@@ -17,11 +17,13 @@ Pass `-- --seed 3` for a different solar system seed. The default build works to
 | `Shift` | Run on the ground, and up walls / boost in space |
 | `Q` / `R` | Turn the view (scaled by Comfort turn speed) |
 | `Space` | Jump (tap for a hop, hold up to 1s for higher, even at a run; hold in midair to glide; on a wall, jump off it; dodge in space) |
-| `X` | Dash in midair, once a jump, the way you steer. From about 17 m tall, charge along the ground too. On a wall, dash sideways along it with `A` or `D`, or else away from it |
-| `Z` | Let go of a wall |
-| Click or `F` | Attack where the camera points: claw, claw, tail spin. In the air, slam down |
-| Right click or `E` | Breathe fire/frost/plasma/acid while the gauge lasts. Let go to recharge |
-| `T` | [Pick up](#picking-things-up) what is in front of you, or throw what you hold where the camera points |
+| `X` | Dodge on the ground, or dash in midair, once a jump, the way you steer. From about 17 m tall, charge along the ground with `Shift` held. On a wall, dash sideways along it with `A` or `D`, or else away from it |
+| `Z` or middle click | [Lock on](#fighting) to an enemy, or stop. On a wall, `Z` lets go of it |
+| Click or `F` | [Light attack](#fighting) where the camera points |
+| Right click or `Y` | Heavy attack. In the air, slam down. In space, right click breathes |
+| `1` – `5` | Change arms: claws, crushers, scythes, whip, twin pairs |
+| `E` | Breathe fire/frost/plasma/acid where the camera points, while the gauge lasts. Let go to recharge |
+| `T` | [Pick up](#picking-things-up) what is in front of you, devour a rival that is nearly beaten, or throw what you hold where the camera points |
 | `H` | Wear the car you hold as fists, or ride the bus, tram, or train. Again to pull the fists apart, or pick the ride back up |
 | `C` or `Tab` | Open the Kaiju Editor (shape, parts, paint, presets, build codes) |
 | `P` | Open Molt Perks & Progression (perks, skill mastery, world quests, planet affinity) |
@@ -40,7 +42,7 @@ You hatch at 1.8 m in an alley of Home's capital, and can grow to 267,000 km. Sp
 
 Walk into anything shorter than about three quarters of your height to eat it and grow. Taller things block you until you [break them](#breaking-buildings). Eating is digested over time, so growth has a top speed. Food is worth less as you outgrow it. The `MOLT` bar shows how much of this stage is done, with what you are still digesting in a paler color, and what your last bites gave. When it fills, you molt into the next of nine stages, which begin at 1.8, 6, 40, and 250 m, then 1.25, 12.5, 125, 1,250, and 12,500 km. Wrecking towns raises an alert that brings tanks, then helicopters and jets as you grow, destroyers wherever there's sea, and past 250 m a giant defense mech that takes many hits to bring down; red chevrons at the screen edge show where they are. Shells take about a second to land, so keep moving. Eating or staying out of trouble restores health. If you're beaten, you wake at the egg having lost some growth, but never a stage.
 
-Once you reach 25 m, one rival kaiju roams the planet; a purple horned diamond at the screen edge points to it. It leaves you alone until you come close or hurt it. The ground lights up red where it is about to strike: jump over claws and tail, and step out of its fire. Each planet has its own rival with its own breath; frost slows you for a moment. Beat it and walk over it to devour it, which heals you and gives you about 2% of the stage. The next one turns up a couple of minutes later.
+Once you reach 25 m, one rival kaiju roams the planet; a purple horned diamond at the screen edge points to it. It leaves you alone until you come close or hurt it. The ground lights up red where it is about to strike: jump over claws and tail or dodge through them, and step out of its fire. Each planet has its own rival with its own breath; frost slows you for a moment. Beat it and walk over it to devour it, which heals you and gives you about 2% of the stage. The next one turns up a couple of minutes later.
 
 In a town, people walk the sidewalks and cars, vans, buses, and trams follow the streets, stopping at the lights. Being near you scares them, and more so once you have made trouble. They run, freeze, hide indoors, film you, or drive off, and the fright spreads from one to the next until it fades. Your claws can grab anyone, but below about 2.3 m you are too small to swallow them, and they break free. Vehicles too tall to eat block you until you claw or burn them down. The bigger you get, the more simply the crowd is drawn: people one by one, then streams of dots, then moving lights.
 
@@ -58,20 +60,44 @@ The city rebuilds itself over about 30 minutes, but only where you aren't lookin
 
 ### Picking things up
 
-`T` picks up anything up to one and a half times as long as you are tall: people, cars, lampposts, trees, rocks, rubble, tanks, and later ships and whole towers. If it's too big, you are told how tall to grow. You can run, jump, glide, and climb walls with it.
+`T` picks up anything up to one and a half times as long as you are tall: people, cars, lampposts, trees, rocks, rubble, tanks, and later ships and whole towers. A giant mech has to be weak first. If it's too big, you are told how tall to grow. You can run, jump, glide, and climb walls with it.
 
 While you hold something, dots show the way it would fly and a ring where it would land. Look up to throw higher. `T` throws it. Light things go further, and a running start helps. The bigger and faster it is, the harder it hits.
 
 What else it does depends on its shape:
 
-- **Long things**, such as lampposts, trees, and towers: click to swing them as a club. The third swing goes all the way around, and knocks cars and people flying.
+- **Long things**, such as lampposts, trees, and towers: click to swing them as a club. The third swing and a heavy one go all the way around, and knock cars and people flying.
 - **Cars and vans:** `H` tears one in two, a half on each fist. `T` throws both.
 - **Buses, trams, and trains:** `H` flattens one to ride like a board, faster than you can sprint. Taking hold of a wall puts it back in your hands.
 - **Flat things**, such as doors and slabs: a shield, for as long as you hold them. It stops most of what comes from the front, except while you hit with it.
 - **People and animals:** click to eat them, if you are big enough.
+- **[Weak](#fighting) enemies:** click to eat them for health.
 - **Anything else:** click to bash with it.
 
 Everything you use wears out, as the bar under its name shows, and then breaks. Rivals and giant mechs throw things too. They hold them over their heads first, and a red ring shows where it will land. Get out of the way, take it on a shield, or catch it with `T`.
+
+## Fighting
+
+Light and heavy attacks chain into combos, as long as you don't pause between them. Light ones run through your arms' own string. A heavy one ends it, and what it does depends on how many light ones came first: a smash, a spin, or a launch that knocks enemies into the air.
+
+`1` to `5` change your arms, even in the middle of a combo:
+
+| Arms | Good for | Light attacks | Launch with | From |
+| --- | --- | --- | --- | --- |
+| Claws | Speed | Claw, claw, spin | Light, light, heavy | Stage 1 |
+| Crushers | Tanks, ships, mechs, and rulers | Claw, claw, smash | Light, heavy | Stage 2 |
+| Scythes | Groups: wide cuts and spins | Claw, claw, spin, spin | Light, light, heavy | Stage 1 |
+| Whip | Reach: cracks at an enemy up to 2.6 body heights ahead | Claw, claw, claw, spin | Light, heavy | Stage 2 |
+| Twin pairs | Long, fast strings | Four claws, spin | Light, light, heavy | Stage 3 |
+
+- **In the air:** a launch takes you up along with whatever it hit. Light attacks up there hold both of you up for as many as five hits, a heavy one slams everyone back down, and breath from below keeps them floating. You can launch any enemy on the ground that is up to one and a half times your height.
+- **Mixing it up:** slams, throws, and breath don't end a combo, and neither does a dodge. `HITS` counts everything that lands on an enemy without a break of two seconds. The longer it runs, the harder you hit, up to 30% more.
+- **Dodge:** `X` rolls the way you steer, or hops back if you don't. It breaks off an attack, and nothing can hurt you for about a third of a second, while you are see-through. The dash in midair does the same.
+- **Lock on:** `Z` or middle click keeps the camera and your attacks on the nearest enemy. Your throws go for it too. When it falls, the next one takes its place.
+- **Warnings:** every enemy attack shows itself first, with red ground, or a glowing gun and a line to where it aims. No more than three enemies attack at once, and a rival counts as one of them.
+- **Eating:** enemies that take more than one blow have a health bar. Once one is `WEAK`, pick it up with `T` and click to eat it for up to 30 health. `T` next to a weak rival devours it on the spot.
+
+Rivals and rulers fight by the same rules. They follow up a claw with the combo of their own arms, a warning before each blow, and theirs can launch you too.
 
 ## Moving
 
@@ -81,10 +107,10 @@ Every move leads into the next:
 - **Jump:** charging and leaping keep your running speed, and so does letting go of the keys in midair. A press just before landing or just after leaving an edge still counts. Hold `Space` into a landing to charge the next jump.
 - **Wall run:** sprint into a wall too tall to vault and you run up it, or along it if you come at an angle, for as long as you like. `W` goes toward the wall, which is up, and `S` goes down. Over the roof's edge you keep your speed. At a corner you carry on around it, and the camera comes with you.
 - **Climb:** without `Shift` you cling to the wall and climb, and with no keys held you hang on. A walk doesn't start a climb, but jumping at a wall does.
-- **Off a wall:** `Space` jumps away from it, and charges as on the ground. With `W` held you leap on up it instead. `X` dashes, `Z` lets go, and an attack slams down.
+- **Off a wall:** `Space` jumps away from it, and charges as on the ground. With `W` held you leap on up it instead. `X` dashes, `Z` lets go, and any attack slams down.
 - **Glide:** hold `Space` while falling. It works from two body heights up; lower than that, `Space` charges the next jump. `Glide Wings` go about four times as far.
-- **Dash:** 6 body heights in a quarter of a second without falling, and out of it at a sprint.
-- **Slam:** click in midair to dive, from any height.
+- **Dash:** 6 body heights in a quarter of a second without falling, and out of it at a sprint. On the ground, `X` [dodges](#fighting) instead.
+- **Slam:** a heavy attack in midair dives, from any height.
 - **Land:** no fall hurts. One from more than 12 body heights, or a slam, cracks the ground. Hold a direction as you land, or press one within half a second, to roll out into a run.
 
 ### Getting heavy
@@ -92,7 +118,7 @@ Every move leads into the next:
 You have every move at every size, but from about 6 m they start to feel heavier. It takes longer to reach a sprint, stop, and turn, strides get longer, and shorter falls land hard.
 
 - **Footsteps** shake the ground more and more. From about 40 m they also break walls next to your feet.
-- **Dash:** shorter and slower for its size. From about 17 m it is a shoulder charge that goes through buildings instead of up them. On the ground it needs a second's rest in between.
+- **Dash:** shorter and slower for its size. From about 17 m it is a shoulder charge that goes through buildings instead of up them. On the ground, sprint and press `X`; it needs a second's rest in between. Without `Shift`, `X` still dodges.
 - **Slam:** rolls on as a shockwave, four body heights out from 40 m. It takes the tops off buildings and flattens the rest, which you can still eat.
 - **Wall run:** first houses, then towers, then the mountains of bigger worlds.
 - **Small things:** you step over anything below your knee, and thin masts snap when you walk into them, however tall.
@@ -104,7 +130,7 @@ The first rival on each planet is its ruler, with its own build, size, and a nam
 
 Beat Hoarfang on Frost and the **Prime Progenitor** wakes, for a kaiju at Stage 7 (125 km), which anything big enough to get there is. Its health sets its phase:
 
-1. Claws, tail, and frost breath.
+1. Claw combos, launches, tail, and frost breath.
 2. Below 50%, enraged: shorter warnings, and stomps that send a shockwave all around it. Jump over them.
 3. Below 25%, desperate: shorter warnings still, and hardly a pause between attacks.
 
@@ -158,7 +184,7 @@ The first change marks the run, and `DEV RUN` shows in the bottom left corner. A
 bazel run -c opt //kaiju -- --eval "(start! 'skyline)"
 ```
 
-A snapshot keeps the exact moment: where you are and how you are moving, attacks under way, enemies and shells, a trip through space, and everything knocked down or eaten on the planet you are on. Only people and traffic, dust, debris, loose rubble, and marks on the ground are left out, and a tower on its way down has already landed, and what happens next still depends on luck. Using a name again replaces its snapshot, and `(snapshots)` lists them. They are kept in `~/.kaiju-snapshots.scm`, in the save format with an extra `moment` section. Taking one doesn't mark the run, but going back to one does.
+A snapshot keeps the exact moment: where you are and how you are moving, attacks under way, enemies and shells, a trip through space, and everything knocked down or eaten on the planet you are on. Only what you were locked on to, people and traffic, dust, debris, loose rubble, and marks on the ground are left out, and a tower on its way down has already landed, and what happens next still depends on luck. Using a name again replaces its snapshot, and `(snapshots)` lists them. They are kept in `~/.kaiju-snapshots.scm`, in the save format with an extra `moment` section. Taking one doesn't mark the run, but going back to one does.
 
 To add a start, add it to [`lib/kaiju/starts.sld`](lib/kaiju/starts.sld). A new variable that a snapshot should keep goes in both [`lib/kaiju/moment.sld`](lib/kaiju/moment.sld) and `moment-table` in `main.scm`. To add an entry to the menu, add a `dev-entry` to the list in [`overlays/dev.scm`](overlays/dev.scm).
 
@@ -182,7 +208,7 @@ Changed numbers are kept in `~/.kaiju-tuning.scm`. The game never reads that fil
 
 ## Kaiju Editor (`C` / `Tab`)
 
-Press `C` or `Tab` on the ground to open the turntable editor (`Esc`, `C`, or `Tab` closes it, `Z` undoes). Shape your body proportions (`Bulk`, `Legs`, `Tail`, `Jaw`), equip stage-gated parts across six slots (`Head`, `Arms`, `Back`, `Tail`, `Breath`, `Legs`) within a complexity budget (6 at Stage 1, 9 at Stage 2, 12 at Stage 3, 15 at Stage 4+), paint hide/belly/plates, pick presets, randomize, and preview attacks live. Parts change how the kaiju plays, including `Glide Wings`, `Scythes`, `Carapace` / `Armor Crest`, and alternate breath elements (`Frost`, `Plasma`, `Acid`). The Presets tab shows your shareable `KJ1-...` build code.
+Press `C` or `Tab` on the ground to open the turntable editor (`Esc`, `C`, or `Tab` closes it, `Z` undoes). Shape your body proportions (`Bulk`, `Legs`, `Tail`, `Jaw`), equip stage-gated parts across six slots (`Head`, `Arms`, `Back`, `Tail`, `Breath`, `Legs`) within a complexity budget (6 at Stage 1, 9 at Stage 2, 12 at Stage 3, 15 at Stage 4+), paint hide/belly/plates, pick presets, randomize, and preview attacks live. Parts change how the kaiju plays, including `Glide Wings`, `Carapace` / `Armor Crest`, and alternate breath elements (`Frost`, `Plasma`, `Acid`). Arms cost nothing, since each is a [way to fight](#fighting) that you can switch to at any time. The Presets tab shows your shareable `KJ1-...` build code.
 
 To use someone else's code, click `IMPORT CODE` in the Presets tab, type it, and press `Enter` (`Esc` leaves the box). Parts your stage can't carry yet are trimmed. `SAVE AS RIVAL` adds your current build to `~/.kaiju-rivals.scm`, which holds up to 32 codes, one per line, and drops the oldest when full. While it holds any valid codes, planet rivals are picked from it.
 
@@ -266,6 +292,7 @@ To make a stage longer or shorter, change its row in [`lib/kaiju/stages.sld`](li
 - [`lib/kaiju/city.sld`](lib/kaiju/city.sld): plans of the capital and smaller towns, with roads, blocks, buildings, and where the walls are.
 - [`lib/kaiju/wreck.sld`](lib/kaiju/wreck.sld): what is broken of a building, what still holds, and which way it falls.
 - [`lib/kaiju/rubble.sld`](lib/kaiju/rubble.sld): loose pieces, and what a falling tower hits and when.
+- [`lib/kaiju/combat.sld`](lib/kaiju/combat.sld): fighting styles, combos, launches, whose turn it is to attack, and who can be eaten.
 - [`lib/kaiju/grab.sld`](lib/kaiju/grab.sld): what can be picked up, how it flies when thrown, what it is good for, and how fast it wears out.
 - [`lib/kaiju/crowd.sld`](lib/kaiju/crowd.sld): the people and traffic on a city plan, and how fright spreads through them.
 - [`lib/kaiju/world.sld`](lib/kaiju/world.sld): seeded planet, terrain quadtree, towns, and standing objects.

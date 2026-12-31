@@ -7,54 +7,9 @@
         (ashmoor game))
 
 (define save-file (string-append (or (get-environment-variable "TEST_TMPDIR") "/tmp") "/guilds.scm"))
-(define pi (* 4 (atan 1)))
-(define (any? ok? xs) (and (pair? xs) (or (ok? (car xs)) (any? ok? (cdr xs)))))
-(define (contains? s part)
-  (let ((n (string-length part)))
-    (let loop ((i 0)) (and (<= (+ i n) (string-length s)) (or (string=? (substring s i (+ i n)) part) (loop (+ i 1)))))))
-(define (press! g . keys) (for-each (lambda (k) (game-key! g k)) keys))
-(define (said? g part) (any? (lambda (m) (contains? (car m) part)) (game-messages g)))
-(define (cell v) (exact (floor v)))
-(define (gold g) (character-gold (game-character g)))
-
-(define (new-run)
-  (let ((g (make-game)))
-    (start-run! g 42 (car classes))
-    (character-gold-set! (game-character g) 100000)
-    g))
-(define (perfect! g)
-  (character-restore-growth! (game-character g) 30 0 400 (map (lambda (a) (cons a 100)) attributes) (map (lambda (s) (cons s 100)) skills) '() '())
-  (restore-all! (game-character g)))
-
-;; Talks to someone where they stand, and picks a row.
-(define (talk! g id)
-  (let* ((p (game-person g id)) (b (person-body p)))
-    (unless (equal? (person-location p) (game-location g)) (go! g (person-location p)))
-    (any? (lambda (d)
-            (let ((x (+ (creature-x b) (car d))) (y (+ (creature-y b) (cadr d))))
-              (and (not (solid? (game-world g) x y))
-                   (begin (game-teleport! g x y (atan (- (cadr d)) (- (car d)))) (press! g 'e) (eq? (game-state g) 'dialogue)))))
-          '((0 1) (0 -1) (1 0) (-1 0)))
-    (check-equal "talking to" (list 'dialogue id) (list (game-state g) (game-dialogue-npc g)))))
-(define (row g id) (assoc id (game-current-dialogue-topics g)))
-(define (pick! g id)
-  (let loop ((ts (game-current-dialogue-topics g)) (i 0))
-    (cond ((null? ts) (check-true (list "offered" id (game-dialogue-npc g)) #f))
-          ((equal? (caar ts) id) (%dialogue-index-set! g i) (press! g 'return))
-          (else (loop (cdr ts) (+ i 1))))))
-(define (ask! g npc id) (talk! g npc) (pick! g id) (let ((said (game-dialogue-text g))) (press! g 'escape) said))
-(define (go! g location) (game-visit! g location 5.5 5.5 0.0))
+(include "ashmoor/tests/guild_common.scm")
 
 ;; ---- Halls ----
-(define halls (filter (lambda (e) (eq? 'guild-hall (entity-prop e 'plan))) (moor-entities 'building)))
-(define (hall-place e) (find-place (string->symbol (string-append "building-" (number->string (entity-id e))))))
-(define (halls-of fid) (filter (lambda (e) (eq? fid (entity-prop e 'owner))) halls))
-(define (staff-of e) (filter (lambda (id) (eq? (car (car (person-home id))) (place-id (hall-place e)))) (people-ids)))
-(define (town-of e) (place-id (place-around '(cinderfell . 0) (entity-x e) (entity-y e))))
-(define (hall-floor e n) (cons (place-id (hall-place e)) n))
-(define (furnished g kind) (filter (lambda (f) (eq? kind (furnishing-kind f))) (game-furniture g)))
-(define (chests g) (filter (lambda (le) (eq? 'chest (lock-kind (lock-entry-lock le)))) (game-locks g)))
-
 (define g0 (new-run))
 (for-each
   (lambda (fid)
@@ -94,25 +49,6 @@
   (check-equal "each hall opens on its own settlement" '("E: Go out to Cinderfell" "E: Go out to Hushwick") (list (out-of e) (out-of far))))
 
 ;; ---- From joining to the top, in each guild ----
-(define (do-duty! g d)
-  (check-true (list "is given" (duty-id d)) (> (string-length (ask! g (duty-giver d) (list 'duty-take (duty-id d)))) (string-length (duty-text d))))
-  (case (duty-kind d)
-    ((slay) (do ((i 0 (+ i 1))) ((= i (duty-count d))) (note-deed! g 'slay (duty-target d))))
-    ((visit) (go! g (duty-target d)))
-    ((bring) (game-carry! g (duty-target d) (duty-count d))))
-  (let ((before (faction-rep (game-factions g) (duty-guild d))) (had (gold g))
-        (to (if (eq? (duty-kind d) 'deliver)
-                (car (filter (lambda (id) (and (eq? (person-guild id) (duty-guild d)) (eq? (place-id (person-settlement id)) (duty-target d)))) (people-ids)))
-                (duty-giver d))))
-    (ask! g to (list (if (eq? (duty-kind d) 'deliver) 'duty-deliver 'duty-report) (duty-id d)))
-    (check-equal (list (duty-id d) "is rewarded") (list (min 100 (+ before (duty-rep d))) (+ had (duty-gold d)))
-                 (list (faction-rep (game-factions g) (duty-guild d)) (gold g)))))
-
-(define (stand-by! g spot-x spot-y) ; looks at a spot from a tile off
-  (any? (lambda (d)
-          (let ((x (+ spot-x (car d))) (y (+ spot-y (cadr d))))
-            (and (not (solid? (game-world g) x y)) (begin (game-teleport! g x y (atan (- (cadr d)) (- (car d)))) #t))))
-        '((0 1) (0 -1) (1 0) (-1 0))))
 (define (use! g kind) (let ((f (car (furnished g kind)))) (stand-by! g (furnishing-x f) (furnishing-y f)) (press! g 'e)))
 ;; Whether the way from one floor to the next is open to the player without picking it.
 (define (way-open? g e n)
@@ -165,7 +101,8 @@
           ;; Rounds of everything on offer, until it is enough.
           (let work ((rounds 0))
             (unless (or (can-advance-rank? fst (game-character g) fid) (= rounds 20))
-              (for-each (lambda (d) (when (and (eq? fid (duty-guild d)) (<= (duty-rank d) rank)) (do-duty! g d))) duties)
+              (for-each (lambda (d) (when (and (eq? fid (duty-guild d)) (<= (duty-rank d) rank)
+                                         (not (eq? 'completed (duty-state fst d (game-hours g))))) (do-duty! g d))) duties)
               (check-false "not again so soon"
                            (begin (talk! g (duty-giver (car (filter (lambda (d) (eq? fid (duty-guild d))) duties))))
                                   (let ((again (row g (list 'duty-take (duty-id (car (filter (lambda (d) (eq? fid (duty-guild d))) duties)))))))
@@ -177,7 +114,7 @@
           (climb (+ rank 1) n))))
     (check-equal (list fid "at the top") 5 (faction-rank fst fid))
     (talk! g (caddr (staff-of home)))
-    (check-true "and those below defer" (any? (lambda (word) (contains? (game-dialogue-text g) word)) '("Forgive" "Shall I" "as you like" "Oh!")))
+    (check-true "and those below defer" (any? (lambda (word) (contains? (game-dialogue-text g) word)) '("Forgive" "Shall I" "as you like" "Oh!" "On your feet" "Would you care" "Your share" "your page" "your room")))
     (press! g 'escape))
   faction-ids)
 

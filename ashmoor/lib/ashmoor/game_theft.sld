@@ -140,6 +140,7 @@
     ;; Call once something of an owner's is in the player's hands. If anyone saw or heard, the owner knows.
     (define (commit-theft! g owner)
       (let* ((heard-by (witnesses g)) (seen? (commit-crime! g 'theft "steal")))
+        (unless (or seen? (pair? heard-by)) (note-deed! g 'steal #t))
         (when (or seen? (pair? heard-by))
           (if (memq owner faction-ids)
               (adjust-rep! (game-factions g) owner theft-offense)

@@ -146,7 +146,7 @@
        (if (eq? channel 'plate) (modulo idx (vector-length plate-palette)) (build-plate-idx b))))
 
     ;; -- Part catalog ------------------------------------------------------------------------
-    ;; Each part is #(id label cost min-stage summary).
+    ;; Each part is #(id label cost min-stage summary). Arms cost nothing, since they can be swapped in a fight.
     (define part-slots '(crest claws back tail-tip breath stance))
 
     (define (slot-label slot)
@@ -167,10 +167,11 @@
            #(frill "Crown Frill" 1 1 "+20% regen, -20% alert")
            #(visor "Armor Crest" 2 2 "-18% damage taken")))
         ((claws)
-         '(#(standard  "Claws"      0 1 "Balanced reach & power")
-           #(scythe    "Scythes"    2 1 "+25% claw reach & +20% power")
-           #(crusher   "Crushers"   2 2 "+40% slam power, +25% slam area")
-           #(four-arms "Twin Pairs" 3 3 "+30% swing speed, +15% claw power")))
+         '(#(standard  "Claws"      0 1 "Speed: the quickest blows")
+           #(scythe    "Scythes"    0 1 "Groups: wide cuts, +20% power")
+           #(crusher   "Crushers"   0 2 "Armor: slow & heavy, +40% slam")
+           #(four-arms "Twin Pairs" 0 3 "+30% swing speed, +15% power")
+           #(whip      "Whip"       0 2 "Reach: hits what is far ahead")))
         ((back)
          '(#(plates "Plates"      0 1 "Classic dorsal plates")
            #(spikes "Spines"      1 1 "+15% tail power, -20% rival melee")

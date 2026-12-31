@@ -1,11 +1,11 @@
 ;; Another kaiju on the same planet: a stray, the planet's ruler, or the Prime Progenitor. Distances in hit tests are in the rival's body heights.
 (define-library (kaiju rival)
   (export make-rival rival-frame rival-up rival-height rival-health rival-mood rival-stride rival-move
-          rival-hurt-at rival-winding? rival-progress rival-start! rival-step! rival-hurt!
+          rival-aloft? rival-lift rival-fling rival-fling-set! rival-toss! rival-hurt-at rival-winding? rival-progress rival-start! rival-step! rival-hurt!
           rival-apex rival-boss? rival-phase rival->list list->rival
           apex-for prime-progenitor apex-name apex-scale apex-toughness apex-build
           bearing body-radius stomp-reach choose-move strike-hits? strike-damage blow reward)
-  (import (scheme base) (scheme inexact) (kaiju sphere) (kaiju attack) (kaiju build))
+  (import (scheme base) (scheme inexact) (kaiju sphere) (kaiju attack) (kaiju build) (kaiju combat))
   (begin
     ;; -- The named ones ------------------------------------------------------------------------
     (define-record-type <apex>
@@ -42,21 +42,25 @@
                  (make-build 1.40 1.10 1.50 1.35 'horns 'four-arms 'wings 'club 'frost 'biped 1 3 4)))
 
     (define-record-type <rival>
-      (%make-rival frame height health mood stride move time rest fire-rest hurt-at apex)
+      (%make-rival frame height health mood stride move time rest fire-rest hurt-at apex lift fling braced chain)
       rival?
       (frame rival-frame rival-frame-set!)     ; it always faces the frame's "ahead"
       (height rival-height rival-height-set!)
       (health rival-health rival-health-set!)  ; 0 to 100
       (mood rival-mood rival-mood-set!)        ; roam, fight, or dead
       (stride rival-stride rival-stride-set!)
-      (move rival-move rival-move-set!)        ; claw, tail, fire, stomp, or #f
+      (move rival-move rival-move-set!)        ; claw, launch, tail, fire, stomp, or #f
       (time rival-time rival-time-set!)        ; seconds into the move
       (rest rival-rest rival-rest-set!)        ; seconds until the next move
       (fire-rest rival-fire-rest rival-fire-rest-set!)
       (hurt-at rival-hurt-at rival-hurt-at-set!)
-      (apex rival-apex rival-apex-set!))                     ; #f for a stray
+      (apex rival-apex rival-apex-set!)        ; #f for a stray
+      (lift rival-lift rival-lift-set!)        ; meters it has been knocked up,
+      (fling rival-fling rival-fling-set!)     ; how fast it still rises,
+      (braced rival-braced rival-braced-set!)  ; and seconds until that can happen again
+      (chain rival-chain rival-chain-set!))    ; the moves left in its combo
     (define (make-rival frame height . opt-apex)
-      (%make-rival frame height 100.0 'roam 0.0 #f 0.0 0.8 2.0 -100.0 (and (pair? opt-apex) (car opt-apex))))
+      (%make-rival frame height 100.0 'roam 0.0 #f 0.0 0.8 2.0 -100.0 (and (pair? opt-apex) (car opt-apex)) 0.0 0.0 0.0 '()))
     (define (rival-up r) (frame-up (rival-frame r)))
     ;; For snapshots, in the order of the fields. The apex is saved as the planet it rules, or `progenitor`.
     (define (rival->list r)
@@ -64,7 +68,8 @@
             (rival-rest r) (rival-fire-rest r) (rival-hurt-at r)
             (cond ((not (rival-apex r)) #f)
                   ((rival-boss? r) 'progenitor)
-                  (else (let loop ((i 0)) (if (eq? (rival-apex r) (vector-ref rulers i)) i (loop (+ i 1))))))))
+                  (else (let loop ((i 0)) (if (eq? (rival-apex r) (vector-ref rulers i)) i (loop (+ i 1))))))
+            (rival-lift r) (rival-fling r) (rival-braced r) (rival-chain r)))
     (define (list->rival fields)
       (let ((made (apply %make-rival fields)))
         (rival-apex-set! made (case (rival-apex made) ((#f) #f) ((progenitor) prime-progenitor) (else => apex-for)))
@@ -88,8 +93,8 @@
     (define clears-fire 0.6)
 
     ;; Seconds of warning, and seconds the whole move takes.
-    (define (windup kind) (case kind ((claw) 0.65) ((tail) 0.8) (else 1.0)))
-    (define (duration kind) (case kind ((claw) 1.0) ((tail) 1.35) ((stomp) 1.5) (else 2.3)))
+    (define (windup kind) (case kind ((claw) 0.65) ((tail) 0.8) ((launch) 0.85) (else 1.0)))
+    (define (duration kind) (case kind ((claw) 1.0) ((tail) 1.35) ((launch) 1.3) ((stomp) 1.5) (else 2.3)))
 
     (define (rival-winding? r) (and (rival-move r) (< (rival-time r) (windup (rival-move r)))))
     ;; 0 to 1 through the attack's animation. The warning is a slow first 0.3.
@@ -116,11 +121,11 @@
               ((and (< gap 0.95) (< off 0.4)) 'claw)
               (else #f))))
 
-    ;; Fire takes optional length and width multipliers.
+    ;; Fire takes optional length and width multipliers, and claws how far ahead they strike and reach, if not as usual.
     (define (strike-hits? kind side front lift radius . fire-mults)
       (case kind
-        ((claw) (and (< lift clears-swipe)
-                     (< (sqrt (+ (square side) (square (- front (claw-ahead))))) (+ (claw-reach) radius))))
+        ((claw launch) (and (< lift clears-swipe)
+                            (< (sqrt (+ (square side) (square (- front (if (pair? fire-mults) (car fire-mults) (claw-ahead)))))) (+ (if (pair? fire-mults) (cadr fire-mults) (claw-reach)) radius))))
         ((tail) (and (< lift clears-swipe) (< (sqrt (+ (square side) (square front))) (+ (tail-reach) radius))))
         ((stomp) (and (< lift clears-swipe) (< (sqrt (+ (square side) (square front))) (+ stomp-reach radius))))
         (else (and (< lift clears-fire) (if (pair? fire-mults)
@@ -130,7 +135,7 @@
     (define (relative a b lo hi) (max lo (min hi (/ a b))))
     ;; Damage out of 100 from a rival of height `h` to a player of height `player`. Fire's is per second.
     (define (strike-damage kind h player)
-      (* (case kind ((claw) 8.0) ((tail) 11.0) ((stomp) 14.0) (else 11.0)) (relative h player 0.5 1.6)))
+      (* (case kind ((claw) 8.0) ((tail launch) 11.0) ((stomp) 14.0) (else 11.0)) (relative h player 0.5 1.6)))
     ;; Damage to a rival from a player's hit of `power`.
     (define (blow power player h) (* 5.5 power (relative player h 0.5 2.5)))
     ;; What eating a beaten rival is worth, next to one of the player's size.
@@ -148,10 +153,16 @@
 
     ;; Move for dt seconds with a player of height `player` at `target`, or #f to ignore the player.
     ;; `roll` is random from 0 to 1. Returns claw, tail, or stomp at the moment it strikes, fire for as
-    ;; long as it burns, or #f.
-    (define (rival-step! r target player roll dt)
-      (if (eq? (rival-mood r) 'dead) #f
+    ;; long as it burns, or #f. With `style`, what arms it has, it fights in combos.
+    (define (rival-step! r target player roll dt . opt-style)
+      (cond
+        ((rival-aloft? r)
+         (let-values (((lift fling) (toss-step (rival-lift r) (rival-fling r) player dt))) (rival-lift-set! r lift) (rival-fling-set! r fling))
+         #f)
+        ((eq? (rival-mood r) 'dead) #f)
+        (else
           (let ((h (rival-height r)))
+            (rival-braced-set! r (max 0.0 (- (rival-braced r) dt)))
             (rival-height-set! r (min (* 1.5 max-height) (* h (+ 1.0 (* 0.001 dt)))))
             (rival-fire-rest-set! r (- (rival-fire-rest r) dt))
             (call-with-values (lambda () (bearing (rival-frame r) (or target (rival-up r))))
@@ -162,14 +173,25 @@
                         ((< far (min (* 3.5 h) (* 1.75 (planet-radius)))) (rival-mood-set! r 'fight)))
                   (cond ((rival-move r) (strike! r dt))
                         ((eq? (rival-mood r) 'roam) (roam! r dt) #f)
-                        (else (close-in! r far (atan side front) player roll dt) #f))))))))
+                        (else (close-in! r far (atan side front) player roll dt (if (pair? opt-style) (cdr (foe-chain (car opt-style))) '())) #f)))))))))
+
+    ;; Knocked into the air by a kaiju of height `player`, which it falls along with. Returns whether it goes up.
+    (define (rival-aloft? r) (> (+ (rival-lift r) (max 0.0 (rival-fling r))) 0.0))
+    (define (rival-toss! r player)
+      (and (not (eq? (rival-mood r) 'dead)) (<= (rival-braced r) 0.0) (launchable? (rival-height r) player)
+           (begin (rival-fling-set! r (launch-speed player))
+                  (rival-braced-set! r braced-seconds)
+                  (rival-move-set! r #f)
+                  (rival-chain-set! r '())
+                  (rival-rest-set! r (rest-after r))
+                  #t)))
 
     (define (strike! r dt)
       (let* ((kind (rival-move r)) (before (rival-time r)) (t (+ before (* dt (tempo r)))) (w (windup kind)))
         (rival-time-set! r t)
         (when (>= t (duration kind))
           (rival-move-set! r #f)
-          (rival-rest-set! r (rest-after r)))
+          (rival-rest-set! r (if (pair? (rival-chain r)) 0.0 (rest-after r))))
         (and (>= t w) (or (eq? kind 'fire) (< before w)) kind)))
 
     (define (walk! r pace dt)
@@ -183,7 +205,7 @@
       (turn! r (* 0.12 dt (sin (* 0.13 (rival-stride r)))))
       (walk! r (* 0.7 (walk-speed (rival-height r))) dt))
 
-    (define (close-in! r far angle player roll dt)
+    (define (close-in! r far angle player roll dt chain)
       (let* ((h (rival-height r)) (ratio (/ player h)) (want (* h (+ 0.5 (* 0.25 ratio)))) (most (* 2.2 dt)))
         (rival-rest-set! r (- (rival-rest r) (* dt (+ 0.6 (* 0.8 roll)))))
         (turn! r (max (- most) (min most angle)))
@@ -191,6 +213,8 @@
               ((< far (* 0.7 want)) (walk! r (* -0.7 (walk-speed h)) dt)))
         (when (<= (rival-rest r) 0.0)
           (let* ((gap (- (/ far h) (* body-radius ratio)))
-                 (kind (if (and (< gap 1.1) (< roll (stomp-odds r))) 'stomp
-                           (choose-move gap angle (<= (rival-fire-rest r) 0.0) roll))))
+                 (next (and (pair? (rival-chain r)) (< gap 1.1) (car (rival-chain r)))) ; carry on with a combo
+                 (kind (cond (next next) ((and (< gap 1.1) (< roll (stomp-odds r))) 'stomp)
+                             (else (choose-move gap angle (<= (rival-fire-rest r) 0.0) roll)))))
+            (rival-chain-set! r (cond (next (cdr (rival-chain r))) ((eq? kind 'claw) chain) (else '())))
             (when kind (rival-start! r kind))))))))
