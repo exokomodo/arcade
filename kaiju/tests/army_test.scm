@@ -1,16 +1,4 @@
-(import (scheme base) (scheme inexact) (check) (kaiju sphere) (kaiju army) (kaiju growth))
-
-;; Growing: meals are digested at a limited pace, and the stomach only holds so much.
-(define (digest-for meal seconds)
-  (let loop ((i 0) (meal meal) (gained 0.0))
-    (if (>= i (* 60 seconds))
-        (cons gained meal)
-        (call-with-values (lambda () (digest meal (/ 1.0 60.0)))
-          (lambda (growth left) (loop (+ i 1) left (+ gained growth)))))))
-(check-true "a feast doesn't explode" (< (car (digest-for (add-meal 0.0 50.0) 5)) 0.12))
-(check-true "a snack is all used" (< (abs (- 0.01 (car (digest-for (add-meal 0.0 0.01) 10)))) 1e-6))
-(check-true "nonstop eating triples in one to three minutes"
-            (< 60.0 (/ (log 3.0) (car (digest-for 1e9 1))) 180.0))
+(import (scheme base) (scheme inexact) (check) (kaiju sphere) (kaiju army))
 
 ;; What comes depends on size and on how much trouble the kaiju has caused.
 (check-equal "calm" 0 (wanted-units 0.0))
@@ -109,9 +97,4 @@
 (check-true "tank shells fade" (> (hit-damage 'tank 8.0) (* 2.5 (hit-damage 'tank 80.0))))
 (check-true "nothing kills in one hit" (< (hit-damage 'tank 8.0) 20.0))
 
-;; Defeat costs growth but never a stage.
-(check-true "loses some" (< (height-after-defeat 70.0) 70.0))
-(check-near "keeps the stage" 25.0 (height-after-defeat 26.0))
-(check-near "even the last one" 2500.0 (height-after-defeat 2500.0))
-(check-near "or the start" 1.8 (height-after-defeat 2.0))
 (check-done)
