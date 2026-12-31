@@ -21695,5 +21695,68 @@
         :level 14
       }
     }
+    {
+      :id 1851
+      :kind signpost
+      :x 1201.5
+      :y 1330.5
+      :z 0.0
+      :angle 0.0
+      :props {:text "Beware of Vel Aruun Barrow. It gets worse the deeper you go"}
+    }
+    {
+      :id 1852
+      :kind signpost
+      :x 1313.5
+      :y 1351.5
+      :z 0.0
+      :angle 0.0
+      :props {:text "Beware of The Gullet. Whatever goes down stays down"}
+    }
+    {
+      :id 1853
+      :kind signpost
+      :x 1241.5
+      :y 1306.5
+      :z 0.0
+      :angle 0.0
+      :props {:text "Beware of The Marrow Stair. Four floors down, and nobody has counted them twice"}
+    }
+    {
+      :id 1854
+      :kind signpost
+      :x 1500.5
+      :y 617.5
+      :z 0.0
+      :angle 0.0
+      :props {:text "Beware! The Burn begins here. Turn back while your boots still have soles"}
+    }
+    {
+      :id 1855
+      :kind signpost
+      :x 1234.5
+      :y 1677.5
+      :z 0.0
+      :angle 0.0
+      :props {:text "Beware! Loper's Mire begins here. If the ground breathes, do not stand on it"}
+    }
+    {
+      :id 1856
+      :kind signpost
+      :x 888.5
+      :y 1565.5
+      :z 0.0
+      :angle 0.0
+      :props {:text "Beware! Loper's Mire begins here. The lights are not lamps, and the lamps are not friends"}
+    }
+    {
+      :id 1857
+      :kind signpost
+      :x 1478.5
+      :y 1876.5
+      :z 0.0
+      :angle 0.0
+      :props {:text "Beware! Loper's Mire begins here. If the ground breathes, do not stand on it"}
+    }
   )
 }

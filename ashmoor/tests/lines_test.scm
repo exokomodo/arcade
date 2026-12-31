@@ -65,7 +65,7 @@
         (check-true (list npc feelings 'greets) (> (string-length (apply npc-greeting npc 0 feelings)) 0))
         (let ((ts (apply npc-topics npc 0 feelings)))
           (for-each (lambda (id) (check-true (list npc feelings 'offers id) (assq id ts)))
-                    (list 'my-name 'trade (car (car (person-home npc))) 'nearby 'latest-rumor))
+                    (list 'my-name 'trade (car (car (person-home npc))) 'nearby 'dangers 'latest-rumor))
           (for-each (lambda (t)
                       (check-true (list npc feelings (car t)) (> (string-length (apply ask npc (car t) feelings)) 0)))
                     ts))
@@ -76,6 +76,7 @@
   (people-ids))
 (check-true "species differ" (not (string=? (ask loner 'trade) (ask (list-ref crowd 16) 'trade))))
 (check-true "a hermit knows what is outside" (contains? (ask hermit 'nearby) "Cinderfell"))
+(check-true "and what to stay away from" (contains? (ask hermit 'dangers) "The Burn lies to the northeast."))
 (check-true "and talks about where they live" (assq 'vel-aruun (npc-topics hermit 0)))
 
 ;; ---- The most specific line, whatever the order ----
