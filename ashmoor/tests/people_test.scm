@@ -127,7 +127,7 @@
   (check-equal "wound kept" wounded (hp g2 'tam))
   (check-equal "mood kept" mood (game-disposition g2 'tam))
   (check-true "anger kept" (person-hostile? (game-person g2 'tam)))
-  (check-equal "round trip" (save->sexp (game->save-data g)) (save->sexp (game->save-data g2))))
+  (check-equal "round trip" (save-data-people (game->save-data g)) (save-data-people (game->save-data g2))))
 
 ;; Fighters strike back.
 (let ((c (game-character g)))

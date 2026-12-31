@@ -13,10 +13,13 @@
           game-spellmake-price game-craft-spell! spellmake-key! game-available-organs
           game-graft-preview game-graft-comparison game-add-organ! game-equip-weapon! cycle-weapon! game-graft!
           game-buy-weapon! graft-key! quaff!
+          game-carry! game-drop-item! game-misc-stacks game-sell-item! game-item-sell-price
+          stack-name hundredths
           game-row-item game-worn-item game-compared-item game-item-stats select-worn!
           wear-selected! take-off! game-offer haggle! close-deal!)
-  (import (scheme base) (ashmoor character) (ashmoor combat) (ashmoor dialogue)
-          (ashmoor people) (ashmoor weapons) (ashmoor magic) (ashmoor alchemy) (ashmoor factions)
+  (import (scheme base) (scheme inexact) (ashmoor world) (ashmoor raycast) (ashmoor character)
+          (ashmoor combat) (ashmoor dialogue) (ashmoor people) (ashmoor weapons) (ashmoor magic) (ashmoor alchemy)
+          (ashmoor factions) (ashmoor items)
           (ashmoor game_crypt) (ashmoor game_state) (ashmoor game_social))
   (begin
     (define mundane-parts '(brass-shrine ash-iron none))
@@ -77,19 +80,8 @@
             (buying-price g (service-provider g 'graft-bench) (armor-value a))
             0)))
 
-    (define (organ->alchemical-id id)
-      (cond ((memq id alchemical-organs) id)
-            ((eq? id 'chitin-shard) 'pale-chitin)
-            (else #f)))
-
-    (define (organ-base-value organ-id)
-      (let ((alc (organ->alchemical-id organ-id)))
-        (cond (alc (cdr (assq 'value (organ-alchemical-props alc))))
-              ((find-organ-part organ-id) => organ-part-value)
-              (else 25))))
-
     (define (game-organ-sell-price g organ-id . opt-npc)
-      (selling-price g (if (pair? opt-npc) (car opt-npc) (service-provider g 'graft-bench)) (organ-base-value organ-id)))
+      (selling-price g (if (pair? opt-npc) (car opt-npc) (service-provider g 'graft-bench)) (thing-value organ-id)))
 
     (define (game-weapon-sell-price g weapon-or-id . opt-npc)
       (let ((w (cond ((weapon? weapon-or-id) weapon-or-id)
@@ -114,11 +106,8 @@
            ((armor) (buying (list-ref armor-catalog (game-armor-shop-index g)) armor-value game-armor-price))
            ((sell)
             (let ((entry (item-at (game-sell-entries g) (game-sell-index g))))
-              (cond ((not entry) #f)
-                    ((eq? (car entry) 'organ)
-                     (list smith #f (organ-base-value (cdr entry)) (game-organ-sell-price g (cdr entry))))
-                    (else
-                     (list smith #f (weapon-value (cdr entry)) (game-weapon-sell-price g (cdr entry)))))))
+              (and entry
+                   (list smith #f (thing-value (cdr entry)) (game-item-sell-price g (cdr entry))))))
            (else #f)))
         (else #f)))
 
@@ -314,50 +303,38 @@
                                      " for " (number->string price) " marks."))
               price))))
 
-    (define (rebuild-inventory-without-weapon inv target-id)
-      (let ((new-inv (make-inventory)))
-        (for-each (lambda (it) (inv-add-item! new-inv it)) (inv-items inv))
-        (for-each (lambda (org) (inv-add-organ! new-inv org)) (inv-organs inv))
-        (for-each (lambda (pot) (inv-add-potion! new-inv pot)) (inv-potions inv))
-        (for-each (lambda (w)
-                    (unless (and (weapon? w) (eq? (weapon-id w) target-id))
-                      (inv-add-weapon! new-inv w)))
-                  (inv-weapons inv))
-        (for-each (lambda (entry)
-                    (let ((slot (car entry)) (val (cdr entry)))
-                      (unless (and (eq? slot 'weapon)
-                                   (weapon? val)
-                                   (eq? (weapon-id val) target-id))
-                        (inv-equip! new-inv slot val))))
-                  (inv-equipped inv))
-        new-inv))
+    ;; Takes one weapon with this ID from the player, who must have another. If it is
+    ;; in hand, the first of the others is drawn.
+    (define (remove-weapon! g id)
+      (let ((inv (game-inventory g)))
+        (when (eq? (weapon-id (game-weapon g)) id)
+          (game-equip-weapon! g (car (remove-eq (find-by-id g id) (game-weapons g)))))
+        (let ((gone (car (filter (lambda (w) (eq? (weapon-id w) id)) (inv-weapons inv)))))
+          (inv-remove-weapon! inv gone)
+          (%weapons-set! g (remove-eq gone (game-weapons g)))
+          (%weapon-set! g (cdr (assq 'weapon (inv-equipped inv)))))))
+
+    ;; The first weapon carried with this ID, or #f.
+    (define (find-by-id g id)
+      (let loop ((ws (game-weapons g)))
+        (cond ((null? ws) #f)
+              ((eq? (weapon-id (car ws)) id) (car ws))
+              (else (loop (cdr ws))))))
 
     (define (game-sell-weapon! g weapon-or-id . offer)
       (let* ((target-id (cond ((weapon? weapon-or-id) (weapon-id weapon-or-id))
                               ((symbol? weapon-or-id) weapon-or-id)
                               (else #f)))
-             (ws (game-weapons g))
-             (target (and target-id
-                          (let loop ((ls ws))
-                            (cond ((null? ls) #f)
-                                  ((eq? (weapon-id (car ls)) target-id) (car ls))
-                                  (else (loop (cdr ls))))))))
+             (target (and target-id (find-by-id g target-id))))
         (cond
           ((not target) #f)
-          ((<= (length ws) 1)
+          ((<= (length (game-weapons g)) 1)
            (say! g "You cannot sell your last weapon.")
            #f)
           (else
            (let ((c (game-character g))
                  (price (if (pair? offer) (car offer) (game-weapon-sell-price g target))))
-             (when (eq? (weapon-id (game-weapon g)) target-id)
-               (let ((other (let loop ((ls ws))
-                              (if (eq? (weapon-id (car ls)) target-id)
-                                  (loop (cdr ls))
-                                  (car ls)))))
-                 (game-equip-weapon! g other)))
-             (%weapons-set! g (filter (lambda (w) (not (eq? (weapon-id w) target-id))) ws))
-             (%inventory-set! g (rebuild-inventory-without-weapon (game-inventory g) target-id))
+             (remove-weapon! g target-id)
              (character-gold-set! c (+ (character-gold c) price))
              (exercise-and-tell! g 'mercantile 8)
              (say! g (string-append "Sold " (weapon-name target)
@@ -368,8 +345,140 @@
       (let ((org-entries (map (lambda (id) (cons 'organ id)) (game-organs g)))
             (weap-entries (if (> (length (game-weapons g)) 1)
                               (map (lambda (w) (cons 'weapon w)) (game-weapons g))
-                              '())))
-        (append org-entries weap-entries)))
+                              '()))
+            (item-entries (map (lambda (it) (cons 'item it))
+                               (filter (lambda (it) (> (thing-value it) 0))
+                                       (inv-items (game-inventory g))))))
+        (append org-entries weap-entries item-entries)))
+
+    ;; What a graft bench pays for anything.
+    (define (game-item-sell-price g thing) (selling-price g (service-provider g 'graft-bench) (thing-value thing)))
+
+    ;; Sells armor or clutter from the pack. Returns the price, or #f.
+    (define (game-sell-item! g thing . offer)
+      (and (> (thing-value thing) 0)
+           (inv-remove-item! (game-inventory g) thing)
+           (let ((c (game-character g))
+                 (price (if (pair? offer) (car offer) (game-item-sell-price g thing))))
+             (character-gold-set! c (+ (character-gold c) price))
+             (exercise-and-tell! g 'mercantile (if (armor? thing) 6 1))
+             (say! g (string-append "Sold " (thing-name thing) " for " (number->string price) " marks."))
+             price)))
+
+    ;; Carrying and dropping things (see (ashmoor items))
+
+    (define (game-carry! g thing count)
+      (let ((inv (game-inventory g)))
+        (do ((i 0 (+ i 1))) ((= i count))
+          (case (thing-kind thing)
+            ((weapon)
+             (inv-add-weapon! inv thing)
+             (%weapons-set! g (append (game-weapons g) (list thing))))
+            ((brew) (inv-add-potion! inv thing))
+            ((potion) (%potions-set! g (+ (game-potions g) 1)))
+            ((organ) (inv-add-organ! inv thing))
+            (else (inv-add-item! inv thing))))))
+
+    (define (worn? g thing)
+      (and (armor? thing)
+           (let ((worn (game-worn-item g (armor-slot thing)))) (and worn (same-thing? worn thing)))))
+
+    ;; How many of a thing the player has, worn or wielded ones included.
+    (define (carried-count g thing)
+      (let ((inv (game-inventory g))
+            (count (lambda (xs) (length (filter (lambda (x) (same-thing? x thing)) xs)))))
+        (case (thing-kind thing)
+          ((weapon) (count (game-weapons g)))
+          ((brew) (count (inv-potions inv)))
+          ((potion) (game-potions g))
+          ((organ) (count (inv-organs inv)))
+          (else (+ (count (inv-items inv)) (if (worn? g thing) 1 0))))))
+
+    (define (remove-carried! g thing)
+      (let ((inv (game-inventory g)))
+        (case (thing-kind thing)
+          ((weapon) (remove-weapon! g (weapon-id thing)))
+          ((brew)
+           (inv-remove-potion! inv (car (filter (lambda (p) (same-thing? p thing)) (inv-potions inv)))))
+          ((potion) (%potions-set! g (- (game-potions g) 1)))
+          ((organ) (inv-remove-organ! inv thing))
+          (else
+           (or (inv-remove-item! inv thing)
+               (begin
+                 (inv-unequip! inv (armor-slot thing))
+                 (inv-remove-item! inv thing)))))))
+
+    ;; Open ground in front of the player, clear of other items if there is room.
+    (define (drop-spot g)
+      (let* ((x (game-px g)) (y (game-py g)) (w (game-world g))
+             (open (filter
+                     (lambda (p)
+                       (and (not (solid? w (car p) (cdr p)))
+                            (line-of-sight? w x y (car p) (cdr p))))
+                     (apply append
+                            (map (lambda (reach)
+                                   (map (lambda (turn)
+                                          (let ((a (+ (game-angle g) turn)))
+                                            (cons (+ x (* reach (cos a))) (+ y (* reach (sin a))))))
+                                        '(0 0.3 -0.3 0.6 -0.6)))
+                                 '(0.7 0.45 1.0 1.25)))))
+             (clear (filter
+                      (lambda (p)
+                        (null? (filter (lambda (it)
+                                         (< (+ (square (- (item-x it) (car p))) (square (- (item-y it) (cdr p))))
+                                            (square 0.18)))
+                                       (game-items g))))
+                      open)))
+        (cond ((pair? clear) (car clear))
+              ((pair? open) (car open))
+              (else (cons x y)))))
+
+    ;; Drops one of a thing, or up to count of them as a stack. Returns how many fell.
+    (define (game-drop-item! g thing . opt-count)
+      (let* ((have (carried-count g thing))
+             (spare (if (weapon? thing) (min have (- (length (game-weapons g)) 1)) have))
+             (n (min spare (if (pair? opt-count) (car opt-count) 1))))
+        (cond
+          ((> n 0)
+           (do ((i 0 (+ i 1))) ((= i n)) (remove-carried! g thing))
+           (let* ((spot (drop-spot g)) (x (car spot)) (y (cdr spot)))
+             (set-items! g (append (game-items g)
+                                   (list (make-item (thing-kind thing) x y n
+                                                    (surface-height (game-furniture g) x y)
+                                                    (and (not (eq? thing 'mending)) thing))))))
+           (say! g (string-append "You drop " (stack-name thing n) ".")))
+          ((> have 0) (say! g "You will not walk the moor empty-handed.")))
+        n))
+
+    (define (stack-name thing count)
+      (if (= count 1)
+          (thing-name thing)
+          (string-append (thing-name thing) " (" (number->string count) ")")))
+
+    ;; The Misc tab: organs, then everything in the pack but armor, as (thing . count).
+    (define (game-misc-stacks g)
+      (let* ((inv (game-inventory g))
+             (things (append (inv-organs inv) (filter (lambda (it) (not (armor? it))) (inv-items inv)))))
+        (let loop ((ts things) (stacks '()))
+          (cond ((null? ts) (reverse stacks))
+                ((assoc (car ts) stacks) (loop (cdr ts) stacks))
+                (else (loop (cdr ts) (cons (cons (car ts) (carried-count g (car ts))) stacks)))))))
+
+    ;; Drops one of the selected row's thing, or all of them.
+    (define (drop-selected! g all?)
+      (let* ((rows (row-count g))
+             (thing (and (> rows 0) (game-row-item g (modulo (game-inv-index g) rows)))))
+        (when thing
+          (game-drop-item! g thing (if all? (carried-count g thing) 1))
+          (%inv-index-set! g (clamp (game-inv-index g) 0 (max 0 (- (row-count g) 1)))))))
+
+    (define (row-count g)
+      (case (game-inv-tab g)
+        ((armor) (length (game-armor-entries g)))
+        ((weapons) (length (game-weapons g)))
+        ((potions) (+ 1 (length (game-brewed-potions g))))
+        ((misc) (length (game-misc-stacks g)))
+        (else 0)))
 
     (define (remove-at xs idx)
       (let loop ((ls xs) (i 0) (acc '()))
@@ -559,13 +668,16 @@
       (case tab
         ((armor) 'weapons)
         ((weapons) 'potions)
-        ((potions) 'alchemy)
+        ((potions) 'misc)
+        ((misc) 'alchemy)
         (else 'armor)))
 
     (define (inventory-key! g key)
       (case key
         ((escape i) (set-state! g 'explore))
         ((tab) (select-tab! g (inv-tab-next (game-inv-tab g))))
+        ((x) (drop-selected! g #f))
+        ((r) (drop-selected! g #t))
         (else
          (case (game-inv-tab g)
            ((armor)
@@ -609,6 +721,12 @@
                          (game-drink-brewed-potion! g (- idx 1))
                          (let ((n2 (+ 1 (length (game-brewed-potions g)))))
                            (%inv-index-set! g (clamp idx 0 (- n2 1)))))))))))
+           ((misc)
+            (let ((n (row-count g)))
+              (when (> n 0)
+                (case key
+                  ((up w) (%inv-index-set! g (cycle (game-inv-index g) -1 n)))
+                  ((down s) (%inv-index-set! g (cycle (game-inv-index g) 1 n)))))))
            ((alchemy)
             (let ((os (game-brewable-organs g)))
               (case key
@@ -627,7 +745,7 @@
                        (%alchemy-idx-2-set! g (cycle (%alchemy-idx-2 g) 1 (- (length os) 1))))))
                 ((return space e) (game-brew-potion! g)))))))))
 
-    ;; The paper doll. An item is an armor, a weapon, a brewed potion, or 'mending.
+    ;; The paper doll. An item is a thing from (ashmoor items).
 
     (define (item-at xs i) (and (< -1 i (length xs)) (list-ref xs i)))
 
@@ -637,6 +755,7 @@
         ((armor) (let ((entry (item-at (game-armor-entries g) i))) (and entry (cdr entry))))
         ((weapons) (item-at (game-weapons g) i))
         ((potions) (if (= i 0) 'mending (item-at (game-brewed-potions g) (- i 1))))
+        ((misc) (let ((stack (item-at (game-misc-stacks g) i))) (and stack (car stack))))
         (else #f)))
 
     ;; What fills an equipment slot, or #f.
@@ -703,7 +822,8 @@
                  (map (lambda (r) (cons (string-append "Side: " (car r)) (cdr r)))
                       (effect-rows (potion-side-effects item)))))
         ((eq? item 'mending) (list (list "Restores" "30 health" #f 0)))
-        (else '())))
+        (else (list (list "Weight" (number->string (hundredths (thing-weight item))) #f 0)
+                    (list "Value" (number->string (thing-value item)) #f 0)))))
 
     (define (hundredths v)
       (let ((r (/ (round (* 100 v)) 100)))
@@ -962,10 +1082,7 @@
     (define (add-weapon-and-equip! g w)
       (let* ((inv (game-inventory g))
              (wid (weapon-id w))
-             (existing (let loop ((ws (game-weapons g)))
-                         (cond ((null? ws) #f)
-                               ((eq? (weapon-id (car ws)) wid) (car ws))
-                               (else (loop (cdr ws))))))
+             (existing (find-by-id g wid))
              (target (or existing w))
              (cur (assq 'weapon (inv-equipped inv))))
         (unless existing
@@ -978,18 +1095,18 @@
 
     (define (game-equip-weapon! g weapon-or-id)
       (let ((target (cond ((weapon? weapon-or-id) weapon-or-id)
-                          ((symbol? weapon-or-id)
-                           (let loop ((ws (game-weapons g)))
-                             (cond ((null? ws) #f)
-                                   ((eq? (weapon-id (car ws)) weapon-or-id) (car ws))
-                                   (else (loop (cdr ws))))))
+                          ((symbol? weapon-or-id) (find-by-id g weapon-or-id))
                           (else #f))))
         (when target
           (add-weapon-and-equip! g target)
           #t)))
 
+    ;; Draws the next weapon, passing over copies of the same one.
     (define (cycle-weapon! g)
-      (let ((ws (game-weapons g)))
+      (let ((ws (let loop ((ws (game-weapons g)) (ids '()) (acc '()))
+                  (cond ((null? ws) (reverse acc))
+                        ((memq (weapon-id (car ws)) ids) (loop (cdr ws) ids acc))
+                        (else (loop (cdr ws) (cons (weapon-id (car ws)) ids) (cons (car ws) acc)))))))
         (when (> (length ws) 1)
           (let* ((cur-id (weapon-id (game-weapon g)))
                  (idx (let loop ((ls ws) (i 0))
@@ -1117,7 +1234,10 @@
                    (let* ((idx (modulo (game-sell-index g) n))
                           (entry (list-ref entries idx)))
                      (close-deal! g (lambda (offer)
-                                      ((if (eq? (car entry) 'organ) game-sell-organ! game-sell-weapon!)
+                                      ((case (car entry)
+                                         ((organ) game-sell-organ!)
+                                         ((weapon) game-sell-weapon!)
+                                         (else game-sell-item!))
                                        g (cdr entry) offer)))
                      (let ((n2 (length (game-sell-entries g))))
                        (%sell-index-set! g (if (> n2 0) (clamp idx 0 (- n2 1)) 0)))))

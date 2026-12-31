@@ -9,7 +9,7 @@
           game-custom-majors game-custom-minors game-custom-section game-custom-index
           game-custom-naming? game-custom-problem game-custom-preview
           game-character game-world game-town game-dungeon game-px game-py game-angle
-          game-creatures game-people game-person service-provider game-items game-projectiles game-stuck-arrows game-messages game-journal
+          game-creatures game-people game-person service-provider game-items game-furniture game-projectiles game-stuck-arrows game-messages game-journal
           game-quest-stage game-hours game-potions game-has-reliquary? game-kills
           game-swing-time game-swing-progress game-pace game-stride
           game-down? game-down-time player-down-seconds game-hurt-time game-shake-time game-show-map?
@@ -21,6 +21,7 @@
           game-equip-armor! game-unequip-slot!
           game-armor-shop-index game-sell-index game-sell-entries
           game-buy-armor! game-sell-organ! game-sell-weapon!
+          game-carry! game-drop-item! game-misc-stacks game-sell-item! game-item-sell-price stack-name
           game-inv-tab game-inv-index game-alchemy-row
           game-brewable-organs game-alchemy-slot-1 game-alchemy-slot-2
           game-brew-potion! game-drink-brewed-potion! organ->alchemical-id
@@ -60,14 +61,14 @@
           game-drain-audio-cues!
           game-target game-weapon-frames
           game-callouts callout-text callout-kind callout-time callout-duration
-          item-kind item-x item-y item-amount projectile-x projectile-y projectile-z projectile-kind
-          game-prompt game-key! game-click! game-list-top game-set-list-top!
+          item-kind item-x item-y item-amount item-z item-thing projectile-x projectile-y projectile-z projectile-kind
+          game-prompt game-prompt-detail game-key! game-click! game-list-top game-set-list-top!
           game-row-item game-worn-item game-compared-item game-item-stats
           game-topics game-transcript game-transcript-top game-set-transcript-top! game-turn! game-set-pitch! game-teleport! game-set-creatures! game-update! hours->clock)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor world) (ashmoor raycast)
           (ashmoor character) (ashmoor combat) (ashmoor creature) (ashmoor dialogue)
           (ashmoor people) (ashmoor weapons) (ashmoor magic) (ashmoor alchemy) (ashmoor factions)
-          (ashmoor dungeon_interact) (ashmoor place) (ashmoor game_crypt) (ashmoor game_state)
+          (ashmoor dungeon_interact) (ashmoor place) (ashmoor items) (ashmoor game_crypt) (ashmoor game_state)
           (ashmoor game_trade) (ashmoor game_social) (ashmoor game_save))
   (begin
     (define pi (* 4 (atan 1)))
@@ -1381,10 +1382,7 @@
           ((telekinesis)
            (start-buff! g game-beckon-time %beckon-time-set! mag dur)
            (let* ((reach (* 2.0 (beckon-reach-mult g)))
-                  (loot (nearest (filter (lambda (it)
-                                           (in-front? g (item-x it) (item-y it) reach 0.75))
-                                         (game-items g))
-                                 (lambda (it) (distance g (item-x it) (item-y it))))))
+                  (loot (aimed-item g reach 0.75)))
              (if loot
                  (take! g loot)
                  (say! g "A chilly phantom hand extends your reach.")))
@@ -1640,6 +1638,17 @@
                       (say! g (trap-result-desc res)))))))
             (game-traps g)))))
 
+    ;; The loose item within reach that the player faces most squarely, or #f.
+    (define (aimed-item g reach cone)
+      (nearest (filter (lambda (it) (in-front? g (item-x it) (item-y it) reach cone))
+                       (game-items g))
+               (lambda (it) (+ (facing-delta g (item-x it) (item-y it))
+                               (* 0.2 (distance g (item-x it) (item-y it)))))))
+
+    ;; An item farther than this from the middle of the view, in radians, yields to
+    ;; anything else in reach, so litter does not block a door, a lock, or a corpse.
+    (define square-on 0.35)
+
     ;; What E would act on: (talk . person), (search . person), (site . quest-site), (take . item), (harvest . creature),
     ;; (lock . lock-entry), (trap . trap-entry), (secret . secret-wall),
     ;; (door . place), (stairs), (stairs-down), (shrine), or #f.
@@ -1660,10 +1669,7 @@
                                       (in-front? g (quest-site-x s) (quest-site-y s) 1.8 0.75))
                                     (game-quest-sites g))
                             (lambda (s) (distance g (quest-site-x s) (quest-site-y s)))))
-             (loot (nearest (filter (lambda (it)
-                                      (in-front? g (item-x it) (item-y it) (* 1.4 reach-mult) 0.7))
-                                    (game-items g))
-                            (lambda (it) (distance g (item-x it) (item-y it)))))
+             (loot (aimed-item g (* 1.4 reach-mult) 0.7))
              (corpse (nearest (filter (lambda (cr) (and (not (creature-alive? cr))
                                                         (not (creature-harvested? cr))
                                                         (in-front? g (creature-x cr) (creature-y cr) 1.8 0.75)))
@@ -1687,27 +1693,31 @@
              (ay (+ (game-py g) (* 0.9 (sin (game-angle g)))))
              (cx (exact (floor ax)))
              (cy (exact (floor ay)))
-             (t (tile-at (game-world g) ax ay)))
+             (t (tile-at (game-world g) ax ay))
+             (fixture
+               (cond (body (cons 'search body))
+                    (corpse (cons 'harvest corpse))
+                     (lock-t (cons 'lock lock-t))
+                     (trap-t (cons 'trap trap-t))
+                     ((= t tile:door)
+                      (let ((dungeon (dungeon-at (game-location g) cx cy)))
+                        (and dungeon (cons 'door dungeon))))
+                     ((= t tile:stairs) (list 'stairs))
+                     ((= t tile:stairs-down) (list 'stairs-down))
+                     ((= t tile:shrine) (list 'shrine))
+                     ((= t tile:secret)
+                      (let ((sw (find-secret-at g cx cy)))
+                        (and sw (cons 'secret sw))))
+                     ((= t tile:locked-door)
+                      (let ((le (find-lock-at g cx cy)))
+                        (and le (cons 'lock le))))
+                     (else #f))))
         (cond (npc (cons 'talk npc))
               (site (cons 'site site))
-              (loot (cons 'take loot))
-              (body (cons 'search body))
-              (corpse (cons 'harvest corpse))
-              (lock-t (cons 'lock lock-t))
-              (trap-t (cons 'trap trap-t))
-              ((= t tile:door)
-               (let ((dungeon (dungeon-at (game-location g) cx cy)))
-                 (and dungeon (cons 'door dungeon))))
-              ((= t tile:stairs) (list 'stairs))
-              ((= t tile:stairs-down) (list 'stairs-down))
-              ((= t tile:shrine) (list 'shrine))
-              ((= t tile:secret)
-               (let ((sw (find-secret-at g cx cy)))
-                 (and sw (cons 'secret sw))))
-              ((= t tile:locked-door)
-               (let ((le (find-lock-at g cx cy)))
-                 (and le (cons 'lock le))))
-              (else #f))))
+              ((and loot (or (not fixture)
+                             (<= (facing-delta g (item-x loot) (item-y loot)) square-on)))
+               (cons 'take loot))
+              (else fixture))))
 
     (define (game-prompt g)
       (let ((target (and (eq? (game-state g) 'explore) (activation-target g))))
@@ -1749,7 +1759,30 @@
         ((reliquary) "the Ember Reliquary")
         ((gold) (string-append (number->string (item-amount it)) " marks"))
         ((crypt-key) (string-append "the " (crypt-key-name (item-amount it))))
-        (else "a potion of mending")))
+        (else (stack-name (item->thing it) (item-count it)))))
+
+    ;; What the player carries after taking an item, and how many. Not for gold or the
+    ;; reliquary, which are kept apart from the pack.
+    (define (item->thing it)
+      (case (item-kind it)
+        ((potion) 'mending)
+        ((crypt-key) (crypt-key (item-amount it)))
+        (else (item-thing it))))
+    (define (item-count it)
+      (if (eq? (item-kind it) 'crypt-key) 1 (item-amount it)))
+
+    ;; Weight and value of the item that E would take, or #f.
+    (define (game-prompt-detail g)
+      (let* ((target (and (eq? (game-state g) 'explore) (activation-target g)))
+             (it (and target (eq? (car target) 'take) (cdr target))))
+        (and it
+             (case (item-kind it)
+               ((gold) (string-append "Weight 0   Value " (number->string (item-amount it))))
+               ((reliquary) "Weight 0   Priceless")
+               (else
+                (let ((thing (item->thing it)) (n (item-count it)))
+                  (string-append "Weight " (number->string (hundredths (* n (thing-weight thing))))
+                                 "   Value " (number->string (* n (thing-value thing))))))))))
 
     (define (join-strings strs)
       (cond ((null? strs) "")
@@ -1839,16 +1872,10 @@
         ((gold)
          (let ((c (game-character g)))
            (character-gold-set! c (+ (character-gold c) (item-amount it)))))
-        ((potion) (%potions-set! g (+ (game-potions g) 1)))
-        ((crypt-key)
-         (inv-add-item! (game-inventory g)
-                        (list (cons 'id (crypt-key-id (item-amount it)))
-                              (cons 'name (crypt-key-name (item-amount it)))
-                              (cons 'kind 'key)
-                              (cons 'weight 0.1))))
         ((reliquary)
          (%reliquary-set! g #t)
-         (when (< (game-quest-stage g) 20) (set-stage! g 20)))))
+         (when (< (game-quest-stage g) 20) (set-stage! g 20)))
+        (else (game-carry! g (item->thing it) (item-count it)))))
 
     ;; Simulation. forward and strafe are -1, 0, or 1; turn is radians.
 

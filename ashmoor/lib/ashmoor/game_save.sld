@@ -117,17 +117,19 @@
              (id-p (and (list? it) (assq 'id it)))
              (wt-p (and (list? it) (assq 'weight it)))
              (kind-p (and (list? it) (assq 'kind it)))
+             (value-p (and (list? it) (assq 'value it)))
              (name (if (and name-p (string? (cdr name-p)) (> (string-length (cdr name-p)) 0))
                        (cdr name-p)
                        "Keepsake"))
              (id (if (and id-p (symbol? (cdr id-p))) (cdr id-p) (slug-sym name)))
              (wt (if (and wt-p (real? (cdr wt-p)) (>= (cdr wt-p) 0)) (cdr wt-p) 0.5))
              (kind (if (and kind-p (symbol? (cdr kind-p))) (cdr kind-p) 'misc)))
-        (list (cons 'id id)
-              (cons 'name name)
-              (cons 'kind kind)
-              (cons 'count 1)
-              (cons 'weight wt))))
+        (append (list (cons 'id id)
+                      (cons 'name name)
+                      (cons 'kind kind)
+                      (cons 'count 1)
+                      (cons 'weight wt))
+                (if value-p (list value-p) '()))))
 
     (define (encode-inventory inv)
       (let* ((eq-armors
@@ -194,6 +196,32 @@
                 (vector-set! flags i on?))
               (loop (cdr runs) (not on?) end))))))
 
+    (define (encode-item it)
+      (append (list (item-kind it) (item-x it) (item-y it) (item-amount it))
+              (if (or (item-thing it) (> (item-z it) 0))
+                  (list (item-z it) (encode-thing (item-kind it) (item-thing it)))
+                  '())))
+
+    (define (encode-thing kind thing)
+      (case kind
+        ((weapon) (weapon->alist thing #f))
+        ((armor) (armor->save-entry thing #f))
+        ((brew) (potion->save-entry thing))
+        ((misc) (misc-item->save-entry thing))
+        (else thing)))
+
+    ;; The item in a saved row, or #f for an armor that no longer exists.
+    (define (decode-item c row)
+      (if (null? (cddddr row))
+          (apply make-item row)
+          (let* ((kind (car row)) (z (list-ref row 4)) (saved (list-ref row 5))
+                 (thing (case kind
+                          ((weapon) (alist->weapon saved))
+                          ((armor brew misc) (decode-entry c saved))
+                          (else saved))))
+            (and (or thing (not saved))
+                 (make-item kind (cadr row) (caddr row) (cadddr row) z thing)))))
+
     ;; Everything on a level that its seed would not regenerate; crypt-keys in
     ;; (ashmoor save) describes each row.
     (define (encode-crypt-level lvl)
@@ -223,13 +251,12 @@
               (map (lambda (sw) (list (secret-wall-x sw) (secret-wall-y sw)))
                    (filter secret-wall-revealed? (level-secrets lvl))))
         (cons 'items
-              (map (lambda (it) (list (item-kind it) (item-x it) (item-y it) (item-amount it)))
-                   (level-items lvl)))
+              (map encode-item (level-items lvl)))
         (cons 'explored (flags->runs (world-explored (level-world lvl))))))
 
     ;; Replays a saved delta onto a freshly generated level. Rows that match
-    ;; nothing there are skipped.
-    (define (apply-crypt-delta! lvl delta)
+    ;; nothing there are skipped. Townsfolk are not saved, and stay as generated.
+    (define (apply-crypt-delta! c lvl delta)
       (let* ((w (level-world lvl))
              (rows (lambda (key) (cdr (assq key delta))))
              (at-cell (lambda (row x y)
@@ -261,7 +288,8 @@
                      (lambda (sw row)
                        (reveal-secret! sw)
                        (tile-set! w (car row) (cadr row) tile:floor)))
-        (%level-items-set! lvl (map (lambda (row) (apply make-item row)) (rows 'items)))
+        (%level-items-set! lvl (filter (lambda (it) it)
+                                       (map (lambda (row) (decode-item c row)) (rows 'items))))
         (runs->flags! (rows 'explored) (world-explored w))))
 
     (define (game->save-data g)
@@ -323,9 +351,7 @@
                 (max 0 (game-kills g))
                 (max 0 (game-potions g))
                 (and (game-has-reliquary? g) #t)
-                ;; Nothing in a town's level itself ever changes.
-                (map (lambda (e) (cons (car e) (encode-crypt-level (cdr e))))
-                     (filter (lambda (e) (> (cdar e) 0)) (%levels g)))
+                (map (lambda (e) (cons (car e) (encode-crypt-level (cdr e)))) (%levels g))
                 (map person->row (game-everyone g)))))))
 
     (define (game-save-exists? . opt-path)
@@ -402,24 +428,16 @@
         (character-gold-set! c (cdr (assq 'gold char-alist)))
         c))
 
+    (define (alist->weapon wa)
+      (apply make-weapon
+             (map (lambda (key) (cdr (assq key wa)))
+                  '(id name skill chop slash thrust reach speed weight value traits hilt edge catalyst))))
+
     (define (restore-weapons ws-alist)
       (let ((ws '()) (equipped #f))
         (for-each
           (lambda (wa)
-            (let ((w (make-weapon (cdr (assq 'id wa))
-                                  (cdr (assq 'name wa))
-                                  (cdr (assq 'skill wa))
-                                  (cdr (assq 'chop wa))
-                                  (cdr (assq 'slash wa))
-                                  (cdr (assq 'thrust wa))
-                                  (cdr (assq 'reach wa))
-                                  (cdr (assq 'speed wa))
-                                  (cdr (assq 'weight wa))
-                                  (cdr (assq 'value wa))
-                                  (cdr (assq 'traits wa))
-                                  (cdr (assq 'hilt wa))
-                                  (cdr (assq 'edge wa))
-                                  (cdr (assq 'catalyst wa))))
+            (let ((w (alist->weapon wa))
                   (eq-p (assq 'equipped? wa)))
               (set! ws (cons w ws))
               (when (and eq-p (cdr eq-p)) (set! equipped w))))
@@ -439,6 +457,23 @@
                    (memq (cdr pair) alchemical-organs)
                    (organ-potion c (car pair) (cdr pair)))))))
 
+    ;; The armor, potion, or misc item in an inventory entry; #f if it no longer exists.
+    (define (decode-entry c entry)
+      (let* ((field (lambda (key default)
+                      (let ((p (assq key entry))) (if p (cdr p) default))))
+             (id (field 'id #f))
+             (kind (field 'kind #f))
+             (value-p (assq 'value entry)))
+        (case kind
+          ((armor) (find-armor-maybe id))
+          ((brewed-potion) (restore-potion c entry))
+          (else
+           (append (list (cons 'id id)
+                         (cons 'name (field 'name (symbol->string id)))
+                         (cons 'kind (or kind 'misc))
+                         (cons 'weight (field 'weight 0.5)))
+                   (if value-p (list value-p) '()))))))
+
     (define (restore-inventory c inv-list organs-alist weapons eq-weapon)
       (let ((inv (make-inventory)))
         (for-each (lambda (w) (inv-add-weapon! inv w)) weapons)
@@ -446,30 +481,12 @@
         (for-each
           (lambda (entry)
             (when (list? entry)
-              (let* ((id (cdr (assq 'id entry)))
-                     (kind-p (assq 'kind entry))
-                     (kind (and kind-p (cdr kind-p)))
-                     (eq-p (assq 'equipped? entry))
-                     (equipped? (and eq-p (cdr eq-p))))
-                (cond
-                  ((eq? kind 'armor)
-                   (let ((a (find-armor-maybe id)))
-                     (when a
-                       (inv-add-item! inv a)
-                       (when equipped? (inv-equip! inv a)))))
-                  ((eq? kind 'brewed-potion)
-                   (let ((p (restore-potion c entry)))
-                     (when p (inv-add-potion! inv p))))
-                  (else
-                   (let* ((name-p (assq 'name entry))
-                          (wt-p (assq 'weight entry))
-                          (name (if name-p (cdr name-p) (symbol->string id)))
-                          (wt (if wt-p (cdr wt-p) 0.5)))
-                     (inv-add-item! inv
-                                    (list (cons 'id id)
-                                          (cons 'name name)
-                                          (cons 'kind (or kind 'misc))
-                                          (cons 'weight wt)))))))))
+              (let ((thing (decode-entry c entry)) (eq-p (assq 'equipped? entry)))
+                (cond ((not thing))
+                      ((potion? thing) (inv-add-potion! inv thing))
+                      (else
+                       (inv-add-item! inv thing)
+                       (when (and (armor? thing) eq-p (cdr eq-p)) (inv-equip! inv thing)))))))
           inv-list)
         (for-each (lambda (oe) (inv-add-organ! inv (car oe) (cdr oe))) organs-alist)
         inv))
@@ -560,7 +577,7 @@
                                       (let ((nl (build-crypt-level seed loc)))
                                         (set! levels (cons (cons loc nl) levels))
                                         nl)))))
-                     (_ (for-each (lambda (e) (apply-crypt-delta! (get-lvl (car e)) (cdr e)))
+                     (_ (for-each (lambda (e) (apply-crypt-delta! c (get-lvl (car e)) (cdr e)))
                                   (save-data-crypts data)))
                      (mark-data (save-data-mark data))
                      (mark-vec
