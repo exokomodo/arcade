@@ -1,46 +1,43 @@
-;; Space-dwelling kaiju encounters on the (kaiju space) flight plane.
-;; Coordinates are in body heights at takeoff: x is lateral within [-lane, lane],
-;; and y is progress along [0, trip-length].
+;; Space-dwelling kaiju. Points and velocities are #(x y z) in meters, as in (kaiju space). Each keeps a `unit`, the
+;; height of the kaiju it came for, and everything about its kind is counted in that.
 (define-library (kaiju encounter)
   (export encounter-species-list species-size species-max-hp
           make-encounter encounter?
-          encounter-species encounter-x encounter-y encounter-vx encounter-vy
+          encounter-species encounter-at encounter-at-set! encounter-velocity encounter-unit encounter-radius
           encounter-hp encounter-max-hp encounter-mood encounter-move
           encounter-move-time encounter-windup encounter-duration
-          encounter-cooldown encounter-size
-          encounter-recoil encounter-recoil-x encounter-recoil-y
-          encounter-spawn-y
+          encounter-cooldown encounter-size encounter-recoil
           encounter-winding? encounter-progress encounter-active? encounter-dead?
-          encounter-choose-move encounter-start-move!
-          encounter-spawn-for-trip encounter-step!
+          encounter-choose-move encounter-start-move! encounter-retreat!
+          encounter-roll encounter-gap encounter-step!
           encounter-hurt! apply-recoil encounter-recoil!
-          encounter-touches? encounter-breath-hits? encounter-hurl-damage
+          encounter-touches? encounter-breath-hits? encounter-hurl-damage encounter-ram-damage
           encounter-reward encounter->list list->encounter)
-  (import (scheme base) (scheme inexact)
-          (only (kaiju world) hash)
-          (only (kaiju space) trip-length lane))
+  (import (scheme base) (scheme inexact) (kaiju sphere)
+          (only (kaiju world) hash))
   (begin
     (define encounter-species-list '(void-stalker nebula-leviathan moon-wurm))
 
-    ;; #(size max-hp speed-x speed-y pref-gap attack-range
+    ;; #(size max-hp chase pref-gap attack-range
     ;;   ram-windup ram-dur breath-windup breath-dur hurl-windup hurl-dur
     ;;   base-cooldown ram-dmg breath-dps breath-range
     ;;   hurl-speed hurl-radius hurl-dmg ram-lunge-speed)
+    ;; `chase` is its top speed next to what the kaiju swims without trying hard. Hard strokes, kicks, and swings outrun it.
     (define (species-spec species)
       (case species
         ((void-stalker)
-         #(1.1 80.0 5.2 3.1 3.8 7.5
+         #(1.1 80.0 1.2 3.8 7.5
            0.55 0.95 0.75 1.75 0.65 1.05
            1.1 13.0 8.0 5.5
            8.0 0.45 9.0 7.5))
         ((nebula-leviathan)
-         #(1.75 130.0 3.4 2.6 5.5 9.5
+         #(1.75 130.0 1.12 5.5 9.5
            0.75 1.25 0.85 2.15 0.75 1.20
            1.4 15.0 12.0 8.5
            7.0 0.75 11.0 5.5))
         ((moon-wurm)
-         ;; Huge enough in the flight plane (diameter 6.4 takeoff heights) to be mistaken for a moon.
-         #(3.2 200.0 2.1 2.2 7.0 12.0
+         ;; Huge enough (6.4 kaiju across) to be mistaken for a moon.
+         #(3.2 200.0 1.05 7.0 12.0
            0.95 1.55 1.05 2.45 0.85 1.35
            1.7 20.0 14.0 10.5
            6.5 1.25 16.0 4.5))
@@ -49,51 +46,47 @@
     (define (spec-ref species i) (vector-ref (species-spec species) i))
     (define (species-size species) (spec-ref species 0))
     (define (species-max-hp species) (spec-ref species 1))
-    (define (species-speed-x species) (spec-ref species 2))
-    (define (species-speed-y species) (spec-ref species 3))
-    (define (species-pref-gap species) (spec-ref species 4))
-    (define (species-attack-range species) (spec-ref species 5))
-    (define (species-cooldown species) (spec-ref species 12))
-    (define (species-ram-damage species) (spec-ref species 13))
-    (define (species-breath-dps species) (spec-ref species 14))
-    (define (species-breath-range species) (spec-ref species 15))
-    (define (species-hurl-speed species) (spec-ref species 16))
-    (define (species-hurl-radius species) (spec-ref species 17))
-    (define (species-hurl-damage species) (spec-ref species 18))
-    (define (species-ram-lunge species) (spec-ref species 19))
+    (define (species-chase species) (spec-ref species 2))
+    (define (species-pref-gap species) (spec-ref species 3))
+    (define (species-attack-range species) (spec-ref species 4))
+    (define (species-cooldown species) (spec-ref species 11))
+    (define (species-ram-damage species) (spec-ref species 12))
+    (define (species-breath-dps species) (spec-ref species 13))
+    (define (species-breath-range species) (spec-ref species 14))
+    (define (species-hurl-speed species) (spec-ref species 15))
+    (define (species-hurl-radius species) (spec-ref species 16))
+    (define (species-hurl-damage species) (spec-ref species 17))
+    (define (species-ram-lunge species) (spec-ref species 18))
 
     (define (move-windup species kind)
+      (case kind
+        ((ram) (spec-ref species 5))
+        ((breath) (spec-ref species 7))
+        ((hurl) (spec-ref species 9))
+        (else 0.0)))
+
+    (define (move-duration species kind)
       (case kind
         ((ram) (spec-ref species 6))
         ((breath) (spec-ref species 8))
         ((hurl) (spec-ref species 10))
         (else 0.0)))
 
-    (define (move-duration species kind)
-      (case kind
-        ((ram) (spec-ref species 7))
-        ((breath) (spec-ref species 9))
-        ((hurl) (spec-ref species 11))
-        (else 0.0)))
-
     (define (clamp x lo hi) (max lo (min hi x)))
-    (define (ease from to rate dt) (+ from (* (- to from) (- 1.0 (exp (- (* rate dt)))))))
-
-    (define (unit-dir dx dy)
-      (let ((dist (sqrt (+ (square dx) (square dy)))))
-        (if (> dist 1e-6)
-            (values (/ dx dist) (/ dy dist) dist)
-            (values 0.0 -1.0 0.0))))
+    (define (minus a b) (add a (scale b -1.0)))
+    (define (far v) (sqrt (dot v v)))
+    (define (ease from to rate dt) (add from (scale (minus to from) (- 1.0 (exp (- (* rate dt)))))))
+    (define (at-most v limit) (let ((n (far v))) (if (> n limit) (scale v (/ limit n)) v)))
+    (define (direction v) (let ((n (far v))) (if (> n 1e-6) (scale v (/ 1.0 n)) #(0.0 -1.0 0.0))))
 
     (define-record-type <encounter>
-      (%make-encounter species x y vx vy hp max-hp mood move move-time windup duration
-                       cooldown size recoil-x recoil-y fired? spawn-y)
+      (%make-encounter species at velocity unit hp max-hp mood move move-time windup duration
+                       cooldown size recoil fired?)
       encounter?
       (species encounter-species)
-      (x encounter-x encounter-x-set!)
-      (y encounter-y encounter-y-set!)
-      (vx encounter-vx encounter-vx-set!)
-      (vy encounter-vy encounter-vy-set!)
+      (at encounter-at encounter-at-set!)
+      (velocity encounter-velocity encounter-velocity-set!)
+      (unit encounter-unit)
       (hp encounter-hp encounter-hp-set!)
       (max-hp encounter-max-hp)
       (mood encounter-mood encounter-mood-set!)           ; 'approach, 'stalk, 'attack, 'retreat, 'dead
@@ -103,27 +96,22 @@
       (duration encounter-duration encounter-duration-set!)
       (cooldown encounter-cooldown encounter-cooldown-set!)
       (size encounter-size)
-      (recoil-x encounter-recoil-x encounter-recoil-x-set!)
-      (recoil-y encounter-recoil-y encounter-recoil-y-set!)
-      (fired? encounter-fired? encounter-fired?-set!)
-      (spawn-y encounter-spawn-y))
+      (recoil encounter-recoil encounter-recoil-set!)
+      (fired? encounter-fired? encounter-fired?-set!))
 
     ;; For snapshots, in the order of the fields.
     (define (encounter->list e)
       (map (lambda (field) (field e))
-           (list encounter-species encounter-x encounter-y encounter-vx encounter-vy encounter-hp encounter-max-hp encounter-mood
+           (list encounter-species encounter-at encounter-velocity encounter-unit encounter-hp encounter-max-hp encounter-mood
                  encounter-move encounter-move-time encounter-windup encounter-duration encounter-cooldown encounter-size
-                 encounter-recoil-x encounter-recoil-y encounter-fired? encounter-spawn-y)))
+                 encounter-recoil encounter-fired?)))
     (define (list->encounter fields) (apply %make-encounter fields))
 
-    (define (make-encounter species x y)
-      (let ((hp (species-max-hp species))
-            (size (species-size species)))
-        (%make-encounter species x y 0.0 0.0 hp hp 'approach #f 0.0 0.0 0.0
-                         0.9 size 0.0 0.0 #f y)))
-
-    (define (encounter-recoil enc)
-      (vector (encounter-recoil-x enc) (encounter-recoil-y enc)))
+    (define (make-encounter species at unit)
+      (let ((hp (species-max-hp species)))
+        (%make-encounter species at #(0.0 0.0 0.0) unit hp hp 'approach #f 0.0 0.0 0.0
+                         0.9 (species-size species) #(0.0 0.0 0.0) #f)))
+    (define (encounter-radius enc) (* (encounter-size enc) (encounter-unit enc))) ; in meters
 
     (define (encounter-winding? enc)
       (and (encounter-move enc)
@@ -146,50 +134,28 @@
     ;; Coerce hash inputs to non-negative exact integers for (kaiju world)'s modulo-based hash.
     (define (to-hash-int x) (abs (exact (round x))))
 
-    ;; Deterministic spawn: returns #f (quiet trip) or a single <encounter>.
-    (define (encounter-spawn-for-trip seed from-idx to-idx height)
-      (let* ((s (to-hash-int seed))
-             (f (to-hash-int from-idx))
-             (t (to-hash-int to-idx))
-             (hb (max 1 (to-hash-int height)))
-             (r0 (hash s 911 f t hb 0)))
-        (if (> r0 0.75)
-            #f
-            (let* ((r1 (hash s 911 f t hb 1))
-                   (species
-                    (cond ((< height 500.0)
-                           (cond ((< r1 0.55) 'void-stalker)
-                                 ((< r1 0.85) 'nebula-leviathan)
-                                 (else 'moon-wurm)))
-                          ((< height 1500.0)
-                           (cond ((< r1 0.30) 'void-stalker)
-                                 ((< r1 0.70) 'nebula-leviathan)
-                                 (else 'moon-wurm)))
-                          (else
-                           (cond ((< r1 0.20) 'void-stalker)
-                                 ((< r1 0.50) 'nebula-leviathan)
-                                 (else 'moon-wurm)))))
-                   (spawn-y (+ 38.0 (* 44.0 (hash s 911 f t hb 2))))
-                   (side (if (< (hash s 911 f t hb 3) 0.5) -1.0 1.0))
-                   (spawn-x (* side (+ 6.0 (* 6.0 (hash s 911 f t hb 4))))))
-              (make-encounter species spawn-x spawn-y)))))
+    ;; What comes on the `n`th stretch of open space, or #f. Bigger kaiju meet bigger ones.
+    (define encounter-gap 400.0) ; body heights in each stretch
+    (define (encounter-roll seed n height)
+      (let* ((s (to-hash-int seed)) (r (hash s 911 n 1))
+             (odds (lambda (stalker leviathan) (cond ((< r stalker) 'void-stalker) ((< r leviathan) 'nebula-leviathan) (else 'moon-wurm)))))
+        (cond ((> (hash s 911 n 0) 0.75) #f)
+              ((< height 3000.0) (odds 0.55 0.85))
+              ((< height 125e3) (odds 0.30 0.70))
+              (else (odds 0.20 0.50)))))
 
-    ;; Equal-and-opposite impulse pushing player (fx, fy) and encounter (ex, ey) apart.
-    ;; Returns 4 values: player-rx player-ry encounter-rx encounter-ry.
-    (define (apply-recoil fx fy ex ey push)
-      (call-with-values (lambda () (unit-dir (- fx ex) (- fy ey)))
-        (lambda (ux uy _dist)
-          (values (* ux push) (* uy push) (* (- ux) push) (* (- uy) push)))))
+    ;; Equal and opposite pushes: on the player at `at`, and on what is at `enc-at`.
+    (define (apply-recoil at enc-at push)
+      (let ((u (direction (minus at enc-at)))) (values (scale u push) (scale u (- push)))))
 
-    ;; Applies mutual recoil to `enc` and returns player recoil (values prx pry).
-    (define (encounter-recoil! enc fx fy push)
-      (call-with-values (lambda () (apply-recoil fx fy (encounter-x enc) (encounter-y enc) push))
-        (lambda (prx pry erx ery)
-          (encounter-recoil-x-set! enc (+ (encounter-recoil-x enc) erx))
-          (encounter-recoil-y-set! enc (+ (encounter-recoil-y enc) ery))
-          (values prx pry))))
+    ;; Applies mutual recoil to `enc` and returns the player's.
+    (define (encounter-recoil! enc at push)
+      (call-with-values (lambda () (apply-recoil at (encounter-at enc) (* push (encounter-unit enc))))
+        (lambda (mine its)
+          (encounter-recoil-set! enc (add (encounter-recoil enc) its))
+          mine)))
 
-    (define (encounter-choose-move species dx dy dist roll)
+    (define (encounter-choose-move species dist roll) ; in units
       (if (> dist (species-attack-range species))
           #f
           (case species
@@ -202,8 +168,8 @@
                        ((< roll 0.75) 'hurl)
                        (else 'breath))))
             ((nebula-leviathan)
-             (cond ((and (< (abs dx) 3.5) (< dist 8.5) (< roll 0.65)) 'breath)
-                   ((< dist 4.5) (if (< roll 0.65) 'ram 'breath))
+             (cond ((< dist 4.5) (if (< roll 0.35) 'breath 'ram))
+                   ((and (< dist 8.5) (< roll 0.65)) 'breath)
                    (else (if (< roll 0.55) 'breath 'hurl))))
             ((moon-wurm)
              (if (< dist 5.0)
@@ -231,165 +197,62 @@
         (encounter-duration-set! enc (move-duration sp kind))
         (encounter-fired?-set! enc #f)))
 
-    (define (escape-gap enc) (+ 12.0 (* 1.5 (encounter-size enc))))
+    ;; Gives up, once left this many units behind, or when the kaiju comes near a world.
+    (define (escape-gap enc) (+ 22.0 (* 1.5 (encounter-size enc))))
+    (define (encounter-retreat! enc)
+      (when (encounter-active? enc) (encounter-mood-set! enc 'retreat) (clear-move! enc)))
 
-    ;; Advance the encounter by dt seconds against a player at (flight-x, flight-y) moving at flight-vy.
-    ;; Returns #f, (ram dx dy dmg), (breath dx dy range dps), or (hurl vx vy radius).
-    (define (encounter-step! enc flight-x flight-y flight-vy dt roll)
-      (let* ((sp (encounter-species enc))
-             (size (encounter-size enc))
-             (sx (species-speed-x sp))
-             (sy (species-speed-y sp))
-             (pref-gap (species-pref-gap sp))
-             (range (species-attack-range sp))
-             (decay (exp (- (* 5.0 dt)))))
-        ;; Integrate and decay any recoil impulse in every mood.
-        (encounter-x-set! enc (+ (encounter-x enc) (* (encounter-recoil-x enc) dt)))
-        (encounter-y-set! enc (+ (encounter-y enc) (* (encounter-recoil-y enc) dt)))
-        (encounter-recoil-x-set! enc (* (encounter-recoil-x enc) decay))
-        (encounter-recoil-y-set! enc (* (encounter-recoil-y enc) decay))
-        (case (encounter-mood enc)
-          ((dead)
-           (encounter-vx-set! enc (ease (encounter-vx enc) 0.0 3.0 dt))
-           (encounter-vy-set! enc (ease (encounter-vy enc) 0.0 3.0 dt))
-           (encounter-x-set! enc (+ (encounter-x enc) (* (encounter-vx enc) dt)))
-           (encounter-y-set! enc (+ (encounter-y enc) (* (encounter-vy enc) dt)))
-           #f)
-          ((retreat)
-           (let ((out-vx (if (>= (encounter-x enc) 0.0) 4.0 -4.0)))
-             (encounter-vx-set! enc (ease (encounter-vx enc) out-vx 2.0 dt))
-             (encounter-vy-set! enc (ease (encounter-vy enc) 0.4 2.0 dt))
-             (encounter-x-set! enc (+ (encounter-x enc) (* (encounter-vx enc) dt)))
-             (encounter-y-set! enc (+ (encounter-y enc) (* (encounter-vy enc) dt)))
-             #f))
-          (else
-           ;; Outrunning far ahead through the belt or nearing the destination triggers retreat.
-           (if (or (> (- flight-y (encounter-y enc)) (escape-gap enc))
-                   (>= flight-y (- trip-length 10.0)))
-               (begin
-                 (encounter-mood-set! enc 'retreat)
-                 (clear-move! enc)
-                 #f)
-               (case (encounter-mood enc)
-                 ((approach)
-                  (step-approach! enc flight-x flight-y sx sy pref-gap size dt)
-                  #f)
-                 ((stalk)
-                  (step-stalk! enc sp flight-x flight-y flight-vy sx sy pref-gap size range dt roll)
-                  #f)
-                 ((attack)
-                  (step-attack! enc sp flight-x flight-y flight-vy sx sy dt roll))
-                 (else #f)))))))
+    ;; Advances the encounter by dt seconds against a player at `at` with velocity `v`, who swims at `top` meters a second
+    ;; without trying hard. Returns #f, (ram direction dmg), (breath direction range dps), or (hurl velocity radius dmg).
+    (define (encounter-step! enc at v top dt roll)
+      (let* ((unit (encounter-unit enc)) (gap (minus (encounter-at enc) at)) (dist (/ (far gap) unit)) (chase (* top (species-chase (encounter-species enc)))))
+        (define (head-for! wanted rate) (encounter-velocity-set! enc (ease (encounter-velocity enc) wanted rate dt)))
+        (define event
+          (case (encounter-mood enc)
+            ((dead) (head-for! #(0.0 0.0 0.0) 1.0) #f)
+            ((retreat) (head-for! (scale (direction gap) (* 0.8 chase)) 2.0) #f)
+            (else
+             (cond ((> dist (if (eq? (encounter-mood enc) 'approach) 60.0 (escape-gap enc))) (encounter-retreat! enc) #f)
+                   ((eq? (encounter-mood enc) 'attack) (step-attack! enc at v chase dt roll))
+                   (else (step-stalk! enc gap dist at v chase head-for! dt roll) #f)))))
+        (encounter-at-set! enc (add (encounter-at enc) (scale (add (encounter-velocity enc) (encounter-recoil enc)) dt)))
+        (encounter-recoil-set! enc (scale (encounter-recoil enc) (exp (* -5.0 dt))))
+        event))
 
-    (define (step-approach! enc flight-x flight-y sx sy pref-gap size dt)
-      (if (> (- (encounter-y enc) flight-y) 18.0)
-          (begin
-            (encounter-vx-set! enc (ease (encounter-vx enc) 0.0 2.5 dt))
-            (encounter-vy-set! enc (ease (encounter-vy enc) 0.0 2.5 dt))
-            (encounter-x-set! enc (+ (encounter-x enc) (* (encounter-vx enc) dt)))
-            (encounter-y-set! enc (+ (encounter-y enc) (* (encounter-vy enc) dt))))
-          (let* ((side (if (< (encounter-x enc) flight-x) -1.0 1.0))
-                 (want-x (clamp (+ flight-x (* side (+ 2.5 size))) (- lane) lane))
-                 (want-y (+ flight-y pref-gap))
-                 (tvx (clamp (* 1.6 (- want-x (encounter-x enc))) (- sx) sx))
-                 (tvy (clamp (* 1.4 (- want-y (encounter-y enc))) (- sy) sy)))
-            (encounter-vx-set! enc (ease (encounter-vx enc) tvx 3.0 dt))
-            (encounter-vy-set! enc (ease (encounter-vy enc) tvy 2.5 dt))
-            (encounter-x-set! enc (clamp (+ (encounter-x enc) (* (encounter-vx enc) dt)) (- lane) lane))
-            (encounter-y-set! enc (+ (encounter-y enc) (* (encounter-vy enc) dt)))
-            (let* ((dx (- flight-x (encounter-x enc)))
-                   (dy (- flight-y (encounter-y enc)))
-                   (dist (sqrt (+ (square dx) (square dy)))))
-              (when (or (<= dist (+ 8.5 size))
-                        (and (<= (abs dy) (+ pref-gap 2.0))
-                             (<= (abs dx) 7.0)))
-                (encounter-mood-set! enc 'stalk))))))
+    ;; Keeps its distance while it circles.
+    (define (step-stalk! enc gap dist at v chase head-for! dt roll)
+      (let* ((sp (encounter-species enc)) (out (direction gap)) (side (direction (cross out (if (< (abs (vector-ref out 1)) 0.9) #(0.0 1.0 0.0) #(1.0 0.0 0.0)))))
+             (want (add at (scale (add (scale out (species-pref-gap sp)) (scale side (if (< dist 14.0) 2.0 0.0))) (encounter-unit enc)))))
+        (head-for! (at-most (add v (scale (minus want (encounter-at enc)) 1.2)) chase) 2.5)
+        (if (eq? (encounter-mood enc) 'approach)
+            (when (<= dist (+ 8.5 (encounter-size enc))) (encounter-mood-set! enc 'stalk))
+            (begin
+              (encounter-cooldown-set! enc (max 0.0 (- (encounter-cooldown enc) dt)))
+              (when (<= (encounter-cooldown enc) 0.0)
+                (let ((kind (encounter-choose-move sp dist roll))) (when kind (encounter-start-move! enc kind))))))))
 
-    (define (step-stalk! enc sp flight-x flight-y flight-vy sx sy pref-gap size range dt roll)
-      (encounter-cooldown-set! enc (max 0.0 (- (encounter-cooldown enc) dt)))
-      (let* ((weave (* (+ 1.5 size) (sin (* 0.35 (+ (encounter-y enc) (* 4.0 roll))))))
-             (want-x (clamp (+ flight-x weave) (- lane) lane))
-             (want-y (+ flight-y pref-gap))
-             (tvx (clamp (* 1.6 (- want-x (encounter-x enc))) (- sx) sx))
-             (tvy (clamp (+ flight-vy (* 1.2 (- want-y (encounter-y enc)))) (- sy) sy)))
-        (encounter-vx-set! enc (ease (encounter-vx enc) tvx 3.0 dt))
-        (encounter-vy-set! enc (ease (encounter-vy enc) tvy 2.5 dt))
-        (encounter-x-set! enc (clamp (+ (encounter-x enc) (* (encounter-vx enc) dt)) (- lane) lane))
-        (encounter-y-set! enc (+ (encounter-y enc) (* (encounter-vy enc) dt)))
-        (let* ((dx (- flight-x (encounter-x enc)))
-               (dy (- flight-y (encounter-y enc)))
-               (dist (sqrt (+ (square dx) (square dy)))))
-          (when (and (<= (encounter-cooldown enc) 0.0)
-                     (<= dist range))
-            (let ((kind (encounter-choose-move sp dx dy dist roll)))
-              (when kind (encounter-start-move! enc kind)))))))
-
-    (define (step-attack! enc sp flight-x flight-y flight-vy sx sy dt roll)
-      (let* ((kind (encounter-move enc))
-             (w (encounter-windup enc))
-             (dur (encounter-duration enc))
-             (t (+ (encounter-move-time enc) dt))
-             (pace-y (min flight-vy sy)))
+    (define (step-attack! enc at v chase dt roll)
+      (let* ((sp (encounter-species enc)) (unit (encounter-unit enc)) (kind (encounter-move enc)) (w (encounter-windup enc)) (dur (encounter-duration enc))
+             (t (+ (encounter-move-time enc) dt)) (pace (at-most v chase)) (way (direction (minus at (encounter-at enc))))
+             (first? (and (>= t w) (not (encounter-fired? enc)))))
         (encounter-move-time-set! enc t)
-        (call-with-values (lambda () (unit-dir (- flight-x (encounter-x enc))
-                                               (- flight-y (encounter-y enc))))
-          (lambda (ux uy dist)
-            (let ((event
-                   (if (< t w)
-                       (begin
-                         ;; Telegraph / windup tracks gently without snapping.
-                         (encounter-vx-set! enc (ease (encounter-vx enc)
-                                                      (clamp (* 0.8 (- flight-x (encounter-x enc)))
-                                                             (* -0.5 sx) (* 0.5 sx))
-                                                      2.5 dt))
-                         (encounter-vy-set! enc (ease (encounter-vy enc) pace-y 2.5 dt))
-                         #f)
-                       (case kind
-                         ((ram)
-                          (if (not (encounter-fired? enc))
-                              (let ((lunge (species-ram-lunge sp)))
-                                (encounter-fired?-set! enc #t)
-                                (encounter-vx-set! enc (* ux lunge))
-                                (encounter-vy-set! enc (+ (* 0.5 pace-y) (* uy lunge)))
-                                (list 'ram ux uy (species-ram-damage sp)))
-                              (begin
-                                (encounter-vx-set! enc (ease (encounter-vx enc) 0.0 3.0 dt))
-                                (encounter-vy-set! enc (ease (encounter-vy enc) pace-y 2.5 dt))
-                                #f)))
-                         ((breath)
-                          (let* ((frac (clamp (/ (- t w) (max 1e-6 (- dur w))) 0.0 1.0))
-                                 (sweep (* 0.55 (- frac 0.5)))
-                                 (cs (cos sweep))
-                                 (sn (sin sweep))
-                                 (bx (- (* ux cs) (* uy sn)))
-                                 (by (+ (* ux sn) (* uy cs))))
-                            (encounter-vx-set! enc (ease (encounter-vx enc) 0.0 3.0 dt))
-                            (encounter-vy-set! enc (ease (encounter-vy enc) pace-y 2.5 dt))
-                            (list 'breath bx by (species-breath-range sp) (species-breath-dps sp))))
-                         ((hurl)
-                          (if (not (encounter-fired? enc))
-                              (let* ((hs (species-hurl-speed sp))
-                                     (lead (min 0.6 (/ dist hs)))
-                                     (ldx (- flight-x (encounter-x enc)))
-                                     (ldy (- (+ flight-y (* flight-vy lead)) (encounter-y enc))))
-                                (encounter-fired?-set! enc #t)
-                                (encounter-vx-set! enc (ease (encounter-vx enc) 0.0 3.0 dt))
-                                (encounter-vy-set! enc (ease (encounter-vy enc) pace-y 2.5 dt))
-                                (call-with-values (lambda () (unit-dir ldx ldy))
-                                  (lambda (hx hy _ldist)
-                                    (list 'hurl (* hx hs) (* hy hs) (species-hurl-radius sp)))))
-                              (begin
-                                (encounter-vx-set! enc (ease (encounter-vx enc) 0.0 3.0 dt))
-                                (encounter-vy-set! enc (ease (encounter-vy enc) pace-y 2.5 dt))
-                                #f)))
-                         (else #f)))))
-              (encounter-x-set! enc (clamp (+ (encounter-x enc) (* (encounter-vx enc) dt)) (- lane) lane))
-              (encounter-y-set! enc (+ (encounter-y enc) (* (encounter-vy enc) dt)))
-              (when (>= t dur)
-                (clear-move! enc)
-                (encounter-cooldown-set! enc (* (species-cooldown sp) (+ 0.8 (* 0.4 roll))))
-                (encounter-mood-set! enc 'stalk))
-              event)))))
+        ;; It keeps up during the windup, which is the warning.
+        (encounter-velocity-set! enc (if (and first? (eq? kind 'ram))
+                                         (add pace (scale way (* unit (species-ram-lunge sp))))
+                                         (ease (encounter-velocity enc) pace 2.5 dt)))
+        (when first? (encounter-fired?-set! enc #t))
+        (when (>= t dur)
+          (clear-move! enc)
+          (encounter-cooldown-set! enc (* (species-cooldown sp) (+ 0.8 (* 0.4 roll))))
+          (encounter-mood-set! enc 'stalk))
+        (cond ((< t w) #f)
+              ((eq? kind 'breath) ; sweeps across
+               (let* ((sweep (* 0.55 (- (clamp (/ (- t w) (max 1e-6 (- dur w))) 0.0 1.0) 0.5)))
+                      (side (direction (cross way (if (< (abs (vector-ref way 1)) 0.9) #(0.0 1.0 0.0) #(1.0 0.0 0.0))))))
+                 (list 'breath (add (scale way (cos sweep)) (scale side (sin sweep))) (* unit (species-breath-range sp)) (species-breath-dps sp))))
+              ((not first?) #f)
+              ((eq? kind 'ram) (list 'ram way (species-ram-damage sp)))
+              (else (list 'hurl (add v (scale way (* unit (species-hurl-speed sp)))) (* unit (species-hurl-radius sp)) (species-hurl-damage sp))))))
 
     ;; Deals `damage` to `enc`. Returns #t only on the blow that defeats it.
     (define (encounter-hurt! enc damage)
@@ -406,26 +269,19 @@
                      (encounter-mood-set! enc 'stalk))
                    #f)))))
 
-    (define (encounter-touches? enc fx fy player-radius)
-      (< (+ (square (- fx (encounter-x enc)))
-            (square (- fy (encounter-y enc))))
-         (square (+ (encounter-size enc) player-radius))))
+    (define (encounter-touches? enc at player-radius)
+      (< (far (minus at (encounter-at enc))) (+ (encounter-radius enc) player-radius)))
 
-    (define (encounter-breath-hits? enc event fx fy player-radius)
-      (if (not (and (pair? event) (eq? (car event) 'breath)))
-          #f
-          (let* ((bx (list-ref event 1))
-                 (by (list-ref event 2))
-                 (range (list-ref event 3))
-                 (rx (- fx (encounter-x enc)))
-                 (ry (- fy (encounter-y enc)))
-                 (along (+ (* rx bx) (* ry by)))
-                 (perp (abs (- (* rx by) (* ry bx)))))
-            (and (> along 0.0)
-                 (< (- along player-radius) range)
-                 (< perp (+ 0.35 player-radius (* 0.25 along)))))))
+    (define (encounter-breath-hits? enc event at player-radius)
+      (and (pair? event) (eq? (car event) 'breath)
+           (let* ((d (minus at (encounter-at enc))) (along (dot d (list-ref event 1))) (off (far (minus d (scale (list-ref event 1) along)))))
+             (and (> along 0.0)
+                  (< (- along player-radius) (list-ref event 2))
+                  (< off (+ (* 0.35 (encounter-unit enc)) player-radius (* 0.25 along)))))))
 
     (define (encounter-hurl-damage enc) (species-hurl-damage (encounter-species enc)))
+
+    (define (encounter-ram-damage enc) (species-ram-damage (encounter-species enc)))
 
     ;; What devouring a defeated space kaiju is worth, next to a usual one: from 0.5 to 1.5.
     (define (encounter-reward enc) (max 0.5 (min 1.5 (/ (encounter-size enc) 2.0))))))

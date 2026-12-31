@@ -23,13 +23,14 @@
         (settlement "")
         (nearby "nearby places")
         (dangers "dangerous places")
+        (ruler "who rules here")
         (peoples "the other peoples")
         (quarters "who lives where")
         (latest-rumor "the latest rumor"))
        (map (lambda (event) (list (car event) (cdr event))) history)))
 
     ;; What everyone can be asked without having heard of it first.
-    (define everyday '(my-name trade settlement nearby dangers peoples quarters latest-rumor))
+    (define everyday '(my-name trade settlement nearby dangers ruler peoples quarters latest-rumor))
 
     ;; What a line can require of its speaker, each with how much it narrows things down.
     ;; More conditions always beat fewer, and a person beats everything. Guards live in settlements, so
@@ -102,7 +103,8 @@
 
     ;; Whether someone meets every condition, given their disposition and the player's bounty and
     ;; species, and how the player stands in their guild. The last two are #f if unknown, and then no line about them fits.
-    (define (meets? id disposition bounty player standing conditions)
+    ;; settlement and away? are where they live, and whether that is out on the moor.
+    (define (meets? id settlement away? disposition bounty player standing conditions)
       (or (null? conditions)
           (let ((v (cdr (car conditions))))
             (and (case (car (car conditions))
@@ -111,30 +113,32 @@
                    ((species) (eq? (person-species id) v))
                    ((guild) (eq? (person-guild id) v))
                    ((rank) (>= (person-rank id) v))
-                   ((settlement) (and (eq? (place-id (person-settlement id)) v) (not (abroad? id))))
-                   ((abroad) (abroad? id))
-                   ((region) (eq? (place-region (person-settlement id)) v))
+                   ((settlement) (and (eq? (place-id settlement) v) (not away?)))
+                   ((abroad) away?)
+                   ((region) (eq? (place-region settlement) v))
                    ((disposition) (<= (car v) disposition (cadr v)))
                    ((player) (eq? player v))
                    ((standing) (eq? standing v))
                    ((attitude) (and player (<= (car v) (person-attitude id player) (cadr v))))
                    (else (>= bounty v)))
-                 (meets? id disposition bounty player standing (cdr conditions))))))
+                 (meets? id settlement away? disposition bounty player standing (cdr conditions))))))
 
     ;; The most specific line someone has on a topic of the table, or #f.
-    (define (best-line id topic disposition bounty player standing)
+    (define (best-line id settlement away? topic disposition bounty player standing)
       (let loop ((lines (cddr topic)))
         (cond ((null? lines) #f)
-              ((meets? id disposition bounty player standing (car (car lines))) (car lines))
+              ((meets? id settlement away? disposition bounty player standing (car (car lines))) (car lines))
               (else (loop (cdr lines))))))
 
     ;; What someone has a line on, as (id . title).
     (define (line-topics id disposition bounty player standing)
+      (define settlement (person-settlement id))
+      (define away? (abroad? id))
       (let loop ((ts table))
         (cond ((null? ts) '())
-              ((and (cadr (car ts)) (best-line id (car ts) disposition bounty player standing))
+              ((and (cadr (car ts)) (best-line id settlement away? (car ts) disposition bounty player standing))
                (cons (if (eq? (car (car ts)) 'settlement)
-                         (cons (place-id (person-settlement id)) (place-name (person-settlement id)))
+                         (cons (place-id settlement) (place-name settlement))
                          (cons (car (car ts)) (cadr (car ts))))
                      (loop (cdr ts))))
               (else (loop (cdr ts))))))
@@ -149,7 +153,7 @@
     ;; What someone says on a topic, or #f.
     (define (line-text id topic disposition bounty player standing)
       (let* ((topic (assq (table-id id topic) table))
-             (line (and topic (best-line id topic disposition bounty player standing))))
+             (line (and topic (best-line id (person-settlement id) (abroad? id) topic disposition bounty player standing))))
         (and line (apply string-append (map (lambda (part) (fill-in id player part)) (cdr line))))))
 
     (define (fill-in id player part)
@@ -416,6 +420,12 @@
         (dangers ((guild . graft-guild)) dangers " The best organs on the moor are out there, and so are six people I sent to fetch them.")
         (dangers ((guild . deep-watchers)) dangers " We mapped them once. The maps came back.")
 
+        (ruler () "Whoever shouts last. It is quieter than it sounds.")
+        (ruler ((abroad . #t)) "Out here? The weather, mostly. It does not hold audiences.")
+        (ruler ((settlement . cinderfell)) "Nobody, on paper. The shrine is lit or it is not, and we all do as Ilsa Marrow says until it is.")
+        (ruler ((settlement . hushwick)) "Whoever is quietest. We held a vote once, and everybody was too polite to count it out loud.")
+        (ruler ((settlement . brinehook)) "The best harpoon does. It changes hands at the winter supper, and we try to hold it before the drinking.")
+
         (latest-rumor () "They say somebody heard hammering under " (place vel-aruun) ", from the inside.")
         (latest-rumor ((abroad . #t)) hearsay)
         (latest-rumor ((duty . guard) (bounty . 1)) "I hear there is a price on you in " settlement ". I heard it from me.")
@@ -465,4 +475,18 @@
         (organs ((guild . graft-guild)) "Cut quickly, wrap it wet, and never put two in one jar. They talk.")
         (organs ((guild . hearth-keepers)) "What is laid under stone should stay whole. I will say no more, and you should do no more.")
         (organs ((person . ilsa))
-         "Orlo's trade. What is laid under stone should stay whole. Still, I would rather you came back alive than clean.")))))
+         "Orlo's trade. What is laid under stone should stay whole. Still, I would rather you came back alive than clean.")))
+
+    ;; What maps/regions.dron has people say of their settlement and of who rules it, and what whoever that is says.
+    (for-each
+      (lambda (s)
+        (define (says topic key)
+          (let ((text (assq key s))) (when text (add-line! (list topic (list (cons 'settlement (cdr (assq 'id s)))) (cdr text))))))
+        (says 'settlement 'about)
+        (says 'ruler 'rule)
+        (says 'latest-rumor 'rumor)
+        (when (assq 'ruler s)
+          (for-each (lambda (id)
+                      (add-line! (list 'ruler (list (cons 'person id)) "I do. Somebody has to, and I was the only one sitting down.")))
+                    (filter (lambda (id) (string=? (cdr (assq 'ruler s)) (person-name id))) (people-ids)))))
+      (map cdr settlement-rows))))

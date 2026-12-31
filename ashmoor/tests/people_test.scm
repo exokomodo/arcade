@@ -52,7 +52,7 @@
     (cond ((null? ids) '())
           ((contains? (symbol->string (car ids)) "townsfolk-") (loop (cdr ids)))
           (else (cons (car ids) (loop (cdr ids)))))))
-(check-equal "the townsfolk" '(ilsa orlo mirella barnaby bosk dolm tansy yarrick pell cinna guard-527 guard-528
+(check-equal "the townsfolk" '(ilsa orlo mirella barnaby bosk dolm tansy yarrick pell cinna wren-marrow stitch coral-odd little-moth guard-527 guard-528
                              orla wick cole vex nib tully soren taper dov
                              harl gritta rusk ysolde quill pim may figs nobody-much ottoline tally hod amiable lint gentle) table-folk)
 (for-each
@@ -62,7 +62,7 @@
     (check-true (list id 'rank) (if guild (<= 1 (person-rank id) 5) (= 0 (person-rank id))))
     (check-equal (list id 'home) 'cinderfell (place-id (person-settlement id)))
     (check-true (list id 'level) (>= (person-level id) 1)))
-  table-folk '(hearth-keepers graft-guild #f deep-watchers #f #f #f #f #f #f #f #f
+  table-folk '(hearth-keepers graft-guild #f deep-watchers #f #f #f #f #f #f #f #f #f #f #f #f
                hearth-keepers hearth-keepers hearth-keepers graft-guild graft-guild graft-guild deep-watchers deep-watchers deep-watchers
                iron-oath iron-oath iron-oath glass-college glass-college glass-college quiet-hands quiet-hands quiet-hands
                salt-company salt-company salt-company last-courtesy last-courtesy last-courtesy))
@@ -120,7 +120,7 @@
 (approach! g 'wren)
 (press! g 'e)
 (check-equal "a person with nothing to offer can still be persuaded, and asked the everyday things"
-             (+ 8 (length persuade-approaches))
+             (+ 9 (length persuade-approaches))
              (length (game-current-dialogue-topics g)))
 (press! g 'escape)
 

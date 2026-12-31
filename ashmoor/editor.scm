@@ -456,7 +456,7 @@
 (define (ed-picture e camera)
   (guard (err (#t #f)) ; a property that is missing or wrong, which a check reports
     (case (entity-kind e)
-      ((person townsfolk guard)
+      ((person townsfolk resident guard)
        (let* ((species (if (eq? (entity-kind e) 'person)
                            (person-species (entity-prop e 'id))
                            (entity-prop e 'species)))
@@ -528,7 +528,7 @@
                  ((spawn) (if ed-inside "Way in" "Start"))
                  ((person house-door) (entity-prop e 'id))
                  ((dungeon-entrance) (entity-prop e 'to))
-                 ((townsfolk guard landmark settlement wayside site dungeon building anchor) (entity-prop e 'name))
+                 ((townsfolk resident guard landmark settlement wayside site dungeon building anchor) (entity-prop e 'name))
                  ((signpost inscription) (entity-prop e 'text))
                  (else #f)))
          (what (if (symbol? what) (symbol->string what) what))

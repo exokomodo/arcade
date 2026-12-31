@@ -22,7 +22,7 @@
           game-equip-armor! game-unequip-slot!
           game-armor-shop-index game-sell-index game-sell-entries
           game-buy-armor! game-sell-organ! game-sell-weapon!
-          shop-stock arrow-bundle game-stock-price game-buy-arrows! quiver-size game-arrow-count game-arrow
+          shop-stock game-shop-stock arrow-bundle game-stock-price game-buy-arrows! quiver-size game-arrow-count game-arrow
           game-carry! game-drop-item! game-misc-stacks game-sell-item! game-item-sell-price stack-name
           game-stolen-count game-stolen-note
           game-bounty game-bounties chest-rows duty-objective arrest-choices arrest-title arrest-text
@@ -108,7 +108,7 @@
           (let ((spot (spot-here g)))
             (if spot
                 (entity-prop spot 'name)
-                (region-name (place-region (find-place (car (game-location g))))))))))
+                (cdr (assq 'name (region-row region-rows (game-px g) (game-py g)))))))))
 
     ;; Discovery
 
@@ -919,6 +919,7 @@
                       (%graft-hilt-index-set! g 0)
                       (%graft-edge-index-set! g 0)
                       (%graft-catalyst-index-set! g 0)
+                      (%shop-index-set! g 0)
                       (set-state! g 'graft))
                      ((eq? action 'open-spellmake) (open-spellmake! g))
                      ((eq? action 'open-fence)

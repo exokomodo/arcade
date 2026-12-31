@@ -96,7 +96,7 @@
         ((chest) (list (game-sell-index g) (length (chest-rows g)) 8))
         ((graft inventory)
          (case (menu-tab g)
-           ((shop) (list (game-shop-index g) (length shop-stock) 8))
+           ((shop) (list (game-shop-index g) (length (game-shop-stock g)) 8))
            ((sell) (list (game-sell-index g) (length (game-sell-entries g)) 8))
            ((repair) (list (game-sell-index g) (length (game-repair-entries g)) 8))
            ((weapons) (list (game-inv-index g) (length (game-weapons g)) 8))

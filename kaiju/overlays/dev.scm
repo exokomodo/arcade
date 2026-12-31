@@ -66,9 +66,8 @@
 (define (spawn-reach) (floor (* 0.95 (army-reach))))
 (define (spawn-enemy! kind meters)
   (cond (flight
-         (set! space-hurls '())
          (set! space-enc-event #f)
-         (set! space-enc (make-encounter kind (flight-x flight) (+ (flight-y flight) (/ meters body-unit)))))
+         (set! space-enc (make-encounter kind (add (flight-at flight) (scale (frame-ahead frame) meters)) height)))
         ((memq kind '(rival ruler progenitor))
          (spawn-rival! (case kind ((ruler) (apex-for here)) ((progenitor) prime-progenitor) (else #f)) meters))
         (else (set! units (cons (make-unit kind (spawn-spot kind meters) height (km/rand-range 0.0 0.999)) units)))))
@@ -250,7 +249,7 @@
 
 (dev-entry free-camera! "(free-camera! #t)" "VIEW" "Free camera" "leave the camera where the menu drags it"
            '(flag) (lambda () (and free-view #t))
-           (lambda (on?) (set! free-view (and on? (or free-view (vector frame (camera-distance) (camera-look) (* 0.35 camera-h)))))))
+           (lambda (on?) (set! free-view (and on? (or free-view (vector frame (camera-distance) (if flight 0.0 cam-look) (* 0.35 camera-h)))))))
 (dev-entry shapes! "(shapes! #t)" "VIEW" "Collision shapes" "outline what things collide with"
            '(flag) (lambda () show-shapes?) (lambda (on?) (set! show-shapes? on?)))
 (dev-entry hit-areas! "(hit-areas! #t)" "VIEW" "Hit areas" "outline where attacks land"
@@ -484,25 +483,27 @@
     (for-each (lambda (u) (unless (unit-hidden? u) (draw-ball-ring! (unit-point u) (* 0.5 (unit-size u)) 206 110 255))) units)
     (when rival (draw-ground-ring! (rival-up rival) rival-feet (* body-radius (rival-height rival)) 206 110 255))
     (when flight
-      (for-each (lambda (r) (draw-ball-ring! (rock-point r) (* body-unit (rock-radius r)) 255 80 70)) rocks)
+      (for-each (lambda (r) (draw-ball-ring! (rock-point r) (rock-radius r) 255 80 70)) rocks)
       (when space-enc
-        (draw-ball-ring! (flight-point (encounter-x space-enc) (encounter-y space-enc)) (* body-unit (encounter-size space-enc)) 206 110 255)))
+        (draw-ball-ring! (encounter-point) (encounter-radius space-enc) 206 110 255)))
     ;; What walls run into, and what shells do.
-    (draw-ground-ring! (frame-up frame) feet (* 0.25 height) 255 255 255)
+    (unless flight (draw-ground-ring! (frame-up frame) feet (* 0.25 height) 255 255 255))
     (draw-ball-ring! (body-point) (* 0.32 height) 255 255 255)))
 
 ;; The kaiju's claws, tail, slam, and breath in yellow, its feet and jaws in green, and enemies' reach in red.
 (define (draw-hit-areas!)
-  (when show-hits?
+  (when (and show-hits? flight)
+    (draw-ball-ring! (add (body-point) (scale (forward) (* (claw-ahead) height))) (* (claw-reach) (stats-claw-reach player-stats) height) 255 220 90)
+    (draw-ball-ring! (body-point) (* (tail-reach) (stats-tail-reach player-stats) height) 255 220 90))
+  (when (and show-hits? (not flight))
     (let* ((fr (frame-turn frame facing)) (at (ground-at fr feet height))
            (ring! (lambda (at y radius r g b) (draw-outline! (ring-outline at y radius 24) r g b))))
       (let-values (((ahead-of reach) (strike-spot (style) 'right (foe-gap)))) (ring! at ahead-of (* reach (stats-claw-reach player-stats)) 255 220 90))
       (ring! at 0.0 (* (spin-reach (style)) (stats-tail-reach player-stats)) 255 220 90)
       (draw-outline! (flame-outline at (stats-breath-length player-stats) (stats-breath-width player-stats)) 255 160 60)
-      (unless flight
-        (ring! at 0.0 (* (tuned 'slam-range) (stats-slam-reach player-stats)) 255 220 90)
-        (ring! at 0.0 (/ (swallow-reach) height) 90 230 120)
-        (ring! at 0.65 (/ (swallow-reach) height) 90 230 120)))
+      (ring! at 0.0 (* (tuned 'slam-range) (stats-slam-reach player-stats)) 255 220 90)
+      (ring! at 0.0 (/ (swallow-reach) height) 90 230 120)
+      (ring! at 0.65 (/ (swallow-reach) height) 90 230 120))
     (when (and rival (rival-standing?))
       (let ((at (ground-at (rival-frame rival) rival-feet (rival-height rival))))
         (let-values (((ahead-of reach) (rival-spot 'claw)))

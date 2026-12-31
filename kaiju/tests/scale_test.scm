@@ -17,7 +17,7 @@
   (set! frame (world-start world))
   (set! rival #f) (set! next-rival (+ now 1e6)) (set! units '()) (set! alert 0.0) (set! meal 0.0) (set! health 100.0)
   (set! airborne? #f) (set! perched? #f) (set! escaping? #f) (set! rise 0.0) (set! charge 0.0) (set! air-rate 1.0)
-  (set! flight #f) (set! off-x 0.0) (set! off-y 0.0) (set! spaciness 0.0) (set! space-pull 0.0) (set! facing 0.0)
+  (set! flight #f) (set! dive #f) (set! view-from #f) (set! spaciness 0.0) (set! space-pull 0.0) (set! facing 0.0)
   (grow-to! h)
   (set! footing feet))
 

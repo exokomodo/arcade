@@ -4,8 +4,8 @@
   (export solar-bodies solar-body-count solar-body-ref
           planet->solar-idx solar->planet-idx
           body? body-name body-radius body-leave-height body-arrive-height
-          body-look body-atmosphere body-theme body-orbit-radius body-orbit-speed body-ring-color
-          can-leave-body? can-visit-body? reachable-destinations route-trip-length route-seed
+          body-look body-atmosphere body-theme body-orbit-radius body-orbit-speed body-ring-color body-place
+          can-leave-body? can-visit-body? reachable-destinations route-seed
           star-map-positions next-destination)
   (import (scheme base) (scheme inexact) (only (kaiju sphere) leave-height arrive-height) (only (kaiju world) home-look))
   (begin
@@ -118,11 +118,11 @@
                   ((can-visit-body? from-idx (car ds) kaiju-height jump-mult) (loop (cdr ds) (cons (car ds) out)))
                   (else (loop (cdr ds) out))))))
 
-    ;; Orbital-separation trip length calibrated near (kaiju space)'s 130.0 baseline.
-    (define (route-trip-length from-idx to-idx)
-      (let ((dr (abs (- (body-orbit-radius (solar-body-ref to-idx))
-                        (body-orbit-radius (solar-body-ref from-idx))))))
-        (+ 75.0 (* 160.0 dr))))
+    ;; Where each body is in open space, in meters from the middle of Home. They hold still. Distances grow with the
+    ;; worlds: at the size a trip first becomes possible, it takes from 2 to 5 minutes.
+    (define places
+      '#(#(7.0e5 1.6e5 3.5e5) #(0.0 0.0 0.0) #(-4.2e5 -3.0e5 1.1e6) #(-1.1e7 5.0e6 -1.15e7) #(1.2e8 -4.0e7 -1.25e8) #(4.2e8 9.4e8 1.82e9)))
+    (define (body-place idx) (vector-ref places idx))
 
     (define route-seed-mod 2147483647)
 

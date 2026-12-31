@@ -218,7 +218,7 @@
         (check-at "and back" g from)
         (explore! (cdr w)))))
   (check-equal "every floor" (length floors) (length seen))
-  (check-equal "everyone inside" 3 people-met))
+  (check-equal "everyone inside" 7 people-met))
 
 ;; ---- 5. Stairs ----
 (let ((g (new-run)))

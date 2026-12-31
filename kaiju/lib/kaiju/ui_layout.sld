@@ -166,7 +166,7 @@
         (vector (+ px 20.0 (* i (+ cw gap))) (+ py 108.0) cw ch)))
 
     ;; -- Comfort --
-    (define comfort-rows 12)
+    (define comfort-rows 13)
     (define (comfort-pitch h) (min 44.0 (/ (- h 124.0) comfort-rows))) ; from one row to the next
     (define (comfort-panel-rect w h)
       (let ((pw (clamp (* 0.62 w) 480.0 660.0))

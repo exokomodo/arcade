@@ -1,4 +1,4 @@
-;; The bake command: writes one generated dungeon level to a map file for people to edit.
+;; The bake command: writes generated dungeon levels to map files for people to edit.
 (define-library (ashmoor bake)
   (export run-bake command-args)
   (import (scheme base) (scheme file) (scheme process-context) (prefix (komodo world) km:)
@@ -20,6 +20,8 @@
       (apply string-append
              "Usage: bazel run //ashmoor:bake -- <dungeon> <seed> <depth> [--force]\n"
              "Writes one generated level to ashmoor/maps/<dungeon>-<depth>.dron.\n"
+             "   or: bazel run //ashmoor:bake -- all\n"
+             "Writes every level, as it is now, of the dungeons in the world file that have no map yet.\n"
              "--force replaces a map that is already there, with any edits made to it.\n"
              "Dungeons:\n"
              (map (lambda (p)
@@ -41,6 +43,7 @@
       (let ((force? (and (member "--force" args) #t))
             (args (filter (lambda (a) (not (string=? a "--force"))) args)))
         (cond ((or (member "-h" args) (member "--help" args)) (values 0 (usage)))
+              ((equal? args '("all")) (write-missing dir))
               ((not (= (length args) 3)) (values 1 (usage)))
               (else
                (let ((dungeon (find-dungeon (car args)))
@@ -56,6 +59,14 @@
                                              (number->string (place-depth-count dungeon)) ", not "
                                              (list-ref args 2) ".\n")))
                    (else (write-map (cons (place-id dungeon) depth) seed dir force?))))))))
+
+    ;; Every level that has a seed of its own and no map.
+    (define (write-missing dir)
+      (let loop ((ls (filter (lambda (l) (and (place-seed (find-place (car l))) (not (file-exists? (map-path dir l))))) (dungeon-levels))) (count 0))
+        (if (null? ls)
+            (values 0 (string-append "Wrote " (number->string count) " maps to " dir "\n"))
+            (let-values (((code text) (write-map (car ls) (place-seed (find-place (caar ls))) dir #f)))
+              (if (= code 0) (loop (cdr ls) (+ count 1)) (values code text))))))
 
     (define (write-map location seed dir force?)
       (let ((path (map-path dir location)))

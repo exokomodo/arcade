@@ -32,24 +32,20 @@
     (set! haze-reach (haze-end altitude))
     (km/clear (vector-ref sky 0) (vector-ref sky 1) (vector-ref sky 2))
     (use-camera! cam)
-    (shine! (frame-up frame))
+    (shine! (sunny-side))
     (when haze-reach (km/haze! (* 0.12 haze-reach) haze-reach (vector-ref sky 0) (vector-ref sky 1) (vector-ref sky 2)))
     (when (> darkness 0.0) (draw-stars! darkness))
-    (when (and (> darkness 0.5) (planet-in-view? cam))
+    (when (and (> darkness 0.5) (planet-in-view? cam) (planet-near?))
       (let ((r (* 1.025 (sea-radius))))
         (draw! planet-mesh (vector r 0.0 0.0) (vector 0.0 r 0.0) (vector 0.0 0.0 r) nowhere (planet here 2) 1.2
                (exact (round (* 90.0 (- darkness 0.5)))))))))
 
-;; Behind everything, facing the camera. In space they slide by, brighter ones faster.
+;; Behind everything, and further off than any world.
+(define star-distance 1e11)
 (define (draw-stars! darkness)
-  (let* ((far (* 2.5 (+ eye-radius (planet-radius)))) (k (/ far (vector-ref cam 12))) (w (exact (round (km/width)))) (h (exact (round (km/height))))
-         (right (camera-right cam)) (up (camera-up cam)) (ahead (add (camera-eye cam) (scale (camera-forward cam) far)))
-         (a (scale right (* 1.6 k))) (b (scale (camera-forward cam) k)) (c (scale up (* 1.6 k))))
-    (do ((i 0 (+ i 1))) ((= i 90))
-      (let* ((bright (modulo (* i 53) 180)) (slide (lambda (meters) (exact (round (* 0.12 bright meters)))))
-             (x (- (modulo (- (* i 7919) (slide star-x)) w) (/ w 2.0))) (y (- (/ h 2.0) (modulo (+ (* i i 311) (slide star-y)) h))))
-        (km/draw-mesh small-ball-mesh (transform a b c (add ahead (add (scale right (* k x)) (scale up (* k y)))))
-                      200 205 230 (exact (round (* darkness (+ 60 bright)))))))))
+  (let ((eye (camera-eye cam)))
+    (km/draw-mesh stars-mesh (list (vector-ref eye 0) (vector-ref eye 1) (vector-ref eye 2) 0 0 0 star-distance star-distance star-distance)
+                  255 255 255 (exact (round (* 255 darkness))))))
 
 ;; -- The ground and what stands on it ---------------------------------------------------------------
 ;; Each chunk of ground being drawn has a view: its mesh, and copies of the things that stand there.
@@ -347,43 +343,83 @@
 
 ;; -- In space ----------------------------------------------------------------------------------------
 
+;; The world everything is measured from is drawn up close, chunk by chunk, and from further off as one ball. In between, the
+;; ball fades in over it.
+(define near-until 9.0) ; radii from its middle
+(define (planet-near?) (or (not flight) (< (length-of (camera-eye cam)) (* near-until (planet-radius)))))
+(define globes (make-vector 6 #f))
+(define (globe i)
+  (or (vector-ref globes i) (begin (vector-set! globes i (globe-mesh (planet i 1) (+ 40 i))) (vector-ref globes i))))
+(define (draw-worlds!)
+  (each-world
+   (lambda (i place radius)
+     (let* ((p (from-home place)) (far (/ (length-of (minus p (camera-eye cam))) radius))
+            (al (cond ((not (= i here)) 255) (flight (exact (round (* 254.0 (clamp (/ (- far 6.0) (- near-until 6.0)) 0.0 1.0))))) (else 0)))
+            (dark (sky-darkness (- eye-radius (sea-radius)))))
+       ;; From the ground, the sky hides the others.
+       (when (and (> al 0) (> dark 0.5) (ball-in-view? cam p (* 2.0 radius)))
+         (let* ((size (* radius (if (= i here) 1.012 1.0))) (al (if (= al 254) 255 al)) (r (max size (/ (* 1.5 (length-of (minus p (camera-eye cam)))) (vector-ref cam 12)))))
+           (km/draw-mesh (globe i) (list (vector-ref p 0) (vector-ref p 1) (vector-ref p 2) 0 0 0 r r r) 255 255 255 al)
+           (draw-air! p r (planet i 2) (exact (round (* al 0.25))))))
+       (when (> dark 0.5) (draw-planet-rings! i p radius))))))
+(define (draw-air! p r color al) (when (> al 0) (km/draw-mesh planet-mesh (list (vector-ref p 0) (vector-ref p 1) (vector-ref p 2) 0 0 0 (* 1.05 r) (* 1.05 r) (* 1.05 r)) (vector-ref color 0) (vector-ref color 1) (vector-ref color 2) al)))
+
 ;; Some planets have rings of their own, seen from space.
-(define (draw-planet-rings!)
-  (let ((color (body-ring-color (solar-body-ref (planet->solar-idx here)))) (al (exact (round (* 110 spaciness)))))
-    (when (and color (> al 3) (planet-in-view? cam))
-      (let* ((out (normalize (add (frame-right frame) (scale (frame-up frame) 0.45))))
-             (at (lambda (i k)
-                   (let ((a (* i (/ pi 24.0))) (r (* k (planet-radius))))
-                     (add (scale out (* r (cos a))) (scale (frame-ahead frame) (* r (sin a))))))))
+(define (draw-planet-rings! i middle radius)
+  (let ((color (body-ring-color (solar-body-ref (planet->solar-idx i)))) (al (exact (round (* 110 spaciness)))))
+    (when (and color (> al 3) (ball-in-view? cam middle (* 2.0 radius)))
+      (let ((at (lambda (i k)
+                  (let ((a (* i (/ pi 24.0))) (r (* k radius))) (add middle (add (scale ring-one (* r (cos a))) (scale ring-two (* r (sin a)))))))))
         (do ((i 0 (+ i 1))) ((= i 48))
           (for-each (lambda (in out light)
                       (quad! (at i in) (at (+ i 1) in) (at (+ i 1) out) (at i out) color 1.0 (exact (round (* light al)))))
                     '(1.4 1.66 1.9) '(1.62 1.87 2.0) '(0.7 1.0 0.5)))))))
-
-(define ring-gold '#(255 206 84))
-(define (draw-ring! ring)
-  (do ((i 0 (+ i 1))) ((= i 20))
-    (let ((a (ring-point ring (* i (/ pi 10.0)))) (b (ring-point ring (* (+ i 1) (/ pi 10.0)))))
-      (for-each (lambda (k al) (beam! a b (* k 0.1 body-unit) ring-gold 1.0 al)) '(2.6 1.0) '(70 240)))))
+(define ring-one (normalize #(0.9 0.35 0.1)))
+(define ring-two (normalize (cross ring-one #(0.2 1.0 0.3))))
 
 (define ghost-color '#(150 210 255))
 (define (draw-ghost! g)
-  (let* ((al (exact (round (* 130 (max 0.0 (- 1.0 (/ (- now (vector-ref g 3)) ghost-seconds)))))))
-         (center (flight-point (vector-ref g 0) (vector-ref g 1))) (look (vector-ref g 2))
-         ;; Along and to the side of where it was facing, in body heights.
-         (at (lambda (along side)
-               (add center (sideways (* body-h (+ (* along (sin look)) (* side (cos look))))
-                                     (* body-h (- (* along (cos look)) (* side (sin look)))))))))
+  (let* ((al (exact (round (* 130 (max 0.0 (- 1.0 (/ (- now (vector-ref g 2)) ghost-seconds))))))) (fr (vector-ref g 1))
+         (at (lambda (along side) (add (vector-ref g 0) (add (scale (frame-ahead fr) (* body-h along)) (scale (frame-right fr) (* body-h side)))))))
     (quad! (at 0.6 0.0) (at 0.05 -0.19) (at -0.75 0.0) (at 0.05 0.19) ghost-color 1.0 al)))
 
-;; Streaks from a point near the top of the screen, down and past its edges.
+;; Specks that hang in space, so that swimming past them shows how fast it goes. The same ones come around again in every
+;; box this many body heights wide.
+(define speck-box 14.0)
+(define speck-color '#(150 164 196))
+(define (draw-specks!)
+  (let* ((box (* speck-box height)) (at (flight-at flight)) (r (* 0.012 height))
+         (around (lambda (i k) (let ((x (- (/ (vector-ref at k) box) (hash 61 i k)))) (* box (- (- (floor x) x) -0.5))))))
+    (do ((i 0 (+ i 1))) ((= i 70))
+      (let* ((d (vector (around i 0) (around i 1) (around i 2))) (edge (/ (length-of d) (* 0.5 box))))
+        (when (< edge 1.0)
+          (ball! (add (body-point) d) r speck-color 1.0 (exact (round (* 230 spaciness (- 1.0 (square edge)))))))))))
+
+(define (draw-space!)
+  (draw-specks!)
+  (for-each draw-ghost! ghosts)
+  (for-each draw-rock! rocks)
+  (when held-rock (draw-rock! held-rock))
+  (when space-enc (draw-space-encounter-body!))
+  (let ((i (dive-target))) (when i (draw-dive-spot! i (dive-spot i)))))
+;; Where a dive comes down: a ring on the ground, and a beam over it.
+(define dive-color '#(255 214 90))
+(define (draw-dive-spot! i up)
+  (let* ((foot (add (from-home (world-place i)) (scale up (if (= i here) (terrain-radius world up) (planet i 3))))) (size (max (* 0.8 height) (/ 14.0 (max 1e-9 (px (project cam foot))))))
+         (still? (reduced-motion-on?)))
+    (call-with-values (lambda () (across up))
+      (lambda (a b)
+        (hoop! (add foot (scale up (* 0.3 size))) (scale a size) (scale b size) (* 0.14 size) dive-color 1.2 230)
+        (beam! foot (add foot (scale up (* (if still? 2.0 (+ 2.0 (* 0.4 (sin (* 5.0 now))))) size))) (* 0.12 size) dive-color 1.2 150)))))
+
+;; Streaks out past the edges of the screen, when it goes faster than plain strokes take it.
 (define speed-line-color '#(196 224 255))
 (define (draw-speed-lines!)
-  (when (and (not down-until) (or (sprinting?) (flight-boosted? flight)) (not (reduced-motion-on?)))
-    (let* ((w (inexact (km/width))) (h (inexact (km/height))) (x (* 0.5 w)) (y (* 0.2 h))
+  (when (and (> (flight-speed flight) (* 1.4 (swim-speed (swim-skill) height (swim-mult) #f))) (not (reduced-motion-on?)))
+    (let* ((w (inexact (km/width))) (h (inexact (km/height))) (x (* 0.5 w)) (y (* 0.5 h))
            (part (lambda (x) (- x (floor x)))))
       (do ((i 0 (+ i 1))) ((= i 28))
-        (let* ((turn (* pi (- (* 1.16 (part (* 0.618034 i))) 0.08))) (dx (cos turn)) (dy (sin turn))
+        (let* ((turn (* 2.0 pi (part (* 0.618034 i)))) (dx (cos turn)) (dy (sin turn))
                (t (part (+ (* 1.8 now) (* 0.754878 i))))
                (near (* w (+ 0.2 (* 0.4 t)))) (far (+ near (* w (+ 0.04 (* 0.1 t))))))
           (km/line (+ x (* near dx)) (+ y (* near dy)) (+ x (* far dx)) (+ y (* far dy)) (+ 1.0 (* 1.5 t))
@@ -391,13 +427,24 @@
                    (exact (round (* 130 (sin (* pi t)))))))))))
 
 (define (rock-color r)
-  (case (rock-kind r) ((pebble) #(236 196 96)) ((small) #(166 140 116)) (else #(104 98 122))))
-;; A lump that turns slowly, small ones faster.
+  (cond ((eq? 'them (rock-owner r)) '#(176 130 206))
+        (else (case (rock-kind r) ((pebble) '#(236 196 96)) ((small) '#(166 140 116)) ((moon) '#(168 166 160)) (else '#(112 106 128))))))
+;; A lump that turns slowly, small ones faster. Moons are rounder. What a space kaiju hurled glows.
 (define (draw-rock! r)
-  (let ((p (add space-shift (rock-point r))) (radius (* (rock-radius r) body-unit)) (seed (* 40.0 (rock-radius r))) (c (rock-color r)))
-    (km/draw-mesh lump-mesh (list (vector-ref p 0) (vector-ref p 1) (vector-ref p 2)
-                                  (+ seed (* now (/ 0.12 (rock-radius r)))) (* 1.7 seed) (* now (/ 0.05 (rock-radius r))) radius radius radius)
-                  (vector-ref c 0) (vector-ref c 1) (vector-ref c 2))))
+  (let* ((p (rock-point r)) (radius (rock-radius r)) (turn (/ height radius)) (seed (hash 17 (exact (floor (* 1000.0 turn))))) (c (rock-color r)))
+    (when (ball-in-view? cam p (* 2.0 radius))
+      (if (eq? 'moon (rock-kind r))
+          (begin
+            (ball! p radius c 1.0 255)
+            (do ((i 0 (+ i 1))) ((= i 6)) ; craters
+              (let* ((z (- (* 1.8 (hash 19 i 0)) 0.9)) (a (* 2.0 pi (hash 19 i 1))) (flat (sqrt (- 1.0 (* z z)))) (n (vector (* flat (cos a)) z (* flat (sin a)))))
+                (ball! (add p (scale n (* 0.86 radius))) (* radius (+ 0.17 (* 0.14 (hash 19 i 2)))) '#(134 132 130) 1.0 255))))
+          (km/draw-mesh lump-mesh (list (vector-ref p 0) (vector-ref p 1) (vector-ref p 2)
+                                        (+ (* 6.0 seed) (* now 0.12 (min 3.0 turn))) (* 10.0 seed) (* now 0.05 (min 3.0 turn)) radius radius radius)
+                        (vector-ref c 0) (vector-ref c 1) (vector-ref c 2)))
+      (when (eq? 'them (rock-owner r))
+        (beam! (minus p (scale (minus (rock-velocity r) (flight-velocity flight)) 0.2)) p (* 1.1 radius) '#(216 140 255) 1.2 150)
+        (ball! p (* 1.25 radius) '#(110 70 140) 1.0 120)))))
 
 ;; -- Monuments at landmarks --------------------------------------------------------------------------
 

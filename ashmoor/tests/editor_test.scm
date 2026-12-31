@@ -41,6 +41,11 @@
 (check-equal "the moor that ships has no problems" '() (check-of (lambda (w) #f)))
 (check-equal "inside a wall" '(("person 2 is inside a wall or lava" 104.5 102.5 . 2))
              (check-of (lambda (w) (world-put-entity! w (entity-with (first-of w 'person) 'x 104.5 'y 102.5)))))
+(check-true "a resident away from any building"
+            (member #t (map (lambda (t) (string=? t "lives nowhere: it is not on the doorstep of a building"))
+                            (map (lambda (t) (let ((n (string-length t)) (k 54)) (if (> n k) (substring t (- n k) n) t)))
+                                 (texts (check-of (lambda (w) (world-add-entity! w 'resident 111.5 113.5 0.0 0.0
+                                                                                 '((name . "Nobody") (species . ashlander) (guild . none) (rank . 1) (level . 5) (response . flee) (service . none) (lesson . none))))))))))
 (check-equal "a missing property" '(("entity 6 has no valid to" 111.5 115.5 . 6))
              (check-of (lambda (w) (world-put-entity! w (entity-with (first-of w 'dungeon-entrance) 'props '())))))
 (check-equal "a door away from its tile" '(("house-door 17 is not on a door tile" 105.5 107.5 . 17))

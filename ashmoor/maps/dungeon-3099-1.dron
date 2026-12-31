@@ -1,0 +1,369 @@
+^World {
+  :width 28
+  :height 21
+  :layers {:tiles (
+      "^^^^^^^^^^m^^^m^^^^^m^^^mm^^"
+      "^^^^^^^^m^^^^m^.....+^^...^^"
+      "^^^^^m^^^^^mm^^.^.^.^^^....^"
+      "^^^mm^^^^m^m^^^............^"
+      "^^^^^^^^^^m^^^^.^.m.^^^....^"
+      "^^^m^^^^^^^^^^^.....^^^...^^"
+      "^^^^^^^^^^^m^^m^^^^mmm^^.m^^"
+      "^^^^^^^m^^^^^^^^^^^^^^^^.^^^"
+      "^m...m^^m...m^^.mmm.^^....^^"
+      "m................m.....^...^"
+      "^..........................<"
+      "m................m.....m...^"
+      "^m...m^^m...m^^.?mm.^^....^^"
+      "^m>^m^^^mmmmm^^^m^^^^^^?.^^m"
+      "^m^^^^^^m^^^^^^^^^^^^^^^.m^^"
+      "^mmm^^^^^^^^^^m^^^^m^m^...^^"
+      "^^^m^^^^^^^^^^^^^^^^^^..^..m"
+      "^^^^^^m^^^m^^^^^^^^^^^.....^"
+      "^^^^^^^^^^^^^^^^^^^^^^..^..^"
+      "^^^^^mm^^^^^^^^^^^^m^^m...^^"
+      "^^^^^m^^^^^^^m^^^^^^^^^^^^^^"
+    )}
+  :entities (
+    {
+      :id 1
+      :kind spawn
+      :x 26.5
+      :y 10.5
+      :z 0.0
+      :angle 180.0
+      :props {:name "Pickman's Error, level 1"}
+    }
+    {
+      :id 2
+      :kind stairs-down
+      :x 2.5
+      :y 13.5
+      :z 0.0
+      :angle -90.0
+    }
+    {
+      :id 3
+      :kind anchor
+      :x 3.5
+      :y 10.5
+      :z 0.0
+      :angle 0.0
+      :props {:name boss-room}
+    }
+    {
+      :id 4
+      :kind anchor
+      :x 24.5
+      :y 3.5
+      :z 0.0
+      :angle 0.0
+      :props {:name shrine-1}
+    }
+    {
+      :id 5
+      :kind anchor
+      :x 16.5
+      :y 1.5
+      :z 0.0
+      :angle 0.0
+      :props {:name shrine-2}
+    }
+    {
+      :id 6
+      :kind skeleton
+      :x 16.5
+      :y 9.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 7
+      :kind skeleton
+      :x 16.5
+      :y 9.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 8
+      :kind skeleton
+      :x 25.5
+      :y 5.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 9
+      :kind rat
+      :x 26.5
+      :y 18.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 10
+      :kind skeleton
+      :x 12.5
+      :y 11.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 11
+      :kind skeleton
+      :x 16.5
+      :y 5.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 12
+      :kind skeleton
+      :x 4.5
+      :y 10.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 13
+      :kind gold
+      :x 15.5
+      :y 12.5
+      :z 0.0
+      :angle 0.0
+      :props {:amount 15}
+    }
+    {
+      :id 14
+      :kind gold
+      :x 11.5
+      :y 10.5
+      :z 0.0
+      :angle 0.0
+      :props {:amount 17}
+    }
+    {
+      :id 15
+      :kind clutter
+      :x 9.25
+      :y 8.23
+      :z 0.45
+      :angle 0.0
+      :props {:id tongs}
+    }
+    {
+      :id 16
+      :kind clutter
+      :x 9.25
+      :y 8.41
+      :z 0.2
+      :angle 0.0
+      :props {:id plate}
+    }
+    {
+      :id 17
+      :kind clutter
+      :x 9.25
+      :y 8.59
+      :z 0.45
+      :angle 0.0
+      :props {:id bottle}
+    }
+    {
+      :id 18
+      :kind clutter
+      :x 9.25
+      :y 8.77
+      :z 0.2
+      :angle 0.0
+      :props {:id tongs}
+    }
+    {
+      :id 19
+      :kind weapon
+      :x 3.5
+      :y 9.5
+      :z 0.0
+      :angle 0.0
+      :props {:id dirk:brass-shrine:ash-iron:none}
+    }
+    {
+      :id 20
+      :kind potion
+      :x 19.5
+      :y 1.5
+      :z 0.0
+      :angle 0.0
+      :props {:amount 1}
+    }
+    {
+      :id 21
+      :kind gold
+      :x 17.5
+      :y 4.5
+      :z 0.0
+      :angle 0.0
+      :props {:amount 24}
+    }
+    {
+      :id 22
+      :kind clutter
+      :x 23.3
+      :y 4.4
+      :z 0.35
+      :angle 0.0
+      :props {:id bottle}
+    }
+    {
+      :id 23
+      :kind clutter
+      :x 23.7
+      :y 4.42
+      :z 0.35
+      :angle 0.0
+      :props {:id tongs}
+    }
+    {
+      :id 24
+      :kind clutter
+      :x 23.5
+      :y 4.62
+      :z 0.35
+      :angle 0.0
+      :props {:id bottle}
+    }
+    {
+      :id 25
+      :kind organ
+      :x 18.5
+      :y 10.5
+      :z 0.0
+      :angle 0.0
+      :props {:id rib-knuckle}
+    }
+    {
+      :id 26
+      :kind crypt-key
+      :x 21.5
+      :y 11.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 27
+      :kind arrow
+      :x 16.5
+      :y 3.5
+      :z 0.0
+      :angle 0.0
+      :props {
+        :id bone-arrow
+        :amount 4
+      }
+    }
+    {
+      :id 28
+      :kind table
+      :x 23.5
+      :y 4.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 29
+      :kind shelf
+      :x 9.15
+      :y 8.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 30
+      :kind locked-door
+      :x 20.5
+      :y 1.5
+      :z 0.0
+      :angle 0.0
+      :props {
+        :level 16
+        :potion 1
+        :gold 42
+        :organ ichor-sac
+      }
+    }
+    {
+      :id 31
+      :kind chest
+      :x 3.5
+      :y 11.5
+      :z 0.0
+      :angle 0.0
+      :props {
+        :level 31
+        :potion 1
+        :gold 25
+        :organ gaping-maw
+      }
+    }
+    {
+      :id 32
+      :kind chest
+      :x 17.5
+      :y 2.5
+      :z 0.0
+      :angle 0.0
+      :props {
+        :level 25
+        :potion 1
+        :gold 40
+        :organ rib-knuckle
+      }
+    }
+    {
+      :id 33
+      :kind maw-snare
+      :x 22.5
+      :y 9.5
+      :z 0.0
+      :angle 0.0
+      :props {:level 23}
+    }
+    {
+      :id 34
+      :kind ichor-vent
+      :x 25.5
+      :y 19.5
+      :z 0.0
+      :angle 0.0
+      :props {:level 18}
+    }
+    {
+      :id 35
+      :kind whisper-eye
+      :x 19.5
+      :y 5.5
+      :z 0.0
+      :angle 0.0
+      :props {:level 26}
+    }
+    {
+      :id 36
+      :kind secret
+      :x 16.5
+      :y 12.5
+      :z 0.0
+      :angle 0.0
+      :props {:hint "The mortar shimmers like oil on swamp water, and a cold draft whispers through."}
+    }
+    {
+      :id 37
+      :kind secret
+      :x 23.5
+      :y 13.5
+      :z 0.0
+      :angle 0.0
+      :props {:hint "Scratch marks circle a loose keystone; faint humming leaks from the gap behind."}
+    }
+  )
+}

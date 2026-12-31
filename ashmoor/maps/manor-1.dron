@@ -1,0 +1,307 @@
+^World {
+  :width 15
+  :height 9
+  :layers {:tiles (
+      "hhhhhhhhhhhhhhh"
+      "h....h...h....h"
+      "h....h........>"
+      "h....h...h....h"
+      "hh.hhh...hhh.hh"
+      "h.............h"
+      "h.............h"
+      "h.............h"
+      "hhhhhhhDhhhhhhh"
+    )}
+  :entities (
+    {
+      :id 1
+      :kind spawn
+      :x 7.5
+      :y 7.5
+      :z 0.0
+      :angle -90.0
+      :props {:name "Manor"}
+    }
+    {
+      :id 2
+      :kind table
+      :x 7.5
+      :y 1.6
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 3
+      :kind clutter
+      :x 7.3
+      :y 1.5
+      :z 0.35
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 4
+      :kind clutter
+      :x 7.7
+      :y 1.52
+      :z 0.35
+      :angle 0.0
+      :props {:id cup}
+    }
+    {
+      :id 5
+      :kind clutter
+      :x 7.5
+      :y 1.72
+      :z 0.35
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 6
+      :kind shelf
+      :x 2.5
+      :y 1.15
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 7
+      :kind clutter
+      :x 2.23
+      :y 1.25
+      :z 0.45
+      :angle 0.0
+      :props {:id plate}
+    }
+    {
+      :id 8
+      :kind clutter
+      :x 2.41
+      :y 1.25
+      :z 0.2
+      :angle 0.0
+      :props {:id plate}
+    }
+    {
+      :id 9
+      :kind clutter
+      :x 2.59
+      :y 1.25
+      :z 0.45
+      :angle 0.0
+      :props {:id cup}
+    }
+    {
+      :id 10
+      :kind clutter
+      :x 2.77
+      :y 1.25
+      :z 0.2
+      :angle 0.0
+      :props {:id bottle}
+    }
+    {
+      :id 11
+      :kind table
+      :x 2.5
+      :y 2.6
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 12
+      :kind clutter
+      :x 2.3
+      :y 2.5
+      :z 0.35
+      :angle 0.0
+      :props {:id plate}
+    }
+    {
+      :id 13
+      :kind clutter
+      :x 2.7
+      :y 2.52
+      :z 0.35
+      :angle 0.0
+      :props {:id plate}
+    }
+    {
+      :id 14
+      :kind clutter
+      :x 2.5
+      :y 2.72
+      :z 0.35
+      :angle 0.0
+      :props {:id cup}
+    }
+    {
+      :id 15
+      :kind clutter
+      :x 2.72
+      :y 2.74
+      :z 0.35
+      :angle 0.0
+      :props {:id cup}
+    }
+    {
+      :id 16
+      :kind shelf
+      :x 11.5
+      :y 1.15
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 17
+      :kind clutter
+      :x 11.23
+      :y 1.25
+      :z 0.45
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 18
+      :kind clutter
+      :x 11.41
+      :y 1.25
+      :z 0.2
+      :angle 0.0
+      :props {:id bottle}
+    }
+    {
+      :id 19
+      :kind clutter
+      :x 11.59
+      :y 1.25
+      :z 0.45
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 20
+      :kind clutter
+      :x 11.77
+      :y 1.25
+      :z 0.2
+      :angle 0.0
+      :props {:id bottle}
+    }
+    {
+      :id 21
+      :kind table
+      :x 3.5
+      :y 6.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 22
+      :kind clutter
+      :x 3.3
+      :y 6.4
+      :z 0.35
+      :angle 0.0
+      :props {:id plate}
+    }
+    {
+      :id 23
+      :kind clutter
+      :x 3.7
+      :y 6.42
+      :z 0.35
+      :angle 0.0
+      :props {:id cup}
+    }
+    {
+      :id 24
+      :kind clutter
+      :x 3.5
+      :y 6.62
+      :z 0.35
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 25
+      :kind table
+      :x 11.5
+      :y 6.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 26
+      :kind clutter
+      :x 11.3
+      :y 6.4
+      :z 0.35
+      :angle 0.0
+      :props {:id bottle}
+    }
+    {
+      :id 27
+      :kind clutter
+      :x 11.7
+      :y 6.42
+      :z 0.35
+      :angle 0.0
+      :props {:id cup}
+    }
+    {
+      :id 28
+      :kind clutter
+      :x 11.5
+      :y 6.62
+      :z 0.35
+      :angle 0.0
+      :props {:id plate}
+    }
+    {
+      :id 29
+      :kind barrel
+      :x 1.5
+      :y 3.5
+      :z 0.0
+      :angle 0.0
+      :props {:clutter plate}
+    }
+    {
+      :id 30
+      :kind barrel
+      :x 4.5
+      :y 1.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 31
+      :kind chest
+      :x 10.5
+      :y 3.5
+      :z 0.0
+      :angle 0.0
+      :props {:level 40 :gold 80}
+    }
+    {
+      :id 32
+      :kind gold
+      :x 7.6
+      :y 1.5
+      :z 0.35
+      :angle 0.0
+      :props {:amount 12}
+    }
+    {
+      :id 33
+      :kind potion
+      :x 2.6
+      :y 2.5
+      :z 0.35
+      :angle 0.0
+      :props {:amount 1}
+    }
+  )
+}

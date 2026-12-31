@@ -1,10 +1,8 @@
-;; Drives the real cartridge between planets.
-(import (scheme base) (scheme inexact) (scheme load) (check) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju army) (kaiju space) (kaiju rival))
+;; Drives the real cartridge between planets, from a jump to a landing.
+(import (scheme base) (scheme inexact) (scheme load) (check) (kaiju sphere) (kaiju moves) (kaiju world) (kaiju attack) (kaiju army) (kaiju space) (kaiju rival))
 (load "kaiju/tests/driver.scm")
 
 ;; A full jump from 1,250 m up leaves the planet, and the trip ends on another one.
-(define pressed '())
-(set! km/key-pressed? (lambda (k) (and (memv k pressed) #t)))
 (define (until! done? seconds keys)
   (let loop ((i 0)) (if (or (done?) (> i (* 60 seconds))) (done?) (begin (run! 0.016 keys) (loop (+ i 1))))))
 (define (leave! h)
@@ -18,54 +16,22 @@
 (grow-to! 260.0)
 (define eaten (find building?))
 (thing-eat! (node-thing eaten) (+ now 1000.0))
-(define left-from (frame-up frame))
 (select-destination! 3)
 (check-true "a full jump reaches space" (leave! 1300.0))
 (km-draw)
 (run! 3 '())
-(check-true "facing where it's going" (< (abs facing) 0.1))
-(let ((x (flight-x flight))) (run! 1 '(100)) (check-true "steers" (> (flight-x flight) (+ x 1.0))))
-(let ((x (flight-x flight)))
-  (set! pressed '(32)) (run! 0.016 '(97)) (set! pressed '()) (run! 0.3 '())
-  (check-true "dodges" (< (flight-x flight) (- x 1.5))))
-
-;; Long stretches run in big steps, at a boost, to keep this quick.
-(define (cruise! done? seconds)
-  (set! held '())
-  (set! km/mods (lambda () 1))
-  (let loop ((i 0)) (if (or (done?) (> i (* 10 seconds))) (done?) (begin (km-update 0.1) (loop (+ i 1))))))
-
-;; Rocks. Only these ones.
-(define (rock-ahead! kind front radius)
-  (let ((r (make-rock kind (flight-x flight) (+ (flight-y flight) front) radius)))
-    (set! rocks (list r)) (set! next-row rows) (set! facing 0.0) r))
-(define (left? r) (memq r rocks))
-(run! 1.5 '())
-(set! health 50.0)
-(set! hurt-at now)
-(let ((r (rock-ahead! 'small 1.0 0.4))) (claw!) (check-false "claws smash small ones" (left? r)))
-(let ((r (rock-ahead! 'small 1.8 0.4))) (run! 0.1 '(101)) (check-false "so does fire" (left? r)))
-(let ((r (rock-ahead! 'small -0.8 0.4))) (claw!) (check-true "claws miss behind" (left? r))
-  (tail-spin!) (check-false "the tail doesn't" (left? r)))
-(let ((r (rock-ahead! 'big 1.8 1.2))) (claw!) (check-true "big ones stay" (left? r)))
-(let ((r (rock-ahead! 'pebble 0.1 0.15)))
-  (set! meal 0.0) (run! 0.016 '()) (check-false "eats pebbles" (left? r)) (check-true "and grows" (> meal 0.0)))
-(check-true "unhurt so far" (>= health 50.0))
-(rock-ahead! 'big 1.0 1.2)
-(km-draw)
-(run! 1 '())
-(check-true "but big ones hurt" (< health 45.0))
-(set! rocks '())
-
-(set! health 100.0)
-(set! height 260.0) ; small enough for a town to be in the way
-(check-true "arrives" (cruise! (lambda () (not flight)) 90))
+;; Rocks, steering, and the rest are in swim_test.scm.
+(quiet-space!)
+(check-true "arrives" (swim-to! 3 400.0))
 (check-false "somewhere else" (eq? world home))
 (km-draw)
 (check-true "and lands" (until! (lambda () (not airborne?)) 15 '()))
-(check-near "with the planet right below" 0.0 (begin (run! 0.1 '()) (+ (abs off-x) (abs off-y))))
-(check-true "in the middle of town" (town-near? world (frame-up frame)))
 (km-draw)
+
+;; Long stretches run in big steps, to keep this quick.
+(define (cruise! done? seconds)
+  (set! held '())
+  (let loop ((i 0)) (if (or (done?) (> i (* 10 seconds))) (done?) (begin (km-update 0.1) (loop (+ i 1))))))
 
 ;; Losing in space goes back to the planet it left.
 (define moon world)
@@ -82,38 +48,36 @@
 (check-true "on the ground" (and (not airborne?) (< feet (* 1.1 (planet-radius)))))
 (check-true "smaller" (< 480.0 height 520.0))
 
-;; Also once the other planet is underneath.
+;; Also once another planet is the nearest.
 (check-true "leaves once more" (leave! 520.0))
-(define (skip-rocks!) (set! next-row rows) (set! rocks '()))
-(skip-rocks!)
-(cruise! (lambda () (not (eq? world moon))) 60)
-(check-near "past halfway, over a bigger planet" 10000.0 (planet-radius))
-(check-near "at its flight height" 40000.0 feet)
+(quiet-space!)
+(let loop ((i 0)) (when (and (eq? world moon) (< i 3000)) (face-point! (world-place 0)) (set! held '(119)) (km-update 0.1) (loop (+ i 1))))
+(check-true "another planet is nearer" (not (eq? world moon)))
+(check-true "still in space" flight)
 (hurt! 1000.0)
 (cruise! (lambda () (not down-until)) 5)
 (check-true "still back where it left" (eq? world moon))
 (check-near "at its own size" 4000.0 (planet-radius))
 
 ;; The rest of the way around.
-(define (travel! h)
+(define (travel! i h)
   (check-true "leaves" (leave! h))
-  (skip-rocks!)
-  (cruise! (lambda () (not flight)) 90)
+  (quiet-space!)
+  (check-true "gets there" (swim-to! i 400.0))
   (cruise! (lambda () (not airborne?)) 15)
   (km-draw))
-(travel! 520.0)
+(travel! 0 520.0)
 (check-true "home again" (eq? world home))
 (check-near "at its own size too" 10000.0 (planet-radius))
-(check-true "near where it left" (> (dot left-from (frame-up frame)) 0.99))
 (check-true "what it ate is still gone" (thing-eaten? (node-thing eaten)))
 
 ;; The next world out is ten times as wide, and what stands on it is as big to a kaiju that just left Home as a
 ;; town is to one an eightieth of that.
 (check-false "too small to leave yet" (leave! 1000.0))
 (select-destination! 4)
-(travel! 1300.0)
+(travel! 4 1300.0)
 (check-near "on Pelagia" 100000.0 (planet-radius))
-(check-true "on its ground, or on something there" (< 97900.0 feet 116000.0))
+(check-true "on its ground, wading at most, or on something there" (< (- 97900.0 (wade-depth 1e30 height)) feet 116000.0))
 (run! 1 '())
 (look-around!)
 (check-true "with food in reach" (find (lambda (n) (and (food? (node-thing n)) (touching? n (frame-up frame) (* 5.0 height))))))
