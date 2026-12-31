@@ -384,12 +384,14 @@
   (press! g 'return)
   (check-true "cuirass re-equipped via inventory UI"
               (and (assq 'cuirass (inv-equipped (game-inventory g))) #t))
-  ;; Cycle through all 4 tabs.
+  ;; Cycle through all 5 tabs.
   (press! g 'tab)
   (check-equal "weapons tab" 'weapons (game-inv-tab g))
   (press! g 'return)
   (press! g 'tab)
   (check-equal "potions tab" 'potions (game-inv-tab g))
+  (press! g 'tab)
+  (check-equal "misc tab" 'misc (game-inv-tab g))
   (press! g 'tab)
   (check-equal "alchemy tab" 'alchemy (game-inv-tab g))
   ;; Close with I.
