@@ -51,6 +51,8 @@ The moor is one continuous map of 2,560×2,560 tiles at 2 m each, about 26 squar
 - **Wild creatures:** each has a post in the world file. It gives up a chase 16 tiles from there (`roam` in `(ashmoor creature)`) and walks home. None live near town or a landmark, and none appear out of nowhere.
 - **Danger by region:** danger depends on the place and never on the player's level. A region's `:danger`, from 1 to 3, follows from what lives there. Anyone can be asked about dangerous places, and names the regions at 3 and the nearest dungeon whose bottom is as bad as Vel Aruun's. Signs warn on every road into those regions and at the doors of those dungeons.
 - **Settlements:** Cinderfell, and two built by hand on generated sites. Each has a guard, and teaches three skills that nobody in Cinderfell does.
+- **Finding the way:** quests are given as spoken directions using roads and landmarks, and the journal records those words. Nothing marks the destination on the map. `directions_test` checks every turn against the map, so moving a landmark or road can fail it.
+- **Paid travel:** anyone with the `travel` service takes the player to each other settlement where someone else has it, so a new settlement joins by getting one such person. A trip takes an hour for every 150 tiles in a straight line, rounded up, and costs a mark for every 20 before bargaining. They refuse whom they would not trade with.
 
 | Settlement | Region | People | Services | Lessons |
 |---|---|---|---|---|
@@ -68,8 +70,6 @@ The moor is one continuous map of 2,560×2,560 tiles at 2 m each, about 26 squar
 
 The rest is planned:
 
-- **Finding the way:** quests are given as spoken directions using roads and landmarks, and the journal records those words. Nothing marks the destination on the map. `directions_test` checks every turn against the map, so moving a landmark or road can fail it.
-- **Paid travel:** anyone with the `travel` service takes the player to each other settlement where someone else has it, so a new settlement joins by getting one such person. A trip takes an hour for every 150 tiles in a straight line, rounded up, and costs a mark for every 20 before bargaining. They refuse whom they would not trade with.
 - **Filling it in:** settlements and dungeons are built by hand on the marked sites, in the in-game editor.
 - **Performance:** only creatures near the player update, and a frame stays under 8 ms of script time in an optimized build on an M2 Pro, anywhere on the map.
 - **Flat ground:** see [Limits and Non-Goals](#limits-and-non-goals).
