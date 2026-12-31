@@ -175,7 +175,7 @@
          '(#(plates "Plates"      0 1 "Classic dorsal plates")
            #(spikes "Spines"      1 1 "+15% tail power, -20% rival melee")
            #(shell  "Carapace"    2 1 "-25% damage taken, -8% speed")
-           #(wings  "Glide Wings" 3 2 "Hold Space to glide, +15% flight")))
+           #(wings  "Glide Wings" 3 2 "Glide much further, +15% flight")))
         ((tail-tip)
          '(#(taper    "Tapered"   0 1 "Balanced tail")
            #(club     "Bone Club" 2 1 "+35% tail power, +15% reach")

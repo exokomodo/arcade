@@ -89,7 +89,7 @@ Each pillar exists to rule features in or out.
 | Glide | Air dash if unused, slam, wall run, landing |
 | Slam or long fall | Roll into a sprint, charged jump |
 
-The moves on the ground and in the air are built ([#217](https://github.com/exokomodo/arcade/issues/217)): sprint, vault, charged jump, air dash, slam, and roll. Their rules are in `lib/kaiju/moves.sld` and their numbers in the tuning panel. Wall runs, gliding for every body, and grabbing are still to come.
+The moves on the ground and in the air are built ([#217](https://github.com/exokomodo/arcade/issues/217)): sprint, vault, charged jump, air dash, slam, and roll. Their rules are in `lib/kaiju/moves.sld` and their numbers in the tuning panel. So are wall runs, climbing, and gliding for every body ([#221](https://github.com/exokomodo/arcade/issues/221)), with the rules for walls in `lib/kaiju/walls.sld`. Anything that can list its faces can be climbed, which is how cliffs and larger creatures will join in. Grabbing is still to come.
 
 ### What to Change
 
@@ -405,7 +405,7 @@ Orientation is never stored as latitude/longitude. Instead, a **frame** is an or
 - **Crush threshold:** `crush-ratio = 0.75`. Anything whose current height is `≤ 0.75 × player-height` is immediately edible/crushable on contact.
 - **Blocking:** Taller buildings and rocks block movement (moving away is always permitted so growth never traps the player). Trees and rocks lose height with each hit until they can be eaten.
 - **Damage grid (`(kaiju wreck)`):** A building is a grid of cells, 3 m wide and deep and a floor high. A cell breaks whole once it has taken `wall-strength = 1.8` in all. What is left is walked on, bumped into, and drawn as a few boxes. An unbroken cell is solid, so buildings have no rooms until something breaks one open.
-- **Force:** An attack hits with its power times the kaiju's height in meters, and running with `ram-force = 0.06` times that at full sprint, even from a standstill. So a man-sized kaiju needs several claws to open a wall, and from 30 m running is enough.
+- **Force:** An attack hits with its power times the kaiju's height in meters, and running with `ram-force = 0.06` times that at full sprint, even from a standstill. So a man-sized kaiju needs several claws to open a wall, and from 30 m running is enough. That only goes for buildings up to `ram-tallest = 2` times its height, because it runs up taller ones. A sprint up a wall carries over holes about a body and a half high, and a climb without one goes into them.
 - **Collapse:** A floor gives way when it has less than 40% as many cells as the fullest floor above it, or when the weight above is more than 18% of the building's width off the middle of what holds it. Everything above turns as one toward the gap, or away from the blow if there is no gap to speak of. It breaks the buildings, props, units, rival, and kaiju it lands on, which can set off the next one. What is too squat to fall over crumbles in place, as does anything that no longer touches the ground.
 - **Rubble (`(kaiju rubble)`):** At most 48 pieces and 6 falling towers at a time. A piece can be lifted up to 1.5 times the kaiju's height. Thrown, it hits with a tenth of its width times its speed.
 - **Rebuilding:** Each building is whole again `rebuild-seconds = 1800` after its last hit, going up floor by floor in about ten steps, and only changes out of sight. Street furniture, trees, and animals keep `regrow-seconds = 60`. A kaiju that has outgrown its planet gets everything back after a minute, or it would starve.
@@ -461,7 +461,7 @@ The editor (`C` / `Tab`) runs on an interactive turntable preview with unlimited
 ### Stats, Glide Wings & Breath Elements
 
 - Proportions and parts drive **speed**, **toughness / armor**, **melee reach & power**, **breath capacity**, and **presence** (intimidation/roar radius).
-- **Glide wings** reduce effective fall rate, stretch jump hang time, and assist horizontal control and near-escape arcs.
+- **Glide wings** make every glide go about four times as far, stretch jump hang time, and assist horizontal control and near-escape arcs.
 - **Breath elements:**
   - `fire` — balanced sustained cone damage and burning structures
   - `frost` — slows rivals and chills hazards
@@ -695,6 +695,7 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 | Library | Status | Responsibility |
 | --- | --- | --- |
 | `(kaiju sphere)` | Live | Planet radius/gravity, tangent frames, velocity-Verlet fall |
+| `(kaiju walls)` | Live | Taking hold of walls, running and climbing on them, corners, tops, and jumping off |
 | `(kaiju camera)` | Live | Camera angle and distance, staying out of walls and the ground, haze distance |
 | `(kaiju view)` | Live | Ground, building, and prop shapes as mesh triangles |
 | `(kaiju crowd)` | Live | People and traffic on a city plan: walking, driving, lights, and panic |
