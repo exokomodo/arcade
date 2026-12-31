@@ -263,52 +263,92 @@
     (#\w 225 220 200) (#\g 160 155 140) (#\e 255 140 40) (#\b 110 85 60) (#\B 70 55 40)
     (#\p 220 140 140) (#\y 240 200 60) (#\Y 170 130 30) (#\o 255 120 30) (#\O 255 220 120)
     (#\c 90 200 140) (#\C 190 230 220) (#\m 140 140 150) (#\M 80 80 90) (#\v 50 40 60)
-    (#\V 80 65 95) (#\G 150 255 170) (#\a 70 220 240)))
+    (#\V 80 65 95) (#\G 150 255 170) (#\a 70 220 240)
+    (#\l 130 160 70) (#\L 75 105 45) (#\t 200 95 55) (#\T 130 55 35)))
 
-(define art-ilsa
-  '("......hhhh......" ".....hhhhhh....." "....hhhhhhhh...." "....hhsssshh...."
-    "....hhksskhh...." "....hhsssshh...." ".....hssssh....." "......hssh......"
-    ".....RRRRRR....." "....RRRyyRRR...." "...RRRRyyRRRR..." "...RRRRRRRRRR..."
-    "..sRRRRRRRRRRs.." "..sRRRrRRrRRRs.." "...RRRrRRrRRR..." "...RRRrRRrRRR..."
-    "...RRRrRRrRRR..." "..RRRRrRRrRRRR.." "..RRRRrRRrRRRR.." "..RRRRrRRrRRRR.."
-    ".RRRRRrRRrRRRRR." ".RRRRRrRRrRRRRR." ".rrrrrrrrrrrrrr." "..kkk......kkk.."))
+;; A picture of each species, by ID. Heads fill rows 2 to 7 away from the edges, where
+;; from-behind looks for a face, and row 4 starts with the color of the back of the head.
+(define species-art
+  '((ashlander ; ash-red robe, dark hair
+     "......hhhh......" ".....hhhhhh....." "....hhhhhhhh...." "....hhsssshh...."
+     "....hhksskhh...." "....hhsssshh...." ".....hssssh....." "......hssh......"
+     ".....RRRRRR....." "....RRRyyRRR...." "...RRRRyyRRRR..." "...RRRRRRRRRR..."
+     "..sRRRRRRRRRRs.." "..sRRRrRRrRRRs.." "...RRRrRRrRRR..." "...RRRrRRrRRR..."
+     "...RRRrRRrRRR..." "..RRRRrRRrRRRR.." "..RRRRrRRrRRRR.." "..RRRRrRRrRRRR.."
+     ".RRRRRrRRrRRRRR." ".RRRRRrRRrRRRRR." ".rrrrrrrrrrrrrr." "..kkk......kkk..")
+    (tide-born ; finned teal head, gills, violet wraps
+     ".......cc......." "......cCCc......" "..c..cccccc..c.." "..cccccccccccc.."
+     "...ccwkcckwcc..." "..cccccccccccc.." ".....cGccGc....." "......cGGc......"
+     "....VVcGGcVV...." "...VVVVccVVVV..." "..cVVVVyyVVVVc.." "..cVVVVVVVVVVc.."
+     "..ccVVVVVVVVcc.." "...cVVcVVcVVc..." "...CVVcVVcVVC..." "....VVcVVcVV...."
+     "....VVcVVcVV...." "...VVVcVVcVVV..." "...VVVcVVcVVV..." "...vvvvVVvvvv..."
+     "....cc....cc...." "....cc....cc...." "..cccc....cccc.." ".CCCCC....CCCCC.")
+    (hollow-kin ; bone-white, narrow, ribs with holes
+     ".....wwww....." "....wwwwww...." "....wwwwww...." "....wkwwkw...."
+     "....wkwwkw...." "....wwwwww...." ".....wkkw....." "......ww......"
+     "......gg......" "...wwwwwwww..." "..ww.kwwk.ww.." "..w.wwwwww.w.."
+     "..w..kwwk..w.." "..w.wwwwww.w.." "..w..kwwk..w.." "..w..wwww..w.."
+     "..g...gg...g.." "..w..BBBB..w.." "..w.BBBBBB.w.." "....BB..BB...."
+     "....ww..ww...." "....gg..gg...." "....ww..ww...." "...www..www...")
+    (spore-folk ; a wide speckled cap on a pale stalk
+     "......RRRRRR......" "...RRRRwwRRRRRR..." "..RRwwRRRRRRwwRR.." ".RRRwwRRRwwRRwwRR."
+     "RRRRRRRRRwwRRRRRRR" "rrrrrrrrrrrrrrrrrr" "....ppsssssspp...." ".....sskssks......"
+     ".....ssssssss....." "......ssssss......" ".....LLllllLL....." "....LLllllllLL...."
+     "...sLlllLLlllLs..." "...sLllllllllLs..." "...sLlLllllLlLs..." "....LlllllllLL...."
+     "....LLllLLllLL...." "....LLLLLLLLLL...." "......ss..ss......" ".....sss..sss.....")
+    (lantern-child ; moth antennae, amber eyes, folded wings
+     "...Y......Y..." "....Y....Y...." ".....V..V....." "....VVVVVV...."
+     "...VyyVVyyV..." "...VyOVVOyV..." "....VVVVVV...." ".....VwwV....."
+     "..YyVVVVVVyY.." ".YyYVvvvvVYyY." "YyyYVvyyvVYyyY" "YyOYVvyyvVYOyY"
+     "YyyYVvvvvVYyyY" ".YyYVvvvvVYyY." ".YyyVvvvvVyyY." "..YYVvvvvVYY.."
+     "....VV..VV...." "....vv..vv....")
+    (quarry-kin ; a slab with a small sunk head
+     "........mmmmmm........" ".......mmmmmmmm......." ".......mmmmmmmm......."
+     "...MmmmmaammaammmmM..." "..MmmmmmmmmmmmmmmmmM.." ".MmmmmmmkkkkkkmmmmmmM."
+     ".MmmMmmmmmmmmmmmmMmmM." "MmmmmmmmmMmmmmmmmmmmmM" "MmmmMmmmmmmmmmmMmmmmmM" "MmmmMmmmmmmMmmmMmmmmmM"
+     "MmmMMmmmMmmmmmmMMmmmmM" "MmmM.mmmmmmmmmmm.MmmmM" "MmmM.mmmmmmMmmmm.MmmmM" "MmmM.BBBBBBBBBBB.MmmmM"
+     "MmmM.bBBBBBBBBBb.MmmmM" "mmmm.bBBBBBBBBBb.mmmmm" "mmmm.mmmmm.mmmmm.mmmmm" ".mm..mmmmm.mmmmm..mmm."
+     ".....mmmmm.mmmmm......" ".....MmmmM.MmmmM......" ".....MmmmM.MmmmM......" "....MMMMMM.MMMMMM.....")
+    (thornback ; a round back bristling with quills
+     "...w....w..w....w..." ".w..b.w.bb.w.b..w..." "..b.bb.bbbb.bb.b..w." "w..bbbbbbbbbbbbb.b.."
+     ".b.bbBssssssBbbbb..w" "..bbbsskssksbbbb.b.." "w.bbbssssssssbbbbb.." ".bbbb.skkkks.bbbb.w."
+     "wbbbbpppppppppbbbbb." ".bbbppppppppppppbbbw" "bbbBppppppppppppBbb." "wbbBppppppppppppBbbw"
+     ".bbBppppppppppppBbb." ".sbBBppppppppppBBbs." ".ss.BBBBBBBBBBBB.ss." "....BBBBB..BBBBB...."
+     "....hhhh....hhhh...." "...kkkkk....kkkkk...")
+    (marsh-loper ; reed-thin, arms to the ankles
+     ".......LLLL......." "......LLLLLL......" "......LLLLLL......" "......LyLLyL......"
+     "......LLLLLL......" ".......LllL......." "........LL........" "........LL........"
+     "...LLLLLllLLLLL..." "..LL...LllL...LL.." ".LL....LllL....LL." ".LL....LllL....LL."
+     ".L.....tttt.....L." ".L.....tttt.....L." ".L.....tttt.....L." ".LL....LLLL....LL."
+     "..L....L..L....L.." "..L....L..L....L.." "..L...LL..LL...L.." "..L...L....L...L.."
+     ".lll..L....L..lll." ".l.l..L....L..l.l." "......LL..LL......" ".....LLL..LLL.....")
+    (harkener ; ears wider than the shoulders, blue shawl
+     "pp................pp" "ppp..............ppp" "pppp...ssssss...pppp" ".pppp.ssssssss.pppp."
+     ".ppppssssssssssppp.." "..pppsskkssskksspp.." "...ppssssssssss.pp.." "......sssppsss......"
+     ".......ssssss......." ".....aaaaaaaaaa....." "....aaaaaaaaaaaa...." "...aaaCaaaaaaCaaa..."
+     "...saaaCaaaaCaaas..." "...s.aaaaCCaaaa.s..." "...s.aaaaaaaaaa.s..." ".....CaaaaaaaaC....."
+     ".....vvvvvvvvvv....." ".....vvvv..vvvv....." "......ss....ss......" ".....sss....sss.....")
+    (kiln-born ; terracotta, cracks glowing, a chimney head
+     "......TkeekT......" ".......TooT......." ".....TttttttT....." "....TtttttttttT..."
+     "....TtOOtttOOtT..." "....TtttttttttT..." "....TttoOOOottT..." ".....TttttttT....."
+     "...TtttttttttttT.." "..TttttottttttttT." ".TtttttootttttotT." ".Ttt.ttttotttt.ttT"
+     ".Ttt.tttooottt.ttT" ".Ttt.tttoOotto.ttT" ".Ttt.tttooottt.ttT" ".Ttt.tttttttttttT."
+     "..oo.Tttttttt.oo.." ".....TTTTTTTT....." ".....ttt..ttt....." ".....tto..ttt....."
+     ".....ttt..ott....." "....TTTT..TTTT....")))
 
-(define art-orlo
-  '(".....kkkkkk....." "....kggggggk...." "....hssssssh...." "....hsksskeh...."
-    "....hssssssh...." ".....hBBBBh....." "...wwBBwwBBww..." "..wwgwwwwwwgww.."
-    "..sswwwwwwwwss.." ".mM.wwrwwrww.ww." ".mM.wwrwwrww.ss." ".mM.wwBBBBww...."
-    ".m..wwwwwwww...." "....wwgwwgww...." "....wwrwwrww...." "...wwwwwwwwww..."
-    "...gwwwwwwwwg..." "...gwwBBBBwwg..." "...BBBB..BBBB..." "...BBB....BBB..."
-    "...hh......hh..." "...hh......hh..." "..kkk......kkk.." "..kkk......kkk.."))
-
-(define art-mirella
-  '("....VVVVVVVV...." "..VVVyyyyyyVVV.." ".VVVVVVVVVVVVVV." "....VVssssVV...."
-    "....VskssksV...." "....VssssssV...." ".....VssssV....." "....cCCCCCCc...."
-    "...cCVVVVVVCc..." "..ccVVVyyVVVcc.." "..sVVVVVVVVVVs.." "..sVVVVVVVVcGs.."
-    "...VVVcVVcVcGc.." "...VVVcVVcVcCc.." "...VVVcVVcV.c..." "..VVVVcVVcVV...."
-    "..VVVVcVVcVV...." ".VVVVVcVVcVVV..." ".VVVVVcVVcVVV..." ".vvvvvvVVvvvvv.."
-    ".vvvvvYYYYvvvv.." "..vvv......vvv.." "..kkk......kkk.." "..kkk......kkk.."))
-
-(define art-barnaby
-  '(".....YYYYYY....." "....YvvvvvvY...." "....vyyyyyyv...." "....vssssssv...."
-    "....vskssksv...."  "....vwwwwwsv...." ".....wwwwww....." "......wwww......"
-    "...VVVyyyyVVV..." "..VVyVVVVVVyVV.." "..sVVVVyyVVVys.." "..sVVVyVVyVVyY.."
-    "...VVVVVVVVVyO.." "...VVyVVVVVVyY.." "...VVVVVVyVVY..." "..VVVVVVVVVVV..."
-    "..VVyVVVVVVyVV.." ".VVVVVVyyVVVVV.." ".VVyVVVVVVVVyV.." ".vvvvvyyyyvvvv.."
-    ".vvvvvvvvvvvvv.." "..vvv......vvv.." "..kkk......kkk.." "..kkk......kkk.."))
-
-;; Someone seen from behind: hair or hood, the color at the edge of the face, covers it.
+;; Someone seen from behind: the color at the edge of the head covers the face.
 (define (from-behind rows)
   (let ((back (let loop ((cs (string->list (list-ref rows 4))))
                 (if (char=? (car cs) #\.) (loop (cdr cs)) (car cs)))))
     (let loop ((rows rows) (y 0))
       (cond ((null? rows) '())
             ((<= 2 y 7)
-             (cons (string-append (substring (car rows) 0 5)
-                                  (string-map (lambda (c) (if (memv c '(#\s #\k #\e #\w #\B)) back c))
-                                              (substring (car rows) 5 11))
-                                  (substring (car rows) 11 16))
-                   (loop (cdr rows) (+ y 1))))
+             (let* ((row (car rows)) (w (string-length row)))
+               (cons (string-append (substring row 0 5)
+                                    (string-map (lambda (c) (if (memv c '(#\s #\k #\w #\y #\o #\O #\a)) back c))
+                                                (substring row 5 (- w 5)))
+                                    (substring row (- w 5) w))
+                     (loop (cdr rows) (+ y 1)))))
             (else (cons (car rows) (loop (cdr rows) (+ y 1))))))))
 
 ;; Someone on the ground: the picture turned on its side.
@@ -541,10 +581,10 @@
                (set! creature-arts (cons entry creature-arts))
                entry)))))
 
-;; ((look (view . art) ...) ...), where a view is front, back, or down.
+;; ((species (view . art) ...) ...), where a view is front, back, or down.
 (define person-arts '())
-(define (person-art look view)
-  (cdr (assq view (cdr (assq look person-arts)))))
+(define (person-art species view)
+  (cdr (assq view (cdr (assq species person-arts)))))
 
 ;; Art for loose things and furniture, painted on first use: ((kind . id) . art).
 (define item-arts '())
@@ -578,12 +618,11 @@
             (paint-texture (tiled stairs-down-shade))))
   (set! window-glow-tex (paint-window-glow))
   (set! person-arts
-    (map (lambda (look)
-           (cons (car look)
-                 (map (lambda (view) (cons (car view) (art->texture ((cdr view) (cdr look)))))
+    (map (lambda (entry)
+           (cons (car entry)
+                 (map (lambda (view) (cons (car view) (art->texture ((cdr view) (cdr entry)))))
                       (list (cons 'front values) (cons 'back from-behind) (cons 'down lying)))))
-         (list (cons 'ilsa art-ilsa) (cons 'orlo art-orlo)
-               (cons 'mirella art-mirella) (cons 'barnaby art-barnaby))))
+         species-art))
   (set! sprites
     (list (cons 'reliquary (art->texture art-reliquary))
           (cons 'gold (art->texture art-gold))
@@ -889,6 +928,7 @@
   (let* ((b (person-body p))
          (home (person-home (person-id p)))
          (n (modulo (+ (int (cadr home)) (* 2 (int (caddr home)))) 7)) ; sets neighbors apart
+         (species (person-species (person-id p)))
          (up? (not (eq? (creature-frame b) 'corpse)))
          (calm? (and up? (not (person-hostile? p))))
          (t (* 2 pi (/ (- (game-hours game) 9.0) 24)))
@@ -899,10 +939,11 @@
                      (else 'front))))
     (body-billboard b 'person
                     (sway (+ 60 (* 14 n))) (sway (+ 46 (* 10 n)))
-                    (cond ((not up?) (/ 16 24))
+                    (cond ((not up?) (/ (vector-ref (person-art species 'down) 2)
+                                        (vector-ref (person-art species 'front) 2)))
                           (calm? (+ 1 (* 0.012 (sin (+ (* 1.7 n) (* 2 (km/time)))))))
                           (else 1.0))
-                    (person-art (person-look (person-id p)) view))))
+                    (person-art species view))))
 
 ;; A creature or a person's body, moved by (ox, oy) and sized by stretch.
 (define (body-billboard cr kind ox oy stretch art)
@@ -1028,7 +1069,7 @@
          (dz (eye-z))
          (outside? (outdoors?))
          (light (if outside? (daylight) 1.0))
-         (sense-range (if (> (game-detect-time game) 0.0) (game-detect-range game) 0))
+         (sense-range (max (game-hearing game) (if (> (game-detect-time game) 0.0) (game-detect-range game) 0)))
          (true-sight? (weapon-has-trait? (game-weapon game) 'true-sight))
          ;; Depth and offset to the side, then the billboard, for each that may be on screen.
          (placed
@@ -1568,6 +1609,7 @@
          ;; Where the map's own corner would be.
          (x0 (- left (* x1 cell))) (y0 (- top (* y1 cell)))
          (detect? (> (game-detect-time game) 0.0))
+         (sense-range (max (game-hearing game) (if detect? (game-detect-range game) 0)))
          (true-sight? (weapon-has-trait? (game-weapon game) 'true-sight)))
     (define (shown? x y)
       (and (<= x1 x) (< x (+ x1 shown-w)) (<= y1 y) (< y (+ y1 shown-h))))
@@ -1645,21 +1687,21 @@
             (let ((r (max 5.0 (* 0.8 cell))))
               (list (list r 70 225 235) (list (* 0.5 r) 255 205 70))))))
       (filter (lambda (st) (shown? (quest-site-x st) (quest-site-y st))) (game-quest-sites game)))
-    ;; Detect Horrors / true-sight enemy markers
-    (when (or detect? true-sight?)
+    ;; Creatures heard by keen ears, or shown by Detect Horrors or true-sight
+    (when (or (> sense-range 0) true-sight?)
       (for-each
         (lambda (cr)
           (when (and (creature-alive? cr) (shown? (creature-x cr) (creature-y cr)))
             (let* ((dx (- (creature-x cr) (game-px game)))
                    (dy (- (creature-y cr) (game-py game)))
                    (dist (sqrt (+ (* dx dx) (* dy dy)))))
-              (when (or (and detect? (<= dist (game-detect-range game)))
+              (when (or (<= dist sense-range)
                         (and true-sight? (<= dist 10.0)))
                 (km/circle (+ x0 (* cell (creature-x cr)))
                            (+ y0 (* cell (creature-y cr)))
                            (max 2.5 (* 0.4 cell))
                            255 95 220 240)))))
-        (near-creatures game (if detect? (max 10.0 (game-detect-range game)) 10.0))))
+        (near-creatures game (max 10.0 sense-range))))
     (let ((px (+ x0 (* cell (game-px game)))) (py (+ y0 (* cell (game-py game))))
           (a (game-angle game)))
       (km/triangle (+ px (* 6 (cos a))) (+ py (* 6 (sin a)))
@@ -2656,7 +2698,7 @@
                               (if sel? (if active? 48 34) 22) 245)
                      (km/rect-lines rx ry rw rh
                                     (if sel? 2 1) 200 170 120 220)
-                     (text (name-fn (car xs)) (+ cx (* 18 s)) (+ ry (* 11 s)) (* 1.35 s)
+                     (text (name-fn (car xs)) (+ cx (* 18 s)) (+ ry (* 7 s)) (* 1.35 s)
                            (if sel? 255 210) (if sel? 225 185) 145 255))
                    (loop (cdr xs) (+ i 1))))))))
     (gradient 0 screen-h '(30 20 18) '(10 8 8) 12)
@@ -2671,8 +2713,8 @@
            (race (list-ref races (game-race-index game)))
            (sign (list-ref birthsigns (game-birthsign-index game)))
            (preview (if custom? (game-custom-preview game) (make-character cls race sign)))
-           (sy (* 394 s))
-           (sh (* 98 s)))
+           (sy (* 390 s))
+           (sh (* 116 s)))
       (km/rect x0 sy total-w sh 32 24 19 240)
       (km/rect-lines x0 sy total-w sh 1 200 170 120 255)
       (text (string-append (race-name race) " " (if custom? (game-custom-name game) (class-name cls))
@@ -2682,14 +2724,15 @@
                 "Press ENTER to name your own calling and choose its attributes and skills."
                 (class-desc cls))
             (+ x0 (* 14 s)) (+ sy (* 30 s)) (* 1.05 s) 220 205 180 255)
+      (text (race-desc race) (+ x0 (* 14 s)) (+ sy (* 48 s)) (* 1.05 s) 235 195 150 255)
       (text (string-append "Sign: " (birthsign-power sign) "  |  Drawback: " (birthsign-drawback sign))
-            (+ x0 (* 14 s)) (+ sy (* 48 s)) (* 1.05 s) 190 220 190 255)
+            (+ x0 (* 14 s)) (+ sy (* 66 s)) (* 1.05 s) 190 220 190 255)
       (unless custom?
         (text (string-append "Major: " (join (map title-case (class-majors cls)))
-                             "   Minor: " (join (map title-case (class-minors cls)))
-                             "   Traits: " (if (null? (character-traits preview)) "None"
-                                               (join (map title-case (character-traits preview)))))
-              (+ x0 (* 14 s)) (+ sy (* 68 s)) (* 1.0 s) 175 205 235 255)))
+                             "   Minor: " (join (map title-case (class-minors cls))))
+              (+ x0 (* 14 s)) (+ sy (* 84 s)) (* 1.0 s) 175 205 235 255)
+        (text (string-append "Traits: " (join (map title-case (character-traits preview))))
+              (+ x0 (* 14 s)) (+ sy (* 100 s)) (* 1.0 s) 175 205 235 255)))
     (text-center "A/D or Left/Right column   W/S choose   ENTER begin   ESC back"
                  (- screen-h (* 24 s)) (* 1.3 s) 170 150 120 255)))
 

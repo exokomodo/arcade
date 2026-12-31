@@ -181,7 +181,7 @@
     (define (chargen-column-rect w h col)
       (rect (ui-scale-for w h) (chargen-x w h) 0 (* col 302) 66 284 316))
     (define (chargen-item-rect w h col i)
-      (rect (ui-scale-for w h) (chargen-x w h) 0 (+ 8 (* col 302)) (+ 102 (* 39 i)) 268 34))
+      (rect (ui-scale-for w h) (chargen-x w h) 0 (+ 8 (* col 302)) (+ 98 (* 28 i)) 268 25))
 
     ;; Custom class: the name and specialization above three columns of picks, on
     ;; the same columns as character creation.

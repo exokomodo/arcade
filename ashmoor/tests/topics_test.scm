@@ -140,6 +140,7 @@
 (start-run! g 7 (car classes))
 (check-equal "a new run forgets" '() (game-topics g))
 
+(define the-four '(ilsa orlo mirella barnaby)) ; the rest have no lines yet
 ;; Following keywords from the four greetings reaches every topic.
 (set! g (new-run))
 (define (ask-everything! npc)
@@ -156,7 +157,7 @@
         (ask! g (topic-key new))
         (loop (cons new asked)))))
   (press! g 'escape))
-(do ((i 0 (+ i 1))) ((= i 3)) (for-each ask-everything! (people-ids)))
+(do ((i 0 (+ i 1))) ((= i 3)) (for-each ask-everything! the-four))
 (for-each
   (lambda (npc)
     (talk! g npc)
@@ -164,6 +165,6 @@
               (npc-topics npc (game-quest-stage g)))
     (check-true (list npc 'own-order) (or (not (npc-faction npc)) (offers? g (npc-faction npc))))
     (press! g 'escape))
-  (people-ids))
+  the-four)
 
 (check-done)

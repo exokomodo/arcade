@@ -22,7 +22,7 @@
   (import (scheme base) (scheme inexact) (ashmoor world) (ashmoor raycast) (ashmoor character)
           (ashmoor combat) (ashmoor dialogue) (ashmoor people) (ashmoor weapons) (ashmoor magic) (ashmoor alchemy)
           (ashmoor factions) (ashmoor items)
-          (ashmoor game_crypt) (ashmoor game_state) (ashmoor game_social))
+          (ashmoor game_crypt) (ashmoor game_state) (ashmoor game_body) (ashmoor game_social))
   (begin
     (define mundane-parts '(brass-shrine ash-iron none))
     (define game-graft-bases '(longsword dirk mace staff spear bow))
@@ -253,7 +253,8 @@
         (* base-speed
            (if (> (game-vault-time g) 0.0) 2.0 1.0)
            (+ 1.0 (* 0.01 feather))
-           (if (character-has-trait? c 'slow-walk) 0.85 1.0)
+           (if (character-has-trait? c 'slow-walk) slow-walk-pace 1.0)
+           (pace-mult g c)
            (encumbrance-speed-mult c (game-inventory g) feather)
            trap-mult
            (if (and (> (game-side-effect-time g) 0.0)

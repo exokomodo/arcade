@@ -57,7 +57,7 @@
           lock-entry? lock-entry-lock lock-entry-x lock-entry-y lock-entry-loot
           trap-entry? trap-entry-trap trap-entry-x trap-entry-y
           game-descend-crypt! game-ascend-crypt!
-          game-beckon-time game-feather-time game-swift-time game-detect-range
+          game-beckon-time game-feather-time game-swift-time game-detect-range game-hearing game-notice-range
           game-trap-status game-trap-status-time
           game->save-data game-save! game-load! game-save-exists?
           game-drain-audio-cues!
@@ -70,7 +70,7 @@
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor world) (ashmoor raycast)
           (ashmoor character) (ashmoor combat) (ashmoor creature) (ashmoor dialogue)
           (ashmoor people) (ashmoor weapons) (ashmoor magic) (ashmoor alchemy) (ashmoor factions)
-          (ashmoor dungeon_interact) (ashmoor place) (ashmoor items) (ashmoor game_crypt) (ashmoor game_map) (ashmoor game_state)
+          (ashmoor dungeon_interact) (ashmoor place) (ashmoor items) (ashmoor game_crypt) (ashmoor game_map) (ashmoor game_state) (ashmoor game_body)
           (ashmoor game_trade) (ashmoor game_social) (ashmoor game_save))
   (begin
     (define pi (* 4 (atan 1)))
@@ -847,15 +847,6 @@
     (define (combatants-near g x y radius)
       (append (creatures-near g x y radius) (map person-body (people-near g x y radius))))
 
-    ;; Whose body this is, or #f for a creature.
-    (define (body-owner g cr)
-      (and (eq? (creature-kind cr) 'person)
-           (let owner-in ((ps (people-near g (creature-x cr) (creature-y cr) 0)) (rest (game-everyone g)))
-             (cond ((pair? ps)
-                    (if (eq? (person-body (car ps)) cr) (car ps) (owner-in (cdr ps) rest)))
-                   ((pair? rest) (owner-in rest '())) ; someone in another place
-                   (else #f)))))
-
     ;; "the Gulp-Hound", or a person's bare name; "The" to begin a sentence.
     (define (the-name g cr . article)
       (if (body-owner g cr)
@@ -1036,12 +1027,13 @@
     ;; Strikes the nearest creature now within the swing, if any.
     (define (connect-swing! g w kind ch)
       (let* ((cone (case kind ((slash) 0.6) ((thrust) 0.45) (else 0.5)))
+             (arm (arm-reach g (game-character g)))
              (gap (lambda (cr) (distance g (creature-x cr) (creature-y cr))))
              (target (nearest (filter (lambda (cr)
                                         (and (creature-alive? cr)
                                              (in-front? g (creature-x cr) (creature-y cr)
-                                                        (weapon-reach w) cone)))
-                                      (combatants-near g (game-px g) (game-py g) (weapon-reach w)))
+                                                        (+ (weapon-reach w) arm) cone)))
+                                      (combatants-near g (game-px g) (game-py g) (+ (weapon-reach w) arm)))
                               gap)))
         (when target (resolve-weapon-strike! g w target kind ch #f))))
 
@@ -1055,52 +1047,66 @@
 
     (define (shove-creature! g cr force)
       (let ((d (distance g (creature-x cr) (creature-y cr)))
-            (push (min max-knock (* knock-tiles force))))
-        (when (> d 0.001)
+            (push (* (blow-mult g cr) (min max-knock (* knock-tiles force)))))
+        (when (and (> d 0.001) (not (trait? g cr 'rooted)))
           (creature-knock! cr (* push (/ (- (creature-x cr) (game-px g)) d))
                            (* push (/ (- (creature-y cr) (game-py g)) d))))))
 
     ;; Resolves a blade or arrow that has reached its target. Blades still roll to
     ;; hit; an arrow that touches its target has hit. arrow is #f for a blade.
+    ;; #t if it did harm.
     (define (resolve-weapon-strike! g w target kind ch arrow)
       (let ((c (game-character g)))
         (if (or arrow
-                (roll! (%rng g) (weapon-hit-chance c w (creature-defense target))))
+                (roll! (%rng g) (weapon-hit-chance c w (+ (creature-defense target) (dazzle g c)))))
             (let* ((base-damage (if arrow
                                     (bow-damage c w ch (%rng g) (arrow-damage arrow))
                                     (weapon-damage c w kind ch (%rng g))))
-                   (damage (+ base-damage
-                              (if (> (game-fortify-time g) 0.0)
-                                  (max 1 (quotient (game-fortify-bonus g) 4))
-                                  0))))
-              (strike! g target damage)
-              (%hit-pause-set! g hit-pause-seconds)
-              (shove-creature! g target (blow-force w damage))
-              ;; A full charge lands the top of the weapon's range.
-              (when (>= ch 1.0) (callout! g 'crit "CRIT"))
-              (emit-cue! g 'hit)
-              (when (or (eq? (weapon-hilt-part w) 'gaping-maw)
-                        (weapon-has-trait? w 'leech))
-                (emit-cue! g 'maw-chomp))
-              (exercise-and-tell! g (weapon-skill w) 6)
-              (cond
-                ((not (creature-alive? target)))
-                ((creature-tire! target (effective-tier-damage g (blow-force w damage)))
-                 (callout! g 'knockdown "DOWN!")
-                 (emit-cue! g 'knockdown)
-                 (say! g (string-append (the-name g target "The") " is knocked off its feet!")))
-                ((stagger-hit? damage (game-creature-effective-max-hp g target))
-                 (creature-stagger! target 1.0)
-                 (callout! g 'stagger "STAGGER!")
-                 (emit-cue! g 'stagger)
-                 (say! g (string-append (the-name g target "The") " staggers!"))))
-              (apply-weapon-traits! g (strike-traits w arrow) target damage))
+                   (raw (+ base-damage
+                           (if (> (game-fortify-time g) 0.0)
+                               (max 1 (quotient (game-fortify-bonus g) 4))
+                               0)))
+                   (damage (ward-damage! g target raw '(blow))))
+              (if (> damage 0)
+                  (land-blow! g w target ch damage arrow)
+                  (emit-cue! g 'dodge))
+              (> damage 0))
             (begin
               (provoke! g target)
               (creature-dodge! target)
               (emit-cue! g 'dodge)
               (callout! g 'dodge "DODGE")
-              (say! g (string-append (the-name g target "The") " dodges your blow."))))))
+              (say! g (string-append (the-name g target "The") " dodges your blow."))
+              #f))))
+
+    ;; What a blade or arrow that bites does besides its damage.
+    (define (land-blow! g w target ch damage arrow)
+      (let ((c (game-character g)))
+        (strike! g target (+ damage (if arrow 0 (scald g c target))))
+        (unless arrow (prick! g target c))
+        (%hit-pause-set! g hit-pause-seconds)
+        (shove-creature! g target (blow-force w damage))
+        ;; A full charge lands the top of the weapon's range.
+        (when (>= ch 1.0) (callout! g 'crit "CRIT"))
+        (emit-cue! g 'hit)
+        (when (or (eq? (weapon-hilt-part w) 'gaping-maw)
+                  (weapon-has-trait? w 'leech))
+          (emit-cue! g 'maw-chomp))
+        (exercise-and-tell! g (weapon-skill w) 6)
+        (cond
+          ((not (creature-alive? target)))
+          ((and (not (trait? g target 'rooted))
+                (creature-tire! target (* (blow-mult g target)
+                                          (effective-tier-damage g (blow-force w damage)))))
+           (callout! g 'knockdown "DOWN!")
+           (emit-cue! g 'knockdown)
+           (say! g (string-append (the-name g target "The") " is knocked off its feet!")))
+          ((stagger-hit? damage (game-creature-effective-max-hp g target))
+           (creature-stagger! target 1.0)
+           (callout! g 'stagger "STAGGER!")
+           (emit-cue! g 'stagger)
+           (say! g (string-append (the-name g target "The") " staggers!"))))
+        (apply-weapon-traits! g (strike-traits w arrow) target damage)))
 
     ;; Sends a projectile from the player's eye along their facing, pitch radians
     ;; above level.
@@ -1139,10 +1145,10 @@
                  (say! g (string-append (the-name g target "The") " bleeds."))))
               ((caustic)
                (when (creature-alive? target)
-                 (let ((acid (max 2 (quotient damage 3))))
+                 (let ((acid (resist-damage (traits-of g target) (max 2 (quotient damage 3)) '(poison))))
                    (strike-extra! g target acid "acid burns")
                    (when (creature-alive? target)
-                     (add-dot! g target 2 1.0 2 "sizzles with acid")))))
+                     (add-dot! g target 2 1.0 (resist-damage (traits-of g target) 2 '(poison)) "sizzles with acid")))))
               ((whisper)
                (when (creature-alive? target)
                  ;; A heavy blow has already called out its own stagger.
@@ -1229,23 +1235,25 @@
       (when (creature-alive? cr)
         (let* ((fire? (eq? (spell-effect-id eff) 'fire-damage))
                (base (spell-effect-magnitude eff))
-               (mag (if (and fire? (character-has-trait? (game-character g) 'fire-power))
-                        (exact (round (* base 5/4)))
-                        base))
+               (mag (ward-damage! g cr
+                                  (if (and fire? (character-has-trait? (game-character g) 'fire-power))
+                                      (exact (round (* base 5/4)))
+                                      base)
+                                  (if fire? '(magic fire) '(magic poison))))
                (dur (spell-effect-duration eff)))
-          (if fire?
-              (strike! g cr mag)
-              (begin
-                (callout-damage! g mag)
-                (strike-extra! g cr mag "is splashed by bile")))
-          (when (and (creature-alive? cr) (> dur 1))
+          (cond ((= mag 0))
+                (fire? (strike! g cr mag))
+                (else
+                 (callout-damage! g mag)
+                 (strike-extra! g cr mag "is splashed by bile")))
+          (when (and (> mag 0) (creature-alive? cr) (> dur 1))
             (add-dot! g cr (- dur 1) 1.0 mag (if fire? "burns" "sizzles with bile"))))))
 
     ;; who is the player's character or a creature.
     (define (mend! g who amount)
       (if (character? who)
           (heal! who amount)
-          (creature-heal! who (effective-tier-damage g amount))))
+          (creature-heal! who (effective-tier-damage g (healing (traits-of g who) amount)))))
 
     (define (bolt-effect? eff)
       (and (memq (spell-effect-id eff) '(fire-damage poison-damage))
@@ -1379,13 +1387,14 @@
            (%murmur-time-set! g 0.4)
            (let ((foe (spell-victim g range)))
              (if foe
-                 (let ((damage (max 1 (quotient mag 5))))
-                   (creature-stagger! foe 0.6)
-                   (creature-frenzy! foe (+ dur (* 0.04 (character-skill c 'illusion))))
-                   (cast-cue! g 'stagger)
-                   (callout! g 'stagger "STAGGER!")
-                   (callout-damage! g damage)
-                   (strike-extra! g foe damage "reels from maddening whispers"))
+                 (let ((damage (ward-damage! g foe (max 1 (quotient mag 5)) '(magic))))
+                   (when (> damage 0)
+                     (creature-stagger! foe 0.6)
+                     (creature-frenzy! foe (+ dur (* 0.04 (character-skill c 'illusion))))
+                     (cast-cue! g 'stagger)
+                     (callout! g 'stagger "STAGGER!")
+                     (callout-damage! g damage)
+                     (strike-extra! g foe damage "reels from maddening whispers")))
                  (say! g "A tiny bickering choir echoes into empty stone.")))
            (train! 'illusion 10))
           ((open-lock)
@@ -1658,7 +1667,7 @@
                            (<= (distance g (trap-entry-x te) (trap-entry-y te)) 0.48))
                   (let ((res (trigger-trap! tr)))
                     (when (trap-result-triggered? res)
-                      (let ((damage (ward-damage! g (trap-result-damage res)
+                      (let ((damage (ward-damage! g c (trap-result-damage res)
                                                   (if (eq? (trap-kind tr) 'ichor-vent)
                                                       '(magic poison)
                                                       '(magic)))))
@@ -1977,17 +1986,14 @@
               (spend-fatigue! c (* hold-fatigue dt))
               (character-fatigue-set! c (min (max-fatigue c)
                                              (+ (character-fatigue c)
-                                                (* dt (fatigue-regen c)
-                                                   (if (and (not (in-dungeon? g))
-                                                            (character-has-trait? c 'ash-lungs))
-                                                       1.25 1))))))
+                                                (* dt (fatigue-regen c) (breath-mult g (character-traits c)))))))
           (unless (character-has-trait? c 'stunted-magicka)
             (character-magicka-set!
               c (min (max-magicka c)
                      (+ (character-magicka c)
                         (* dt (+ 0.4 (/ (character-attribute c 'willpower) 80.0)))))))
           (when (character-has-trait? c 'slow-regen)
-            (let ((acc (+ (%regen-acc g) (* dt 0.5))))
+            (let ((acc (+ (%regen-acc g) (* dt knit-rate))))
               (if (>= acc 1.0)
                   (let ((whole (exact (floor acc))))
                     (heal! c whole)
@@ -2006,6 +2012,7 @@
           (update-projectiles! g dt)
           (update-dots! g dt)
           (update-bile-burn! g dt)
+          (tend-people! g dt)
           (when (> live 0)
             (let ((creatures (active-creatures g)))
               (update-creatures! g creatures live)
@@ -2221,8 +2228,11 @@
       (case (projectile-kind p)
         ((arrow)
          (let ((bow (car (vector-ref p 6))) (arrow (cdr (vector-ref p 6))))
-           (resolve-weapon-strike! g bow victim 'thrust (vector-ref p 7) arrow)
-           (when (roll! (%rng g) arrow-survival) (creature-lodge! victim arrow))))
+           (let ((bit? (resolve-weapon-strike! g bow victim 'thrust (vector-ref p 7) arrow)))
+             (when (roll! (%rng g) arrow-survival)
+               (if bit?
+                   (creature-lodge! victim arrow)
+                   (stick-arrow! g p (creature-x victim) (creature-y victim) 0))))))
         ((enemy-bile)
          (when (take-blow! g (vector-ref p 6)
                            (absorb-damage (rng-int! (%rng g) 4 8) (game-total-armor-rating g))
@@ -2252,27 +2262,65 @@
                                            dx dy kind speed cr 0.0 eye-height 0.0)
                                    (game-projectiles g)))))
 
-    ;; Damage left after the player's traits; kinds as in resist-damage. Spell
-    ;; absorption may turn all of a magical harm into magicka, leaving 0.
-    (define (ward-damage! g damage kinds)
-      (let* ((c (game-character g))
-             (left (resist-damage c damage kinds)))
-        (if (and (memq 'magic kinds)
-                 (character-has-trait? c 'spell-absorption)
-                 (roll! (%rng g) 25))
+    ;; Damage left after the traits of who, a character or a creature; kinds as in
+    ;; resist-damage. 0 when hollow ribs drink the spell, which feeds a player's magicka,
+    ;; or when a blow slides off slick skin.
+    (define (ward-damage! g who damage kinds)
+      (let ((left (resist-damage (traits-of g who) damage kinds))
+            (player? (character? who)))
+        (define (escapes? kind trait chance)
+          (and (memq kind kinds) (trait? g who trait) (roll! (%rng g) chance)
+               (begin (unless player? (provoke! g who)) #t)))
+        (cond ((escapes? 'magic 'spell-absorption absorb-chance)
+               (when player?
+                 (character-magicka-set! who (min (max-magicka who) (+ (character-magicka who) left))))
+               (emit-cue! g 'cast)
+               (say! g (if player?
+                           "Your hollow ribs drink the spell!"
+                           (string-append (creature-name who) "'s hollow ribs drink the spell!")))
+               0)
+              ((escapes? 'blow 'slick-skin slick-chance)
+               (say! g (string-append "The blow slides off "
+                                      (if player? "your" (string-append (creature-name who) "'s"))
+                                      " slick skin."))
+               0)
+              (else left))))
+
+    ;; Fire that a blow from hot hands adds, after its target's traits.
+    (define (scald g from to)
+      (if (trait? g from 'hot-hands)
+          (resist-damage (traits-of g to) ember-damage '(fire))
+          0))
+
+    ;; Hurts whoever has just struck someone quilled with a hand weapon.
+    (define (prick! g struck striker)
+      (when (trait? g struck 'quills)
+        (if (character? striker)
             (begin
-              (character-magicka-set! c (min (max-magicka c) (+ (character-magicka c) left)))
-              (emit-cue! g 'cast)
-              (say! g "Your hollow ribs drink the spell!")
-              0)
-            left)))
+              (hurt! striker quill-damage)
+              (%hurt-set! g 0.3)
+              (say! g (string-append (creature-name struck) "'s quills prick you for "
+                                     (number->string quill-damage) ".")))
+            (strike-extra! g striker quill-damage "is pricked by quills"))))
+
+    ;; What traits do to people as time passes: wounds knit, and breath comes faster or slower.
+    (define (tend-people! g dt)
+      (define (knits seconds) (floor (* knit-rate seconds)))
+      (let* ((now (* 3600 (/ (game-hours g) timescale)))
+             (knit (exact (- (knits now) (knits (- now dt))))))
+        (for-each
+          (lambda (p)
+            (let ((b (person-body p)) (traits (species-traits (person-id p))))
+              (when (and (> knit 0) (memq 'slow-regen traits)) (creature-heal! b knit))
+              (creature-rest! b (* dt creature-breath (- (breath-mult g traits) 1)))))
+          (filter person-alive? (near-people g active-radius)))))
 
     ;; Deals an enemy's blow, which traits may lessen or absorb and a raised guard
     ;; may turn. kinds is as in resist-damage; blocked and landed follow the
     ;; creature's name in the message. #t if it landed.
     (define (take-blow! g cr raw kinds blocked landed)
       (let* ((c (game-character g))
-             (damage (ward-damage! g raw kinds)))
+             (damage (ward-damage! g c raw kinds)))
         (cond
           ((= damage 0) #f)
           ((and (game-blocking? g)
@@ -2303,8 +2351,8 @@
     ;; Tires the player with a blow, which fells them if it leaves them no fatigue.
     (define (tire-player! g amount)
       (let ((c (game-character g)))
-        (spend-fatigue! c amount)
-        (when (and (<= (character-fatigue c) 0) (alive? c) (not (game-down? g)))
+        (spend-fatigue! c (* (blow-mult g c) amount))
+        (when (and (<= (character-fatigue c) 0) (not (trait? g c 'rooted)) (alive? c) (not (game-down? g)))
           (%down-set! g player-down-seconds)
           (%charging-set! g #f)
           (%charge-set! g 0.0)
@@ -2358,7 +2406,9 @@
       (let* ((d (max 0.001 (distance g (creature-x cr) (creature-y cr))))
              (dx (* 0.1 (/ (- (game-px g) (creature-x cr)) d)))
              (dy (* 0.1 (/ (- (game-py g) (creature-y cr)) d))))
-        (do ((left amount (- left 0.1))) ((< left 0.05))
+        (do ((left (if (trait? g (game-character g) 'rooted) 0 (* (blow-mult g (game-character g)) amount))
+                   (- left 0.1)))
+            ((< left 0.05))
           (let ((p (move-with-collision (game-world g) (game-px g) (game-py g) dx dy)))
             (%px-set! g (car p))
             (%py-set! g (cdr p))))
@@ -2461,25 +2511,33 @@
                                  (or person
                                      (and veil?
                                           (> (distance g (creature-x cr) (creature-y cr)) stealth-r)))))
-                   (tx (cond (prey (creature-x prey)) (hidden? 9999.0) (else (game-px g))))
-                   (ty (cond (prey (creature-y prey)) (hidden? 9999.0) (else (game-py g)))))
+                   (lost? (and person
+                               (> (distance g (creature-x cr) (creature-y cr))
+                                  (game-notice-range g (person-id person)))))
+                   (tx (cond (prey (creature-x prey)) ((or hidden? lost?) 9999.0) (else (game-px g))))
+                   (ty (cond (prey (creature-y prey)) ((or hidden? lost?) 9999.0) (else (game-py g)))))
               (define singing? (eq? (creature-special cr) 'hymn))
               (when fleeing? (creature-scare! cr))
-              (when (and person (person-hostile? person))
+              (when (and person (person-hostile? person) (not lost?))
                 (person-face! person (+ (angle-to cr tx ty) (if fleeing? pi 0))))
-              (when (creature-update! cr dt (game-world g) tx ty)
+              (when (creature-update! cr (* dt (pace-mult g cr)) (game-world g) tx ty)
                 (cond
                   (prey
                    (emit-cue! g 'hit)
-                   (strike-extra! g prey
-                                  (rng-int! (%rng g) (creature-min-damage cr) (creature-max-damage cr))
-                                  (string-append "is mauled by " (the-name g cr))))
-                  ((roll! (%rng g) (defense-chance c (creature-attack cr)))
+                   (let ((damage (ward-damage! g prey
+                                               (rng-int! (%rng g) (creature-min-damage cr) (creature-max-damage cr))
+                                               '(blow))))
+                     (when (> damage 0)
+                       (strike-extra! g prey (+ damage (scald g cr prey))
+                                      (string-append "is mauled by " (the-name g cr)))
+                       (prick! g prey cr))))
+                  ((roll! (%rng g) (defense-chance c (- (creature-attack cr) (dazzle g cr))))
                    (let ((damage (absorb-damage
                                    (rng-int! (%rng g) (creature-min-damage cr) (creature-max-damage cr))
                                    (game-total-armor-rating g))))
-                     (unless (take-blow! g cr damage '() "'s blow" " hits you for ")
-                       (creature-stagger! cr 0.35))))
+                     (if (take-blow! g cr (+ damage (scald g cr c)) '(blow) "'s blow" " hits you for ")
+                         (prick! g c cr)
+                         (creature-stagger! cr 0.35))))
                   (else
                    (emit-cue! g 'miss)
                    (say! g (string-append (the-name g cr "The") " misses you.")))))

@@ -45,7 +45,7 @@
 (define (refused? row) (guard (e (#t #t)) (add-person! row) #f))
 
 ;; ---- The table ----
-(check-equal "the four townsfolk" '(ilsa orlo mirella barnaby) (people-ids))
+(check-equal "the townsfolk" '(ilsa orlo mirella barnaby bosk dolm tansy yarrick pell cinna) (people-ids))
 (for-each
   (lambda (id guild)
     (check-equal (list id 'guild) guild (npc-faction id))
@@ -53,12 +53,12 @@
     (check-true (list id 'rank) (if guild (<= 1 (person-rank id) 5) (= 0 (person-rank id))))
     (check-equal (list id 'home) '(cinderfell . 0) (car (person-home id)))
     (check-true (list id 'level) (>= (person-level id) 1)))
-  (people-ids) '(hearth-keepers graft-guild #f deep-watchers))
+  (people-ids) '(hearth-keepers graft-guild #f deep-watchers #f #f #f #f #f #f))
 
 (define tam
   '(tam (name . "Tam Reed") (species . tide-born) (guild . graft-guild) (rank . 2)
         (home (cinderfell . 0) 5.5 13.5 0.0) (services buy-potion) (lessons (blade . 40)) (level . 3)
-        (disposition . 40) (response . fight) (carries (gold . 12) (potion . 1)) (look . orlo)))
+        (disposition . 40) (response . fight) (carries (gold . 12) (potion . 1))))
 (define (with key value) (cons 'other (map (lambda (f) (if (eq? (car f) key) (cons key value) f)) (cdr tam))))
 (for-each
   (lambda (c) (check-true (car c) (refused? (cdr c))))
@@ -81,10 +81,10 @@
 ;; No guild, no services, and nothing to talk about.
 (add-person! '(wren (name . "Wren") (species . spore-folk) (guild . #f) (rank . 0)
                     (home (cinderfell . 0) 20.5 13.5 0.0) (services) (lessons) (level . 1)
-                    (disposition . 50) (response . flee) (carries) (look . mirella)))
+                    (disposition . 50) (response . flee) (carries)))
 
 (define g (new-run))
-(check-equal "in town" 6 (length (game-people g)))
+(check-equal "in town" 12 (length (game-people g)))
 (check-equal "disposition" 40 (game-disposition g 'tam))
 (check-equal "faces as the row says" 0.0 (person-angle (game-person g 'tam)))
 (approach! g 'tam)
@@ -256,7 +256,7 @@
 (let ((g (load! (save->sexp old-save))))
   (check-false "someone added since the save is there" (dead? g 'tam)))
 (let ((g (load! (swap 'people (list (row-with 0 'nobody) row)))))
-  (check-equal "someone since removed is skipped" 6 (length (game-people g))))
+  (check-equal "someone since removed is skipped" 12 (length (game-people g))))
 
 (when (file-exists? save-file) (delete-file save-file))
 (check-done)
