@@ -2,7 +2,7 @@
 ;; A <person> is one of them in a running game, with a creature for a body.
 (define-library (ashmoor people)
   (export add-person! sync-townsfolk! people-ids person-name person-species person-guild person-rank person-home
-          person-services person-lessons person-level person-disposition person-response
+          person-guard? person-services person-lessons person-level person-disposition person-response
           services service? service-title service-action
           make-people person-id person-body person-angle person-face!
           person-location person-alive? person-hostile? person-coward?
@@ -33,6 +33,8 @@
     ;;   disposition toward the player at first, from 0 to 100; 50 is neutral
     ;;   response    fight or flee, when attacked
     ;;   carries     what their pockets or corpse hold: (gold . marks), (potion . count), (organ . id), (armor . id)
+    ;; and one that most rows leave out:
+    ;;   duty        guard, for someone who patrols the settlement they live in; see (ashmoor game_guard)
     (define table '())
 
     (define person-fields
@@ -71,6 +73,7 @@
                                      ((organ armor) (symbol? (cdr e)))
                                      (else #f))))
                             (field 'carries)))
+      (check 'duty (memq (cdr (or (assq 'duty (cdr row)) '(duty . guard))) '(guard)))
       (set! table (append table (list row))))
 
     (define (people-ids) (map car table))
@@ -94,6 +97,7 @@
         (cond ((null? es) #f)
               ((eq? (entity-prop (car es) 'id) id) (car es))
               (else (loop (cdr es))))))
+    (define (person-guard? id) (and (assq 'duty (cdr (assq id table))) #t))
     (define (person-services id) (person-field id 'services))
     (define (person-lessons id) (person-field id 'lessons))
     (define (person-level id) (person-field id 'level))
@@ -140,7 +144,7 @@
                (home . moor) (services) (lessons) (level . 6)
                (disposition . 50) (response . fight) (carries (gold . 16)))))
 
-    ;; The world file's townsfolk, as rows of the table. Call it again when the file changes.
+    ;; The world file's townsfolk and guards, as rows of the table. Call it again when the file changes.
     (define townsfolk '()) ; their IDs
     (define (sync-townsfolk!)
       (set! table (let loop ((rows table))
@@ -158,7 +162,19 @@
                          (services) (lessons) (level . ,(entity-prop e 'level)) (disposition . 50)
                          (response . ,(entity-prop e 'response)) (carries (gold . ,(+ 4 (entity-prop e 'level))))))
                  id))
-             (moor-entities 'townsfolk))))
+             (moor-entities 'townsfolk)))
+      (set! townsfolk
+        (append
+          townsfolk
+          (map (lambda (e)
+                 (let ((id (string->symbol (string-append "guard-" (number->string (entity-id e))))))
+                   (add-person!
+                     `(,id (name . ,(entity-prop e 'name)) (species . ,(entity-prop e 'species)) (guild . #f) (rank . 0)
+                           (home (cinderfell . 0) ,(entity-x e) ,(entity-y e) ,(degrees->radians (entity-angle e)))
+                           (services) (lessons) (level . ,(entity-prop e 'level)) (disposition . 50)
+                           (response . fight) (carries (gold . ,(+ 4 (entity-prop e 'level)))) (duty . guard)))
+                   id))
+               (moor-entities 'guard)))))
     (sync-townsfolk!)
 
     ;; In a running game

@@ -28,6 +28,9 @@
 
 (km-init)
 (start-run! game 42 (car classes))
+;; Guards never stand still, so they are elsewhere.
+(for-each (lambda (p) (when (person-guard? (person-id p)) (restore-person! p (list (person-id p) '(vel-aruun . 1) 1.5 1.5 0.0 0 #f #t))))
+          (game-people game))
 ;; Facing Orlo's house from the south.
 (game-teleport! game 106.5 113.5 (* -0.5 pi))
 

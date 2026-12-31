@@ -15,7 +15,7 @@
           game-buy-weapon! graft-key! quaff!
           shop-stock arrow-bundle game-stock-price game-buy-arrows!
           quiver-size fill-quiver! game-arrow-count game-arrow game-ready-arrow! cycle-arrow!
-          game-carry! collect-loot! join-strings game-drop-item! settle-stolen! game-stolen-count game-stolen-note refuse-stolen! game-misc-stacks game-sell-item! game-item-sell-price
+          game-carry! collect-loot! join-strings game-drop-item! settle-stolen! confiscate-stolen! game-stolen-count game-stolen-note refuse-stolen! game-misc-stacks game-sell-item! game-item-sell-price
           stack-name hundredths
           game-row-item game-worn-item game-compared-item game-item-stats select-worn!
           wear-selected! take-off! game-offer haggle! close-deal!)
@@ -451,6 +451,18 @@
                (loop (cdr old) (cons (car old) kept)))
               (else (loop (cdr old) kept)))))
 
+    ;; Takes away every stolen thing carried. #f if there was none.
+    (define (confiscate-stolen! g)
+      (settle-stolen! g)
+      (let ((marks (%stolen g)))
+        (for-each (lambda (s)
+                    ;; Nobody walks the moor empty-handed.
+                    (when (and (weapon? (car s)) (null? (cdr (game-weapons g)))) (game-carry! g starting-weapon 1))
+                    (remove-carried! g (car s)))
+                  marks)
+        (%stolen-set! g '())
+        (pair? marks)))
+
     ;; Whether a shop turns a thing down, which it does aloud, because all of them are stolen.
     (define (refuse-stolen! g thing)
       (let ((n (game-stolen-count g thing)))
@@ -779,6 +791,7 @@
     (define (select-row! g i)
       (case (game-state g)
         ((dialogue) (%dialogue-index-set! g i))
+        ((arrest) (%dialogue-index-set! g i))
         ((levelup) (%levelup-index-set! g i))
         ((quest-site)
          (%site-index-set! g i)

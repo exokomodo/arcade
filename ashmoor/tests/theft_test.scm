@@ -128,7 +128,7 @@
   (press! g 'e)
   (check-true "taken" (assoc cup (game-misc-stacks g)))
   (check-equal "and marked" 1 (game-stolen-count g cup))
-  (check-true "the owner heard it" (said? g "Mark sees you steal"))
+  (check-true "the owner heard it" (said? g "Mark hears you steal"))
   (check-true "and thinks less of the player" (< (liking g 'mark) 0)))
 
 ;; Who sees. (steal sneak? skill owner person ...) gives the change in the owner's disposition.

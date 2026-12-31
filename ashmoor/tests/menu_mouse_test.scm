@@ -3,7 +3,7 @@
 (import (scheme base) (scheme cxr) (scheme inexact) (check)
         (ashmoor character) (ashmoor weapons) (ashmoor alchemy) (ashmoor factions)
         (ashmoor game) (ashmoor world) (ashmoor magic)
-        (only (ashmoor game_state) add-journal! set-state!) (ashmoor menu))
+        (only (ashmoor game_state) add-journal! set-state! %dialogue-npc-set!) (only (ashmoor game_law) add-bounty! settlement-here) (ashmoor menu))
 
 (define sizes '((960 540) (1920 1080) (1280 1024) (800 600) (720 405))) ; the scale stops shrinking at 720x405
 
@@ -566,6 +566,16 @@
 (click! g '(key return))
 (check-equal "decided" (list 'explore (list-ref game-site-choices 1))
              (list (game-state g) (quest-choice (game-factions g) 'cold-brazier)))
+
+;; Arrest: choosing is not deciding here either
+(add-bounty! g (settlement-here g) 5)
+(%dialogue-npc-set! g 'guard-76)
+(set-state! g 'arrest)
+(check-layout 'arrest g)
+(click! g '(row 0))
+(check-equal "chosen" '(arrest 5) (list (game-state g) (game-bounty g)))
+(click! g '(key return))
+(check-equal "paid" '(explore 0) (list (game-state g) (game-bounty g)))
 
 ;; Death
 (set-state! g 'dead)

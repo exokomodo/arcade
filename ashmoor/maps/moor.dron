@@ -925,5 +925,31 @@
       :angle 90.0
       :props {:id cinna}
     }
+    {
+      :id 76
+      :kind guard
+      :x 112.5
+      :y 103.5
+      :z 0.0
+      :angle 0.0
+      :props {
+        :name "Guard Harrow"
+        :species ashlander
+        :level 14
+      }
+    }
+    {
+      :id 77
+      :kind guard
+      :x 102.5
+      :y 110.5
+      :z 0.0
+      :angle 90.0
+      :props {
+        :name "Guard Slate"
+        :species quarry-kin
+        :level 14
+      }
+    }
   )
 }

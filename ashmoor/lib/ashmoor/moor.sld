@@ -33,7 +33,9 @@
             '(signpost (text . text)) ; "Skarn Kiln east, Cinderfell west"
             '(landmark (name . text) (radius . #(1 64))) ; the screen names it this near, in tiles
             '(settlement (name . text) (radius . #(1 64))) ; the same
-            '(spawn (name . text))) ; where a new game starts
+            '(spawn (name . text)) ; where a new game starts
+            ;; Walks the settlement it stands in, and arrests those with a bounty there.
+            (list 'guard '(name . text) (cons 'species (map race-id races)) '(level . #(1 50))))
        ;; A creature lives where it is put; see roam in (ashmoor creature).
        (map (lambda (k) (list (car k))) creature-kinds)))
 
