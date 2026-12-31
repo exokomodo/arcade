@@ -198,7 +198,7 @@
                  (map (lambda (p)
                         (map (lambda (e) (cons p e))
                              (filter (lambda (e) (equal? (entrance-location e) location)) (place-entrances p))))
-                      places)))
+                      (places))))
         (define (near? d)
           (< (length (filter (lambda (other) (< (far (cdr other)) (far (cdr d)))) doors)) 3))
         (define (way-to d)

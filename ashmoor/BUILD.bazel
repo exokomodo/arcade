@@ -224,8 +224,52 @@ komodo_smoke_test(
         ":game-wall #t",
     ],
     frames = 41,
-    height = 1058,
+    height = 1084,
     lib_paths = ["lib"],
     replay = "tests/editor.dron",
     width = 1400,
+)
+
+# With the mouse alone: picks Dungeon in the editor, places one on a cliff, takes the next seed, bakes it, bakes it
+# again after being asked, and opens its inside.
+komodo_smoke_test(
+    name = "dungeon_editor_smoke_test",
+    size = "small",
+    srcs = [":lib"],
+    cartridge_env = CINDERFELL,
+    entry = "main.scm",
+    evals = [
+        "(start-run! game 42 (car classes))",
+        "(editor)",
+        "(for-each (lambda (x) (bytevector-u8-set! (world-layer ed-draft 'tiles) (+ x (* 109 (world-width ed-draft))) 35)) '(110 111 112))",
+        "(editor-goto! ed 'fly '(111.5 113.5 1.5 270.0 -10.0) #f)",
+        "(define draw-frame km-draw)",
+        "(define asked 0)",
+        """(define (km-draw)
+          (draw-frame)
+          (when ed-asking (set! asked (+ asked 1)))
+          (let ((door (ed-first (lambda (e) (eq? (entity-kind e) 'dungeon)) (vector->list (world-entities ed-draft)))))
+            (when door
+              (km/set-state! "door-y" (entity-y door))
+              (km/set-state! "door-angle" (entity-angle door))
+              (km/set-state! "door-seed" (entity-prop door 'seed))
+              (km/set-state! "door-baked" (baked? (entity->place ed-draft door)))))
+          (km/set-state! "asked" (> asked 0))
+          (km/set-state! "asking" (and ed-asking #t))
+          (km/set-state! "inside" (and ed-inside (cdr (cdr ed-inside)))))""",
+    ],
+    expected_dron_substrings = [
+        ":door-y 109.5",
+        ":door-angle 90.0",
+        ":door-seed 2",
+        ":door-baked #t",
+        ":asked #t",
+        ":asking #f",
+        ":inside 1",
+    ],
+    frames = 32,
+    height = 1084,
+    lib_paths = ["lib"],
+    replay = "tests/dungeon_editor.dron",
+    width = 1280,
 )

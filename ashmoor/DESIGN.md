@@ -62,6 +62,7 @@ The crypt generator below is an authoring tool as well as a runtime system.
 
 - **Baked dungeons:** in the standard game, each dungeon is generated once from a chosen seed, written to a map file, and edited by hand. It is then the same for every player, and unique items have fixed locations. All [nine dungeons](#the-nine-dungeons), 19 levels in total, are baked and then reworked by hand. A dungeon's keys fit only its own doors. Next come about 90 smaller ones (planned).
 - **Map files:** `bazel run //ashmoor:bake -- <dungeon> <seed> <depth>` writes one level to `ashmoor/maps/<dungeon>-<depth>.dron`, a `(komodo world)` file. Its `tiles` layer is drawn in characters, and its entities are the spawn, stairs down, anchors, creatures, items, furniture, locks, traps, and secrets. `(ashmoor game_map)` lists the characters and entity kinds, and refuses a map with an unknown one, or with a door, secret, or stairs whose tile and entity disagree.
+- **Made in the editor:** a `dungeon` or `building` entity on the moor is both the door and the place behind it, with the ID `dungeon-<entity ID>` or `building-<entity ID>`. Until it is baked it has no map, and its levels are generated from the entity's seed, theme, and danger, or copied from its plan, the same for every player.
 - **Shifting Barrows:** a New Game option, chosen on the title screen, that generates every dungeon interior from the run's seed instead. The moor, the entrances, and the quests stay the same. The save stores the choice, and older saves keep their generated barrow.
 - **Named anchors:** quests refer to places such as `boss-room` or `shrine`, never to coordinates, so every quest can be finished in either mode.
 
@@ -374,7 +375,7 @@ Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versi
   (shifting? <boolean>))
 ```
 
-- **Locations:** a location pairs an ID from the `(ashmoor place)` table with a depth: 0 in the open, 1 and up in a dungeon or a building, as in `(cinderfell . 0)`, `(vel-aruun . 2)`, and `(orlo-house . 1)`. Positions are measured within that level. A save naming an unknown place or depth is refused.
+- **Locations:** a location pairs an ID from the `(ashmoor place)` table with a depth: 0 in the open, 1 and up in a dungeon or a building, as in `(cinderfell . 0)`, `(vel-aruun . 2)`, and `(orlo-house . 1)`. Positions are measured within that level. A save naming an unknown place or depth is refused, except for a dungeon or building made in the editor and since removed: its changes are forgotten, and anyone inside is back at the start.
 - **Generated or baked:** `shifting?` is true when the run's dungeons are generated from its seed, and false when they are loaded from their maps.
 - **Level deltas:** towns, crypts, and interiors are built afresh or loaded again, so each built level saves only what changed: `slain` creatures (index, or outdoors the entity ID; corpse position; harvested), `opened` locks, `traps` (detected, disarmed, triggered), revealed `secrets`, the `items` lying there, and the `explored` automap as run lengths. Living creatures return to their posts at full health. The optional character keys `found` and `gathered` hold the entity IDs of places found, and of gathered plants with the hour of each.
 - **Loose items:** an item row is `(kind x y amount)` on the floor, or `(kind x y amount z thing)`, where `z` is the height it lies at and `thing` is the weapon, armor, potion, organ, or misc item as the inventory saves it. One that belongs to someone has their ID, or their guild's, after that. Furniture is part of the level and is not saved. Arrows in a corpse are listed by ID at the end of its `slain` row; those in a living creature or in the air are saved as lying below it.
@@ -451,6 +452,8 @@ Opening a menu or conversation releases the mouse automatically, and closing it 
 | `(ashmoor game_crypt)` | Crypt level record, tier creature and loot scaling, and seeded lock, trap, secret, and anchor placement |
 | `(ashmoor game_map)` | Dungeon levels as `(komodo world)` files, and where a run's levels come from |
 | `(ashmoor bake)` | The bake command |
+| `(ashmoor moor_editor)` | What the world editor can paint and place on the moor, its check, and saving |
+| `(ashmoor map_editor)` | The same for dungeons and buildings: fitting doors, baking, their maps, and saving all of it |
 | `(ashmoor generate)` | The generate command: land, roads, and sites from a seed and `maps/regions.dron`, laid around what people made |
 | `(ashmoor game_state)` | Mutable session record, its accessors, and helpers shared by the `game` libraries |
 | `(ashmoor game_trade)` | Prices, shops, inventory, organ alchemy, spellmaking, grafting, and their menu keys |
@@ -473,7 +476,7 @@ Epic #56 built the systems described above: modular crypts, directional combat, 
 2. **Combat feel (complete):** Swing phases (#156), movement weight (#157), trained starting weapons and visible dodges (#158), knockback and knockdowns (#159), and creature frames (#160).
 3. **Movement and bows:** Jump (#199), sprint (#200), Skyrim-style bows (#201), and arrows as items (#202) are complete.
 4. **Places and dungeons:** Place IDs (#161), the baked Vel Aruun (#165), Shifting Barrows (#166), and nine dungeons in all (#167) are done.
-5. **World files and editor:** The console in every game (#242), the outdoor world file (#243, complete), editing the moor in place (#244, complete), and editing its dungeons (#245).
+5. **World files and editor:** The console in every game (#242), the outdoor world file (#243, complete), editing the moor in place (#244, complete), and editing its dungeons (#245, complete).
 6. **The open moor:** Large outdoor maps (#162), support for the full-size map (#203), the first region with two dungeons (#163), the full-size map's generator (#204), and reasons to wander (#188) are done. Next come the remaining regions (#164), and the full set of settlements and dungeons (#205).
 7. **People, buildings, and crime:** Townsfolk as people (#190, done), species (#191, done) and their attitudes (#193, done), shared dialogue (#192, done), guilds (#197, #198), interiors (#194, done), loose items (#195, done), theft (#170, done), and bounties (#196, done).
 8. **Morrowind systems:** Spoken directions and paid travel (#168), danger by region and fixed unique loot (#169), persuasion and trainers (#171), and books, enchanting, wear, and routines (#172).

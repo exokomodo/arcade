@@ -162,7 +162,7 @@
           (go-through! (passage-inner w))))
       (place-passages p))
     (go-through! (passage-inner (car (place-passages p)))))
-  (filter (lambda (p) (eq? (place-kind p) 'interior)) all-places))
+  (filter (lambda (p) (and (eq? (place-kind p) 'interior) (not (place-door p)))) (all-places)))
 (for-each (lambda (n) (check-true (list "drew" n) (member n names)))
           '("Ilsa's House" "Orlo's Workshop" "Orlo's Cellar" "Mirella's House" "Barnaby's House" "Barnaby's Attic"))
 

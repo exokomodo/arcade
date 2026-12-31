@@ -1,16 +1,17 @@
 ;; Every exterior, town, dungeon, and interior by ID. A location is (place-id . depth): depth
 ;; 0 is a place in the open. A dungeon's levels and an interior's floors count from 1.
 (define-library (ashmoor place)
-  (export places find-place place-id place-kind place-name place-region region-name place-depth-count place-owner place-entrances
+  (export places find-place entity-place fixed-place door-place place-seed place-theme place-danger place-plan place-door
+          location-danger place-id place-kind place-name place-region region-name place-depth-count place-owner place-entrances
           level-name dungeon-levels dungeon-index
           entrance-location entrance-door-x entrance-door-y entrance-x entrance-y entrance-angle
           location? dungeon-at
           place-passages passage-outer passage-inner passage-lock passage-from)
   (import (scheme base) (scheme inexact) (ashmoor moor)
-          (only (komodo world) entity-x entity-y entity-angle entity-prop))
+          (only (komodo world) world-revision entity-id entity-kind entity-x entity-y entity-angle entity-prop))
   (begin
     (define-record-type <place>
-      (make-place id kind name region depth-count passages level-names owner)
+      (%make-place id kind name region depth-count passages level-names owner seed theme danger plan door)
       place?
       (id place-id)
       (kind place-kind) ; exterior, town, dungeon, or interior
@@ -19,7 +20,17 @@
       (depth-count place-depth-count) ; levels of a dungeon or floors of an interior, else 0
       (passages place-passages) ; the doors and stairs of an interior
       (level-names place-level-names) ; of a dungeon, from the top down, else ()
-      (owner place-owner)) ; the person or guild whose house it is, with all that is in it, or #f
+      (owner place-owner) ; the person or guild whose house it is, with all that is in it, or #f
+      ;; Of one that the world file makes, or else #f. Any level without a map is generated:
+      (seed place-seed)     ; a dungeon's from its seed and theme,
+      (theme place-theme)
+      (danger place-danger) ; with what one meets this deep below the top, less one, in Vel Aruun,
+      (plan place-plan)     ; and a building's from that of the interior with this ID.
+      (door place-door))    ; its entity
+
+    ;; One from the table below.
+    (define (make-place id kind name region depth-count passages level-names owner)
+      (%make-place id kind name region depth-count passages level-names owner #f 'barrow 1 #f #f))
 
     ;; A door into a dungeon's first level, or one end of a passage: its location and cell, and
     ;; where one stands on coming out of it.
@@ -85,8 +96,12 @@
       (let ((r (assq id regions))) (and r (cdr r))))
 
     ;; What a level of a dungeon is called.
-    (define (level-name location)
-      (list-ref (place-level-names (find-place (car location))) (- (cdr location) 1)))
+    (define (level-name location . place)
+      (list-ref (place-level-names (if (pair? place) (car place) (find-place (car location)))) (- (cdr location) 1)))
+
+    ;; How deep in Vel Aruun one would meet the like of a dungeon's level.
+    (define (location-danger location . place)
+      (+ (cdr location) (place-danger (if (pair? place) (car place) (find-place (car location)))) -1))
 
     ;; The locations of every level of every dungeon, in table order.
     (define (dungeon-levels)
@@ -94,24 +109,32 @@
              (map (lambda (p)
                     (let loop ((depth (length (place-level-names p))) (acc '()))
                       (if (= depth 0) acc (loop (- depth 1) (cons (cons (place-id p) depth) acc)))))
-                  places)))
+                  (places))))
 
     ;; How many dungeons the table lists before this one.
-    (define (dungeon-index id)
-      (let loop ((ps places) (n 0))
-        (cond ((eq? (place-id (car ps)) id) n)
+    ;; One made in the editor goes by its entity instead, since others come and go.
+    (define (dungeon-index id . place)
+      (let loop ((ps (if (and (pair? place) (place-door (car place))) place (places))) (n 0))
+        (cond ((and (eq? (place-id (car ps)) id) (place-door (car ps))) (+ 1000 (entity-id (place-door (car ps)))))
+              ((eq? (place-id (car ps)) id) n)
               ((eq? (place-kind (car ps)) 'dungeon) (loop (cdr ps) (+ n 1)))
               (else (loop (cdr ps) n)))))
 
     ;; The doors into a place, which the world file has. One leaves a step ahead of the door.
     (define (place-entrances p)
+      (if (and (place-door p) (eq? (place-kind p) 'dungeon))
+          (list (entity->entrance (place-door p)))
+          (named-entrances p)))
+
+    (define (named-entrances p)
       (let loop ((es (moor-entities 'dungeon-entrance)))
         (cond ((null? es) '())
               ((eq? (entity-prop (car es) 'to) (place-id p))
                (cons (entity->entrance (car es)) (loop (cdr es))))
               (else (loop (cdr es))))))
 
-    (define places
+    ;; These are always there. The world file adds others.
+    (define table
       (list (make-place 'cinderfell 'town "Cinderfell" 'ashmoor 0 '() '() #f) ; and all of the moor around it
             (dungeon 'vel-aruun "Vel Aruun Barrow" "Sunken Ossuary" "Whispering Catacombs" "Abyssal Nave")
             (dungeon 'skarn-kiln "Skarn Kiln" "Cold Flues" "Drowned Hearth")
@@ -137,8 +160,47 @@
                       (make-passage 'barnaby-back-door (end 'barnaby-house 1 6 0 0 1) #f)
                       (make-passage (end 'barnaby-house 1 8 3 -1 0) (end 'barnaby-house 2 6 2 -1 0) #f))))
 
-    (define (find-place id)
-      (let loop ((ps places))
+    ;; The place behind a dungeon or building entity. Its ID is that of the entity, which it keeps for good.
+    (define (entity-place e)
+      (let ((name (entity-prop e 'name)) (tag (string-append (symbol->string (entity-kind e)) "-" (number->string (entity-id e)))))
+        (if (eq? (entity-kind e) 'dungeon)
+            (let ((levels (entity-prop e 'levels)))
+              (%make-place (string->symbol tag) 'dungeon name 'ashmoor levels '()
+                           (let loop ((n levels) (acc '()))
+                             (cond ((= levels 1) (list name))
+                                   ((= n 0) acc)
+                                   (else (loop (- n 1) (cons (string-append name ", level " (number->string n)) acc)))))
+                           #f (entity-prop e 'seed) (entity-prop e 'theme) (entity-prop e 'danger) #f e))
+            (let ((plan (fixed-place (entity-prop e 'plan))) (owner (entity-prop e 'owner)))
+              (%make-place (string->symbol tag) 'interior name 'ashmoor (place-depth-count plan)
+                           (building-passages (string->symbol tag) (entity->entrance e) (place-passages plan)) '()
+                           (and (not (eq? owner 'none)) owner) #f #f 1 (place-id plan) e)))))
+
+    ;; Those of a plan with one front door, and no lock on it.
+    (define (building-passages id front passages)
+      (define (moved e) (make-entrance (cons id (cdr (entrance-location e))) (entrance-door-x e) (entrance-door-y e)
+                                       (entrance-x e) (entrance-y e) (entrance-angle e)))
+      (map (lambda (w) (make-passage (if (symbol? (%outer w)) front (moved (%outer w))) (moved (passage-inner w)) #f)) passages))
+
+    ;; Every place there is, looked up again when the world changes.
+    (define known #f) ; (revision . places)
+    (define (places)
+      (unless (and known (= (car known) (world-revision moor)))
+        (set! known (cons (world-revision moor) (append table (map entity-place (moor-entities 'dungeon 'building))))))
+      (cdr known))
+
+    (define (find-place id) (place-in (places) id))
+    (define (fixed-place id) (place-in table id))
+
+    ;; The interior behind a house-door entity.
+    (define (door-place id)
+      (let loop ((ps table))
+        (if (let any ((ws (place-passages (car ps)))) (and (pair? ws) (or (eq? (%outer (car ws)) id) (any (cdr ws)))))
+            (car ps)
+            (loop (cdr ps)))))
+
+    (define (place-in ps id)
+      (let loop ((ps ps))
         (cond ((null? ps) #f)
               ((eq? (place-id (car ps)) id) (car ps))
               (else (loop (cdr ps))))))
@@ -156,7 +218,7 @@
     (define (passage-from location x y)
       (define (here? e)
         (and (= (entrance-door-x e) x) (= (entrance-door-y e) y) (equal? (entrance-location e) location)))
-      (let next-place ((ps places))
+      (let next-place ((ps (places)))
         (and (pair? ps)
              (let loop ((ws (place-passages (car ps))))
                (cond ((null? ws) (next-place (cdr ps)))
@@ -166,7 +228,7 @@
 
     ;; The dungeon behind the door at cell (x, y), or #f.
     (define (dungeon-at location x y)
-      (let loop ((ps places))
+      (let loop ((ps (places)))
         (and (pair? ps)
              (if (let any ((es (place-entrances (car ps))))
                    (and (pair? es)

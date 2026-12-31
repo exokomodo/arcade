@@ -183,7 +183,7 @@
 
 ;; ---- What anyone can see: quarters, talk, and history ----
 (define (in-town? id) (settlement-at (cadr (person-home id)) (car (cddr (person-home id)))))
-(define settlements (filter (lambda (p) (eq? (place-kind p) 'town)) places))
+(define settlements (filter (lambda (p) (eq? (place-kind p) 'town)) (places)))
 (define (residents p) (filter (lambda (id) (and (equal? (car (person-home id)) (cons (place-id p) 0)) (in-town? id))) (people-ids)))
 (for-each
   (lambda (p)
