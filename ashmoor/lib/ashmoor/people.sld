@@ -1,7 +1,7 @@
 ;; Everyone who can be met, by ID. A row of the table is all it takes to add someone.
 ;; A <person> is one of them in a running game, with a creature for a body.
 (define-library (ashmoor people)
-  (export add-person! sync-townsfolk! people-ids person-name person-species person-guild person-rank person-home
+  (export add-person! sync-townsfolk! people-ids person-name person-species person-guild person-rank person-home person-settlement
           person-guard? person-services person-lessons person-level person-disposition person-response
           services service? service-title service-action
           make-people person-id person-body person-angle person-face!
@@ -91,6 +91,10 @@
               (list '(cinderfell . 0) (entity-x e) (entity-y e) (degrees->radians (entity-angle e))))
             home)))
 
+    ;; The place someone is from: the settlement around their home, or else the location's own.
+    (define (person-settlement id)
+      (let ((home (person-home id))) (place-around (car home) (cadr home) (caddr home))))
+
     ;; Someone's entity in the world file, or #f.
     (define (moor-person id)
       (let loop ((es (moor-entities 'person)))
@@ -159,7 +163,9 @@
                    `(,id (name . ,(entity-prop e 'name)) (species . ,(entity-prop e 'species))
                          (guild . ,(and (not (eq? guild 'none)) guild)) (rank . ,(if (eq? guild 'none) 0 1))
                          (home (cinderfell . 0) ,(entity-x e) ,(entity-y e) ,(degrees->radians (entity-angle e)))
-                         (services) (lessons) (level . ,(entity-prop e 'level)) (disposition . 50)
+                         (services ,@(let ((s (entity-prop e 'service))) (if (eq? s 'none) '() (list s))))
+                         (lessons ,@(let ((s (entity-prop e 'lesson))) (if (eq? s 'none) '() (list (cons s (min 100 (* 10 (entity-prop e 'level))))))))
+                         (level . ,(entity-prop e 'level)) (disposition . 50)
                          (response . ,(entity-prop e 'response)) (carries (gold . ,(+ 4 (entity-prop e 'level))))))
                  id))
              (moor-entities 'townsfolk)))

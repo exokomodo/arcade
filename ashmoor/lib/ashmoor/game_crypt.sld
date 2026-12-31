@@ -312,12 +312,13 @@
 
     ;; A loose thing or a plant of the world file, where that puts it. The floor is an exact 0.
     (define (entity->item e)
-      (let ((thing (if (eq? (entity-kind e) 'plant) (entity-prop e 'id) (find-clutter (entity-prop e 'id)))))
-        (make-item (thing-kind thing) (entity-x e) (entity-y e) 1
+      (let* ((kind (entity-kind e))
+             (thing (case kind ((plant) (entity-prop e 'id)) ((clutter) (find-clutter (entity-prop e 'id))) (else #f))))
+        (make-item (if thing (thing-kind thing) kind) (entity-x e) (entity-y e) (or (entity-prop e 'amount) 1)
                    (if (= (entity-z e) 0) 0 (entity-z e)) thing (entity-id e)
-                   (let ((owner (entity-prop e 'owner))) (and (not (memq owner '(#f none))) owner))))) ; plants have none
+                   (let ((owner (entity-prop e 'owner))) (and (not (memq owner '(#f none))) owner))))) ; only clutter has one
 
-    (define (town-items) (map entity->item (moor-entities 'clutter 'plant)))
+    (define (town-items) (map entity->item (moor-entities 'clutter 'plant 'gold 'potion)))
 
     (define (moor-chests)
       (map (lambda (e)

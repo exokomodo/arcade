@@ -20,9 +20,12 @@
 (define at 224)
 (define (region name ground more)
   (string-append "{:name \"" name "\" " more " :ground \"" ground "\" :cliffs \"#^\" :rough 40 :pools \"%\" :wet 30 :stones \"S#\" :stony 20 "
-                 ":settlements 1 :dungeons 2 :places 4 :landmark (\"PPP\" \".@.\") :landmarks (\"The " name " Post\")}"))
+                 ":settlements 1 :dungeons 2 :places 4 :landmark (\"PPP\" \".@.\") :landmarks (\"The " name " Post\") "
+                 ":creatures (" (if (string=? name "West") "rat" "skeleton gulp-hound") ") :lairs 3 :pack 2 "
+                 ":folk (" (apply string-append (map (lambda (who) (string-append "\"" name " " who "'s\" ")) '("Ann" "Bob" "Cat" "Dov" "Eve" "Fen"))) ")}"))
+(define stops "({:name \"Camp\" :rumor \"Warm.\" :picture (\"#.#\" \".@.\") :holds (gold cup)} {:name \"Rest\" :rumor \"Cold.\" :picture (\"P\" \"@\") :holds (potion)})")
 (define (list-text regions)
-  (string-append "{:size 704 :hand-made ({:x 224 :y 224 :width 256 :height 256}) :regions (" regions ")}"))
+  (string-append "{:size 704 :hand-made ({:x 224 :y 224 :width 256 :height 256}) :stops " stops " :regions (" regions ")}"))
 (define (write-list! text) (call-with-output-file (path "regions.dron") (lambda (port) (write-string text port))))
 (define both (string-append (region "West" ":" ":x 100 :y 352") (region "East" "," ":x 604 :y 352")))
 (write-list! (list-text both))
@@ -39,6 +42,10 @@
     (,(region "West" "?" ":x 1 :y 1") . "bad :ground")
     (,(region "West" ":" ":x 1") . "no :y")
     (,(region "West" ":" ":x 1 :y 1 :hats 3") . "unknown field :hats")))
+(set! stops "({:name \"Camp\" :rumor \"Warm.\" :picture (\"@\") :holds (dragon)})")
+(write-list! (list-text both))
+(check-refused "a stop that holds nonsense" "bad :holds" (run "1"))
+(set! stops "({:name \"Camp\" :rumor \"Warm.\" :picture (\"#.#\" \".@.\") :holds (gold cup)} {:name \"Rest\" :rumor \"Cold.\" :picture (\"P\" \"@\") :holds (potion)})")
 (write-list! (list-text both))
 
 ;; ---- Around Cinderfell ----
@@ -71,6 +78,24 @@
 (check-equal "all sites" 14 (length (sites made)))
 (check-true "and landmarks" (and (named made "The West Post") (named made "The East Post")))
 (check-true "the text copy is the same" (string=? made-text (world->string (world-load (path "moor.dron")))))
+(define (of-kinds w . kinds) (keep (lambda (e) (memq (entity-kind e) kinds)) (vector->list (world-entities w))))
+(define (new-things w) (keep (lambda (e) (not (world-entity start (entity-id e)))) (of-kinds w 'landmark 'wayside 'gold 'potion 'clutter 'rat 'skeleton 'gulp-hound)))
+(define (far? e x y tiles) (>= (+ (square (- x (entity-x e))) (square (- y (entity-y e)))) (square tiles)))
+(let* ((new (new-things made)) (stops (keep (lambda (e) (eq? 'wayside (entity-kind e))) new))
+       (creatures (keep (lambda (e) (memq (entity-kind e) '(rat skeleton gulp-hound))) new))
+       (sights (of-kinds made 'landmark 'wayside 'settlement 'dungeon-entrance)))
+  (check-true "there are stops" (pair? stops))
+  (for-each (lambda (s) (check-true (list (entity-prop s 'name) "holds something")
+                                    (pair? (keep (lambda (e) (and (not (far? e (entity-x s) (entity-y s) 1)) (memq (entity-kind e) '(gold potion clutter)))) new))))
+            stops)
+  (do ((i 0 (+ i 1))) ((= i (* size size)))
+    (when (eq? 61 (bytevector-u8-ref (world-layer made 'tiles) i))
+      (let ((x (+ 0.5 (modulo i size))) (y (+ 0.5 (quotient i size))))
+        (when (null? (keep (lambda (e) (not (far? e x y 64))) sights)) (check-true (list "nothing beside the road at" x y) #f)))))
+  (check-true "each region has its lairs" (<= 6 (length creatures) 12))
+  (for-each (lambda (c) (check-equal (list "nobody lives beside a" (entity-prop c 'name)) '()
+                                     (keep (lambda (s) (not (far? s (entity-x c) (entity-y c) 16))) (of-kinds made 'landmark 'wayside 'settlement))))
+            creatures))
 (check-equal "the sea is all around" '(126 126) (list (world-cell made 'tiles 352 7) (world-cell made 'tiles 7 7)))
 
 ;; Where the two regions meet, a walk from one to the other goes back and forth between their grounds.
@@ -110,6 +135,8 @@
 (world-cell-set! edited 'tiles (+ at 30) (+ at 30) (char->integer #\w))
 (world-put-entity! edited (entity-with-prop moved 'name "The Tea Hut"))
 (world-remove-entity! edited (entity-id gone))
+(define tamed (car (keep (lambda (e) (not (world-entity start (entity-id e)))) (of-kinds made 'rat))))
+(world-remove-entity! edited (entity-id tamed))
 (define added (world-add-entity! edited 'landmark (+ (car spot) 2.5) (+ (cadr spot) 0.5) 0.0 0.0 '((name . "Somebody's Hat") (radius . 4))))
 (world-save edited (path "moor.dronb"))
 (define other (run "8"))
@@ -121,6 +148,7 @@
   (check-equal "a changed entity stays" "The Tea Hut" (entity-prop (world-entity w (entity-id moved)) 'name))
   (check-false "and is not made again" (named w "West place 1"))
   (check-false "a removed one stays gone" (named w "West place 2"))
+  (check-false "nor does a creature come back" (world-entity w (entity-id tamed)))
   (check-equal "an added one stays" added (world-entity w (entity-id added)))
   (check-equal "IDs are not given to anything new" (entity-id (named made "East place 3")) (entity-id (named w "East place 3"))))
 

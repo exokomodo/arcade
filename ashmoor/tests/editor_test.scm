@@ -149,7 +149,7 @@
 (define hound (world-add-entity! ed-draft 'gulp-hound 118.5 112.5 0.0 0.0 '()))
 (define stranger
   (world-add-entity! ed-draft 'townsfolk 106.5 113.5 0.0 90.0
-                     '((name . "Wren") (species . ashlander) (guild . deep-watchers) (level . 3) (response . flee))))
+                     '((name . "Wren") (species . ashlander) (guild . deep-watchers) (level . 3) (response . flee) (service . buy-potion) (lesson . sneak))))
 (define ilsa-door (first-of ed-draft 'house-door))
 (world-put-entity! ed-draft (entity-with ilsa-door 'x 104.5))
 (world-cell-set! ed-draft 'tiles 104 104 68)
@@ -167,6 +167,7 @@
              (map creature-kind (filter (lambda (c) (eqv? (creature-id c) (entity-id hound))) (game-creatures game))))
 (let ((id (string->symbol (string-append "townsfolk-" (number->string (entity-id stranger))))))
   (check-equal "someone new" "Wren" (person-name id))
+  (check-equal "with something to sell and to teach" '((buy-potion) ((sneak . 30))) (list (person-services id) (person-lessons id)))
   (check-equal "who is here" 106.5 (creature-x (person-body (game-person game id)))))
 (game-teleport! game 111.5 112.5 0.0)
 (check-equal "a sign to read" "E: Read the signpost" (game-prompt game))
