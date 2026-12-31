@@ -1,6 +1,7 @@
 (import (scheme base) (scheme inexact) (check) (kaiju sphere) (kaiju world))
 
-;; Home is the planet it was before planets had sizes.
+;; The planet that cells and things were tuned on hasn't changed.
+(use-planet-radius! 2000.0)
 (let* ((w (make-world 7 home-look)) (fr (world-start w)) (ground 0.0) (count 0) (tall 0.0) (wide 0.0) (red 0)
        (see! (lambda (angle level)
                (visit-world w (frame-up fr) angle level 100000
@@ -138,10 +139,23 @@
     (check-true "of about the same size" (< 400 buildings 1600))
     (check-true "with towers" (< 70.0 tall 130.0))
     (check-true "no wider than home's" (< 35.0 wide 60.0))
-    (check-true "hills about as steep as home's" (< 0.08 steep 0.6))
-    (check-true "cells for the smallest things" (< 4.0 cell 7.0))
+    (check-true "hills about as steep as home's" (< 0.05 steep 0.6))
+    (check-true "cells for the smallest things" (< 3.5 cell 7.0))
     (check-equal "coarsest" 4 (level-at 5000.0))))
-(for-each (lambda (radius) (survey radius 380.0)) '(2000.0 4000.0 6000.0))
+(for-each (lambda (radius) (survey radius 380.0)) '(2000.0 4000.0 6000.0 10000.0))
+
+;; Cells only look at the towns that reach them, and miss none.
+(use-planet-radius! 10000.0)
+(let* ((w (make-world 7 home-look)) (town (frame-up (frame-walk (world-start w) 0.0 1.0 0.042))) (inside 0) (missed 0))
+  (visit-world w town 0.06 (- (max-level) 3) 100000 (lambda (n) #f)
+               (lambda (n)
+                 (when (eq? 'building (thing-kind (node-thing n)))
+                   (set! inside (+ inside 1))
+                   (unless (town-near? w (node-center n)) (set! missed (+ missed 1))))
+                 (when (and (memq (thing-kind (node-thing n)) '(tree cow)) (town-near? w (node-center n)))
+                   (set! missed (+ missed 1)))))
+  (check-true "buildings in town" (> inside 100))
+  (check-equal "in agreement with the whole list" 0 missed))
 
 ;; Things big enough for a giant to see are in the coarse cells it is shown.
 (define (specks radius)

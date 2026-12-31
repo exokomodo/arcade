@@ -16,4 +16,4 @@
 (define (building? n) (eq? 'building (thing-kind (node-thing n))))
 
 (km-init)
-(define town (frame-up (frame-walk frame 0.0 1.0 0.2)))
+(define town (frame-up (frame-walk frame 0.0 1.0 (/ 400.0 (planet-radius)))))

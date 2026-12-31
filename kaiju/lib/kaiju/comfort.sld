@@ -9,7 +9,7 @@
           comfort-toggle-sprint! comfort-toggle-breath! latch-step
           apply-shake apply-flash
           comfort->sexp sexp->comfort
-          planet-nutrition-scale)
+         )
   (import (scheme base) (scheme inexact))
   (begin
     (define (clamp-or x lo hi fallback)
@@ -148,18 +148,4 @@
                           (inexact (value 'turn-speed)) (inexact (value 'camera-tilt))
                           (value 'muted?) (value 'subtitles?) (value 'reduced-motion)
                           (inexact (value 'saved-shake)) (inexact (value 'saved-flash))
-                          (toggle 'sprint-toggle?) (toggle 'breath-toggle?))))
-
-    ;; Smooth C1-continuous, monotonic non-increasing pacing scale keyed to planet radius (m).
-    ;; Moon (1 km) -> 1.15, Home (2 km) -> 1.0, Ember (4 km) -> ~0.82, Frost (6 km) -> ~0.62.
-    (define (planet-nutrition-scale radius)
-      (let ((r (inexact radius)))
-        (if (not (= r r))
-            1.0
-            (let* ((u (/ (max 0.0 r) 2000.0))
-                   (d (- u 1.0))
-                   (raw (if (<= d 0.0)
-                            (let ((s (- d)))
-                              (+ 1.0 (* 0.135 s) (* 0.33 s s)))
-                            (/ 1.0 (+ 1.0 (* 0.135 d) (* 0.085 d d))))))
-              (max 0.45 (min 1.15 raw))))))))
+                          (toggle 'sprint-toggle?) (toggle 'breath-toggle?))))))

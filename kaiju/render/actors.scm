@@ -310,8 +310,8 @@
 (define (rival-sunk) (sunk (rival-up rival)))
 (define (sunk up)
   (let ((eye (camera-eye cam)))
-    (- (acos (clamp (/ (dot eye up) eye-radius) -1.0 1.0)) (acos (min 1.0 (/ (planet-radius) eye-radius))))))
-(define (rival-hidden?) (> (rival-sunk) (* 0.7 (acos (/ (planet-radius) (+ (planet-radius) (rival-height rival)))))))
+    (- (acos (clamp (/ (dot eye up) eye-radius) -1.0 1.0)) (acos (min 1.0 (/ (sea-radius) eye-radius))))))
+(define (rival-hidden?) (> (rival-sunk) (* 0.7 (acos (/ (sea-radius) (+ (sea-radius) (rival-height rival)))))))
 
 ;; The ground an attack is about to hit lights up during the warning.
 (define (draw-danger!)
@@ -348,7 +348,7 @@
   (let ((p (project cam (rival-point 1.1))))
     (when (and (seen? p) (rival-standing?) (or (eq? (rival-mood rival) 'fight) (< (rival-health rival) 100.0)))
       (let ((x (- (sx p) 70)) (y (sy p)))
-        (km/text (string-append "RIVAL " (whole (rival-height rival)) " m") x (- y 20) 1.5 226 180 250)
+        (km/text (string-append "RIVAL " (meters-text (rival-height rival))) x (- y 20) 1.5 226 180 250)
         (km/rect (- x 2) (- y 2) 144 14 8 12 22 200)
         (km/rect x y (* 1.4 (rival-health rival)) 10 196 96 232 255)))))
 

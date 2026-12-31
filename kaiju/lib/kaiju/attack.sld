@@ -35,9 +35,7 @@
     (define (in-flames? side front radius) (in-flames-scaled? side front radius 1.0 1.0))
 
     ;; Charge from 0 to 1 gives jump height. A tap is a hop, and most of the range is at the top.
-    ;; A tap is as high on every planet, and a full charge pushes off as hard.
-    (define (jump-bodies charge)
-      (let ((hop (* 0.35 (pull)))) (+ hop (* (- 8.0 hop) charge charge))))
+    (define (jump-bodies charge) (+ 0.35 (* 7.65 charge charge)))
 
     ;; Which way to face, clockwise from the top of the screen, to look at a screen point on the
     ;; ground around a kaiju at radius r.

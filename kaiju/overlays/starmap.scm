@@ -104,8 +104,8 @@
   (km/rect map-w 0 2 h 72 92 128 255)
   (km/text "STAR MAP" (+ map-w 16.0) 18.0 2.0 255 232 180)
   (km/text (if can-go?
-               (string-append "READY TO LAUNCH (" (whole height) " m)")
-               (string-append "NEED " (format-leave-height (/ (body-leave-height (solar-body-ref cur-s))
+               (string-append "READY TO LAUNCH (" (meters-text height) ")")
+               (string-append "NEED " (meters-text (/ (body-leave-height (solar-body-ref cur-s))
                                                               (effective-jump-mult)))
                               " TO ESCAPE"))
            (+ map-w 16.0) 48.0 1.2
@@ -132,7 +132,7 @@
                  (tint atmo 0 1.1) (tint atmo 1 1.1) (tint atmo 2 1.1) 255)
       (km/text (string-append "[" (number->string (+ s 1)) "] " (body-name b))
                (+ rx 38.0) (+ ry 12.0) 1.4 240 240 246)
-      (km/text (string-append "r " (whole (solar-body-radius b)) " m  leave " (format-leave-height (body-leave-height b)))
+      (km/text (string-append "r " (meters-text (solar-body-radius b)) "  leave " (meters-text (body-leave-height b)))
                (+ rx 38.0) (+ ry 34.0) 1.0 176 192 214)
       (when here?
         (km/text "HERE" (- (+ rx rw) 48.0) (+ ry 12.0) 1.0 130 246 190))

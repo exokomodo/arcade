@@ -1,24 +1,25 @@
-;; Math for living on a ball: tangent frames, jumps, and the tilted overhead camera.
+;; Math for living on a ball: how big things get, tangent frames, speeds, jumps, and the tilted overhead camera.
 ;; Vectors are #(x y z) in meters from the planet's center.
 (define-library (kaiju sphere)
-  (export planet-radius use-planet-radius! pull height-to-leave pi dot cross scale add normalize
+  (export min-height max-height planet-radius use-planet-radius! leave-height height-to-leave pi dot cross scale add normalize
           make-frame frame-up frame-ahead frame-right frame-walk frame-turn
-          walk-speed jump-speed escape-speed fall-step stage-of
+          sprint-speed walk-speed stride-rate jump-speed escape-speed fall-step fall-seconds air-rate-for stage-of
           make-camera camera-eye project)
   (import (scheme base) (scheme inexact))
   (begin
     (define pi (acos -1.0))
-    (define home-radius 2000.0)
-    (define home-gravity 10.0)
+    ;; The kaiju's height: from a man's to about 21 Earths'.
+    (define min-height 1.8)
+    (define max-height 267e6)
+    (define gravity 10.0) ; at every world's surface, whatever its size
     ;; The planet everything here is about.
     ;; ponytail: one at a time. Pass the radius around if two are ever live at once.
-    (define radius home-radius)
+    (define radius 10000.0)
     (define (planet-radius) radius)
     (define (use-planet-radius! r) (set! radius r))
-    ;; Gravity at the surface, compared with home's. All planets have the same density.
-    (define (pull) (/ radius home-radius))
-    ;; The size at which a full jump of 8 bodies gets away.
-    (define (height-to-leave) (/ (* radius radius) (* 8.0 home-radius)))
+    ;; The size at which a full jump of 8 bodies gets away from a world of radius `r`.
+    (define (leave-height r) (/ r 8.0))
+    (define (height-to-leave) (leave-height radius))
 
     (define (dot a b)
       (+ (* (vector-ref a 0) (vector-ref b 0))
@@ -59,12 +60,26 @@
       (make-frame (car fr)
                   (add (scale (cdr fr) (cos angle)) (scale (frame-right fr) (sin angle)))))
 
-    (define (walk-speed height) (* 2.83 (sqrt height)))
+    ;; Sprinting speed: (height . body heights a second). Even on a log scale in between, and flat
+    ;; past either end.
+    (define sprint-curve '((1.8 . 12.2) (6.0 . 6.6) (40.0 . 2.5) (250.0 . 1.0)))
+    (define (sprint-bodies height)
+      (let loop ((low (car sprint-curve)) (rest sprint-curve))
+        (cond ((null? rest) (cdr low))
+              ((>= height (caar rest)) (loop (car rest) (cdr rest)))
+              ((eq? low (car rest)) (cdr low))
+              (else (let ((high (car rest)))
+                      (* (cdr low) (expt (/ (cdr high) (cdr low))
+                                         (/ (log (/ height (car low))) (log (/ (car high) (car low)))))))))))
+    (define (sprint-speed height) (* height (sprint-bodies height)))
+    (define (walk-speed height) (* 0.4 (sprint-speed height)))
+    ;; Radians a second its legs swing through at `pace` body heights a second. Fast runners take
+    ;; longer strides, or small kaiju would be a blur.
+    (define (stride-rate pace) (/ (* 5.0 pace) (+ 1.0 (/ pace 6.0))))
 
-    ;; Launch speed for a jump of `bodies` body heights at home, if gravity never weakened.
-    ;; Legs are as strong on every planet, so jumps are lower on bigger ones.
-    (define (jump-speed height bodies) (sqrt (* 2.0 home-gravity bodies height)))
-    (define (gm) (* home-gravity (pull) radius radius))
+    ;; Launch speed for a jump of `bodies` body heights, if gravity never weakened.
+    (define (jump-speed height bodies) (sqrt (* 2.0 gravity bodies height)))
+    (define (gm) (* gravity radius radius))
     (define (escape-speed r) (sqrt (/ (* 2.0 (gm)) r)))
 
     ;; One velocity-Verlet step of radial fall. Returns new radius and speed.
@@ -73,6 +88,17 @@
              (r2 (max 1.0 (+ r (* v dt) (* 0.5 a dt dt))))
              (a2 (- (/ gm (* r2 r2)))))
         (values r2 (+ v (* 0.5 (+ a a2) dt)))))
+
+    ;; How long a fall takes, in real seconds, from radius `r` at speed `v` down to radius `to`.
+    ;; `v` can be up, but not up to escape speed.
+    (define (fall-seconds r v to)
+      (let* ((gm (gm)) (a (/ 1.0 (- (/ 2.0 r) (/ (* v v) gm)))) ; half as high as the top of the fall
+             (since-top (lambda (r)
+                          (let ((e (acos (max -1.0 (min 1.0 (- (/ r a) 1.0)))))) (+ e (sin e))))))
+        (* (sqrt (/ (* a a a) gm))
+           (- (since-top to) (* (if (> v 0.0) -1.0 1.0) (since-top r))))))
+    ;; How much faster than real time a fall has to play to last at most `limit` seconds.
+    (define (air-rate-for r v to limit) (max 1.0 (/ (fall-seconds r v to) limit)))
 
     (define (stage-of height)
       (let loop ((n 1) (limits '(25.0 80.0 250.0 800.0 2500.0)))

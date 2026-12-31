@@ -7,7 +7,7 @@
           starmap-layout starmap-body-pos starmap-body-rect starmap-list-rect
           molt-layout molt-stage-rect molt-respec-rect molt-card-rect
           comfort-rows comfort-panel-rect comfort-row-rect
-          ed-fmt-2 fmt-pct format-leave-height)
+          ed-fmt-2 fmt-pct)
   (import (scheme base) (kaiju math_util) (only (kaiju solar) solar-body-ref body-radius star-map-positions))
   (begin
     (define (in-rect? mx my x y w h)
@@ -22,13 +22,6 @@
 
     (define (fmt-pct v)
       (string-append (number->string (exact (round (* 100.0 v)))) "%"))
-
-    (define (format-leave-height h)
-      (let ((tenths (exact (round (* 10.0 h)))))
-        (if (= (modulo tenths 10) 0)
-            (string-append (number->string (quotient tenths 10)) " m")
-            (string-append (number->string (quotient tenths 10)) "."
-                           (number->string (modulo tenths 10)) " m"))))
 
     ;; -- Editor --
     ;; #(w h view-w panel-x panel-w pad inner-w tab-y tab-h body-y body-h util-y util-h)

@@ -317,7 +317,7 @@ In every ending an egg leaves you. New Game+ is what hatches from it: 1.8 m tall
 
 # Part 2: The Game Today
 
-The current game runs from 8 m to 2,500 m in six stages, which start at 8, 25, 80, 250, 800, and 2,500 m, and is seen from overhead at a 30° tilt. Its five bodies are the Moon (1 km), Home (2 km), Pelagia and Ember (4 km), and Frost (6 km). Walking speed is `2.83 × sqrt(height)` m/s, and running is 2.5 times that. [#211](https://github.com/exokomodo/arcade/issues/211) replaces the height range, speeds, and Home's size, [#226](https://github.com/exokomodo/arcade/issues/226) the stages, [#214](https://github.com/exokomodo/arcade/issues/214) the camera, and [#232](https://github.com/exokomodo/arcade/issues/232) the other planets. The [README](README.md) has its controls and rules.
+The current game runs from 1.8 m to 267,000 km in six stages, which start at 1.8, 25, 80, 250, 800, and 2,500 m, and is seen from overhead at a 30° tilt. Its five bodies are Home (10 km), the Moon, Pelagia, and Ember (4 km), and Frost (6 km). Sprinting speed comes from `sprint-curve` in `(kaiju sphere)`, and walking is 0.4 times that. [#226](https://github.com/exokomodo/arcade/issues/226) the stages, [#214](https://github.com/exokomodo/arcade/issues/214) the camera, and [#232](https://github.com/exokomodo/arcade/issues/232) the other planets. The [README](README.md) has its controls and rules.
 
 ## Rendering
 
@@ -344,16 +344,13 @@ Komodo exposes 2D drawing primitives (`km/triangle`, `km/circle`, `km/rect`). Al
 
 ## Spherical Gravity, Tangent-Frame Movement & Planet Terrain (`#7`, `#10`, `#12`, `#14`, `#15`)
 
-### Equal-Density Planet Sizing Rule (`#7`, `#27`)
+### Equal Gravity Everywhere (`#211`)
 
-> **Current game.** Replaced by [#211](https://github.com/exokomodo/arcade/issues/211): every world pulls at 10 m/s².
+Every world pulls at $g = 10\text{ m/s}^2$ on its surface, whatever its radius $R$:
 
-All worlds share the constant density of Home ($R_0 = 2{,}000\text{ m}$, $g_0 = 10\text{ m/s}^2$). Surface gravity therefore scales linearly with planet radius:
-
-- `pull` = $R / R_0$
-- Surface gravity: $g(R) = g_0 \cdot (R / R_0)$
-- Gravitational parameter: $GM = g_0 \cdot (R / R_0) \cdot R^2$
-- Surface escape speed: $v_{\text{esc}}(r) = \sqrt{2 GM / r}$
+- Gravitational parameter: $GM = g R^2$
+- Escape speed: $v_{\text{esc}}(r) = \sqrt{2 GM / r}$
+- Height to leave with a full jump: `leave-height` = $R / 8$
 
 ### Tangent-Frame Movement (`(kaiju sphere)`)
 
@@ -365,10 +362,10 @@ Orientation is never stored as latitude/longitude. Instead, a **frame** is an or
 
 ### Physics Split (`#10`)
 
-> **Current game.** Walking and jumping are replaced by [#217](https://github.com/exokomodo/arcade/issues/217), and time in the air by [#211](https://github.com/exokomodo/arcade/issues/211). The dominant body rule is replaced by [#233](https://github.com/exokomodo/arcade/issues/233).
+> **Current game.** Walking and jumping are replaced by [#217](https://github.com/exokomodo/arcade/issues/217). The dominant body rule is replaced by [#233](https://github.com/exokomodo/arcade/issues/233).
 
 - **Kaiju locomotion:** Kinematic surface follower anchored to `terrain-radius` or building/rock roofs via `floor-radius` (`step-up = 0.2 × height`). Walking off a roof triggers a free fall; standing on a tall building protects from ground level until damaged.
-- **Vertical flight / jumping:** Radial velocity-Verlet integrator (`fall-step`, $a = -GM/r^2$) with altitude-accelerated time dilation during high arcs so near-escape jumps feel brisk rather than dragging.
+- **Vertical flight / jumping:** Radial velocity-Verlet integrator (`fall-step`, $a = -GM/r^2$) played faster than real time once a jump would last too long. `fall-seconds` gives a fall's exact length, and `air-rate-for` sets one rate for the whole jump at takeoff: at most `6 s` for a full charge and `1.5 s` for a tap. A jump that doesn't escape turns back at the flight radius ($4R$).
 - **Dominant body rule:** One planet's gravity applies at a time; in space, the active body swaps cleanly at the halfway point while both planets are out of view.
 - **Future rigid bodies:** Loose debris, thrown boulders, and vehicles can adopt `spitball` rigid bodies with capped counts and per-body radial force if needed beyond analytic math.
 
@@ -378,9 +375,9 @@ Orientation is never stored as latitude/longitude. Instead, a **frame** is an or
 
 - **Topology:** Six equal-angle cube faces projected onto the unit sphere eliminate polar pinching.
 - **Streaming:** Lazy quadtree nodes are created on first visit and cached in memory. Per-frame creation is capped at `split-budget = 12` (unlimited only on frame 0) so new ground refines over a few frames with zero stutter.
-- **Cell resolution:** Finest level is `max-level = 9 + ceiling(log2(pull))`, keeping finest ground cells roughly ~6 m across on every planet regardless of radius.
-- **Terrain & climate:** Deterministic integer `hash` feeds sums of sine waves for hills, continents (added for planets larger than Home so orbital views read as landmasses rather than noise), and climate zones (water `sea = -20 m`, shore, temperate, forest, desert, polar ice above `|y| > 0.9`, mountains above `42 m`). `make-world` takes an optional theme (`moon`, `temperate`, `ocean`, `volcanic`, `glacial`) that reshapes those hills and picks the props: craters, domes, and antennas; ocean and islands; calderas and spires; snow ridges and crystals.
-- **Real-size props:** Buildings, cars, trees, cows, and rocks keep their real-world heights on every planet. Bigger worlds hold *more* towns and terrain (`round(12 × pull²)` dry-land towns), never oversized houses.
+- **Cell resolution:** Finest level is `max-level = 9 + ceiling(log2(breadth))`, where `breadth` is $R / 2{,}000\text{ m}$, keeping finest ground cells 3 to 6 m across on every planet regardless of radius.
+- **Terrain & climate:** Deterministic integer `hash` feeds sums of sine waves for hills, continents (added for planets wider than 2 km so orbital views read as landmasses rather than noise), and climate zones (water `sea = -20 m`, shore, temperate, forest, desert, polar ice above `|y| > 0.9`, mountains above `42 m`). `make-world` takes an optional theme (`moon`, `temperate`, `ocean`, `volcanic`, `glacial`) that reshapes those hills and picks the props: craters, domes, and antennas; ocean and islands; calderas and spires; snow ridges and crystals.
+- **Real-size props:** Buildings, cars, trees, cows, and rocks keep their real-world heights on every planet. Bigger worlds hold *more* towns and terrain (`round(12 × breadth²)` dry-land towns, up to 300), never oversized houses.
 
 ### Cities & Destruction (`#14`)
 
@@ -450,7 +447,7 @@ The editor (`C` / `Tab`) runs on an interactive turntable preview with unlimited
 
 > **Current game.** Extended by [#217](https://github.com/exokomodo/arcade/issues/217) to lean, stretch, and land with the new movement, and by [#223](https://github.com/exokomodo/arcade/issues/223) for each size.
 
-- Stride phase advances inversely with height (`5.0 × |pace| × dt / h`), keeping giant steps ponderous and small steps snappy.
+- Stride phase advances inversely with height (`stride-rate`, about `5` radians per body height, easing off at a small kaiju's speeds so its legs don't blur), keeping giant steps ponderous and small steps snappy.
 - Custom geometry renders all equipped parts on both the player and distinct per-planet rival builds.
 - Attack poses, bite dips, wind-ups, and breath emission anchors derive from body height and facing angle so any valid build animates cleanly.
 
@@ -466,7 +463,7 @@ The editor (`C` / `Tab`) runs on an interactive turntable preview with unlimited
 - **Airborne slam:** Attacking in mid-air dives at `5-body` jump speed, emitting a shockwave of radius `0.9–1.4 h` scaled by fall duration.
 - **Breath attack** (Right click or `E`): cone of length `2.4 h` (`in-flames-scaled?`), scaled by the build's breath length and width, as are the flames drawn. Gauge burns for `2.5 s`, pauses `0.5 s` after release, refills in `5.0 s`, and requires `0.2` level ("spark") to reignite.
 - **Health & recovery:** `100` HP baseline. Staying unhurt for `calm-seconds = 6.0` heals `+3.0 HP/s`; eating also heals.
-- **Defeat (`height-after-defeat`):** Loses 20% height floored at the current stage boundary (`8 / 25 / 80 / 250 / 800 m`) — **never drops a stage**. Ground defeat wakes at the egg; space defeat wakes on the departure planet with full planet state preserved.
+- **Defeat (`height-after-defeat`):** Loses 20% height floored at the current stage boundary (`1.8 / 25 / 80 / 250 / 800 m`) — **never drops a stage**. Ground defeat wakes at the egg; space defeat wakes on the departure planet with full planet state preserved.
 
 ### Army Escalation (`(kaiju army)`, `#25`)
 
@@ -517,13 +514,13 @@ Wrecking buildings and cars raises `alert` (`0.0 → 5.0`, decaying after 6 s ca
 | Moon | Selene, Ridge Stalker | `0.90×` | `1.1` | Gaunt long-legged hopper, whip tail, acid |
 | Pelagia | Thalassor, Tide Sovereign | `1.10×` | `1.3` | Frilled, finned, low-slung, acid |
 
-- **Prime Progenitor trigger:** On Frost at **Stage 6 (`≥ 2,500 m`)**, until it has been devoured. Stage 6 was chosen over the 2,250 m escape height because it is an announced milestone and the one that unlocks *World Eater*. It replaces a roaming rival at once, and lets a fight or a meal finish first. It appears within `30 s` even if a rival was just beaten.
+- **Prime Progenitor trigger:** On Frost at **Stage 6 (`≥ 2,500 m`)**, until it has been devoured. Stage 6 was chosen over the 750 m escape height because it is an announced milestone and the one that unlocks *World Eater*. It replaces a roaming rival at once, and lets a fight or a meal finish first. It appears within `30 s` even if a rival was just beaten.
 - **Phases** (`1.2×` size, toughness `2.0`), set by its health:
   1. Claw, tail, and frost breath at normal speed.
   2. **Enraged, below 50%:** moves play `1.35×` faster, rests drop from `0.7 s` to `0.4 s`, and it adds the `stomp`: a `1.0 s` wind-up at normal speed, then a shockwave `1.4 h` all around, cleared by hopping (`lift ≥ 0.15 h`).
   3. **Desperate, below 25%:** `1.6×` faster, `0.1 s` rests, and a stomp half the time.
 - **Losing:** The player wakes still at Stage 6, and the Progenitor returns after `30 s` at full health. Its body never expires.
-- **Victory:** Devouring it saves the game and opens the summary, with *Keep Roaming* and *New Game+*. New Game+ hatches at 8 m under a new seed and keeps the whole build recipe, even beyond the Stage 1 budget. Perks, mastery, quests, and the campaign record start over.
+- **Victory:** Devouring it saves the game and opens the summary, with *Keep Roaming* and *New Game+*. New Game+ hatches at 1.8 m under a new seed and keeps the whole build recipe, even beyond the Stage 1 budget. Perks, mastery, quests, and the campaign record start over.
 
 ---
 
@@ -652,7 +649,7 @@ Gamepad support follows the same action layout once added to Komodo in `exokomod
 > **Current game.** [#223](https://github.com/exokomodo/arcade/issues/223) extends pitch to every size, and [#236](https://github.com/exokomodo/arcade/issues/236) adds the change toward drones and silence.
 
 - Existing procedural WAV set: `step`, `eat`, `smash`, `land`, `jump`, `swing`, `shot`, `boom`, `fire`.
-- **Size-to-pitch scaling:** `clamp((8.0 / height)^0.16, 0.45, 1.0)` with subtle per-call jitter (`±9%`) gives larger kaiju deeper, heavier voices.
+- **Size-to-pitch scaling:** `clamp((1.8 / height)^0.16, 0.45, 1.0)` with subtle per-call jitter (`±9%`) gives larger kaiju deeper, heavier voices.
 - Rival roars and elemental breath layers (`frost`, `plasma`, `acid`) (`#73`).
 - **Ambience (`#108`):** seamless `wind` and `space_amb` loops, blended by how far the camera has moved into space.
 
@@ -699,8 +696,6 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 
 ### Testing Strategy & Runtime Hygiene (`#39`)
 
-> **Current game.** The leave-height rule in the invariants is replaced by [#211](https://github.com/exokomodo/arcade/issues/211). The suite and the rest stay.
-
 - **Runtime rules:** Pure R7RS libraries avoid `vector-map` and never pass negative bases to `expt` (ensuring deterministic portable execution in Komodo's Scheme runtime).
 - **Automated Bazel suite (`bazel test //kaiju/...`):**
   - Library unit tests (`sphere_test`, `world_test`, `attack_test`, `army_test`, `rival_test`, `space_test`, `encounter_test`).
@@ -708,6 +703,6 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
   - Deterministic replay smoke test (`smoke_test`) running twice and asserting byte-identical PNG screenshots and DRON state dumps.
 - **Core invariants:**
   - Full great-circle laps (equatorial, polar, diagonal) return to starting point and heading within tolerance.
-  - Free-jump apex agrees with gravitational energy conservation and matches `height-to-leave = R² / (8 R₀)`.
+  - Free-jump apex agrees with gravitational energy conservation and matches `height-to-leave = R / 8`.
   - Identical seeds produce identical terrain, asteroid belts, and space encounters.
   - Defeat never drops a stage; encounters are always outrunnable at boost speed; imported creature codes are validated before use.

@@ -148,21 +148,21 @@
 (check-false "N blocked while in flight" starmap-open?)
 (set! flight #f)
 
-;; -- 3. Fly to MOON (escape at 70 m!) and PELAGIA (escape at 1040 m) -----------------------
+;; -- 3. Fly to MOON (escape at 520 m!) and PELAGIA (escape at 520 m) -----------------------
 (set-foot-on! 0)
 (set! selected-dest #f)
 (check-true "select MOON from HOME" (select-destination! 3))
-(check-true "leave HOME at 260 m" (attempt-leave! 260.0))
+(check-true "leave HOME at 1,300 m" (attempt-leave! 1300.0))
 (clear-hazards!)
 (check-true "arrive at MOON" (cruise! (lambda () (not flight)) 90))
 (check-equal "landed on MOON (planet 3)" 3 here)
-(check-near "MOON radius is 1000 m" 1000.0 (planet-radius))
+(check-near "MOON radius is 4000 m" 4000.0 (planet-radius))
 (check-false "selected-dest cleared on arrival" selected-dest)
 (check-true "touched down on MOON" (cruise! (lambda () (not airborne?)) 15))
 (check-equal "MOON has its own landmarks" "Tranquility Crater" (landmark-name (car (current-landmarks))))
 (check-true "MOON landing town has domes or antennas"
             (let ((seen? #f))
-              (visit-world world (frame-up frame) 0.4 7 100000 (lambda (n) #f)
+              (visit-world world (frame-up frame) (/ 400.0 (planet-radius)) (- (max-level) 2) 100000 (lambda (n) #f)
                            (lambda (n) (when (memq (thing-kind (node-thing n)) '(dome antenna)) (set! seen? #t))))
               seen?))
 (km-draw)
@@ -190,7 +190,7 @@
 (set! space-hurls (list (vector 0.0 30.0 0.0 -5.0 0.4)))
 (check-true "load-state! restores MOON" (load-state! moon-save))
 (check-equal "restored planet is MOON (3)" 3 here)
-(check-near "restored radius is 1000 m" 1000.0 (planet-radius))
+(check-near "restored radius is 4000 m" 4000.0 (planet-radius))
 (check-near "restored height on MOON" 80.0 height)
 (check-near "restored health on MOON" 66.0 health)
 (check-false "load-state! clears starmap-open?" starmap-open?)
@@ -198,10 +198,10 @@
 (check-false "load-state! clears space-enc" space-enc)
 (check-equal "load-state! clears space-hurls" '() space-hurls)
 
-;; MOON escape threshold: 55 m fails, 70 m succeeds!
-(check-false "55 m cannot leave MOON" (attempt-leave! 55.0))
+;; MOON escape threshold: 450 m fails, 520 m succeeds!
+(check-false "450 m cannot leave MOON" (attempt-leave! 450.0))
 (check-true "select PELAGIA from MOON" (select-destination! 4))
-(check-true "70 m escapes MOON!" (attempt-leave! 70.0))
+(check-true "520 m escapes MOON!" (attempt-leave! 520.0))
 (clear-hazards!)
 (check-true "arrive at PELAGIA" (cruise! (lambda () (not flight)) 90))
 (check-equal "landed on PELAGIA (planet 4)" 4 here)
@@ -247,9 +247,9 @@
                                  (map (lambda (e) (if (eq? (car e) 'planet) '(planet 5) e))
                                       (cdr base))))))
 
-;; PELAGIA escape threshold: 260 m fails, 1040 m succeeds.
-(check-false "260 m cannot leave PELAGIA" (attempt-leave! 260.0))
-(check-true "1040 m escapes PELAGIA" (attempt-leave! 1040.0))
+;; PELAGIA escape threshold: 450 m fails, 520 m succeeds.
+(check-false "450 m cannot leave PELAGIA" (attempt-leave! 450.0))
+(check-true "520 m escapes PELAGIA" (attempt-leave! 520.0))
 (clear-hazards!)
 
 ;; -- 4. Space kaiju encounters: all 3 species render & full lifecycle ----------------------
