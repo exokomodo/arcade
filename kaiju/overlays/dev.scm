@@ -204,6 +204,10 @@
            '(flag) (lambda () enemies-frozen?) (lambda (on?) (set! enemies-frozen? on?)))
 (dev-entry alert! "(alert! 5)" "WORLD" "Alert" "set the alert level, from 0 to 5"
            (list (number-arg 0 5 'linear)) (lambda () alert) (lambda (x) (set! alert (inexact x)) (set! trouble-at now)))
+(dev-entry people! "(people! 150)" "WORLD" "People around" "keep at least this many people around the kaiju in the capital, and a third of that in towns"
+           (list (number-arg 0 400 'whole 150)) (lambda () people-wanted) (lambda (n) (set! people-wanted n)))
+(dev-entry vehicles! "(vehicles! 60)" "WORLD" "Vehicles around" "keep at least this many vehicles around the kaiju in the capital, and a third of that in towns"
+           (list (number-arg 0 200 'whole 60)) (lambda () cars-wanted) (lambda (n) (set! cars-wanted n)))
 (dev-entry spawn-distance! "(spawn-distance! 50)" "WORLD" "Spawn distance" "how far away the menu puts enemies, in meters"
            (list (number-arg 1 spawn-reach 'log)) (lambda () (min spawn-distance (spawn-reach)))
            (lambda (x) (set! spawn-distance (inexact x))))

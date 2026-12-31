@@ -6,6 +6,7 @@ _ATTRS = {
     "lib_paths": attr.string_list(doc = "Package-relative .sld search directories."),
     "width": attr.int(default = 800),
     "height": attr.int(default = 600),
+    "cartridge_env": attr.string_dict(doc = "Environment variables for the cartridge."),
     "_komodo": attr.label(
         default = "@summa//komodo",
         executable = True,
@@ -35,7 +36,7 @@ def _script(ctx, body, files = []):
 set -euo pipefail
 ROOT="${{RUNFILES_DIR:-${{TEST_SRCDIR:-$0.runfiles}}}}/{workspace}"
 export KOMODO_CARTRIDGE_DIR="$ROOT/{package}" # where a cartridge finds its data files
-run_cartridge() {{
+{env}run_cartridge() {{
   "$ROOT/{komodo}" run "$ROOT/{entry}" --width {width} --height {height}{lib_paths} "$@"
 }}
 {body}
@@ -47,6 +48,7 @@ run_cartridge() {{
             width = ctx.attr.width,
             height = ctx.attr.height,
             lib_paths = lib_paths,
+            env = "".join(["export {}={}\n".format(k, _shell_quote(v)) for k, v in ctx.attr.cartridge_env.items()]),
             body = body,
         ),
     )

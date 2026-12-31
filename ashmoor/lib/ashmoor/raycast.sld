@@ -8,11 +8,11 @@
     ;; What rises by less than this above what hides it is left out. It is about half a pixel.
     (define sliver 0.0008)
 
-    (define cell-by-cell 12) ; tiles within which the top of each cell is told apart
+    (define cell-by-cell 12) ; tiles within which the top of each cell is told apart, but for open ground
 
     ;; What is seen from (px, py) along (dx, dy), farthest first, by a viewer whose eyes are
     ;; eye tiles up: walls that rise above what is in front of them, tops of walls lower than
-    ;; the eye, and ground other than tile:floor. Nothing at limit or beyond is seen, nor
+    ;; the eye, and ground other than bare, a tile that is tile:floor if not given. Nothing at limit or beyond is seen, nor
     ;; what lies wholly below lowest, the rise over run of the bottom of the view. The map
     ;; ends in a cliff. (px, py) must be on the map.
     ;; Each is #(distance tile side offset height): the distance along the ray in
@@ -20,8 +20,9 @@
     ;; offset yields the perpendicular distance), the side hit (0 for an x face, 1 for a y
     ;; face), and where on that face it hit, in [0, 1). Side 2 is a top, which has the
     ;; distance of its far edge in place of the offset.
-    (define (cast-ray w px py dx dy eye limit lowest)
-      (let* ((tiles (world-tiles w))
+    (define (cast-ray w px py dx dy eye limit lowest . bare)
+      (let* ((bare (if (pair? bare) (car bare) tile:floor))
+             (tiles (world-tiles w))
              (ww (world-w w))
              (ddx (if (= dx 0) far (abs (/ 1.0 dx))))
              (ddy (if (= dy 0) far (abs (/ 1.0 dy))))
@@ -43,7 +44,7 @@
         (define (rise-to height dist) (/ (- height eye) (max dist 1e-6)))
         ;; Whether the top of cells of this tile and height, from start to dist, is in view.
         (define (top-seen? tile height start dist top)
-          (and (not (eq? tile tile:floor)) (< height eye) (> (- (rise-to height dist) (max top (rise-to height start))) sliver)))
+          (and (not (eq? tile bare)) (< height eye) (> (- (rise-to height dist) (max top (rise-to height start))) sliver)))
         ;; i is the cell the ray is in. tile and below are what fills it and how tall that
         ;; is, unchanged since the ray was start away. Nothing past end can be seen.
         (let loop ((i first)
@@ -72,8 +73,8 @@
                        (next-y (if x-step? side-y (+ side-y ddy)))
                        (next-tile (bytevector-u8-ref tiles next)))
                   (if (and (eq? next-tile tile)
-                           (or (eq? tile tile:floor)
-                               (and (> dist cell-by-cell)
+                           (or (eq? tile bare)
+                               (and (or (> dist cell-by-cell) (and (ground-tile? tile) (not (eq? tile tile:road))))
                                     (= below (height-of tile next)))))
                       (loop next next-x next-y end tile below start top hits)
                       (let* ((height (height-of next-tile next))

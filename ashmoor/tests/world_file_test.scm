@@ -72,7 +72,7 @@
 (check-change "unknown property"
               (lambda (w) (world-put-entity! w (entity-with-prop (first-of 'person) 'hat 'tall))) "hat")
 (check-change "off the map"
-              (lambda (w) (world-put-entity! w (entity-with (first-of 'person) 'x 999.5))) "off the map")
+              (lambda (w) (world-put-entity! w (entity-with (first-of 'person) 'x 99999.5))) "off the map")
 (check-change "a person missing"
               (lambda (w) (world-remove-entity! w (entity-id (first-of 'person)))) "person who is ilsa")
 (check-change "no start" (lambda (w) (world-remove-entity! w (entity-id (first-of 'spawn)))) "one spawn")
