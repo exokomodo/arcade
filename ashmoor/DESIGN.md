@@ -4,9 +4,11 @@
 
 A first-person, whimsical Lovecraftian RPG set on a volcanic moor. You are an outlander beneath drifting cinders with a weird ancestry, a dubious birthsign, a living weapon stitched from things that used to blink, and nobody telling you where to go next.
 
-**Elevator pitch:** *Daggerfall's modular procedural crypts, Morrowind's deep character builds and absurd spells, and Lovecraftian organ-forging — in a cartridge small enough to read in an afternoon.*
+**Elevator pitch:** *Morrowind's open world, deep character builds, and absurd spells, Daggerfall's modular crypts, and Lovecraftian organ-forging.*
 
-Ashmoor is strange, tactile, and slightly dry-humored rather than grimdark. It keeps the systems that made old-school first-person RPGs feel like lived-in places, swaps sterile loot tables for wet anatomy you can bolt onto a hilt, and leaves out the sprawl that made those games hard to finish building.
+Ashmoor is strange, tactile, and slightly dry-humored rather than grimdark. It keeps the systems that made old-school first-person RPGs feel like lived-in places, and swaps sterile loot tables for wet anatomy you can bolt onto a hilt.
+
+Ashmoor should feel and play like *Morrowind*. Today it is one walled town and one three-level barrow. The [open moor](#the-open-moor-planned), [baked dungeons](#baked-dungeons-and-shifting-barrows-planned), and anything else marked *planned* are not built yet, and the [roadmap](#roadmap) lists the issues that add them.
 
 ---
 
@@ -14,6 +16,7 @@ Ashmoor is strange, tactile, and slightly dry-humored rather than grimdark. It k
 
 | Pillar | Inspiration | In Ashmoor |
 |---|---|---|
+| **An open moor to wander** *(planned)* | Morrowind | One continuous outdoor map at least the size of Morrowind's island, with settlements, landmarks, and many dungeons. No quest, level, or key gates it. |
 | **You get better at what you do** | Daggerfall / Morrowind | Seventeen skills rise by use across Combat, Magic, and Stealth. Ten major or minor skill increases earn a level, taken by resting; attributes gain ×1–×5 multipliers from their governed skills. |
 | **Modular tiled crypts** | `into-the-crypt` / Daggerfall | Seeded dungeons are assembled from authored 7×7 room templates with typed N/E/S/W connector sockets (`arch`, `narrow`, `sanctum`, `none`), 90° rotations, neighbor-shape rules, BFS expansion, loop links, clean boundary sealing, and a boss sanctum at max depth — guaranteeing 100% flood-fill reachability. |
 | **Directional & charged combat** | Morrowind | Movement selects your strike (`chop`, `slash`, `thrust`); holding to charge scales damage across the weapon's directional range and raises fatigue cost. Weapon skill classes, Block, and heavy-hit Stagger reward positioning and timing while odds still run through skill and fatigue rolls. |
@@ -28,9 +31,27 @@ Ashmoor is strange, tactile, and slightly dry-humored rather than grimdark. It k
 
 ## Systems
 
+### The Open Moor (planned)
+
+- **Size:** one continuous map of 2,560×2,560 tiles at 2 m each, about 26 square kilometers, with no loading screens outdoors. Work starts with a 256×256 slice holding Cinderfell, a road, one region, and two dungeons.
+- **Wandering:** from the first minute the player can leave Cinderfell and walk in any direction. Camps, ruins, shrines, plants, and travelers make a session spent only outdoors worthwhile.
+- **Regions:** each has its own look, creatures, and danger. Danger depends on the place and never on the player's level, and people and signs warn about the worst of it.
+- **Finding the way:** quests are given as spoken directions using roads and landmarks, and the journal records those words. Nothing marks the destination on the map. Settlements sell travel to one another.
+- **Authoring:** a tool generates the full map from a seed and a list of regions, and people then edit it in the in-game editor. World files are binary DRON with a text copy in git. Every player gets the same moor.
+- **Performance:** only creatures near the player update, and a frame stays under 8 ms of script time in an optimized build on an M2 Pro, anywhere on the map.
+- **Flat ground:** see [Limits and Non-Goals](#limits-and-non-goals).
+
+### Baked Dungeons and Shifting Barrows (planned)
+
+The crypt generator below becomes an authoring tool as well as a runtime system.
+
+- **Baked dungeons:** in the standard game, each dungeon is generated once from a chosen seed, written to a map file, and edited by hand. It is then the same for every player, and unique items have fixed locations. All three levels of Vel Aruun are baked first, followed by 8–10 carefully made dungeons and about 90 smaller ones.
+- **Shifting Barrows:** a New Game option that generates every dungeon interior from the run's seed instead. The moor, the entrances, and the quests stay the same. The save stores the choice, and older saves keep their generated barrow.
+- **Named anchors:** quests refer to places such as `boss-room` or `shrine`, never to coordinates, so every quest can be finished in either mode.
+
 ### Modular Tiled Crypts (`(ashmoor crypt)`, `(ashmoor world)`)
 
-The old random box-and-corridor generator is replaced by an `into-the-crypt`-style modular room assembler:
+Vel Aruun Barrow is currently generated from each run's seed by an `into-the-crypt`-style modular room assembler:
 
 - **7×7 authored templates:** 16 handcrafted room templates covering entrances, corridors, pillars, chambers, junctions, vaults, shrines, and the sanctum.
 - **Typed connector sockets:** Every cardinal wall face declares a socket (`arch`, `narrow`, `sanctum`, or `none`) plus accepted neighbor room shapes.
@@ -72,11 +93,21 @@ The old random box-and-corridor generator is replaced by an `into-the-crypt`-sty
 
 ### Directional & Charged Combat (`(ashmoor combat)`)
 
+Melee follows Morrowind: the player's skill decides whether a blow lands. Animation and feedback make each swing feel physical, whatever the roll.
+
+- **Swing phases:** a released swing connects partway through its animation, and the target is chosen at that moment. Phase lengths scale with weapon speed. One attack pressed during recovery is remembered.
+- **Visible misses:** trained fighters can still miss. The target visibly dodges, with its own callout and sound. Each class starts with a weapon it is trained in.
+- **Weight:** landed hits push creatures back by damage and weapon weight and pause them briefly. Anyone knocked to zero fatigue falls down, the player included. Creatures keep apart, circle between attacks, and some flee when badly hurt.
 - **Movement-driven strikes (`strike-kind`):** Strafe for a **slash**, step forward or back for a **thrust**, or stand/pivot for a **chop**. Each weapon defines separate `chop`, `slash`, and `thrust` damage ranges (e.g., spears favor thrusts, maces favor chops, mandibles tear on slashes).
 - **Bows:** Marksman weapons loose an arrow along the facing at 11–18 tiles/s, scaled by charge. The arrow carries its weapon and charge, and on contact makes the same hit, thrust damage, stagger, and living trait rolls as a melee strike. A miss spends the arrow.
+- **Bows like Skyrim's *(planned, #201)*:** holding attack draws the bow and releasing looses it. Arrows go where the crosshair points, drop with distance, and hit whatever they touch with no roll. Marksman raises damage and draw speed.
 - **Hold-to-charge windup:** Charging interpolates between the minimum and maximum of the chosen directional range (`weapon-damage`), scales fatigue spent (`charge-fatigue`), and combines with Strength and a small jitter roll.
 - **Skill classes & odds:** Hit chance (`weapon-hit-chance`) rolls against the equipped weapon's governing skill (`blade`, `short-blade`, `blunt`, `spear`, or `marksman`), Agility, Luck, fatigue fraction, and living weapon traits like `true-sight` (+8%). Armor absorbs damage as d² / (d + rating).
 - **Block & Stagger:** `block-chance` deflects incoming blows using Block (falling back to Armor where needed), Agility, Luck, shield bonus, and fatigue. Heavy hits dealing at least 25% of a target's max HP trigger **Stagger** (`stagger-hit?`), interrupting enemy windup telegraphs.
+
+### Sprinting (`(ashmoor game)`)
+
+Holding `Shift` while moving forward runs at 1.6× walking speed. It costs 28 fatigue a second, less 0.1 per point of Athletics (`sprint-fatigue`), which always outruns recovery. When fatigue runs out the sprint ends, and `Shift` must be pressed again to start another. Carrying more than capacity, raising a guard, charging a weapon, or drawing a bow prevents or ends a sprint. A tile sprinted teaches Athletics twice as much as a tile walked, but sprinting footfalls wake creatures within 10 tiles, through walls and *Whisper-Veil* alike; walking wakes only those that see you within 8.
 
 ### Lovecraftian Bestiary & Organ Harvesting (`(ashmoor creature)`)
 
@@ -130,7 +161,7 @@ Five schools (`destruction`, `restoration`, `alteration`, `illusion`, `mysticism
 
 ### Cinderfell Townsfolk & Factions
 
-The walled village beneath the volcano expands beyond a single shrine-keeper into a small cast of eccentrics and three joinable factions (planned integration across #66 and #72):
+The walled village beneath the volcano expands beyond a single shrine-keeper into a small cast of eccentrics and three joinable factions:
 
 - **Ilsa Marrow** — hedge-priest tending the Hearth Shrine and the Ember Reliquary quest.
 - **Orlo** — the grafting smith who bolts harvested creature organs onto your hilts, tangs, and pommels (and gossips fondly about teeth).
@@ -190,13 +221,14 @@ Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versi
 | Left click *(in menus)* | Choose rows, tabs, arrows, and buttons, or a colored keyword in a reply |
 | Hover / double-click / drag *(in inventory)* | Compare an item with what is worn / equip, unequip, or drink it / move it onto or off the paper doll |
 | Scroll wheel / `[` `]` | Previous / next spell; in menus the wheel scrolls long lists |
-| Right click / `B` *(planned)* | Raise shield / Block |
+| Right click / `B` | Raise shield / Block |
 | `F` / `H` *(+ quick-slots)* | Cast spells (*Cinder Dart* / *Mend Flesh* and expanded spellbook) |
 | `E` | Talk, take, open, or harvest fallen creatures |
 | `Q` | Drink a potion of mending |
 | `R` | Rest (8 hours; restores stats and triggers level-up if ready) |
 | `J` / `C` / `M` | Journal / character sheet / automap |
-| `F5` / `F9` *(planned)* | Quick-save / quick-load via `(ashmoor save)` |
+| `O` / `L` | Quick-save / quick-load via `(ashmoor save)` |
+| `Space` / `Shift` *(planned)* | Jump, or hold to charge a leap / sprint; left click alone attacks |
 | `Esc` | Release mouse; when free, open pause menu |
 
 Opening a menu or conversation releases the mouse automatically, and closing it resumes mouse look. After `Esc` releases the mouse, click inside the view to recapture look.
@@ -234,28 +266,24 @@ Opening a menu or conversation releases the mouse automatically, and closing it 
 
 ## Roadmap
 
-Aligned with Epic #56:
+Epic #56 built the systems described above: modular crypts, directional combat, the bestiary, organ-forged weapons, character builds, spellmaking, alchemy, factions, saves, audio, and the responsive layout. Epic #151 turns them into an open, Morrowind-like moor.
 
-1. **Core libraries (complete / in flight):**
-   - Modular 7×7 tiled crypt generator in `(ashmoor crypt)` (#57)
-   - Directional & charged combat, Block, and Stagger in `(ashmoor combat)` (#58)
-   - Lovecraftian bestiary, windups, stagger, and corpse harvesting in `(ashmoor creature)` (#59)
-   - Organ-forged weapons and modular first-person sprites in `(ashmoor weapons)` (#60)
-   - Deep character builds (races, birthsigns, 17 skills, custom classes) in `(ashmoor character)` (#62)
-   - Whimsical Morrowind spellbook and spellmaking in `(ashmoor magic)` (#64)
-   - Persistent atomic save schema & I/O library in `(ashmoor save)` (#74)
-   - Overhauled design documentation (#77)
-2. **Gameplay & HUD integration (#66):** Wire modular crypts, directional charged strikes, corpse harvesting, organ-forged weapon rendering, eccentric townsfolk (Orlo, Mirella, Barnaby), spellbook casting, and save/load hooks into `(ashmoor game)` and `main.scm`.
-3. **Inventory, equipment & alchemy (#68):** Full inventory/equipment slots, armor classes (light/medium/heavy/chitin), and organ-brewing alchemy with weird side effects.
-4. **Deeper crypt interaction (#70):** Locked doors/keys (paired with *Unlatch*), loot chests, eldritch pressure/eye traps, secret illusion walls, and multi-level descending crypt tiers.
-5. **Factions & branching quests (#72):** Joinable Hearth-Keepers, Graft-Guild, and Deep-Watchers with ranks, reputation-gated topics, and branching quests across Cinderfell and the crypts.
-6. **Procedural audio & crypt atmosphere (#75):** Wet swings, maw chomps, eldritch hums, footsteps, and spell chimes via `km/play-tone`, plus deeper fog and torch flicker tuning.
-7. **Responsive fullscreen layout (#76):** Replace fixed 960×540 coordinates in `main.scm` with responsive scaling matching the window size.
+1. **Mouse and conversation (complete):** Mouse support in every menu (#152, #153), scrolling conversations (#154), and the paper doll inventory (#155).
+2. **Combat feel (complete):** Swing phases (#156), movement weight (#157), trained starting weapons and visible dodges (#158), knockback and knockdowns (#159), and creature frames (#160).
+3. **Movement and bows:** Jump (#199), sprint (#200), Skyrim-style bows (#201), and arrows as items (#202). The jump, sprint, and bow work can start now.
+4. **Places and dungeons:** Place IDs and save version 3 (#161) come first. Then the baked Vel Aruun (#165), Shifting Barrows (#166), and the remaining dungeons (#167).
+5. **World files and editor:** The console in every game (#242), the outdoor world file (#243), and editing the moor (#244) and its dungeons (#245) in place.
+6. **The open moor:** Large outdoor maps (#162), the first region with two dungeons (#163), and reasons to wander (#188). Then the full-size map (#203), its generator (#204), the remaining regions (#164), and the full set of settlements and dungeons (#205).
+7. **People, buildings, and crime:** Townsfolk as people (#190), species and their attitudes (#191, #193), shared dialogue (#192), guilds (#197, #198), interiors (#194), loose items (#195), theft (#170), and bounties (#196).
+8. **Morrowind systems:** Spoken directions and paid travel (#168), danger by region and fixed unique loot (#169), persuasion and trainers (#171), and books, enchanting, wear, and routines (#172).
+9. **Leaping across the moor:** Seeing over and standing on walls, roofs, and cliffs (#206), then the charged jump (#207).
 
 ---
 
-## Non-Goals
+## Limits and Non-Goals
 
-- Full 3D geometry. The raycaster's flat floors and crisp pixel textures are part of the identity.
-- Pure twitch action. Positioning, direction, and windup charge matter, while hits, blocks, and casts stay rooted in RPG rolls and fatigue.
-- An empty, continent-sized map. Every hand-built corner of Cinderfell and every 7×7 crypt tile should earn its space.
+- **Flat ground, for now.** Outdoor ground stays flat, and cliffs, ruins, and tall landmarks give the moor its shape. Hills and slopes would need new drawing support in `summa`.
+- **Pure twitch melee.** Positioning, direction, and charge matter, while melee hits, blocks, and casts stay rooted in RPG rolls and fatigue. Bows are the exception once #201 lands.
+- **A world that scales to the player.** Danger will depend on the place.
+- **Randomized dungeons by default.** They will be an option, and the standard game will be the same for everyone.
+- **Settled lore.** Names, history, and quest plots are placeholders until the story is decided.

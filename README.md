@@ -11,7 +11,7 @@ git clone --recurse-submodules https://github.com/exokomodo/arcade.git
 cd arcade
 # In an existing clone: git submodule update --init
 
-bazel run //ashmoor
+bazel run -c opt //ashmoor
 bazel run //rogue-type
 bazel run -c opt //kaiju
 bazel run //komodo-demo
