@@ -1924,18 +1924,6 @@
                        (max 2.0 (* 0.35 cell))
                        255 110 60 245))))
       (game-traps game))
-    ;; Undecided faction quest sites: a cyan diamond with a gold heart
-    (for-each
-      (lambda (st)
-        (let ((cx (+ x0 (* cell (quest-site-x st)))) (cy (+ y0 (* cell (quest-site-y st)))))
-          (for-each
-            (lambda (d)
-              (let ((r (car d)))
-                (apply km/triangle (- cx r) cy (+ cx r) cy cx (- cy r) (cdr d))
-                (apply km/triangle (- cx r) cy (+ cx r) cy cx (+ cy r) (cdr d))))
-            (let ((r (max 5.0 (* 0.8 cell))))
-              (list (list r 70 225 235) (list (* 0.5 r) 255 205 70))))))
-      (filter (lambda (st) (shown? (quest-site-x st) (quest-site-y st))) (game-quest-sites game)))
     ;; Creatures heard by keen ears, or shown by Detect Horrors or true-sight
     (when (or (> sense-range 0) true-sight?)
       (for-each
@@ -2787,7 +2775,7 @@
                 (text (faction-name (find-faction fid))
                       (+ mid (* 18 s)) (+ y (* 14 s)) (* 0.98 s) 60 45 28 255)
                 (text status (+ mid (* 18 s)) (+ y (* 26 s)) (* 0.98 s) 60 45 28 255)
-                (loop (cdr qs) (+ y (* 48 s))))))))
+                (loop (cdr qs) (+ y (* 42 s))))))))
     (text "ESC or J to close" (+ px (* 26 s)) (+ py ph (* -22 s)) (* 1.2 s) 110 85 55 255)))
 
 (define (title-case sym)

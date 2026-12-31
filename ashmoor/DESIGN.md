@@ -23,7 +23,7 @@ Ashmoor should feel and play like *Morrowind*. Today it is three settlements, ni
 | **Organ-forged living weapons** | Lovecraftian whimsy | Slain horrors yield harvestable organs that can be grafted into modular weapons — for example, a sword whose hilt is an open toothed creature mouth (`gaping-maw`) with the blade protruding wetly from its gullet — complete with living traits and modular 16×24 first-person sprites. |
 | **Deep, peculiar character builds** | Morrowind | Choose from 10 weird races, 6 trade-off birthsigns, 18 skills, and 6 preset classes — or assemble a custom class with your own majors, minors, favored attributes, and specialization. |
 | **Whimsical magic & spellmaking** | Morrowind | Cast classics reimagined for the ash moors (*Icarian Vault*, *Mark*/*Recall*, *Detect Horrors*, *Whisper-Veil*, *Maddening Murmur*, *Unlatch*, *Beckon Hand*, *Feather-Stride*), or compose multi-effect custom spells priced by magicka cost and gold value. |
-| **Hand-built town, talk & journal** | Morrowind | Cinderfell is authored on a single ASCII map with eccentric townsfolk, keyword-topic dialogue, joinable factions, and a dated journal. The only quest markers are the automap diamonds on faction quest shrines. |
+| **Hand-built town, talk & journal** | Morrowind | Cinderfell is authored on a single ASCII map with eccentric townsfolk, keyword-topic dialogue, joinable factions, and a dated journal. Quests are given as spoken directions, with no markers on the map. |
 | **Persistent atomic saves** | Old-school RPGs | Versioned s-expression saves (`$HOME/.ashmoor-save.scm`) preserve seed, position, character build, inventory, organs, grafted weapons, Mark tether, quest stage, and journal using staged `.tmp` write, read-back verification, and graceful `#f` fallback. |
 | **Atmosphere over fidelity** | Daggerfall | A crisp raycaster with procedural pixel textures, distance fog, falling ash, a smoking volcano on the horizon, and flickering torchlight inside the crypts. |
 
@@ -51,11 +51,13 @@ The moor is one continuous map of 2,560×2,560 tiles at 2 m each, about 26 squar
 - **Wild creatures:** each has a post in the world file. It gives up a chase 16 tiles from there (`roam` in `(ashmoor creature)`) and walks home. None live near town or a landmark, and none appear out of nowhere.
 - **Danger by region:** danger depends on the place and never on the player's level. A region's `:danger`, from 1 to 3, follows from what lives there. Anyone can be asked about dangerous places, and names the regions at 3 and the nearest dungeon whose bottom is as bad as Vel Aruun's. Signs warn on every road into those regions and at the doors of those dungeons.
 - **Settlements:** Cinderfell, and two built by hand on generated sites. Each has a guard, and teaches three skills that nobody in Cinderfell does.
+- **Finding the way:** quests are given as spoken directions using roads and landmarks, and the journal records those words. Nothing marks the destination on the map. `directions_test` checks every turn against the map, so moving a landmark or road can fail it.
+- **Paid travel:** anyone with the `travel` service takes the player to each other settlement where someone else has it, so a new settlement joins by getting one such person. A trip takes an hour for every 150 tiles in a straight line, rounded up, and costs a mark for every 20 before bargaining. They refuse whom they would not trade with.
 
 | Settlement | Region | People | Services | Lessons |
 |---|---|---|---|---|
-| Hushwick | Heatherback | Mostly harkeners, who want quiet: no doors and no roofs | Potions, brewing, spellmaking | Sneak, Armor, Acrobatics |
-| Brinehook | The Salt Strand | Mostly tide-born, living among the ribs of whales | Potions, brewing, graft bench | Spear, Marksman, Athletics |
+| Hushwick | Heatherback | Mostly harkeners, who want quiet: no doors and no roofs | Potions, brewing, spellmaking, travel | Sneak, Armor, Acrobatics |
+| Brinehook | The Salt Strand | Mostly tide-born, living among the ribs of whales | Potions, brewing, graft bench, travel | Spear, Marksman, Athletics |
 
 | Region | Creatures | Most in a lair | Danger |
 |---|---|---|---|
@@ -68,7 +70,6 @@ The moor is one continuous map of 2,560×2,560 tiles at 2 m each, about 26 squar
 
 The rest is planned:
 
-- **Finding the way:** quests are given as spoken directions using roads and landmarks, and the journal records those words. Nothing marks the destination on the map. Settlements sell travel to one another.
 - **Filling it in:** settlements and dungeons are built by hand on the marked sites, in the in-game editor.
 - **Performance:** only creatures near the player update, and a frame stays under 8 ms of script time in an optimized build on an M2 Pro, anywhere on the map.
 - **Flat ground:** see [Limits and Non-Goals](#limits-and-non-goals).
@@ -367,7 +368,7 @@ The line with the most conditions wins, and one for a person beats any shared on
 
 The Hearth Shrine in the square grants **Hearth's Warmth** once every 12 in-game hours: it clears trap statuses and alchemy side effects, refills health and fatigue (and magicka, unless `stunted-magicka`), and raises a ward of +5 armor for 90 seconds, or +12 for 240 seconds once the Ember Reliquary is back. Saves keep the hour of the last blessing as the optional character key `blessed-at`. Windows glow from dusk to dawn, and townsfolk sway in the picture only: the game's positions never change.
 
-Each of the six faction quests has a shrine in Vel Aruun Barrow: *The Cold Brazier* and *The Gilded Maw* at depth 1, *The Unquiet Bell* and *The Salt Lantern* at depth 2, *The Living Hilt* and *The Drowned Choir* at depth 3. A quest names its level and an anchor on it (`shrine-1` or `shrine-2`), never coordinates; every dungeon level also anchors its `boss-room`. The anchor's cell comes from the level's map, or from the seed when dungeons are generated; it glows in the world and shows as a cyan and gold diamond on the automap from acceptance until the player burns, spares, or harvests what is there. The choice is final and moves the quest to stage 20; reporting to a member of the faction pays the reward and moves it to stage 30. Saves store an unreported choice as quest code 21–23 (burn, spare, harvest), and a finished quest as 31–33.
+Each of the nine faction quests has a shrine. Six are in Vel Aruun Barrow: *The Cold Brazier* and *The Gilded Maw* at depth 1, *The Unquiet Bell* and *The Salt Lantern* at depth 2, *The Living Hilt* and *The Drowned Choir* at depth 3. Three are at depth 2 of dungeons across the moor: *The Unlit Lamp* in The Drowned Lamps, *The Cooling Heart* in Anvil Delve, and *The Long Swallow* in The Gullet. A quest names its level and an anchor on it (`shrine-1` or `shrine-2`), never coordinates; every dungeon level also anchors its `boss-room`. The anchor's cell comes from the level's map, or from the seed when dungeons are generated; it glows in the world, and never shows on the automap, from acceptance until the player burns, spares, or harvests what is there. The choice is final and moves the quest to stage 20; reporting to a member of the faction pays the reward and moves it to stage 30. Saves store an unreported choice as quest code 21–23 (burn, spare, harvest), and a finished quest as 31–33.
 
 ### Persistent Atomic Saves (`(ashmoor save)`)
 
@@ -497,7 +498,7 @@ Epic #56 built the systems described above: modular crypts, directional combat, 
 5. **World files and editor:** The console in every game (#242), the outdoor world file (#243, complete), editing the moor in place (#244, complete), and editing its dungeons (#245, complete).
 6. **The open moor:** Large outdoor maps (#162), support for the full-size map (#203), the first region with two dungeons (#163), the full-size map's generator (#204), reasons to wander (#188), and the first pass over all six regions with three settlements (#164) are done. Next comes the full set of settlements and dungeons (#205).
 7. **People, buildings, and crime:** Townsfolk as people (#190, done), species (#191, done) and their attitudes (#193, done), shared dialogue (#192, done), guilds (#197, #198), interiors (#194, done), loose items (#195, done), theft (#170, done), and bounties (#196, done).
-8. **Morrowind systems:** Spoken directions and paid travel (#168), persuasion and trainers (#171), and books, enchanting, wear, and routines (#172).
+8. **Morrowind systems:** Spoken directions and paid travel (#168), and danger by region and fixed unique loot (#169), are done. Next come persuasion and trainers (#171), and books, enchanting, wear, and routines (#172).
 9. **Leaping across the moor:** Seeing over and standing on walls, roofs, and cliffs (#206) and the charged jump (#207) are complete.
 
 ---

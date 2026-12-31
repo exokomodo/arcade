@@ -1,4 +1,4 @@
-;; The automap marks the small places the player has found, by name, and no others.
+;; The automap marks the small places the player has found, by name, and no others. It never marks a quest.
 (import (scheme base) (check) (only (ashmoor moor) moor-entities))
 (include "ashmoor/main.scm")
 
@@ -18,4 +18,15 @@
 (game-update! game 1/30 0 0 0)
 (game-teleport! game (- (entity-x spot) 8) (entity-y spot) 0.0)
 (check-true "and from then on" (drawn? "Peddler's Rest"))
+;; ---- Quests ----
+(define shapes '())
+(define base-triangle km/triangle)
+(set! km/triangle (lambda args (set! shapes (cons args shapes)) (apply base-triangle args)))
+(define (map-shapes) (set! shapes '()) (draw-automap) shapes)
+(game-visit! game '(vel-aruun . 1) (+ (game-px game) 0.0) (game-py game) 0.0)
+(let ((before (map-shapes)))
+  (join-faction! (game-factions game) 'hearth-keepers)
+  (check-equal "takes a quest" 10 (game-accept-faction-quest! game 'cold-brazier))
+  (check-equal "which is decided here" '(cold-brazier) (map quest-site-quest (game-quest-sites game)))
+  (check-equal "and the map does not show it" before (map-shapes)))
 (check-done)

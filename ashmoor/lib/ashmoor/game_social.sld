@@ -3,9 +3,10 @@
 (define-library (ashmoor game_social)
   (export game-disposition game-liking game-favor change-liking! persuade-approaches persuade-chance persuade!
           haggle-chance merchant-agrees! lesson-hours lesson-price train! social-topics
+          carrier-settlement travel-price travel-hours
           game-standing change-standing! refuses-service? guild-admits? feelings game-quarter mutter! hush! succeeds?)
-  (import (scheme base) (ashmoor attitudes) (ashmoor character) (ashmoor creature) (ashmoor dialogue) (ashmoor factions)
-          (ashmoor people) (ashmoor rng) (ashmoor game_crypt) (ashmoor game_law) (ashmoor game_state))
+  (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor attitudes) (ashmoor character) (ashmoor creature) (ashmoor dialogue) (ashmoor factions)
+          (ashmoor people) (only (ashmoor moor) settlement-at) (only (komodo world) entity-x entity-y entity-prop) (ashmoor rng) (ashmoor game_crypt) (ashmoor game_law) (ashmoor game_state))
   (begin
     ;; What persuasion, bad offers, and attacks have added to a person's disposition, -100 to 100.
     (define (game-liking g npc)
@@ -191,6 +192,37 @@
            (string-append "Two hours of drills, and it sticks. Your " (title-words skill)
                           " is now " (number->string (character-skill c skill)) ".")))))
 
+    ;; Travel
+
+    ;; Someone with the travel service takes the player to any other settlement where someone else has it.
+    (define tiles-per-hour 150)
+    (define tiles-per-mark 20) ; before bargaining
+
+    ;; The entity of the settlement someone lives in, or #f.
+    (define (carrier-settlement npc)
+      (let ((home (person-home npc)))
+        (and (equal? (car home) '(cinderfell . 0)) (settlement-at (cadr home) (caddr home)))))
+
+    ;; Those with the travel service in other settlements, one in each.
+    (define (destinations npc)
+      (let loop ((ids (people-ids)) (seen (list (carrier-settlement npc))) (acc '()))
+        (if (null? ids)
+            (reverse acc)
+            (let ((town (and (memq 'travel (person-services (car ids))) (carrier-settlement (car ids)))))
+              (if (and town (not (memq town seen)))
+                  (loop (cdr ids) (cons town seen) (cons (car ids) acc))
+                  (loop (cdr ids) seen acc))))))
+
+    (define (trip-tiles npc to)
+      (let ((from (person-home npc)) (town (carrier-settlement to)))
+        (sqrt (+ (square (- (entity-x town) (cadr from))) (square (- (entity-y town) (caddr from)))))))
+
+    (define (travel-hours npc to) (exact (ceiling (/ (trip-tiles npc to) tiles-per-hour))))
+
+    (define (travel-price g npc to)
+      (merchant-buy-price (max 1 (exact (round (/ (trip-tiles npc to) tiles-per-mark))))
+                          (game-character g) (game-factions g) (npc-faction npc) (game-favor g npc)))
+
     ;; Dialogue rows for all of the above, as (id . title).
     (define (social-topics g npc)
       (append
@@ -202,4 +234,14 @@
                                         "refused]"
                                         (string-append (number->string (lesson-price g npc (car lesson)))
                                                        " marks, " (number->string lesson-hours) "h]")))))
-             (person-lessons npc))))))
+             (person-lessons npc))
+        (if (memq 'travel (person-services npc))
+            (map (lambda (to)
+                   (cons (list 'travel to)
+                         (string-append "[Travel to " (entity-prop (carrier-settlement to) 'name) ": "
+                                        (if (refuses-service? g npc)
+                                            "refused]"
+                                            (string-append (number->string (travel-price g npc to)) " marks, "
+                                                           (number->string (travel-hours npc to)) "h]")))))
+                 (destinations npc))
+            '())))))
