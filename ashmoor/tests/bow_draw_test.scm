@@ -1,0 +1,55 @@
+;; The bow on screen: the crosshair, the draw, and arrows in flight and at rest.
+(import (scheme base) (scheme inexact) (check))
+(include "ashmoor/main.scm")
+
+(define (draw-frame! dt)
+  (km-update dt)
+  (km-draw))
+
+(km-init)
+(start-run! game 42 (car classes))
+(game-equip-weapon! game (find-weapon 'sinew-shortbow))
+(game-teleport! game 1.5 12.5 0)
+
+;; Looking up lowers the horizon and leaves the crosshair in the middle.
+(set! look-pitch 100)
+(draw-frame! 1/60)
+(check-near "the crosshair stays centered" base-horizon (crosshair-y))
+(game-swing! game 1.0)
+(let* ((p (car (game-projectiles game)))
+       (x0 (projectile-x p)) (z0 (projectile-z p)))
+  (game-update! game 1/600 0 0 0)
+  ;; Where the eye sees it: right on the crosshair, before it drops.
+  (check-true "the arrow leaves toward the crosshair"
+              (< (abs (- (crosshair-y)
+                         (- horizon (* focal (/ (- (projectile-z p) z0) (- (projectile-x p) x0))))))
+                 1)))
+(check-equal "the string is bare after release" 3 (bow-frame))
+(draw-frame! 1/60)
+(do ((i 0 (+ i 1))) ((= i 120)) (game-update! game 1/60 0 0 0))
+(check-equal "it sticks somewhere" 1 (length (game-stuck-arrows game)))
+(draw-frame! 1/60)
+
+(check-equal "at rest" 0 (bow-frame))
+(define rest (weapon-pose))
+(game-begin-charge! game)
+(define half (begin (do ((i 0 (+ i 1))) ((>= (game-charge game) 0.5)) (game-update! game 1/60 0 0 0))
+                    (weapon-pose)))
+(check-equal "half drawn" 1 (bow-frame))
+(define full (begin (do ((i 0 (+ i 1))) ((= i 120)) (game-update! game 1/60 0 0 0))
+                    (weapon-pose)))
+(check-equal "held at full draw" 2 (bow-frame))
+(check-true "drawing brings the bow toward the crosshair" (> (car rest) (car half) (car full)))
+(game-equip-weapon! game starting-weapon)
+(check-equal "other weapons have no string" 0 (bow-frame))
+
+(let ((rows (map (lambda (f) (weapon-sprite-rows (find-weapon 'sinew-shortbow) 0 0 f)) '(0 1 2 3))))
+  (for-each (lambda (r)
+              (check-equal "24 rows" 24 (length r))
+              (check-true "16 columns" (= 16 (apply max (map string-length r)) (apply min (map string-length r)))))
+            rows)
+  (check-false "each draw looks different" (or (equal? (car rows) (cadr rows))
+                                                (equal? (cadr rows) (caddr rows))
+                                                (equal? (car rows) (cadddr rows)))))
+
+(check-done)

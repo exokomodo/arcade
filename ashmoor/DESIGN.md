@@ -113,10 +113,11 @@ Melee follows Morrowind: the player's skill decides whether a blow lands. Animat
 - **Visible misses:** trained fighters can still miss. The target visibly dodges, with its own callout and sound. Each class starts with a weapon it is trained in.
 - **Weight:** landed hits push creatures back by damage and weapon weight and pause them briefly. Anyone knocked to zero fatigue falls down, the player included. Creatures keep apart, circle between attacks, and some flee when badly hurt.
 - **Movement-driven strikes (`strike-kind`):** Strafe for a **slash**, step forward or back for a **thrust**, or stand/pivot for a **chop**. Each weapon defines separate `chop`, `slash`, and `thrust` damage ranges (e.g., spears favor thrusts, maces favor chops, mandibles tear on slashes).
-- **Bows:** Marksman weapons loose an arrow along the facing at 11–18 tiles/s, scaled by charge. The arrow carries its weapon and charge, and on contact makes the same hit, thrust damage, stagger, and living trait rolls as a melee strike. A miss spends the arrow.
-- **Bows like Skyrim's *(planned, #201)*:** holding attack draws the bow and releasing looses it. Arrows go where the crosshair points, drop with distance, and hit whatever they touch with no roll. Marksman raises damage and draw speed.
-- **Hold-to-charge windup:** Charging interpolates between the minimum and maximum of the chosen directional range (`weapon-damage`), scales fatigue spent (`charge-fatigue`), and combines with Strength and a small jitter roll.
-- **Skill classes & odds:** Hit chance (`weapon-hit-chance`) rolls against the equipped weapon's governing skill (`blade`, `short-blade`, `blunt`, `spear`, or `marksman`), Agility, Luck, fatigue fraction, and living weapon traits like `true-sight` (+8%). Armor absorbs damage as d² / (d + rating).
+- **Bows, like Skyrim's:** holding attack draws the bow, for as long as the player likes, and releasing looses the arrow. Blocking lowers it instead. An early release gives a slower, weaker arrow (6–18 tiles/s). Marksman raises damage (`bow-damage`) and draw speed (`draw-rate`); heavier bows hit harder and draw slower. Drawing slows walking, and holding a full draw costs fatigue.
+- **Arrow flight:** arrows leave the eye toward the crosshair, up and down included, and drop with distance, so far shots need aiming high. They pass over low targets and stick where they land until the player leaves the area. Any arrow that touches its target hits, with no roll, then staggers and applies living traits like a melee strike. Spells still fly level and strike whatever stands in their way.
+- **Unseen shots *(planned, #170)*:** an arrow from a player nobody has noticed will do extra damage once sneaking exists.
+- **Hold-to-charge windup:** Charging interpolates between the minimum and maximum of the chosen directional range (`weapon-damage`), scales fatigue spent (`charge-fatigue`), and combines with Strength and a small jitter roll. Bows use the thrust range, scaled down further by a short draw.
+- **Skill classes & odds:** Hit chance (`weapon-hit-chance`) rolls against the equipped melee weapon's governing skill (`blade`, `short-blade`, `blunt`, or `spear`), Agility, Luck, fatigue fraction, and living weapon traits like `true-sight` (+8%). Armor absorbs damage as d² / (d + rating).
 - **Block & Stagger:** `block-chance` deflects incoming blows using Block (falling back to Armor where needed), Agility, Luck, shield bonus, and fatigue. Heavy hits dealing at least 25% of a target's max HP trigger **Stagger** (`stagger-hit?`), interrupting enemy windup telegraphs.
 
 ### Sprinting (`(ashmoor game)`)
@@ -250,11 +251,11 @@ Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versi
 | `A` `D` | Strafe (also picks **slash**) |
 | Mouse / `←` `→` | Look (once mouse is captured) / turn |
 | `Space` | Jump |
-| Left click | Capture mouse; tap or hold-to-charge directional strike (`chop` / `slash` / `thrust`) |
+| Left click | Capture mouse; tap or hold-to-charge directional strike (`chop` / `slash` / `thrust`); hold to draw a bow, release to loose |
 | Left click *(in menus)* | Choose rows, tabs, arrows, and buttons, or a colored keyword in a reply |
 | Hover / double-click / drag *(in inventory)* | Compare an item with what is worn / equip, unequip, or drink it / move it onto or off the paper doll |
 | Scroll wheel / `[` `]` | Previous / next spell; in menus the wheel scrolls long lists |
-| Right click / `B` | Raise shield / Block |
+| Right click / `B` | Raise shield / Block; lowers a drawn bow |
 | `F` / `H` *(+ quick-slots)* | Cast spells (*Cinder Dart* / *Mend Flesh* and expanded spellbook) |
 | `E` | Talk, take, open, or harvest fallen creatures |
 | `Q` | Drink a potion of mending |
@@ -303,7 +304,7 @@ Epic #56 built the systems described above: modular crypts, directional combat, 
 
 1. **Mouse and conversation (complete):** Mouse support in every menu (#152, #153), scrolling conversations (#154), and the paper doll inventory (#155).
 2. **Combat feel (complete):** Swing phases (#156), movement weight (#157), trained starting weapons and visible dodges (#158), knockback and knockdowns (#159), and creature frames (#160).
-3. **Movement and bows:** Jump (#199), sprint (#200), Skyrim-style bows (#201), and arrows as items (#202). The jump, sprint, and bow work can start now.
+3. **Movement and bows:** Jump (#199), sprint (#200), Skyrim-style bows (#201, complete), and arrows as items (#202).
 4. **Places and dungeons:** Place IDs and save version 3 (#161) come first. Then the baked Vel Aruun (#165), Shifting Barrows (#166), and the remaining dungeons (#167).
 5. **World files and editor:** The console in every game (#242), the outdoor world file (#243), and editing the moor (#244) and its dungeons (#245) in place.
 6. **The open moor:** Large outdoor maps (#162) are done. Next come the first region with two dungeons (#163), and reasons to wander (#188). Then the full-size map (#203), its generator (#204), the remaining regions (#164), and the full set of settlements and dungeons (#205).
@@ -316,7 +317,7 @@ Epic #56 built the systems described above: modular crypts, directional combat, 
 ## Limits and Non-Goals
 
 - **Flat ground, for now.** Outdoor ground stays flat, and cliffs, ruins, and tall landmarks give the moor its shape. Hills and slopes would need new drawing support in `summa`.
-- **Pure twitch melee.** Positioning, direction, and charge matter, while melee hits, blocks, and casts stay rooted in RPG rolls and fatigue. Bows are the exception once #201 lands.
+- **Pure twitch melee.** Positioning, direction, and charge matter, while melee hits, blocks, and casts stay rooted in RPG rolls and fatigue. Bows are the exception: aim decides whether an arrow hits.
 - **A world that scales to the player.** Danger will depend on the place.
 - **Randomized dungeons by default.** They will be an option, and the standard game will be the same for everyone.
 - **Settled lore.** Names, history, and quest plots are placeholders until the story is decided.

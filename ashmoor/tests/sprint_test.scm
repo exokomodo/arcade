@@ -94,7 +94,8 @@
   (check-false what (game-sprinting? game))
   (check-false (string-append what " prevents") (sprints? 1 0))
   (run! 1/5 1/60 1 0)
-  (check-near "and only walks" 1.0 (game-pace game))
+  ;; A drawn bow slows the walk by half.
+  (check-near "and only walks" (if (string=? what "a drawn bow") 0.5 1.0) (game-pace game))
   (stop!)
   (check-true "sprints again after" (sprints? 1 0)))
 (check-stops "a raised guard" (lambda () (game-set-block! game #t)) (lambda () (game-set-block! game #f)))

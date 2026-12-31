@@ -3,7 +3,7 @@
 (define-library (ashmoor creature)
   (export creature-kinds make-creature creature? creature-kind creature-name
           creature-x creature-y creature-hp creature-max-hp creature-attack creature-defense
-          creature-min-damage creature-max-damage creature-scale creature-flash
+          creature-min-damage creature-max-damage creature-scale creature-height creature-flash
           creature-alive? creature-aggro? creature-hurt! creature-heal! creature-wake! creature-update! move-with-collision
           creature-drops creature-harvested? creature-harvest! creature-restore-slain!
           creature-windup creature-windup-duration creature-winding?
@@ -123,6 +123,12 @@
     (define (reach c) (stat c 7))
     (define (attack-cooldown c) (stat c 8))
     (define (creature-scale c) (stat c 9))
+    ;; Height in tiles now: about as low as its picture when crouched or fallen.
+    (define (creature-height c)
+      (* (creature-scale c)
+         (cond ((creature-down? c) 0.4)
+               ((eq? (creature-special c) 'pounce) 0.65)
+               (else 1.0))))
     ;; Length of the windup in progress; the melee windup when idle.
     (define (creature-windup-duration c)
       (if (creature-special c) (list-ref (special-of c) 4) (stat c 10)))

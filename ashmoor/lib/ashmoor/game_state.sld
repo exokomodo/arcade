@@ -1,7 +1,7 @@
 ;; The mutable session record shared by the (ashmoor game*) libraries, with the accessors
 ;; and small helpers that more than one of them needs. Cartridges import (ashmoor game).
 (define-library (ashmoor game_state)
-  (export projectile-x projectile-y projectile-kind draft-name %draft-name-set!
+  (export projectile-x projectile-y projectile-z projectile-kind draft-name %draft-name-set!
           draft-specialization %draft-specialization-set! draft-favored %draft-favored-set!
           draft-majors %draft-majors-set! draft-minors %draft-minors-set! draft-section
           %draft-section-set! draft-index %draft-index-set! game-state game-seed-input
@@ -9,7 +9,8 @@
           %race-index-set! game-birthsign-index %birthsign-index-set! game-chargen-column
           %chargen-column-set! game-seed %seed-set! %rng %rng-set! game-character
           %character-set! game-town game-dungeon game-world game-projectiles
-          %projectiles-set! game-px %px-set! game-py %py-set! game-angle %angle-set!
+          %projectiles-set! game-stuck-arrows %stuck-arrows-set! %pitch game-set-pitch!
+          game-px %px-set! game-py %py-set! game-angle %angle-set!
           game-quest-stage %stage-set! game-journal %journal-set! game-messages
           %messages-set! game-callouts %callouts-set! game-hours %hours-set! game-potions
           %potions-set! game-has-reliquary? %reliquary-set! game-kills %kills-set!
@@ -70,6 +71,7 @@
     (define (projectile-x p) (vector-ref p 0))
     (define (projectile-y p) (vector-ref p 1))
     (define (projectile-kind p) (vector-ref p 4))
+    (define (projectile-z p) (vector-ref p 8))
 
     ;; The custom class being built; section is one of custom-sections.
     (define-record-type <class-draft>
@@ -103,7 +105,8 @@
                   trap-status trap-status-time trap-scan-cd
                   step-acc audio-cues
                   custom-spells swift-time buff-mags class-draft blessed-at
-                  list-top site-picked topics transcript transcript-top likings offer)
+                  list-top site-picked topics transcript transcript-top likings offer
+                  stuck-arrows pitch)
       game?
       (state game-state %state-set!)
       (seed-input game-seed-input %seed-input-set!)
@@ -116,9 +119,11 @@
       (character game-character %character-set!)
       (world game-world %world-set!)
       (projectiles game-projectiles %projectiles-set!)
+      (stuck-arrows game-stuck-arrows %stuck-arrows-set!) ; (x y z) where each landed, newest first
       (px game-px %px-set!)
       (py game-py %py-set!)
       (angle game-angle %angle-set!)
+      (pitch %pitch game-set-pitch!) ; radians above level that the crosshair points
       (stage game-quest-stage %stage-set!)
       (journal game-journal %journal-set!) ; newest first: (hours . text)
       (messages game-messages %messages-set!) ; (text . seconds-left)
@@ -246,7 +251,8 @@
                   0.0 '()
                   '() 0.0 '()
                   (make-class-draft "Oath-Stitcher" 'combat '() '() '() 'name 0) #f
-                  #f #f '() '() #f '() #f))
+                  #f #f '() '() #f '() #f
+                  '() 0.0))
 
     (define (emit-cue! g cue)
       (%audio-cues-set! g (cons cue (%audio-cues g))))
@@ -411,6 +417,7 @@
         (%py-set! g (if stuck? (world-spawn-y w) y))
         (%angle-set! g (if stuck? (world-spawn-angle w) angle))
         (%projectiles-set! g '())
+        (%stuck-arrows-set! g '())
         (halt! g)
         (%hit-pause-set! g 0.0)
         (%down-set! g 0.0)

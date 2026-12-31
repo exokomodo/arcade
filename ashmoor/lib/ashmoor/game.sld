@@ -9,7 +9,7 @@
           game-custom-majors game-custom-minors game-custom-section game-custom-index
           game-custom-naming? game-custom-problem game-custom-preview
           game-character game-world game-town game-dungeon game-px game-py game-angle
-          game-creatures game-items game-projectiles game-messages game-journal
+          game-creatures game-items game-projectiles game-stuck-arrows game-messages game-journal
           game-quest-stage game-hours game-potions game-has-reliquary? game-kills
           game-swing-time game-swing-progress game-pace game-stride
           game-down? game-down-time player-down-seconds game-hurt-time game-shake-time game-show-map?
@@ -60,10 +60,10 @@
           game-drain-audio-cues!
           game-target game-weapon-frames
           game-callouts callout-text callout-kind callout-time callout-duration
-          item-kind item-x item-y item-amount projectile-x projectile-y projectile-kind
+          item-kind item-x item-y item-amount projectile-x projectile-y projectile-z projectile-kind
           game-prompt game-key! game-click! game-list-top game-set-list-top!
           game-row-item game-worn-item game-compared-item game-item-stats
-          game-topics game-transcript game-transcript-top game-set-transcript-top! game-turn! game-teleport! game-set-creatures! game-update! hours->clock)
+          game-topics game-transcript game-transcript-top game-set-transcript-top! game-turn! game-set-pitch! game-teleport! game-set-creatures! game-update! hours->clock)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor world) (ashmoor raycast)
           (ashmoor character) (ashmoor combat) (ashmoor creature) (ashmoor dialogue)
           (ashmoor weapons) (ashmoor magic) (ashmoor alchemy) (ashmoor factions)
@@ -73,11 +73,16 @@
     (define pi (* 4 (atan 1)))
     (define timescale 30) ; game seconds per real second
 
-    ;; A projectile is a vector: #(x y dx dy kind speed cargo charge), kind is
+    ;; A projectile is a vector: #(x y dx dy kind speed cargo charge z vz).
+    ;; speed is along the ground, z is its height, and vz how fast it rises. kind is
     ;; 'dart, 'bile, or 'arrow from the player, 'enemy-bile or 'gaze-orb from a
     ;; horror. An arrow's cargo is its weapon; a spell's, its effects; a horror's
     ;; shot's, the horror.
     (define spell-projectile-speed 8)
+
+    ;; Heights in tiles: the eye of someone standing, and crypt ceilings.
+    (define eye-height 0.5)
+    (define crypt-height 1)
 
     ;; Tier names of the keys carried, shallowest first.
     (define (game-crypt-keys g)
@@ -815,7 +820,8 @@
               (else (loop (cdr xs) best best-d)))))
 
     ;; The nearest living creature under the crosshair, within seven tiles and in
-    ;; sight, or #f. The aim allowance is about the width an arrow strikes.
+    ;; sight, or #f. The aim allowance is about the width an arrow strikes. Looking up
+    ;; or down does not matter, since far targets call for aiming high.
     (define (game-target g)
       (let ((gap (lambda (cr) (distance g (creature-x cr) (creature-y cr)))))
         (nearest (filter (lambda (cr)
@@ -843,7 +849,7 @@
       (min 8.0 (* (if (character-has-trait? (game-character g) 'bright-aura) 4.0 2.5)
                   (/ 35.0 (buff-mag g game-veil-time)))))
 
-    ;; Combat: directional attacks, hold-to-charge, blocking, living weapon traits.
+    ;; Combat: directional attacks, hold-to-charge, bows, blocking, living weapon traits.
 
     ;; A swing connects halfway through its animation, then recovers until the
     ;; cooldown ends. Seconds are for a weapon of speed 1.
@@ -872,7 +878,25 @@
                (%charging-set! g #f)
                (%charge-set! g 0.0)
                (game-swing! g ch)))
-            ((eq? (%queued-attack g) 'held) (%queued-attack-set! g 'tapped))))
+            ;; A bow let go before it is drawn looses nothing.
+            ((eq? (%queued-attack g) 'held)
+             (%queued-attack-set! g (if (weapon-bow? (game-weapon g)) #f 'tapped)))))
+
+    (define (drawing-bow? g)
+      (and (game-charging? g) (weapon-bow? (game-weapon g))))
+
+    (define hold-fatigue 8) ; per second at full draw
+    (define draw-pace 0.5)  ; of walking speed, while drawing
+
+    ;; Share of a full charge gained per second.
+    (define (charge-rate g)
+      (let ((c (game-character g)) (w (game-weapon g)))
+        (if (weapon-bow? w)
+            (/ (draw-rate c w) (attack-pace c))
+            1.25)))
+
+    (define (attack-pace c)
+      (if (character-has-trait? c 'fast-attacks) 0.85 1.0))
 
     ;; Lands a swing that has reached its contact time, and starts the attack
     ;; remembered from recovery. live is the part of dt that no hit pause froze;
@@ -891,7 +915,12 @@
             ((held) (game-begin-charge! g))
             ((tapped) (game-swing! g 0.0))))))
 
+    ;; Raising the guard lowers a drawn bow without loosing its arrow.
     (define (game-set-block! g flag)
+      (when (and flag (weapon-bow? (game-weapon g)))
+        (%charging-set! g #f)
+        (%charge-set! g 0.0)
+        (%queued-attack-set! g #f))
       (%blocking-set! g (and (eq? (game-state g) 'explore) (not (game-down? g)) flag #t)))
 
     ;; Holding Shift asks for a sprint. One that runs out of fatigue does not start
@@ -914,11 +943,9 @@
 
     ;; Bows always thrust; movement picks the strike for everything else.
     (define (weapon-strike-kind g)
-      (if (ranged? (game-weapon g))
+      (if (weapon-bow? (game-weapon g))
           'thrust
           (strike-kind (%last-forward g) (%last-strafe g))))
-
-    (define (ranged? w) (eq? (weapon-skill w) 'marksman))
 
     (define (game-swing! g charge)
       (when (and (eq? (game-state g) 'explore) (<= (%cooldown g) 0.0) (not (game-down? g)))
@@ -926,14 +953,14 @@
                (w (game-weapon g))
                (ch (clamp charge 0.0 1.0))
                (kind (weapon-strike-kind g))
-               (pace (/ (if (character-has-trait? c 'fast-attacks) 0.85 1.0) (weapon-speed w))))
+               (pace (/ (attack-pace c) (weapon-speed w))))
           (%strike-kind-set! g kind)
           (%cooldown-set! g (* attack-seconds pace))
           (%swing-length-set! g (* swing-seconds pace))
           (%swing-set! g (%swing-length g))
           (emit-cue! g kind)
-          (if (ranged? w)
-              (launch! g 'arrow (+ 11.0 (* 7.0 ch)) w ch)
+          (if (weapon-bow? w)
+              (launch! g 'arrow (+ 6.0 (* 12.0 ch)) w ch (%pitch g))
               (%strike-set! g (cons w (cons kind ch))))
           (spend-fatigue! c (charge-fatigue w ch)))))
 
@@ -964,11 +991,15 @@
           (creature-knock! cr (* push (/ (- (creature-x cr) (game-px g)) d))
                            (* push (/ (- (creature-y cr) (game-py g)) d))))))
 
-    ;; Rolls a blade or arrow that has reached its target.
+    ;; Resolves a blade or arrow that has reached its target. Blades still roll to
+    ;; hit; an arrow that touches its target has hit.
     (define (resolve-weapon-strike! g w target kind ch)
       (let ((c (game-character g)))
-        (if (roll! (%rng g) (weapon-hit-chance c w (creature-defense target)))
-            (let* ((base-damage (weapon-damage c w kind ch (%rng g)))
+        (if (or (weapon-bow? w)
+                (roll! (%rng g) (weapon-hit-chance c w (creature-defense target))))
+            (let* ((base-damage (if (weapon-bow? w)
+                                    (bow-damage c w ch (%rng g))
+                                    (weapon-damage c w kind ch (%rng g))))
                    (damage (+ base-damage
                               (if (> (game-fortify-time g) 0.0)
                                   (max 1 (quotient (game-fortify-bonus g) 4))
@@ -1001,13 +1032,15 @@
               (callout! g 'dodge "DODGE")
               (say! g (string-append "The " (creature-name target) " dodges your blow."))))))
 
-    ;; Sends a projectile along the player's facing.
-    (define (launch! g kind speed cargo charge)
-      (let ((dx (cos (game-angle g))) (dy (sin (game-angle g))))
-        (%projectiles-set! g (cons (vector (+ (game-px g) (* 0.3 dx))
-                                           (+ (game-py g) (* 0.3 dy))
-                                           dx dy kind speed cargo charge)
-                                   (game-projectiles g)))))
+    ;; Sends a projectile from the player's eye along their facing, pitch radians
+    ;; above level.
+    (define (launch! g kind speed cargo charge pitch)
+      (%projectiles-set! g (cons (vector (game-px g) (game-py g)
+                                         (cos (game-angle g)) (sin (game-angle g))
+                                         kind (* speed (cos pitch)) cargo charge
+                                         (+ eye-height (game-vault-z g))
+                                         (* speed (sin pitch)))
+                                 (game-projectiles g))))
 
     (define (apply-weapon-traits! g w target damage)
       (let ((c (game-character g)))
@@ -1145,7 +1178,7 @@
     ;; One projectile carries every fire and poison effect cast at target range.
     (define (launch-bolt! g effects)
       (let ((kind (if (eq? (spell-effect-id (car effects)) 'fire-damage) 'dart 'bile)))
-        (launch! g kind spell-projectile-speed effects 0.0)
+        (launch! g kind spell-projectile-speed effects 0.0 0.0)
         (when (eq? kind 'bile)
           (say! g "You lob a wobbling sac of gulp-bile!"))))
 
@@ -1798,18 +1831,20 @@
           (%side-effect-time-set! g (max 0.0 (- (game-side-effect-time g) dt)))
           (when (<= (game-side-effect-time g) 0.0) (%active-side-effect-set! g #f))
           (when (game-charging? g)
-            (%charge-set! g (min 1.0 (+ (game-charge g) (* 1.25 dt))))
+            (%charge-set! g (min 1.0 (+ (game-charge g) (* (charge-rate g) dt))))
             (%strike-kind-set! g (weapon-strike-kind g)))
           (%messages-set! g (filter (lambda (m) (> (cdr m) 0))
                                     (map (lambda (m) (cons (car m) (- (cdr m) dt)))
                                          (game-messages g))))
           (tick-callouts! g dt)
-          (character-fatigue-set! c (min (max-fatigue c)
-                                         (+ (character-fatigue c)
-                                            (* dt (fatigue-regen c)
-                                               (if (and (not (in-dungeon? g))
-                                                        (character-has-trait? c 'ash-lungs))
-                                                   1.25 1)))))
+          (if (and (drawing-bow? g) (>= (game-charge g) 1.0))
+              (spend-fatigue! c (* hold-fatigue dt))
+              (character-fatigue-set! c (min (max-fatigue c)
+                                             (+ (character-fatigue c)
+                                                (* dt (fatigue-regen c)
+                                                   (if (and (not (in-dungeon? g))
+                                                            (character-has-trait? c 'ash-lungs))
+                                                       1.25 1))))))
           (unless (character-has-trait? c 'stunted-magicka)
             (character-magicka-set!
               c (min (max-magicka c)
@@ -1924,7 +1959,7 @@
     ;; input only nudges it.
     (define (walk! g dt forward strafe)
       (unless (and (= forward 0) (= strafe 0) (= (%vx g) 0) (= (%vy g) 0) (not (airborne? g)))
-        (let* ((walk (game-walk-speed g))
+        (let* ((walk (* (game-walk-speed g) (if (drawing-bow? g) draw-pace 1)))
                (sprinting? (game-sprinting? g))
                (f (if (< forward 0) (* 0.6 forward) forward))
                (len (sqrt (+ (* f f) (* strafe strafe))))
@@ -1995,32 +2030,59 @@
       (%projectiles-set! g (filter (lambda (p) (fly-projectile! g p dt))
                                    (game-projectiles g))))
 
-    ;; Flies one projectile for dt, in short steps so that a slow frame cannot
-    ;; carry it through its target or a wall. Horrors' shots pass other horrors and
-    ;; strike only the player. False once it has struck something or left the active creatures.
+    (define max-stuck-arrows 30)
+
+    ;; Leaves an arrow where it landed until the player leaves or newer ones crowd it out.
+    (define (stick-arrow! g x y z)
+      (%stuck-arrows-set!
+        g
+        (let take ((as (cons (list x y z) (game-stuck-arrows g))) (n max-stuck-arrows))
+          (if (or (null? as) (= n 0))
+              '()
+              (cons (car as) (take (cdr as) (- n 1)))))))
+
+    ;; Flies one projectile for dt, in steps short enough that a slow frame cannot
+    ;; carry it through its target or a wall, and that 30 and 60 frames per second
+    ;; give the same path. Horrors' shots pass other horrors and strike only the
+    ;; player. Only arrows drop, and only they pass over things: spells strike
+    ;; whatever stands in their way. False once it has struck something
+    ;; or left the active creatures.
     (define (fly-projectile! g p dt)
-      (let* ((travel (* (vector-ref p 5) dt))
-             (steps (max 1 (exact (ceiling (/ travel 0.4)))))
-             (step (/ travel steps)))
+      (let* ((arrow? (eq? (projectile-kind p) 'arrow))
+             (steps (max 1 (exact (ceiling (- (* 120 dt) 0.01)))))
+             (h (/ dt steps))
+             (step (* h (vector-ref p 5))))
         (let loop ((i 0))
           (or (= i steps)
-              (begin
-                (vector-set! p 0 (+ (vector-ref p 0) (* step (vector-ref p 2))))
-                (vector-set! p 1 (+ (vector-ref p 1) (* step (vector-ref p 3))))
-                (let* ((x (vector-ref p 0)) (y (vector-ref p 1))
-                       (victim (if (enemy-projectile? p)
-                                   (and (< (distance g x y) 0.4) 'player)
-                                   (let find ((cs (game-creatures g)))
-                                     (cond ((null? cs) #f)
-                                           ((and (creature-alive? (car cs))
-                                                 (< (+ (square (- x (creature-x (car cs))))
-                                                       (square (- y (creature-y (car cs)))))
-                                                    0.2))
-                                            (car cs))
-                                           (else (find (cdr cs))))))))
-                  (cond (victim (projectile-hit! g p victim) #f)
-                        ((or (solid? (game-world g) x y) (not (active? g x y))) #f)
-                        (else (loop (+ i 1))))))))))
+              (let* ((x0 (projectile-x p)) (y0 (projectile-y p)) (z0 (projectile-z p))
+                     (x (+ x0 (* step (vector-ref p 2))))
+                     (y (+ y0 (* step (vector-ref p 3))))
+                     (vz (vector-ref p 9))
+                     (z (if arrow? (+ z0 (* h (- vz (* 0.5 gravity h)))) z0))
+                     (victim (if (enemy-projectile? p)
+                                 (and (< (distance g x y) 0.4) 'player)
+                                 (let find ((cs (game-creatures g)))
+                                   (cond ((null? cs) #f)
+                                         ((and (creature-alive? (car cs))
+                                               (< (+ (square (- x (creature-x (car cs))))
+                                                     (square (- y (creature-y (car cs)))))
+                                                  0.2)
+                                               (or (not arrow?) (<= z (creature-height (car cs)))))
+                                          (car cs))
+                                         (else (find (cdr cs))))))))
+                (vector-set! p 0 x)
+                (vector-set! p 1 y)
+                (vector-set! p 8 z)
+                (when arrow? (vector-set! p 9 (- vz (* gravity h))))
+                (cond (victim (projectile-hit! g p victim) #f)
+                      ((and (solid? (game-world g) x y)
+                            (or (not arrow?) (in-dungeon? g) (< z (tile-height (game-world g) x y))))
+                       (when arrow? (stick-arrow! g x0 y0 (max 0 z0)))
+                       #f)
+                      ((and arrow? (<= z 0)) (stick-arrow! g x y 0) #f)
+                      ((and arrow? (in-dungeon? g) (>= z crypt-height)) (stick-arrow! g x y crypt-height) #f)
+                      ((not (active? g x y)) #f)
+                      (else (loop (+ i 1)))))))))
 
     (define (projectile-hit! g p victim)
       (case (projectile-kind p)
@@ -2052,7 +2114,7 @@
              (dx (/ (- (game-px g) (creature-x cr)) d))
              (dy (/ (- (game-py g) (creature-y cr)) d)))
         (%projectiles-set! g (cons (vector (creature-x cr) (creature-y cr)
-                                           dx dy kind speed cr 0.0)
+                                           dx dy kind speed cr 0.0 eye-height 0.0)
                                    (game-projectiles g)))))
 
     ;; Damage left after the player's traits; kinds as in resist-damage. Spell
