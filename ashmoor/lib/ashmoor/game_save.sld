@@ -6,8 +6,8 @@
           restore-inventory restore-factions game-load!)
   (import (scheme base) (scheme cxr) (scheme file) (ashmoor rng) (ashmoor world)
           (ashmoor character) (ashmoor combat) (ashmoor creature) (ashmoor weapons)
-          (ashmoor magic) (ashmoor alchemy) (ashmoor factions) (ashmoor dungeon_interact)
-          (ashmoor save) (ashmoor game_crypt) (ashmoor game_state) (ashmoor game_trade))
+          (ashmoor magic) (ashmoor alchemy) (ashmoor factions) (ashmoor people)
+          (ashmoor dungeon_interact) (ashmoor save) (ashmoor game_crypt) (ashmoor game_state) (ashmoor game_trade))
   (begin
     ;; Persistent atomic save / load (#74)
 
@@ -322,9 +322,10 @@
                 (max 0 (game-kills g))
                 (max 0 (game-potions g))
                 (and (game-has-reliquary? g) #t)
-                ;; A town's level holds only its people, who are not saved.
+                ;; Nothing in a town's level itself ever changes.
                 (map (lambda (e) (cons (car e) (encode-crypt-level (cdr e))))
-                     (filter (lambda (e) (> (cdar e) 0)) (%levels g))))))))
+                     (filter (lambda (e) (> (cdar e) 0)) (%levels g)))
+                (map person->row (game-everyone g)))))))
 
     (define (game-save-exists? . opt-path)
       (guard (e (#t #f))
@@ -567,6 +568,11 @@
                                     (cdr (assq 'x mark-data))
                                     (cdr (assq 'y mark-data))
                                     (cdr (assq 'angle mark-data)))))
+                     (everyone (make-people))
+                     (_ (for-each (lambda (p)
+                                    (let ((row (assq (person-id p) (save-data-people data))))
+                                      (when row (restore-person! p row))))
+                                  everyone))
                      (target-world (level-world (get-lvl location))))
                 ;; Commit all reconstructed state atomically onto g.
                 (%seed-set! g seed)
@@ -574,6 +580,7 @@
                 (%character-set! g c)
                 (%levels-set! g levels)
                 (%location-set! g location)
+                (%everyone-set! g everyone)
                 (%inventory-set! g inv)
                 (%factions-set! g fst)
                 (%custom-spells-set! g customs)

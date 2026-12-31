@@ -2,7 +2,7 @@
 ;; Game rules live in lib/ashmoor/.
 (import (scheme base) (scheme cxr) (scheme inexact) (scheme process-context)
         (ashmoor world) (ashmoor raycast) (ashmoor lighting) (ashmoor character) (ashmoor combat)
-        (ashmoor creature) (ashmoor creature_art) (ashmoor dialogue) (ashmoor weapons) (ashmoor magic)
+        (ashmoor creature) (ashmoor creature_art) (ashmoor people) (ashmoor dialogue) (ashmoor weapons) (ashmoor magic)
         (ashmoor alchemy) (ashmoor factions) (ashmoor dungeon_interact)
         (ashmoor save) (ashmoor audio) (ashmoor game) (ashmoor menu))
 
@@ -261,7 +261,7 @@
     (#\c 90 200 140) (#\C 190 230 220) (#\m 140 140 150) (#\M 80 80 90) (#\v 50 40 60)
     (#\V 80 65 95) (#\G 150 255 170) (#\a 70 220 240)))
 
-(define art-npc
+(define art-ilsa
   '("......hhhh......" ".....hhhhhh....." "....hhhhhhhh...." "....hhsssshh...."
     "....hhksskhh...." "....hhsssshh...." ".....hssssh....." "......hssh......"
     ".....RRRRRR....." "....RRRyyRRR...." "...RRRRyyRRRR..." "...RRRRRRRRRR..."
@@ -269,7 +269,7 @@
     "...RRRrRRrRRR..." "..RRRRrRRrRRRR.." "..RRRRrRRrRRRR.." "..RRRRrRRrRRRR.."
     ".RRRRRrRRrRRRRR." ".RRRRRrRRrRRRRR." ".rrrrrrrrrrrrrr." "..kkk......kkk.."))
 
-(define art-npc-orlo
+(define art-orlo
   '(".....kkkkkk....." "....kggggggk...." "....hssssssh...." "....hsksskeh...."
     "....hssssssh...." ".....hBBBBh....." "...wwBBwwBBww..." "..wwgwwwwwwgww.."
     "..sswwwwwwwwss.." ".mM.wwrwwrww.ww." ".mM.wwrwwrww.ss." ".mM.wwBBBBww...."
@@ -277,7 +277,7 @@
     "...gwwwwwwwwg..." "...gwwBBBBwwg..." "...BBBB..BBBB..." "...BBB....BBB..."
     "...hh......hh..." "...hh......hh..." "..kkk......kkk.." "..kkk......kkk.."))
 
-(define art-npc-mirella
+(define art-mirella
   '("....VVVVVVVV...." "..VVVyyyyyyVVV.." ".VVVVVVVVVVVVVV." "....VVssssVV...."
     "....VskssksV...." "....VssssssV...." ".....VssssV....." "....cCCCCCCc...."
     "...cCVVVVVVCc..." "..ccVVVyyVVVcc.." "..sVVVVVVVVVVs.." "..sVVVVVVVVcGs.."
@@ -285,13 +285,34 @@
     "..VVVVcVVcVV...." ".VVVVVcVVcVVV..." ".VVVVVcVVcVVV..." ".vvvvvvVVvvvvv.."
     ".vvvvvYYYYvvvv.." "..vvv......vvv.." "..kkk......kkk.." "..kkk......kkk.."))
 
-(define art-npc-barnaby
+(define art-barnaby
   '(".....YYYYYY....." "....YvvvvvvY...." "....vyyyyyyv...." "....vssssssv...."
     "....vskssksv...."  "....vwwwwwsv...." ".....wwwwww....." "......wwww......"
     "...VVVyyyyVVV..." "..VVyVVVVVVyVV.." "..sVVVVyyVVVys.." "..sVVVyVVyVVyY.."
     "...VVVVVVVVVyO.." "...VVyVVVVVVyY.." "...VVVVVVyVVY..." "..VVVVVVVVVVV..."
     "..VVyVVVVVVyVV.." ".VVVVVVyyVVVVV.." ".VVyVVVVVVVVyV.." ".vvvvvyyyyvvvv.."
     ".vvvvvvvvvvvvv.." "..vvv......vvv.." "..kkk......kkk.." "..kkk......kkk.."))
+
+;; Someone seen from behind: hair or hood, the color at the edge of the face, covers it.
+(define (from-behind rows)
+  (let ((back (let loop ((cs (string->list (list-ref rows 4))))
+                (if (char=? (car cs) #\.) (loop (cdr cs)) (car cs)))))
+    (let loop ((rows rows) (y 0))
+      (cond ((null? rows) '())
+            ((<= 2 y 7)
+             (cons (string-append (substring (car rows) 0 5)
+                                  (string-map (lambda (c) (if (memv c '(#\s #\k #\e #\w #\B)) back c))
+                                              (substring (car rows) 5 11))
+                                  (substring (car rows) 11 16))
+                   (loop (cdr rows) (+ y 1))))
+            (else (cons (car rows) (loop (cdr rows) (+ y 1))))))))
+
+;; Someone on the ground: the picture turned on its side.
+(define (lying rows)
+  (let loop ((x 0))
+    (if (= x (string-length (car rows)))
+        '()
+        (cons (list->string (map (lambda (row) (string-ref row x)) rows)) (loop (+ x 1))))))
 
 (define art-reliquary
   '("....oOOo...." "....oOOo...." "...yyyyyy..." "....YyyY...." "...yyyyyy..."
@@ -515,6 +536,11 @@
                (set! creature-arts (cons entry creature-arts))
                entry)))))
 
+;; ((look (view . art) ...) ...), where a view is front, back, or down.
+(define person-arts '())
+(define (person-art look view)
+  (cdr (assq view (cdr (assq look person-arts)))))
+
 (define (km-init)
   (sync-viewport!)
   (set! wall-textures
@@ -527,12 +553,15 @@
             (paint-texture (tiled secret-wall-shade))
             (paint-texture (tiled stairs-down-shade))))
   (set! window-glow-tex (paint-window-glow))
+  (set! person-arts
+    (map (lambda (look)
+           (cons (car look)
+                 (map (lambda (view) (cons (car view) (art->texture ((cdr view) (cdr look)))))
+                      (list (cons 'front values) (cons 'back from-behind) (cons 'down lying)))))
+         (list (cons 'ilsa art-ilsa) (cons 'orlo art-orlo)
+               (cons 'mirella art-mirella) (cons 'barnaby art-barnaby))))
   (set! sprites
-    (list (cons 'npc (art->texture art-npc))
-          (cons 'npc-orlo (art->texture art-npc-orlo))
-          (cons 'npc-mirella (art->texture art-npc-mirella))
-          (cons 'npc-barnaby (art->texture art-npc-barnaby))
-          (cons 'reliquary (art->texture art-reliquary))
+    (list (cons 'reliquary (art->texture art-reliquary))
           (cons 'gold (art->texture art-gold))
           (cons 'crypt-key (art->texture art-key))
           (cons 'potion (art->texture art-potion))
@@ -776,53 +805,62 @@
                             fog-rects))))))))))
 
 ;; Billboards: (kind x y height elevation flash windup-frac staggered? alive? harvested? frenzied?),
-;; and for creatures a frame as well.
+;; and for creatures and people their art as well. The kind of a person is 'person.
 
-(define (npc-kind? k)
-  (and (memq k '(npc npc-orlo npc-mirella npc-barnaby)) #t))
-
-;; Townsfolk breathe and shift from foot to foot. Only the picture moves; the
-;; game keeps them in place. Whole cycles per day put them exactly there at 9:00.
-(define (npc-billboard it)
-  (let* ((n (case (item-kind it) ((npc) 0) ((npc-orlo) 1) ((npc-mirella) 2) (else 3)))
+;; People breathe and, while calm, shift from foot to foot. Only the picture moves;
+;; the game keeps them in place. Whole cycles per day put them exactly there at 9:00.
+(define (person-billboard p n)
+  (let* ((b (person-body p))
+         (up? (not (eq? (creature-frame b) 'corpse)))
+         (calm? (and up? (not (person-hostile? p))))
          (t (* 2 pi (/ (- (game-hours game) 9.0) 24)))
-         (sway (lambda (cycles) (* 0.1 (sin (* cycles t))))))
-    (list (item-kind it)
-          (+ (item-x it) (sway (+ 60 (* 14 n))))
-          (+ (item-y it) (sway (+ 46 (* 10 n))))
-          (* 0.95 (+ 1 (* 0.012 (sin (+ (* 1.7 n) (* 2 (km/time)))))))
-          0 0 0.0 #f #t #t #f)))
+         (sway (lambda (cycles) (if calm? (* 0.1 (sin (* cycles t))) 0)))
+         (toward (atan (- (game-py game) (creature-y b)) (- (game-px game) (creature-x b))))
+         (view (cond ((not up?) 'down)
+                     ((> (abs (wrap-angle (- toward (person-angle p)))) (/ pi 2)) 'back)
+                     (else 'front))))
+    (body-billboard b 'person
+                    (sway (+ 60 (* 14 n))) (sway (+ 46 (* 10 n)))
+                    (cond ((not up?) (/ 16 24))
+                          (calm? (+ 1 (* 0.012 (sin (+ (* 1.7 n) (* 2 (km/time)))))))
+                          (else 1.0))
+                    (person-art (person-look (person-id p)) view))))
+
+;; A creature or a person's body, moved by (ox, oy) and sized by stretch.
+(define (body-billboard cr kind ox oy stretch art)
+  (let ((lean (* 0.35 (creature-lean cr))))
+    (list kind
+          (- (+ (creature-x cr) ox) (* lean (sin (game-angle game))))
+          (+ (creature-y cr) oy (* lean (cos (game-angle game))))
+          (* (creature-scale cr) stretch)
+          0 (creature-flash cr)
+          (if (creature-winding? cr)
+              (clamp (- 1.0 (/ (creature-windup cr) (max 0.05 (creature-windup-duration cr)))) 0.0 1.0)
+              0.0)
+          (creature-staggered? cr) (creature-alive? cr) (creature-harvested? cr) (creature-frenzied? cr)
+          art)))
 
 (define (billboards)
   (append
     (map (lambda (it)
-           (if (npc-kind? (item-kind it))
-               (npc-billboard it)
-               (list (item-kind it) (item-x it) (item-y it)
-                     (case (item-kind it) ((reliquary) 0.35) ((gold) 0.22) (else 0.3))
-                     0 0 0.0 #f #t #t #f)))
+           (list (item-kind it) (item-x it) (item-y it)
+                 (case (item-kind it) ((reliquary) 0.35) ((gold) 0.22) (else 0.3))
+                 0 0 0.0 #f #t #t #f))
          (game-items game))
+    (let loop ((ps (game-people game)) (n 0))
+      (if (null? ps)
+          '()
+          (cons (person-billboard (car ps) n) (loop (cdr ps) (+ n 1)))))
     (map (lambda (cr)
-           (let* ((alive? (creature-alive? cr))
-                  (lean (* 0.35 (creature-lean cr)))
-                  (frame (creature-frame cr))
-                  (wfrac (if (creature-winding? cr)
-                             (clamp (- 1.0 (/ (creature-windup cr)
-                                              (max 0.05 (creature-windup-duration cr))))
-                                    0.0 1.0)
-                             0.0)))
-             (list (creature-kind cr)
-                   (- (creature-x cr) (* lean (sin (game-angle game))))
-                   (+ (creature-y cr) (* lean (cos (game-angle game))))
-                   (* (creature-scale cr)
-                      ;; Corpses lie as low as their art, at the scale of the living.
-                      (cond ((eq? frame 'corpse)
-                             (/ (vector-ref (creature-art! (creature-kind cr) frame) 2)
-                                (vector-ref (creature-art! (creature-kind cr) 'walk-1) 2)))
-                            ((eq? (creature-special cr) 'pounce) 0.65) ; crouched
-                            (else 1.0)))
-                   0 (creature-flash cr) wfrac (creature-staggered? cr)
-                   alive? (creature-harvested? cr) (creature-frenzied? cr) frame)))
+           (let* ((frame (creature-frame cr)) (art (creature-art! (creature-kind cr) frame)))
+             (body-billboard cr (creature-kind cr) 0 0
+                             ;; Corpses lie as low as their art, at the scale of the living.
+                             (cond ((eq? frame 'corpse)
+                                    (/ (vector-ref art 2)
+                                       (vector-ref (creature-art! (creature-kind cr) 'walk-1) 2)))
+                                   ((eq? (creature-special cr) 'pounce) 0.65) ; crouched
+                                   (else 1.0))
+                             art)))
          (game-creatures game))
     (map (lambda (p) (list (projectile-kind p) (projectile-x p) (projectile-y p)
                            (if (eq? (projectile-kind p) 'gaze-orb) 0.32 0.2)
@@ -895,10 +933,9 @@
       (lambda (p)
         (let ((depth (car p)) (tx (cadr p)) (b (cddr p)))
           (when (> depth 0.2)
-            (let* ((creature? (> (length b) 11))
-                   (art (if creature?
-                            (creature-art! (car b) (list-ref b 11))
-                            (cdr (assq (car b) sprites))))
+            (let* ((body? (> (length b) 11))
+                   (creature? (and body? (not (eq? (car b) 'person))))
+                   (art (if body? (list-ref b 11) (cdr (assq (car b) sprites))))
                    (tex (vector-ref art 0)) (aw (vector-ref art 1)) (ah (vector-ref art 2))
                    (wfrac (list-ref b 6))
                    (winding? (> wfrac 0.0))
@@ -1121,7 +1158,7 @@
               (map (lambda (i) (cons #f (* i 0.25 pi))) '(-3 -1 1 3))))
     (km/pop-clip)))
 
-;; Name, health, and condition of the creature under the crosshair.
+;; Name, health, and condition of the creature or person under the crosshair.
 (define (draw-nameplate)
   (let ((cr (game-target game)))
     (when cr
@@ -1480,16 +1517,12 @@
   (let* ((s (ui-scale))
          (npc (game-dialogue-npc game))
          (fid (npc-faction npc))
+         (disp (string-append "Disp " (number->string (game-disposition game npc))))
          (header (if fid
-                     (let* ((fst (game-factions game))
-                            (f (find-faction fid))
-                            (rk (faction-rank-name fst fid))
-                            (disp (faction-disposition fst (game-character game) fid)))
-                       (string-append (npc-title npc)
-                                      "  |  " (faction-name f)
-                                      " (" (or rk "Outsider")
-                                      ", Disp " (number->string disp) ")"))
-                     (npc-title npc)))
+                     (string-append "  |  " (faction-name (find-faction fid))
+                                    " (" (or (faction-rank-name (game-factions game) fid) "Outsider")
+                                    ", " disp ")")
+                     (string-append "  |  " disp)))
          (ts (game-current-dialogue-topics game))
          (n (length ts))
          (win (menu-window game))
@@ -1497,7 +1530,7 @@
          (p (menu-panel game screen-w screen-h))
          (px (car p)) (py (cadr p)) (pw (caddr p)) (ph (cadddr p))
          (tx (+ px (* 490 s))) (tw (* 314 s)))
-    (panel px py pw ph header)
+    (panel px py pw ph (string-append (npc-title npc) header))
     (for-each
       (lambda (seg)
         (let* ((r (car seg)) (kind (caddr seg))
@@ -1517,7 +1550,7 @@
                (r (menu-row-rect game screen-w screen-h (- i start)))
                (y (+ (cadr r) (* 4 s)))
                (action? (or (and (pair? id) (not (eq? (car id) 'faction-topic)))
-                            (memq id '(graft-bench brew-alchemy buy-potion open-spellmake)))))
+                            (service? id))))
           (when (= i sel)
             (km/rect (car r) (cadr r) (caddr r) (cadddr r) 110 80 50 255))
           (text label (+ tx (* 10 s)) y (* 1.05 s)
@@ -1635,7 +1668,7 @@
          (p (menu-panel game screen-w screen-h))
          (px (car p)) (py (cadr p)) (pw (caddr p)) (ph (cadddr p))
          (tab (game-graft-tab game)))
-    (panel px py pw ph "Orlo the Bone-Graft — Bench & Shop")
+    (panel px py pw ph (string-append (npc-title (service-provider game 'graft-bench)) " — Bench & Shop"))
     (text (string-append "Marks: " (number->string (character-gold c))
                          "  Organs: " (number->string (length (game-organs game))))
           (+ px (* 568 s)) (+ py (* 39 s)) (* 1.1 s) 235 215 160 255)
@@ -1776,7 +1809,7 @@
                     (let ((r (spellmake-row-rect game screen-w screen-h i)))
                       (draw-row-box r (= i row))
                       (cadr r)))))
-    (panel px py pw ph "Brother Barnaby - Custom Spellmaking")
+    (panel px py pw ph (string-append (npc-title (service-provider game 'open-spellmake)) " - Custom Spellmaking"))
     (row-box 0)
     (text "Name" (+ px (* 26 s)) (+ py (* 47 s)) (* 1.1 s) 200 185 150 255)
     (text (string-append (game-spellmake-name game)

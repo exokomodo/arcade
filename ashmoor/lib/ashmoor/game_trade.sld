@@ -37,14 +37,15 @@
 
     ;; Base value 79/5 (15.8) gives exact 25 marks for a default Ashguard with Mirella.
     (define (game-potion-price g)
-      (merchant-buy-price 79/5 (game-character g) (game-factions g) (npc-faction 'mirella)))
+      (merchant-buy-price 79/5 (game-character g) (game-factions g) (provider-guild g 'buy-potion)))
 
     (define (game-weapon-price g weapon-or-id)
       (let ((w (cond ((weapon? weapon-or-id) weapon-or-id)
                      ((symbol? weapon-or-id) (find-weapon weapon-or-id))
                      (else #f))))
         (if w
-            (merchant-buy-price (weapon-value w) (game-character g) (game-factions g) (npc-faction 'orlo))
+            (merchant-buy-price (weapon-value w) (game-character g) (game-factions g)
+                                (provider-guild g 'graft-bench))
             0)))
 
     (define (find-armor-maybe ref)
@@ -64,7 +65,8 @@
     (define (game-armor-price g armor-or-id)
       (let ((a (find-armor-maybe armor-or-id)))
         (if a
-            (merchant-buy-price (armor-value a) (game-character g) (game-factions g) (npc-faction 'orlo))
+            (merchant-buy-price (armor-value a) (game-character g) (game-factions g)
+                                (provider-guild g 'graft-bench))
             0)))
 
     (define (organ->alchemical-id id)
@@ -79,14 +81,14 @@
               (else 25))))
 
     (define (game-organ-sell-price g organ-id . opt-npc)
-      (let ((fid (npc-faction (if (pair? opt-npc) (car opt-npc) 'orlo))))
+      (let ((fid (if (pair? opt-npc) (npc-faction (car opt-npc)) (provider-guild g 'graft-bench))))
         (merchant-sell-price (organ-base-value organ-id) (game-character g) (game-factions g) fid)))
 
     (define (game-weapon-sell-price g weapon-or-id . opt-npc)
       (let ((w (cond ((weapon? weapon-or-id) weapon-or-id)
                      ((symbol? weapon-or-id) (find-weapon weapon-or-id))
                      (else #f)))
-            (fid (npc-faction (if (pair? opt-npc) (car opt-npc) 'orlo))))
+            (fid (if (pair? opt-npc) (npc-faction (car opt-npc)) (provider-guild g 'graft-bench))))
         (if w
             (merchant-sell-price (weapon-value w) (game-character g) (game-factions g) fid)
             0)))
@@ -651,7 +653,7 @@
           (say! g "You will not walk the moor empty-handed.")
           (game-unequip-slot! g slot)))
 
-    ;; Spellmaking at Brother Barnaby. The draft is a list of 1 to 4 valid effects.
+    ;; Spellmaking. The draft is a list of 1 to 4 valid effects.
     ;; Rows are the name, each effect, "add effect" while there is room, and "craft".
 
     (define spellmake-max-effects 4)
@@ -716,7 +718,7 @@
 
     (define (spell-price g spell)
       (merchant-buy-price (magic-spell-value spell) (game-character g) (game-factions g)
-                          (npc-faction 'barnaby)))
+                          (provider-guild g 'open-spellmake)))
 
     (define (game-spellmake-price g) (spell-price g (game-spellmake-preview g)))
 
@@ -947,7 +949,7 @@
              (%graft-edge-index-set! g 0)
              (%graft-catalyst-index-set! g 0)
              (emit-cue! g 'graft)
-             (say! g (string-append "Orlo grafts " (weapon-name w) "."))
+             (say! g (string-append (npc-title (service-provider g 'graft-bench)) " grafts " (weapon-name w) "."))
              w)))))
 
     (define (game-buy-weapon! g weapon-or-id)

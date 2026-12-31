@@ -4,7 +4,7 @@
 
 (check-equal "town size" '(24 18) (list (world-w town) (world-h town)))
 (check-equal "town spawn" '(11.5 13.5) (list (world-spawn-x town) (world-spawn-y town)))
-(check-equal "hedge-priest placed" '((npc 9.5 4.5)) (world-placements town))
+(check-equal "nothing placed by the map" '() (world-placements town))
 (check-equal "barrow door" tile:door (tile-at town 11 15))
 (check-false "floor before the door" (solid? town 11.5 14.5))
 (check-true "outside the map is solid" (solid? town -1 3))

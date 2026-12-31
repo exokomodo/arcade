@@ -172,19 +172,25 @@ The walled village beneath the volcano expands beyond a single shrine-keeper int
   - **Graft-Guild** — barrow-barbers and organ-forgers pushing weapon anatomy past polite limits.
   - **Deep-Watchers** — watchers of the sunken bell, eyes, and creeping choir beneath the moor.
 
+Everyone is a row in the `(ashmoor people)` table: ID, name, species, guild and rank, home and facing, services, level, disposition, response to an attack, what they carry, and which picture to draw. Adding a person takes a row and nothing else. Someone with no lines of their own still greets the player, sells what their services name, and speaks for their guild.
+
+- **Bodies:** each person has a creature's body, with health and fighting skill set by level, so weapons, arrows, spells, staggers, and falls work on people too. They ignore the player until attacked. Then their disposition drops by 30, they stop talking, and they fight back or run, until the player is 14 tiles away.
+- **Facing:** a person faces the way their row says, turns to whoever talks to them, and is drawn from behind when seen from there.
+- **Death:** the dead stay dead and offer nothing. `E` searches the body once for what they carried. Killing someone an unfinished quest needs, the reliquary's giver or the last of a guild with quests left, shows a warning, and the game goes on. A faction quest can be reported to any living member of the guild.
+
 Dialogue stays keyword-topic based with Personality/reputation-gated lines, and quest stages append dated entries to the journal. A conversation is a scrolling transcript. Hearing a keyword teaches its topic, which is saved and then offered by everyone who knows it; services and quest actions are always listed.
 
-The Hearth Shrine in the square grants **Hearth's Warmth** once every 12 in-game hours: it clears trap statuses and alchemy side effects, refills health and fatigue (and magicka, unless `stunted-magicka`), and raises a ward of +5 armor for 90 seconds, or +12 for 240 seconds once the Ember Reliquary is back. Saves keep the hour of the last blessing as the optional character key `blessed-at`. Windows glow from dusk to dawn, and townsfolk sway in the picture only: the game's positions never change.
+The Hearth Shrine in the square grants **Hearth's Warmth** once every 12 in-game hours: it clears trap statuses and alchemy side effects, refills health and fatigue (and magicka, unless `stunted-magicka`), and raises a ward of +5 armor for 90 seconds, or +12 for 240 seconds once the Ember Reliquary is back. Saves keep the hour of the last blessing as the optional character key `blessed-at`. Windows glow from dusk to dawn, and calm townsfolk sway in the picture only: the game keeps them in place.
 
-Each of the six faction quests has a shrine in Vel Aruun Barrow: *The Cold Brazier* and *The Gilded Maw* at depth 1, *The Unquiet Bell* and *The Salt Lantern* at depth 2, *The Living Hilt* and *The Drowned Choir* at depth 3. A quest names its level and an anchor on it (`shrine-1` or `shrine-2`), never coordinates; every dungeon level also anchors its `boss-room`. The anchor's cell is fixed by the seed; it glows in the world and shows as a cyan and gold diamond on the automap from acceptance until the player burns, spares, or harvests what is there. The choice is final and moves the quest to stage 20; reporting to the faction's townsperson pays the reward and moves it to stage 30. Saves store an unreported choice as quest code 21–23 (burn, spare, harvest), and a finished quest as 31–33.
+Each of the six faction quests has a shrine in Vel Aruun Barrow: *The Cold Brazier* and *The Gilded Maw* at depth 1, *The Unquiet Bell* and *The Salt Lantern* at depth 2, *The Living Hilt* and *The Drowned Choir* at depth 3. A quest names its level and an anchor on it (`shrine-1` or `shrine-2`), never coordinates; every dungeon level also anchors its `boss-room`. The anchor's cell is fixed by the seed; it glows in the world and shows as a cyan and gold diamond on the automap from acceptance until the player burns, spares, or harvests what is there. The choice is final and moves the quest to stage 20; reporting to a member of the faction pays the reward and moves it to stage 30. Saves store an unreported choice as quest code 21–23 (burn, spare, harvest), and a finished quest as 31–33.
 
 ### Persistent Atomic Saves (`(ashmoor save)`)
 
-Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versioned, strictly validated s-expression envelope (`save-version` = 3):
+Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versioned, strictly validated s-expression envelope (`save-version` = 4):
 
 ```scheme
 (ashmoor-save
-  (version 3)
+  (version 4)
   (seed <nonneg-int>)
   (location (<place-id> . <depth>))
   (x <nonneg-real>) (y <nonneg-real>) (angle <finite-real>) (hours <nonneg-real>)
@@ -196,13 +202,16 @@ Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versi
   (quest-stage <nonneg-int>)
   (journal <(hours . text) entries>)
   (kills <nonneg-int>) (potions <nonneg-int>) (reliquary? <boolean>)
-  (crypts <(location . delta) alist>))
+  (crypts <(location . delta) alist>)
+  (people <(id location x y angle health disposition hostile? searched?) rows>))
 ```
 
 - **Locations:** a location pairs an ID from the `(ashmoor place)` table with a depth: 0 in the open, 1 and up in a dungeon, as in `(cinderfell . 0)` and `(vel-aruun . 2)`. Positions are measured within that level. A save naming an unknown place or depth is refused.
 - **Crypt deltas:** crypts regenerate from the seed, so each built level saves only what changed: `slain` creatures (index, corpse position, harvested), `opened` locks, `traps` (detected, disarmed, triggered), revealed `secrets`, the `items` still on the floor, and the `explored` automap as run lengths. Living creatures return to their posts at full health.
+- **People:** everyone is saved by ID. Anyone a save does not mention is as the table has them, and an ID no longer in the table is skipped.
 - **Exact potions and growth:** brewed potions save their full recipe results, and characters save the skill increases that drive level-up multipliers.
-- **Version 1 and 2 files:** these still load and are written back as version 3. Their one barrow becomes Vel Aruun, and town positions and Marks keep their coordinates within Cinderfell.
+- **Version 1 to 3 files:** these still load and are written back as version 4, with everyone alive and at home.
+- **Version 1 and 2 files:** their one barrow becomes Vel Aruun, and town positions and Marks keep their coordinates within Cinderfell.
 - **Version 1 files:** their crypts are generated afresh, their potions are recomputed at the character's current alchemy skill, and their increases are estimated from skills gained since creation.
 
 - **Safe write staging:** `summa`'s R7RS `(scheme file)` provides `file-exists?`, `delete-file`, and `call-with-{input,output}-file` (without `rename-file`). `write-save-file!` validates and serializes the payload in memory, writes it to `<path>.tmp`, reads `<path>.tmp` back to verify integrity, replaces `<path>` only after verification succeeds, and cleans up `<path>.tmp`.
@@ -223,7 +232,7 @@ Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versi
 | Scroll wheel / `[` `]` | Previous / next spell; in menus the wheel scrolls long lists |
 | Right click / `B` | Raise shield / Block |
 | `F` / `H` *(+ quick-slots)* | Cast spells (*Cinder Dart* / *Mend Flesh* and expanded spellbook) |
-| `E` | Talk, take, open, or harvest fallen creatures |
+| `E` | Talk, take, open, harvest fallen creatures, or search the dead |
 | `Q` | Drink a potion of mending |
 | `R` | Rest (8 hours; restores stats and triggers level-up if ready) |
 | `J` / `C` / `M` | Journal / character sheet / automap |
@@ -251,6 +260,7 @@ Opening a menu or conversation releases the mouse automatically, and closing it 
 | `(ashmoor combat)` | Directional `chop`/`slash`/`thrust`, charge scaling, hit/damage/armor rolls, Block, and Stagger |
 | `(ashmoor creature)` | Legacy + Lovecraftian bestiary, windup telegraphs, stagger timers, organ harvest tables, and wall-sliding AI |
 | `(ashmoor creature_art)` | Walk, attack, hurt, and corpse pixel art for every creature |
+| `(ashmoor people)` | Table of people by ID, the services they can offer, and their bodies, facing, and disposition in a running game |
 | `(ashmoor dialogue)` | Keyword topics, quest stages, journal entries, and word wrapping |
 | `(ashmoor save)` | Versioned s-expression save schema, strict validation, and staged `$HOME/.ashmoor-save.scm` I/O |
 | `(ashmoor game_crypt)` | Crypt level record, tier creature and loot scaling, and seeded lock, trap, secret, and anchor placement |
@@ -274,7 +284,7 @@ Epic #56 built the systems described above: modular crypts, directional combat, 
 4. **Places and dungeons:** Place IDs and save version 3 (#161) come first. Then the baked Vel Aruun (#165), Shifting Barrows (#166), and the remaining dungeons (#167).
 5. **World files and editor:** The console in every game (#242), the outdoor world file (#243), and editing the moor (#244) and its dungeons (#245) in place.
 6. **The open moor:** Large outdoor maps (#162), the first region with two dungeons (#163), and reasons to wander (#188). Then the full-size map (#203), its generator (#204), the remaining regions (#164), and the full set of settlements and dungeons (#205).
-7. **People, buildings, and crime:** Townsfolk as people (#190), species and their attitudes (#191, #193), shared dialogue (#192), guilds (#197, #198), interiors (#194), loose items (#195), theft (#170), and bounties (#196).
+7. **People, buildings, and crime:** Townsfolk as people (#190, done), species and their attitudes (#191, #193), shared dialogue (#192), guilds (#197, #198), interiors (#194), loose items (#195), theft (#170), and bounties (#196).
 8. **Morrowind systems:** Spoken directions and paid travel (#168), danger by region and fixed unique loot (#169), persuasion and trainers (#171), and books, enchanting, wear, and routines (#172).
 9. **Leaping across the moor:** Seeing over and standing on walls, roofs, and cliffs (#206), then the charged jump (#207).
 

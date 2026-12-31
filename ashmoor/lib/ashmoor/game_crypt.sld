@@ -63,20 +63,13 @@
     (define (placements->items ps)
       (let loop ((ps ps) (acc '()))
         (cond ((null? ps) (reverse acc))
-              ((memq (caar ps) '(npc reliquary gold potion))
+              ((memq (caar ps) '(reliquary gold potion))
                (let ((p (car ps)))
                  (loop (cdr ps)
                        (cons (make-item (car p) (cadr p) (caddr p)
                                         (if (pair? (cdddr p)) (car (cdddr p)) 1))
                              acc))))
               (else (loop (cdr ps) acc)))))
-
-    (define (extra-town-npcs)
-      ;; All verified walkable floor cells in Cinderfell (world.sld town-rows),
-      ;; clear of column x=11.5 used by smoke_test.
-      (list (make-item 'npc-orlo 9.5 10.5 1)
-            (make-item 'npc-mirella 16.5 8.5 1)
-            (make-item 'npc-barnaby 14.5 6.5 1)))
 
     (define rat-upgrade-pool '(rat gulp-hound gulp-hound sunken-thrall chitin-stalker))
     (define skeleton-upgrade-pool '(skeleton chitin-stalker lantern-maw pale-choirist ocular-sentinel mire-shoggoth))
@@ -409,9 +402,7 @@
              (items (placements->items (world-placements dungeon)))
              (creatures (placements->creatures rng (world-placements dungeon))))
         (list (cons '(cinderfell . 0)
-                    (make-crypt-level 0 town
-                                      (append (placements->items (world-placements town)) (extra-town-npcs))
-                                      '() '() '() '() #f '()))
+                    (make-crypt-level 0 town '() '() '() '() '() #f '()))
               (cons '(vel-aruun . 1)
                     (decorate-crypt-level! '(vel-aruun . 1) dungeon items creatures
                                            (make-rng (+ (* seed 31) 1013)))))))

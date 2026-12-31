@@ -1,4 +1,4 @@
-(import (scheme base) (check) (ashmoor character) (ashmoor factions) (ashmoor dialogue))
+(import (scheme base) (check) (ashmoor character) (ashmoor factions) (ashmoor people) (ashmoor dialogue))
 
 (define (titles stage) (map cdr (topics stage)))
 
@@ -25,18 +25,18 @@
 (check-equal "empty text" '() (word-wrap "" 10))
 
 ;; Multi-NPC dialogue for eccentric Cinderfell townsfolk.
-(check-equal "townsfolk roster" '(ilsa orlo mirella barnaby) npc-ids)
+(check-equal "townsfolk roster" '(ilsa orlo mirella barnaby) (people-ids))
 (check-equal "ilsa title matches npc-name" npc-name (npc-title 'ilsa))
 (check-equal "orlo title" "Orlo the Bone-Graft" (npc-title 'orlo))
 (check-equal "mirella title" "Mirella the Odd-Broker" (npc-title 'mirella))
 (check-equal "barnaby title" "Brother Barnaby" (npc-title 'barnaby))
 (check-true "every npc has greeting"
-            (let loop ((ids npc-ids))
+            (let loop ((ids (people-ids)))
               (or (null? ids)
                   (and (> (string-length (npc-greeting (car ids) 0)) 0)
                        (loop (cdr ids))))))
 (check-true "every npc has topics and responses"
-            (let loop ((ids npc-ids))
+            (let loop ((ids (people-ids)))
               (or (null? ids)
                   (let ((ts (npc-topics (car ids) 0)))
                     (and (pair? ts)

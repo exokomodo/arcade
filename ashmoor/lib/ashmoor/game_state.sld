@@ -59,11 +59,12 @@
           game-creature-effective-max-hp game-creatures game-items set-items! game-locks
           game-traps game-secrets game-quest-sites set-state! say! callout-duration
           callout-text callout-kind callout-time callout! callout-damage! tick-callouts!
-          clamp hours->clock npc-item? item->npc-id enter-world! add-journal! set-stage!
+          clamp hours->clock game-everyone %everyone-set! game-people game-person
+          game-disposition service-provider provider-guild enter-world! add-journal! set-stage!
           cycle step-in type-name title-words remove-eq exercise-and-tell! spend-fatigue!
           buff-mag)
   (import (scheme base) (scheme char) (scheme cxr) (ashmoor world) (ashmoor character)
-          (ashmoor creature) (ashmoor dialogue) (ashmoor weapons) (ashmoor magic)
+          (ashmoor creature) (ashmoor dialogue) (ashmoor people) (ashmoor weapons) (ashmoor magic)
           (ashmoor alchemy) (ashmoor factions) (ashmoor dungeon_interact)
           (ashmoor game_crypt))
   (begin
@@ -103,7 +104,7 @@
                   trap-status trap-status-time trap-scan-cd
                   step-acc audio-cues
                   custom-spells swift-time buff-mags class-draft blessed-at
-                  list-top site-picked topics transcript transcript-top)
+                  list-top site-picked topics transcript transcript-top everyone)
       game?
       (state game-state %state-set!)
       (seed-input game-seed-input %seed-input-set!)
@@ -214,7 +215,8 @@
       (site-picked game-site-picked? %site-picked-set!) ; a shrine choice was marked, so it can be confirmed
       (topics game-topics %topics-set!) ; topics heard of, newest first
       (transcript game-transcript %transcript-set!) ; this conversation's lines, oldest first; see link-lines
-      (transcript-top game-transcript-top %transcript-top-set!)) ; first line the wheel left on screen, or #f for the newest
+      (transcript-top game-transcript-top %transcript-top-set!) ; first line the wheel left on screen, or #f for the newest
+      (everyone game-everyone %everyone-set!)) ; people everywhere, dead or alive
 
     (define (make-starter-inventory weapon)
       (let ((inv (make-inventory))
@@ -244,7 +246,7 @@
                   0.0 '()
                   '() 0.0 '()
                   (make-class-draft "Oath-Stitcher" 'combat '() '() '() 'name 0) #f
-                  #f #f '() '() #f))
+                  #f #f '() '() #f '()))
 
     (define (emit-cue! g cue)
       (%audio-cues-set! g (cons cue (%audio-cues g))))
@@ -378,18 +380,37 @@
                        (if (< hh 10) "0" "") (number->string hh) ":"
                        (if (< mm 10) "0" "") (number->string mm))))
 
-    ;; NPC mapping helpers
+    ;; People
 
-    (define (npc-item? it)
-      (and (memq (item-kind it) '(npc npc-orlo npc-mirella npc-barnaby)) #t))
+    ;; Those where the player is, dead or alive.
+    (define (game-people g)
+      (filter (lambda (p) (equal? (person-location p) (game-location g))) (game-everyone g)))
 
-    (define (item->npc-id it)
-      (case (item-kind it)
-        ((npc) 'ilsa)
-        ((npc-orlo) 'orlo)
-        ((npc-mirella) 'mirella)
-        ((npc-barnaby) 'barnaby)
-        (else 'ilsa)))
+    (define (game-person g id)
+      (let loop ((ps (game-everyone g)))
+        (cond ((null? ps) #f)
+              ((eq? (person-id (car ps)) id) (car ps))
+              (else (loop (cdr ps))))))
+
+    ;; What someone thinks of the player, from 0 to 100, with the standing of their
+    ;; guild and the player's Personality.
+    (define (game-disposition g id)
+      (let ((guild (person-guild id)) (c (game-character g)))
+        (clamp (+ (person-regard (game-person g id))
+                  (if guild
+                      (- (faction-disposition (game-factions g) c guild) 50)
+                      (exact (floor (/ (- (character-attribute c 'personality) 40) 2)))))
+               0 100)))
+
+    ;; Who the player is dealing with for a service: whoever they spoke to last, or the
+    ;; first person in the table to offer it.
+    (define (service-provider g service)
+      (let loop ((ids (cons (game-dialogue-npc g) (people-ids))))
+        (if (memq service (person-services (car ids)))
+            (car ids)
+            (loop (cdr ids)))))
+
+    (define (provider-guild g service) (person-guild (service-provider g service)))
 
     (define (game-down? g) (> (game-down-time g) 0.0))
 
