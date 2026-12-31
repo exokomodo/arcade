@@ -195,7 +195,7 @@
   (check-true "cast in a jump, heights add" (< (abs (- both (+ jump vault))) 0.02))
   (check-true "a jump under the vault is as high" (< (abs (- after (+ jump vault))) 0.02)))
 
-;; Keys: Space jumps, the button attacks.
+;; Keys: Space jumps when it is let go, the button attacks.
 (define keys '())
 (define buttons '())
 (set! km/key-pressed? (lambda (code) (and (memv code keys) #t)))
@@ -206,9 +206,10 @@
 (start!)
 (set! keys '(32))
 (km-update 1/60)
-(check-true "pressing Space jumps" (airborne?))
-(check-false "and does not charge" (game-charging? game))
 (set! keys '())
+(km-update 1/60)
+(check-true "tapping Space jumps" (airborne?))
+(check-false "and does not charge a swing" (game-charging? game))
 (set! buttons '(0))
 (km-update 1/60)
 (check-true "left click still charges" (game-charging? game))
