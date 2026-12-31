@@ -82,7 +82,8 @@
     (define pi (* 4 (atan 1)))
     (define timescale 30) ; game seconds per real second
 
-    ;; A projectile is a vector: #(x y dx dy kind speed cargo charge z vz).
+    ;; A projectile is a vector: #(x y dx dy kind speed cargo charge z vz), and the player's
+    ;; have one more field: whether the player was sneaking unnoticed on launch.
     ;; speed is along the ground, z is its height, and vz how fast it rises. kind is
     ;; 'dart, 'bile, or 'arrow from the player, 'enemy-bile or 'gaze-orb from a
     ;; horror. An arrow's cargo is (weapon . arrow); a spell's, its effects; a
@@ -1193,7 +1194,7 @@
                                                         (+ (weapon-reach w) arm) cone)))
                                       (combatants-near g (game-px g) (game-py g) (+ (weapon-reach w) arm)))
                               gap)))
-        (when target (resolve-weapon-strike! g w target kind ch #f))))
+        (when target (resolve-weapon-strike! g w target kind ch #f #f))))
 
     (define hit-pause-seconds 0.06)
     (define knock-tiles 0.02) ; per point of force
@@ -1212,8 +1213,8 @@
 
     ;; Resolves a blade or arrow that has reached its target. Blades still roll to
     ;; hit; an arrow that touches its target has hit. arrow is #f for a blade.
-    ;; #t if it did harm.
-    (define (resolve-weapon-strike! g w target kind ch arrow)
+    ;; unseen? doubles the damage. #t if it did harm.
+    (define (resolve-weapon-strike! g w target kind ch arrow unseen?)
       (let ((c (game-character g)))
         (if (or arrow
                 (roll! (%rng g) (weapon-hit-chance c w (+ (creature-defense target) (dazzle g c)))))
@@ -1224,9 +1225,11 @@
                            (if (> (game-fortify-time g) 0.0)
                                (max 1 (quotient (game-fortify-bonus g) 4))
                                0)))
-                   (damage (ward-damage! g target raw '(blow))))
+                   (damage (ward-damage! g target (if unseen? (* 2 raw) raw) '(blow))))
               (if (> damage 0)
-                  (land-blow! g w target ch damage arrow)
+                  (begin
+                    (when unseen? (callout! g 'unseen "UNSEEN"))
+                    (land-blow! g w target ch damage arrow))
                   (begin (emit-cue! g 'dodge) (blame! g target)))
               (> damage 0))
             (begin
@@ -1281,7 +1284,8 @@
                                          (cos (game-angle g)) (sin (game-angle g))
                                          kind (* speed (cos pitch)) cargo charge
                                          (+ eye-height (game-vault-z g))
-                                         (* speed (sin pitch)))
+                                         (* speed (sin pitch))
+                                         (and (game-sneaking? g) (not (game-seen? g))))
                                  (game-projectiles g))))
 
     ;; A trait shared by bow and arrow works once.
@@ -2663,7 +2667,7 @@
       (case (projectile-kind p)
         ((arrow)
          (let ((bow (car (vector-ref p 6))) (arrow (cdr (vector-ref p 6))))
-           (let ((bit? (resolve-weapon-strike! g bow victim 'thrust (vector-ref p 7) arrow)))
+           (let ((bit? (resolve-weapon-strike! g bow victim 'thrust (vector-ref p 7) arrow (vector-ref p 10))))
              (when (roll! (%rng g) arrow-survival)
                (if bit?
                    (creature-lodge! victim arrow)
