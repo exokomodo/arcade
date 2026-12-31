@@ -22,10 +22,11 @@
           max-rivals rival-pool-path rival-pool-add load-rival-pool save-rival-pool!)
   (import (scheme base) (scheme char) (scheme file) (scheme inexact)
           (scheme process-context) (scheme read) (scheme write)
-          (kaiju build) (kaiju campaign) (kaiju moment) (kaiju tuning)
+          (kaiju build) (kaiju campaign) (kaiju moment) (kaiju powers) (kaiju tuning)
           (only (kaiju sphere) min-height max-height)
           (only (kaiju progression) make-progression progression? progression->sexp sexp->progression)
           (only (kaiju map) landmark-ids)
+          (only (kaiju stages) stage-of)
           (only (kaiju comfort) make-comfort comfort? comfort->sexp sexp->comfort))
   (begin
     (define save-version 3)      ; 1 and 2 are from before the campaign in #208, and only their bodies carry over
@@ -217,6 +218,11 @@
                   (cons 'campaign (campaign->entries (save-data-campaign data))))
             (if (save-data-moment data) (list (cons 'moment (save-data-moment data))) '()))))
 
+    ;; Saves from before there were moves to learn have no `points`. They could do everything, so they keep what they
+    ;; would have learned by now.
+    (define (parse-campaign entries stage)
+      (or (entries->campaign entries)
+          (let ((c (and (list? entries) (entries->campaign (append entries '((points 0))))))) (and c (with-moves-up-to c stage)))))
     (define (sexp->save sexp)
       (and (list? sexp)
            (pair? sexp)
@@ -245,7 +251,7 @@
                          (progression (section 'progression sexp->progression))
                          (landmarks (section 'landmarks (lambda (xs) (and (valid-landmarks? xs) xs))))
                          (comfort (section 'comfort sexp->comfort))
-                         (campaign (section 'campaign entries->campaign))
+                         (campaign (section 'campaign (lambda (xs) (parse-campaign xs (stage-of height)))))
                          (moment? (assq 'moment entries))
                          (moment (section 'moment (lambda (xs) (parse-moment xs parse-build)))))
                     (and bld clean-eaten progression landmarks comfort campaign (or moment (not moment?))

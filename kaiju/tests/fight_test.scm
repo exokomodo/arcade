@@ -63,9 +63,11 @@
 (tap! 121)
 (check-true "Y is a heavy attack too" (memq move '(smash launch)))
 (fight-at! 1.8)
-(tap! 50)
+(forget! 'scythe)
+(tap! 51)
 (check-equal "arms still to come stay away" 'standard (build-claws player-build))
 (check-true "and it says when they come" (has? message "stage 2"))
+(teach!)
 
 ;; What each is for, at different sizes: hits needed, and who is in reach.
 (define (hurt-by style side front)

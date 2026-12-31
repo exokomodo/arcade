@@ -5,7 +5,7 @@
           ed-layout ed-tab-rect ed-util-rect ed-preview-rect ed-slider-rect ed-reset-shape-rect ed-part-rect
           ed-swatch-rect ed-preset-rect ed-import-rect ed-save-rival-rect
           starmap-layout starmap-body-pos starmap-body-rect starmap-list-rect
-          molt-layout molt-stage-rect molt-respec-rect molt-card-rect
+          molt-layout molt-stage-rect molt-respec-rect molt-card-rect molt-tab-rect move-rect move-columns
           comfort-rows comfort-panel-rect comfort-row-rect
           ed-fmt-2 fmt-pct)
   (import (scheme base) (scheme inexact) (kaiju math_util) (only (kaiju solar) landable-count solar-body-ref body-radius star-map-positions))
@@ -154,6 +154,18 @@
              (py (vector-ref lay 3))
              (pw (vector-ref lay 4)))
         (vector (- (+ px pw) 136.0) (+ py 18.0) 116.0 28.0)))
+
+    ;; Switches between perks and moves.
+    (define (molt-tab-rect lay)
+      (vector (- (+ (vector-ref lay 2) (vector-ref lay 4)) 266.0) (+ (vector-ref lay 3) 18.0) 120.0 28.0))
+    ;; The moves are in rows of five, with room for three lines under them.
+    (define move-columns 5)
+    (define (move-rect lay i count)
+      (let* ((gap 8.0) (rows (quotient (+ count move-columns -1) move-columns))
+             (cw (/ (- (vector-ref lay 4) 40.0 (* gap (- move-columns 1))) move-columns))
+             (ch (/ (- (vector-ref lay 5) 154.0 (* gap (- rows 1))) rows)))
+        (vector (+ (vector-ref lay 2) 20.0 (* (modulo i move-columns) (+ cw gap)))
+                (+ (vector-ref lay 3) 58.0 (* (quotient i move-columns) (+ ch gap))) cw ch)))
 
     (define (molt-card-rect lay i)
       (let* ((px (vector-ref lay 2))

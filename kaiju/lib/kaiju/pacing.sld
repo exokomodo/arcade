@@ -4,10 +4,11 @@
   (export players assumptions assumed
           make-stage stage-name stage-top stage-planet stage-food stage-activities
           make-activity activity-kind
-          game-stages estimate total-seconds game-estimate pacing-report run-pacing pad)
+          game-stages estimate move-times total-seconds game-estimate pacing-report run-pacing pad)
   (import (scheme base) (scheme char) (scheme inexact)
           (kaiju growth) (only (kaiju map) landmark-kinds landmark-quest-kind) (kaiju progression)
-          (only (kaiju tuning) tuned)
+          (only (kaiju campaign) new-campaign campaign-ref campaign-add campaign-mark) (kaiju powers)
+          (only (kaiju mission) missions mission-id points-earned) (only (kaiju tuning) tuned)
           (only (kaiju sphere) min-height max-height) (kaiju stages)
           (only (kaiju rival) apex-for reward)
           (only (kaiju encounter) make-encounter encounter-reward))
@@ -22,6 +23,7 @@
         (food-bulk                   0.3    0.3      0.3)   ; its volume, in cubes of its own height
         (growth-perks                0      1        3)     ; how many of the perks that speed up growth they pick
         (travel-minutes              2.0    2.5      3.0)   ; to get to each activity
+        (points-a-minute             0.25   0.35     0.5)   ; toward moves, from beating the army while walking around
         ;; How much of each kind of activity they do, and how long one takes with its retries. Nobody eats meanwhile.
         ((share mission)             1.0    1.0      1.0)
         ((minutes mission)          10.0   12.0     14.0)
@@ -78,6 +80,7 @@
     (define (mechs count) (make-activity 'mech count (once 'mech) #f))
     (define (space-kaiju count)
       (make-activity 'space-kaiju count (beaten 'space-kaiju (encounter-reward (make-encounter 'nebula-leviathan #(0.0 0.0 0.0) 1.0))) 'orbital-signal))
+    (define usual-points (/ (points-earned (map mission-id (missions))) (length (missions)))) ; what a mission gives
     (define (missions-of count) (make-activity 'mission count (once 'mission) #f))
     (define world (make-activity 'world 1 (once 'world) #f)) ; one that is small enough to eat by then
     (define far-worlds (make-activity 'far-world 11 (once 'world) #f))
@@ -114,7 +117,11 @@
     ;; ((stage . seconds) ...), with #f for a stage that never ends and those after it. A player does
     ;; their share of a stage's activities, then eats until it ends. As in the game's own record, time
     ;; counts toward the stage the height is in, whatever is left to do in an earlier one.
-    (define (estimate stages player table)
+    (define (estimate stages player table) (let-values (((times learned) (play-through stages player table))) times))
+    ;; ((move . seconds) ...) for the game's campaign, by when this player learns each one. They buy whichever is next in
+    ;; the catalog, as soon as they can.
+    (define (move-times player) (let-values (((times learned) (play-through game-stages player assumptions))) learned))
+    (define (play-through stages player table)
       (define (guess key) (assumed table key player))
       (define meals-a-second (/ (guess 'meals-a-minute) 60.0))
       (define food-height (guess 'food-height))
@@ -126,16 +133,29 @@
       (define stomach 0.0)
       (define bonuses #f)
       (define old-stage 0)
+      (define campaign (new-campaign))
+      (define learned '())
+      (define next #f) ; the move it saves up for
       (define (index-now)
         (let loop ((ss stages) (i 0))
           (if (or (null? (cdr ss)) (< height (stage-top (car ss)))) i (loop (cdr ss) (+ i 1)))))
       (define (refresh! planet)
         (set! old-stage (stage-of height))
+        (set! next (next-move campaign old-stage))
         (when (and (pair? perks-left) (>= old-stage (caar perks-left)))
           (pick-perk! prog (caar perks-left) (cdar perks-left))
           (set! perks-left (cdr perks-left))
           (refresh! planet))
         (set! bonuses (effective-bonuses prog planet)))
+      (define (learn! c id)
+        (set! campaign c)
+        (set! learned (cons (cons id (apply + (vector->list times))) learned))
+        (set! next (next-move campaign (stage-of height))))
+      (define (earn! points)
+        (set! campaign (campaign-add campaign 'points points))
+        (when (and next (>= (campaign-ref campaign 'points) (move-cost next)))
+          (learn! (buy-move campaign (move-id next) (stage-of height)) (move-id next))
+          (earn! 0)))
       ;; Growth a second from eating here.
       (define (appetite stage)
         (let ((tall (min (stage-food stage) (* food-height height))))
@@ -149,7 +169,9 @@
                (dt (min seconds (cond ((> rate 0.0) (max 0.5 (/ finest rate))) ((> stomach 0.0) 1.0) (else seconds))))
                (i (index-now)))
           (vector-set! times i (+ dt (vector-ref times i)))
-          (when eating? (record-use! prog 'feast (* meals-a-second dt)))
+          (when eating?
+            (record-use! prog 'feast (* meals-a-second dt))
+            (earn! (* dt (/ (guess 'points-a-minute) 60.0))))
           (let-values (((growth left) (digest (add-meal stomach (* rate dt) height) dt height)))
             (set! stomach left)
             (set! height (grow height (+ 1.0 growth))))
@@ -161,8 +183,12 @@
         (pass! stage (guess 'travel-minutes) #t)
         (pass! stage (guess (list 'minutes (activity-kind activity))) #f)
         (set! height (grow height ((activity-growth activity) height bonuses)))
+        (earn! (if (eq? 'mission (activity-kind activity)) usual-points (points-for (activity-kind activity))))
+        (let ((m (and (eq? 'ruler (activity-kind activity)) (ruler-move (stage-planet stage)))))
+          (when (and m (not (knows-move? campaign (move-id m)))) (learn! (campaign-mark campaign 'moves (move-id m)) (move-id m))))
         (when (and (activity-quest activity) (advance-quest! prog (activity-quest activity) 1 (stage-planet stage)))
-          (set! height (grow height (reward-growth 'mission height 1.0))))
+          (set! height (grow height (reward-growth 'mission height 1.0)))
+          (earn! (points-for 'mission)))
         (refresh! (stage-planet stage)))
       ;; Shares add up over a stage, so half of six landmarks is three.
       (define (do-all! stage)
@@ -188,7 +214,7 @@
                 (if (eat-up! (car ss)) (loop (cdr ss) (+ n 1)) n)))))
       (let loop ((ss stages) (i 0) (out '()))
         (if (null? ss)
-            (reverse out)
+            (values (reverse out) (reverse learned))
             (loop (cdr ss) (+ i 1) (cons (cons (stage-name (car ss)) (and (< i reached) (vector-ref times i))) out)))))
 
     ;; Seconds in all, or #f if some stage never ends.

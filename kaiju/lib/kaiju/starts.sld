@@ -1,8 +1,8 @@
 ;; Where the dev menu's `(start! 'skyline)` begins: for each stage in (kaiju campaign), a run that has
-;; just reached it, with the body, perks, and practice it would have by then.
+;; just reached it, with the body, perks, practice, and moves it would have by then.
 (define-library (kaiju starts)
   (export start-ids start-save start-in-space?)
-  (import (scheme base) (kaiju sphere) (kaiju build) (kaiju campaign) (kaiju progression) (kaiju save))
+  (import (scheme base) (kaiju sphere) (kaiju build) (kaiju campaign) (kaiju powers) (kaiju progression) (kaiju save))
   (begin
     ;; (stage planet uses-of-each-skill perks-for-stages-2-and-up body). Planets are numbered as in saves: 0 is Home, 1
     ;; Ember, 2 Frost, 4 Pelagia, and 5 the Sleeper.
@@ -33,4 +33,5 @@
           (when (pair? perks)
             (pick-perk! prog stage (car perks))
             (loop (cdr perks) (+ stage 1))))
-        (make-save-data seed planet (max min-height (stage-start id)) build 100.0 '() prog '() comfort (new-campaign))))))
+        (make-save-data seed planet (max min-height (stage-start id)) build 100.0 '() prog '() comfort
+                        (with-moves-up-to (new-campaign) (- (length start-ids) (length (memq id start-ids)))))))))

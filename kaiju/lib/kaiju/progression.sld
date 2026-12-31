@@ -169,7 +169,16 @@
        (make-perk 'world-eater "World Eater"
                   "+30% growth & feast, +15% attacks, swallow giants" 6
                   '((growth . 1.30) (rival-reward . 1.30)
-                    (melee . 1.15) (breath . 1.15) (world-eater . #t)))))
+                    (melee . 1.15) (breath . 1.15) (world-eater . #t)))
+       (make-perk 'glacial-heart "Glacial Heart"
+                  "+30% armor, +25% regen" 7
+                  '((armor . 1.30) (regen . 1.25)))
+       (make-perk 'waking-dread "Waking Dread"
+                  "-30% alert buildup, +25% melee, +25% tail" 8
+                  '((alert-rate . 0.70) (melee . 1.25) (tail . 1.25)))
+       (make-perk 'star-drinker "Star Drinker"
+                  "+35% space speed, +35% dodge, +20% growth" 9
+                  '((space-speed . 1.35) (dodge . 1.35) (growth . 1.20)))))
 
     (define (find-perk id)
       (let loop ((ps perk-catalog))

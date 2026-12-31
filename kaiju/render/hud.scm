@@ -36,9 +36,9 @@
     (unless (or flight yard) (draw-hunt-panel!))
     (let* ((bk (build-breath player-build))
            (bc (breath-colors bk))
-           (blbl (case bk ((frost) "FROST") ((plasma) "PLASMA") ((acid) "ACID") (else "FIRE")))
+           (blbl (case (if (knows? 'breath) bk 'none) ((none) "BREATH") ((frost) "FROST") ((plasma) "PLASMA") ((acid) "ACID") (else "FIRE")))
            (core (vector-ref bc 0)) (mid (vector-ref bc 1))
-           (level (gauge-level fire)) (ready? (or (gauge-burning? fire) (>= level 0.2))))
+           (level (gauge-level fire)) (ready? (and (knows? 'breath) (or (gauge-burning? fire) (>= level 0.2)))))
       (km/rect 12 104 372 26 8 12 22 170)
       (km/text blbl 24 111 1.5
                (if ready? (vector-ref core 0) 130)
@@ -78,8 +78,8 @@
         (ed-text-cx subtitle-text (/ w 2.0) (- h 46.0) 1.3 255 242 200)))
     (km/rect 0 (- h 30) w 30 8 12 22 170)
     (km/text (if flight
-                 (string-append "MOUSE look  W swim  S brake  A/D sideways  Q/R bank  " (if (> (swim-skill) 0) "SHIFT swim hard  " "") "SPACE roll, kick  T grab  CLICK/Y attack  R-CLICK breath  " (if (dive-target) "X DIVE  " "") "N stars  K comfort  ESC pause")
-                 (string-append (if yard "B reset  " "") "WASD move  MOUSE look  SPACE jump  " (cond ((or airborne? yard (campaign-ref campaign 'won)) "") (else "T grab  ")) "C edit  P perks  N stars  G globe  K comfort  O/L save  J slot "
+                 (string-append "MOUSE look  W swim  S brake  A/D sideways  Q/R bank  " (if (> (swim-skill) 0) "SHIFT swim hard  " "") "SPACE roll, kick  T grab  CLICK/Y attack  " (if (knows? 'breath) "R-CLICK breath  " "") (if (dive-target) "X DIVE  " "") "N stars  K comfort  ESC pause")
+                 (string-append (if yard "B reset  " "") "WASD move  MOUSE look  SPACE jump  " (cond ((or airborne? yard (campaign-ref campaign 'won)) "") (else "T grab  ")) "C edit  P learn  N stars  G globe  K comfort  O/L save  J slot "
                                 (slot-name save-slot) "  M mute  ESC pause  ~ console"))
              16 (- h 21) 1.3 200 208 222)
     (when (and (campaign-ref campaign 'won) (not flight))
@@ -126,19 +126,29 @@
 (define (draw-styles!)
   (let loop ((ids fighting-styles) (i 0))
     (when (pair? ids)
-      (let* ((id (car ids)) (x (+ 12 (* i 75))) (on? (eq? id (build-claws player-build))) (locked? (< (open-stage) (arms-stage id))))
+      (let* ((id (car ids)) (x (+ 12 (* i 75))) (on? (eq? id (build-claws player-build))) (locked? (not (known-arms? id))))
         (km/rect x 272 72 22 (if on? 92 8) (if on? 66 12) (if on? 24 22) (if on? 220 170))
         (when on? (km/rect-lines x 272 72 22 1.2 255 214 90 230))
         (ed-text-cx (string-append (whole (+ i 1)) " " (style-label id)) (+ x 36) 283 1.0 (cond (on? 255) (locked? 104) (else 200)) (cond (on? 236) (locked? 110) (else 208)) (cond (on? 190) (locked? 122) (else 222))))
       (loop (cdr ids) (+ i 1))))
   (km/rect 12 297 372 20 8 12 22 170)
-  (ed-text-cx (string-append "CLICK light  R-CLICK heavy  E breath  " (if airborne? "X dash" "X dodge") (cond (wall "  Z let go") (target "  Z unlock") (else "  Z lock on"))) 198 307 1.0 200 208 222))
+  (ed-text-cx (string-append "CLICK light  R-CLICK heavy" (if (knows? 'breath) "  E breath" "") (if (knows? 'roar) "  U roar" "") (cond ((not airborne?) "  X dodge") ((knows? 'air-dash) "  X dash") (else "")) (cond (wall "  Z let go") (target "  Z unlock") (else "  Z lock on"))) 198 307 1.0 200 208 222)
+  (unless all-unlocked? (draw-points!)))
+
+;; What it has to spend, and the next move to spend it on.
+(define (draw-points!)
+  (let* ((m (next-move campaign (open-stage))) (ready? (and m (>= (points-now) (move-cost m)))))
+    (km/rect 12 320 372 22 8 12 22 170)
+    (km/text (string-append "POINTS " (whole (points-now))) 24 326 1.3 255 214 90)
+    (when m
+      (km/text (string-append (if ready? "P to learn " "Next: ") (move-title (move-id m)) ", " (whole (move-cost m)))
+               132 326 1.3 (if ready? 150 200) (if ready? 236 208) (if ready? 150 222)))))
 
 ;; What is in its hands, how much of it is left, and what can be done with it.
 (define (draw-held-panel! p)
   (let* ((form (rubble-form p)) (use (piece-use p)) (left (- 1.0 (rubble-wear p))) (worn? (< left 0.3))
          (does (cond ((and (unit? (rubble-cargo p)) (unit-weak? (rubble-cargo p))) "CLICK eat for health") ((eq? form 'board) "H take it back") ((eq? form 'fists) "CLICK punch  H drop") ((alive-in-hand? p) (if (small-enough? (rubble-long p)) "CLICK eat" "CLICK shove"))
-                     (else (case use ((club) "CLICK swing") ((fists) "H wear as fists") ((board) "H ride") ((shield) "stops hits") (else "CLICK bash"))))))
+                     (else (case use ((club) "CLICK swing") ((fists) (if (knows? 'ride) "H fists, or ride at a run" "H wear as fists")) ((board) (if (knows? 'ride) "H ride" "CLICK bash")) ((shield) "stops hits") (else "CLICK bash"))))))
     (km/rect 12 224 372 42 8 12 22 170)
     (km/text (string-append (if (eq? form 'board) "RIDING: " "HOLDING: ") (string-upcase (symbol->string (case (rubble-kind p) ((beast cow) 'animal) ((half) 'half-a-car) (else (rubble-kind p)))))) 24 231 1.5 255 214 90)
     (km/rect 252 231 120 12 40 44 58 255)

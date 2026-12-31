@@ -1,6 +1,6 @@
 ;; Eats every world in the real cartridge: each one at its size and not before, in three steps, and gone from then on.
 (import (scheme base) (scheme file) (scheme inexact) (scheme load) (scheme process-context) (check)
-        (kaiju sphere) (kaiju space) (kaiju devour) (kaiju encounter) (kaiju campaign) (kaiju save) (rename (kaiju solar) (body-radius solar-body-radius)))
+        (kaiju sphere) (kaiju space) (kaiju devour) (kaiju encounter) (kaiju campaign) (kaiju powers) (kaiju save) (rename (kaiju solar) (body-radius solar-body-radius)))
 (load "kaiju/tests/driver.scm")
 (define dt (/ 1.0 60.0))
 (define test-path (string-append (or (get-environment-variable "TEST_TMPDIR") "/tmp") "/kaiju-eat-save.scm"))
@@ -39,6 +39,7 @@
 ;; -- Every world, at its size and not before ---------------------------------------------------------
 (begin-start! 'pelagia)
 (set! enemies-frozen? #t)
+(set! campaign (new-campaign)) ; nothing learned
 (reset-perks! prog) ; World Eater would stretch the rule
 (define (gone-from-space? i) (let ((there? #f)) (each-world (lambda (j place radius) (when (= i j) (set! there? #t)))) (not there?)))
 (for-each
@@ -52,6 +53,7 @@
    (km-draw)
    (let ((before height) (took (eat-it! i)))
      (check-true (note "can be eaten at its size") (gone? i))
+     (let ((m (ruler-move i))) (when m (check-true (note "gives up its ruler's move") (and (knows-move? campaign (move-id m)) (or (has? message (move-title (move-id m))) (has? message "MOLT!"))))))
      (check-true (note "takes 2 to 5 minutes") (<= 120.0 took 300.0))
      (check-true (note "is worth a large share of a stage") (or (> height (* 1.12 before)) (= height max-height))))
    (check-true (note "is gone from space") (gone-from-space? i))
@@ -80,7 +82,7 @@
 (check-true "and it wakes up there" (and flight (not down-until) (= 100.0 health)))
 
 ;; -- What the kaiju does in each step --------------------------------------------------------------------
-(define (again! i) (set! campaign (new-campaign)) (stop-feast!) (beside! i (* 1.2 (least i))) (claw!))
+(define (again! i) (set! campaign (with-moves-up-to (new-campaign) 9)) (stop-feast!) (beside! i (* 1.2 (least i))) (claw!))
 (again! 0)
 (check-true "a blow begins it" (and (eq? 'crack (step)) (has? message "crack the crust")))
 (check-true "and shows it" (drawn? "CRACK HOME"))
