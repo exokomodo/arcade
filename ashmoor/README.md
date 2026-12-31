@@ -2,13 +2,15 @@
 
 A first-person RPG on a volcanic moor, written in `summa/scheme` for the Komodo engine. It's a spiritual successor to *The Elder Scrolls II: Daggerfall* and *III: Morrowind*: skills improve by use, quests advance through a journal, conversation uses keyword topics, and dungeons are seeded and procedurally generated.
 
-See [`DESIGN.md`](DESIGN.md) for the pillars, systems, and roadmap.
+See [`DESIGN.md`](DESIGN.md) for the pillars, systems, and roadmap, including the open moor that is planned but not built yet.
 
 ## Play
 
 ```bash
-bazel run //ashmoor
+bazel run -c opt //ashmoor
 ```
+
+Keep the `-c opt`: a town frame takes about 4.3 ms of script time in an optimized build and about 14 ms without it.
 
 Type an optional seed on the title screen, then build your outlander across three columns: **Class** (6 presets, or **+ Custom Class** to build your own), **Race** (5 weird moor lineages), and **Birthsign** (6 trade-off constellations). Default selection remains **Ashguard / Ashlander / The Wanderer**.
 
@@ -38,6 +40,7 @@ In Cinderfell, seek out **Ilsa Marrow** (north, *The Ember Reliquary*), **Orlo t
 | Key | Action |
 |---|---|
 | `W` `S` / `↑` `↓` | Walk forward and back (in menus: move selection) |
+| `Shift` | Hold while moving forward to sprint until fatigue runs out |
 | `A` `D` | Strafe (in chargen/graft/alchemy: switch column or cycle part) |
 | `←` `→` / Mouse | Turn & look (click once to capture mouse) |
 | `Space` | Jump (in menus: confirm) |
@@ -62,4 +65,4 @@ In Cinderfell, seek out **Ilsa Marrow** (north, *The Ember Reliquary*), **Orlo t
 bazel test //ashmoor/...
 ```
 
-Every library under [`lib/ashmoor/`](lib/ashmoor/) has a headless test in [`tests/`](tests/). `game_test` exercises the core quest, directional combat, organ harvesting, grafting, weapon shopping, whimsical spells, and townsfolk; `jump_test` covers jumping, falls, and landing; `custom_class_test` covers the class creator; `game_modules_test` covers the crypt, trade, and save libraries behind `(ashmoor game)`; `rpg_systems_test` covers armor, alchemy, and factions; `quest_site_test` covers the in-crypt quest shrines; `hearth_shrine_test` covers the town shrine's blessing; `town_draw_test` covers window light and townsfolk idling; `topics_test` covers learned topics and the conversation transcript; `menu_mouse_test` and `menu_draw_test` cover menu clicks, hit-rect layout on every menu, hover highlights, mouse-look recapture, the scroll wheel, and the inventory's tooltips, double-clicks, and drags; `graft_compare_test` covers the Graft Bench's weapon comparison and its text fit; `crypt_save_audio_test` covers multi-level crypts, locks, Crypt Keys, traps, secret walls, full save/load round-trips, and audio cues; and `smoke_test` replays [`tests/smoke.dron`](tests/smoke.dron) twice and requires identical frames (`custom_class_smoke_test` and `menu_mouse_smoke_test` do the same for the creator screen and mouse clicks).
+Every library under [`lib/ashmoor/`](lib/ashmoor/) has a headless test in [`tests/`](tests/). `game_test` exercises the core quest, directional combat, organ harvesting, grafting, weapon shopping, whimsical spells, and townsfolk; `jump_test` covers jumping, falls, and landing; `custom_class_test` covers the class creator; `game_modules_test` covers the crypt, trade, and save libraries behind `(ashmoor game)`; `rpg_systems_test` covers armor, alchemy, and factions; `quest_site_test` covers the in-crypt quest shrines; `hearth_shrine_test` covers the town shrine's blessing; `town_draw_test` covers window light and townsfolk idling; `topics_test` covers learned topics and the conversation transcript; `menu_mouse_test` and `menu_draw_test` cover menu clicks, hit-rect layout on every menu, hover highlights, mouse-look recapture, the scroll wheel, and the inventory's tooltips, double-clicks, and drags; `sprint_test` covers sprinting on Shift; `graft_compare_test` covers the Graft Bench's weapon comparison and its text fit; `crypt_save_audio_test` covers multi-level crypts, locks, Crypt Keys, traps, secret walls, full save/load round-trips, and audio cues; and `smoke_test` replays [`tests/smoke.dron`](tests/smoke.dron) twice and requires identical frames (`custom_class_smoke_test` and `menu_mouse_smoke_test` do the same for the creator screen and mouse clicks).

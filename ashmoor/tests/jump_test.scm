@@ -100,6 +100,20 @@
       (check-true "strafing nudges it" (< 0.05 (car side) (* 0.5 (cdr free))))))
   dts)
 
+;; A sprint carries into the jump, and costs nothing once off the ground.
+(define (sprint-leap dt)
+  (start!)
+  (game-set-sprint! game #t)
+  (run! 1/5 dt 1)
+  (game-key! game 'space)
+  (step! 1/30 1 0)
+  (let ((tired (character-fatigue (me))) (y (game-py game)))
+    (run! 1/2 dt 1)
+    (check-near "sprint speed in the air" (* 1.6 0.5 (game-walk-speed game)) (- y (game-py game)))
+    (check-true "no sprint fatigue in the air" (>= (character-fatigue (me)) tired))
+    (game-py game)))
+(check-near "a sprinting jump is the same at either frame rate" (sprint-leap 1/60) (sprint-leap 1/30))
+
 ;; Fatigue and practice.
 (start!)
 (let ((tired (character-fatigue (me))) (xp (character-skill-xp (me) 'acrobatics)))

@@ -173,6 +173,7 @@
           (unless (and (km/mouse-captured?) (km/mouse-down? 0))
             (game-release-charge! game))
           (game-set-block! game (or (km/key-down? 98) (km/mouse-down? 2)))
+          (game-set-sprint! game (odd? (km/mods))) ; bit 0 is Shift
           (when (km/mouse-captured?)
             (game-turn! game (* mouse-yaw-sensitivity (km/mouse-dx)))
             (let ((max-pitch (int (* 0.34 screen-h))))
@@ -180,6 +181,7 @@
                                       (- max-pitch) max-pitch)))))
         (begin
           (game-set-block! game #f)
+          (game-set-sprint! game #f)
           (when (km/mouse-captured?)
             (km/mouse-capture! #f)
             (set! recapture? #t))
@@ -1369,7 +1371,7 @@
 
 (define (draw-key-hints)
   (let ((s (ui-scale)))
-    (text-center "WASD move  SPACE jump  CLICK attack  B block  1-9/0/[] spell  F cast  E use  I inv  M map  J journal  C self  O save  L load  V mute"
+    (text-center "WASD move  SHIFT sprint  SPACE jump  CLICK attack  B block  1-9/0/[] spell  F cast  E use  I inv  M map  J journal  C self  O save  L load  V mute"
                  (- screen-h (* 14 s)) (* 0.85 s) 180 160 130 200)))
 
 ;; The world view

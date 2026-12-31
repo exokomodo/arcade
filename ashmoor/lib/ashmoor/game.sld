@@ -35,6 +35,7 @@
           game-organ-sell-price game-weapon-sell-price
           game-strike-kind game-charge game-charging? game-blocking? game-block-time
           game-begin-charge! game-release-charge! game-swing! game-set-block!
+          game-set-sprint! game-sprinting?
           game-add-organ! game-equip-weapon!
           mirella-potion-price weapon-shop-price
           game-graft-tab game-graft-row game-graft-base-index
@@ -136,6 +137,7 @@
         (%charging-set! g #f)
         (%charge-set! g 0.0)
         (%blocking-set! g #f)
+        (%sprint-set! g #f)
         (%block-time-set! g 0.0)
         (%strike-kind-set! g 'chop)
         (%vault-z-set! g 0.0)
@@ -882,6 +884,21 @@
 
     (define (game-set-block! g flag)
       (%blocking-set! g (and (eq? (game-state g) 'explore) (not (game-down? g)) flag #t)))
+
+    ;; Holding Shift asks for a sprint. One that runs out of fatigue does not start
+    ;; again until Shift is let go.
+    (define (game-set-sprint! g flag)
+      (cond ((not (and flag (eq? (game-state g) 'explore))) (%sprint-set! g #f))
+            ((not (%sprint g)) (%sprint-set! g 'held))))
+
+    ;; Whether the player is sprinting: forward, unhindered, and not out of breath.
+    (define (game-sprinting? g)
+      (and (eq? (%sprint g) 'held)
+           (> (%last-forward g) 0)
+           (not (game-down? g))
+           (not (game-blocking? g))
+           (not (game-charging? g))
+           (not (overloaded? g))))
 
     (define (add-dot! g cr ticks interval damage label)
       (%dots-set! g (cons (vector cr ticks interval interval damage label) (%dots g))))
@@ -1833,10 +1850,10 @@
            (spend-fatigue! c jump-fatigue)
            (exercise-and-tell! g 'acrobatics 2)))))
 
-    ;; Multiplies the player's velocity, up to their walking speed.
+    ;; Multiplies the player's velocity, up to their sprinting speed.
     (define (hasten! g factor)
       (let* ((v (sqrt (+ (square (%vx g)) (square (%vy g)))))
-             (k (if (> v 0) (max 1.0 (min factor (/ (game-walk-speed g) v))) 1.0)))
+             (k (if (> v 0) (max 1.0 (min factor (/ (* sprint-speed (game-walk-speed g)) v))) 1.0)))
         (%vx-set! g (* k (%vx g)))
         (%vy-set! g (* k (%vy g)))))
 
@@ -1873,9 +1890,13 @@
     (define walk-ramp 0.12)   ; seconds from rest to full speed, and back
     (define stride-tiles 0.85) ; between footfalls
 
-    ;; Walking speed as a fraction of the top speed.
+    (define sprint-speed 1.6)   ; times walking speed
+    (define sprint-practice 2)  ; Athletics taught per tile, for each one walked
+    (define sprint-noise 10)    ; tiles at which sprinting footfalls wake creatures, through walls
+
+    ;; Speed as a fraction of the top walking speed; above 1 in a sprint.
     (define (game-pace g)
-      (min 1.0 (/ (sqrt (+ (square (%vx g)) (square (%vy g)))) (game-walk-speed g))))
+      (min sprint-speed (/ (sqrt (+ (square (%vx g)) (square (%vy g)))) (game-walk-speed g))))
 
     ;; How far through the current stride the player is, in [0, 1).
     (define (game-stride g) (/ (%step-acc g) stride-tiles))
@@ -1886,7 +1907,8 @@
     ;; input only nudges it.
     (define (walk! g dt forward strafe)
       (unless (and (= forward 0) (= strafe 0) (= (%vx g) 0) (= (%vy g) 0) (not (airborne? g)))
-        (let* ((speed (game-walk-speed g))
+        (let* ((walk (game-walk-speed g))
+               (sprinting? (game-sprinting? g))
                (f (if (< forward 0) (* 0.6 forward) forward))
                (len (sqrt (+ (* f f) (* strafe strafe))))
                (a (game-angle g))
@@ -1895,40 +1917,62 @@
                (dir-y (* k (+ (* f (sin a)) (* strafe (cos a)))))
                (steps (max 1 (exact (ceiling (- (* 60 dt) 0.01)))))
                (h (/ dt steps))
+               (practice 0.0)
                (dist 0.0))
           (do ((i 0 (+ i 1))) ((= i steps))
             (let* ((x (game-px g)) (y (game-py g)) (vx (%vx g)) (vy (%vy g))
                    (air? (airborne? g))
                    (keep? (and air? (= len 0)))
-                   (top (if air? (max speed (sqrt (+ (square vx) (square vy)))) speed))
+                   (fast? (and sprinting? (not air?) (sprint-step! g h)))
+                   (top (cond (air? (max walk (sqrt (+ (square vx) (square vy)))))
+                              (fast? (* sprint-speed walk))
+                              (else walk)))
                    (goal-x (if keep? vx (* top dir-x)))
                    (goal-y (if keep? vy (* top dir-y)))
-                   (gain (* h (if air? air-steer (/ speed walk-ramp))))
+                   (gain (* h (if air? air-steer (/ top walk-ramp))))
                    (off (sqrt (+ (square (- goal-x vx)) (square (- goal-y vy)))))
                    (t (if (<= off gain) 1 (/ gain off)))
                    (nvx (if (= t 1) goal-x (+ vx (* t (- goal-x vx)))))
                    (nvy (if (= t 1) goal-y (+ vy (* t (- goal-y vy)))))
                    (dx (* 0.5 h (+ vx nvx)))
                    (dy (* 0.5 h (+ vy nvy)))
-                   (p (move-with-collision (game-world g) x y dx dy)))
+                   (p (move-with-collision (game-world g) x y dx dy))
+                   (moved (sqrt (+ (square (- (car p) x)) (square (- (cdr p) y))))))
               (when air? (fall! g h))
               (%px-set! g (car p))
               (%py-set! g (cdr p))
               (%vx-set! g (if (and (= (car p) x) (not (= dx 0))) 0.0 nvx))
               (%vy-set! g (if (and (= (cdr p) y) (not (= dy 0))) 0.0 nvy))
-              (set! dist (+ dist (sqrt (+ (square (- (car p) x)) (square (- (cdr p) y))))))))
+              (set! dist (+ dist moved))
+              (set! practice (+ practice (if fast? (* sprint-practice moved) moved)))))
           (explore! (game-world g) (game-px g) (game-py g) 3)
-          (%walked-set! g (+ (%walked g) dist))
+          (%walked-set! g (+ (%walked g) practice))
           (unless (airborne? g)
             (let ((next-acc (+ (%step-acc g) dist)))
               (if (>= next-acc stride-tiles)
                   (begin
                     (%step-acc-set! g (- next-acc (* stride-tiles (floor (/ next-acc stride-tiles)))))
-                    (emit-cue! g (if (in-dungeon? g) 'step-stone 'step-ash)))
+                    (emit-cue! g (if (in-dungeon? g) 'step-stone 'step-ash))
+                    (when (game-sprinting? g) (wake-in-earshot! g sprint-noise)))
                   (%step-acc-set! g next-acc))))
           (when (>= (%walked g) 1)
             (%walked-set! g (- (%walked g) 1))
             (exercise-and-tell! g 'athletics 1)))))
+
+    ;; Pays for h seconds of sprinting. #f once out of breath.
+    (define (sprint-step! g h)
+      (let ((c (game-character g)))
+        (and (eq? (%sprint g) 'held)
+             (begin
+               (spend-fatigue! c (* h (sprint-fatigue c)))
+               (when (<= (character-fatigue c) 0) (%sprint-set! g 'winded))
+               #t))))
+
+    (define (wake-in-earshot! g radius)
+      (for-each (lambda (cr)
+                  (when (< (distance g (creature-x cr) (creature-y cr)) radius)
+                    (creature-wake! cr)))
+                (game-creatures g)))
 
     (define (update-projectiles! g dt)
       (%projectiles-set! g (filter (lambda (p) (fly-projectile! g p dt))

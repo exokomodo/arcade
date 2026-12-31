@@ -3,7 +3,7 @@
 (define-library (ashmoor combat)
   (export spells spell-name spell-school spell-cost spell-min spell-max
           fatigue-term melee-chance melee-damage armor-rating absorb-damage resist-damage
-          defense-chance cast-chance roll! swing-fatigue cast-fatigue fatigue-regen
+          defense-chance cast-chance roll! swing-fatigue cast-fatigue fatigue-regen sprint-fatigue
           strike-kind weapon-damage weapon-hit-chance charge-fatigue
           block-chance stagger-hit? best-weapon-skill)
   (import (scheme base) (ashmoor rng) (ashmoor character) (ashmoor weapons))
@@ -144,4 +144,8 @@
       (< (rng-int! rng 0 99) chance))
 
     (define (fatigue-regen c)
-      (+ 3 (attr/ c 'endurance 10)))))
+      (+ 3 (attr/ c 'endurance 10)))
+
+    ;; Fatigue a sprint costs per second. Even a master's cost outruns the best recovery.
+    (define (sprint-fatigue c)
+      (- 28 (* 0.1 (character-skill c 'athletics))))))
