@@ -3,7 +3,7 @@
 (import (scheme base) (scheme cxr) (scheme file) (scheme inexact) (scheme process-context) (check)
         (prefix (komodo world) km:)
         (ashmoor rng) (ashmoor world) (ashmoor place) (ashmoor factions) (ashmoor creature) (ashmoor character)
-        (ashmoor dungeon_interact) (ashmoor save) (ashmoor game_crypt) (ashmoor game_map)
+        (ashmoor dungeon_interact) (ashmoor items) (ashmoor save) (ashmoor game_crypt) (ashmoor game_map)
         (ashmoor bake) (ashmoor game))
 
 (define tmp-dir (or (get-environment-variable "TEST_TMPDIR") "/tmp"))
@@ -21,7 +21,8 @@
     (list (level-depth l)
           (list (world-kind w) (world-name w) (world-w w) (world-h w) (world-tiles w) (world-max-height w)
                 (world-spawn-x w) (world-spawn-y w))
-          (map (lambda (it) (list (item-kind it) (item-x it) (item-y it) (item-amount it))) (level-items l))
+          (map (lambda (it) (list (item-kind it) (item-x it) (item-y it) (item-amount it) (item-z it)
+                      (and (item-thing it) (list (thing-name (item-thing it)) (thing-value (item-thing it)))))) (level-items l))
           (map (lambda (c) (list (creature-kind c) (creature-x c) (creature-y c))) (level-creatures l))
           (map (lambda (e)
                  (let ((k (lock-entry-lock e)))
@@ -34,7 +35,8 @@
                (level-traps l))
           (map (lambda (s) (list (secret-wall-x s) (secret-wall-y s) (secret-wall-hint s))) (level-secrets l))
           (level-down-spot l)
-          (level-anchors l))))
+          (level-anchors l)
+          (map (lambda (f) (list (furnishing-kind f) (furnishing-x f) (furnishing-y f))) (level-furniture l)))))
 
 ;; ---- 1. Baking and loading gives back the same dungeon ----
 (define (rebuild location level)
@@ -67,6 +69,7 @@
       (km:world-put-entity! w (km:entity-with e 'x 0.5 'y 0.5)))))
 (check-false "an unchanged map loads" (refuses? (lambda (w) #t)))
 (check-true "unknown entity" (refuses? (lambda (w) (km:world-add-entity! w 'teapot 1.5 1.5 0.0 0.0 '()))))
+(check-true "unknown clutter" (refuses? (lambda (w) (km:world-add-entity! w 'clutter 17.5 2.5 0.0 0.0 '((id . teapot))))))
 (check-true "unknown tile" (refuses? (lambda (w) (km:world-cell-set! w 'tiles 0 0 (char->integer #\Z)))))
 (check-true "no spawn" (refuses? (lambda (w) (km:world-remove-entity! w (id-of w 'spawn)))))
 (check-true "two spawns" (refuses? (lambda (w) (km:world-add-entity! w 'spawn 1.5 1.5 0.0 0.0 '((name . "X"))))))
@@ -114,6 +117,18 @@
               (and (= code 1) (contains? text "nowhere"))))
 
 ;; ---- 3. Every map that ships ----
+;; How far a thing is from the nearest furniture with a surface at its height.
+(define (surface-gap i level)
+  (let loop ((fs (level-furniture level)) (best 99))
+    (if (null? fs)
+        best
+        (let ((f (car fs)))
+          (loop (cdr fs)
+                (if (memv (item-z i) (furnishing-heights (furnishing-kind f)))
+                    (min best (sqrt (+ (square (- (item-x i) (furnishing-x f)))
+                                       (square (- (item-y i) (furnishing-y f))))))
+                    best))))))
+
 (define (check-map location)
   (let* ((level (load-level maps-dir location)) (w (level-world level)) (depth (cdr location))
          (dist (flood-distances w (cell (world-spawn-x w)) (cell (world-spawn-y w))))
@@ -136,6 +151,11 @@
       (when (= (vector-ref (world-tiles w) i) tile:floor)
         (check-true (list location "floor cut off at" i) (>= (vector-ref dist i) 0))))
     (every-open "item" (level-items level) item-x item-y)
+    (every-open "furniture" (level-furniture level) furnishing-x furnishing-y)
+    (for-each (lambda (i)
+                (check-equal (list location "rests on something" (item-kind i) (item-x i) (item-y i)) #t
+                             (or (= (item-z i) 0) (< (surface-gap i level) 0.6))))
+              (level-items level))
     (every-open "creature" (level-creatures level) creature-x creature-y)
     (every-open "chest" chests lock-entry-x lock-entry-y)
     (every-open "trap" (level-traps level) trap-entry-x trap-entry-y)

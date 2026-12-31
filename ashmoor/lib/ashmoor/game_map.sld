@@ -7,12 +7,15 @@
 ;;   stairs-down  on its tile, its angle pointing out of the wall
 ;;   anchor       a spot that quests know by name
 ;;   chest, locked-door    level is the lock's, the rest is the loot; the level's key fits its doors
+;;   weapon, armor, organ, clutter    a loose thing, named by its id; z is the height it lies at
+;;   table, shelf
 ;;   secret       on its tile, with the hint it gives when found
 ;; A door, a secret, and the stairs down need both the tile and the entity.
 (define-library (ashmoor game_map)
   (export level->world world->level maps-dir map-path load-level run-levels run-level)
   (import (scheme base) (scheme cxr) (scheme inexact) (scheme process-context) (prefix (komodo world) km:)
-          (ashmoor world) (ashmoor creature) (ashmoor dungeon_interact) (ashmoor game_crypt))
+          (ashmoor world) (ashmoor creature) (ashmoor dungeon_interact) (ashmoor weapons)
+          (ashmoor alchemy) (ashmoor items) (ashmoor game_crypt))
   (begin
     (define pi (* 4 (atan 1)))
     (define (cell v) (exact (floor v)))
@@ -26,8 +29,37 @@
     (define paired-tiles
       (list (cons tile:stairs-down 'stairs-down) (cons tile:locked-door 'locked-door) (cons tile:secret 'secret)))
 
-    (define item-kinds '(reliquary gold potion crypt-key))
+    (define item-kinds '(reliquary gold potion crypt-key weapon armor organ clutter))
+    (define furniture-kinds '(table shelf))
     (define loot-kinds '(gold organ potion armor))
+
+    ;; The things a map can name. Weapons are those of the shop and the plain ones.
+    (define plain-weapons (map plain-weapon '(blade short-blade blunt spear marksman)))
+
+    (define (find-by-id xs id-of id)
+      (cond ((null? xs) #f)
+            ((eq? (id-of (car xs)) id) (car xs))
+            (else (find-by-id (cdr xs) id-of id))))
+
+    (define (find-thing kind id)
+      (or (case kind
+            ((weapon) (or (find-weapon id) (find-by-id plain-weapons weapon-id id)))
+            ((armor) (find-armor id))
+            ((organ) (and (or (find-organ-part id) (organ->alchemical-id id)) id))
+            (else (find-clutter id)))
+          (error "the map names an unknown thing" kind id)))
+
+    ;; An item's entity kind and properties.
+    (define (item->entry it)
+      (let ((thing (item-thing it)))
+        (case (item-kind it)
+          ((gold potion) (list (item-kind it) (cons 'amount (item-amount it))))
+          ((weapon) (list 'weapon (cons 'id (weapon-id thing))))
+          ((armor) (list 'armor (cons 'id (armor-id thing))))
+          ((organ) (list 'organ (cons 'id thing)))
+          ((misc) (list 'clutter (cons 'id (cdr (assq 'id thing)))))
+          ((reliquary crypt-key) (list (item-kind it)))
+          (else (error "a map cannot hold this item" (item-kind it))))))
 
     ;; Baking
 
@@ -54,9 +86,12 @@
         (for-each (lambda (a) (add! 'anchor (cadr a) (caddr a) 0.0 (list (cons 'name (car a))))) (level-anchors level))
         (for-each (lambda (c) (add! (creature-kind c) (creature-x c) (creature-y c) 0.0 '())) (level-creatures level))
         (for-each (lambda (it)
-                    (add! (item-kind it) (item-x it) (item-y it) 0.0
-                          (if (memq (item-kind it) '(gold potion)) (list (cons 'amount (item-amount it))) '())))
+                    (let ((entry (item->entry it)))
+                      (km:world-add-entity! m (car entry) (inexact (item-x it)) (inexact (item-y it))
+                                            (inexact (item-z it)) 0.0 (cdr entry))))
                   (level-items level))
+        (for-each (lambda (f) (add! (furnishing-kind f) (furnishing-x f) (furnishing-y f) 0.0 '()))
+                  (level-furniture level))
         (for-each (lambda (e)
                     (let ((lock (lock-entry-lock e)))
                       (add! (if (eq? (lock-kind lock) 'door) 'locked-door 'chest) (lock-entry-x e) (lock-entry-y e) 0.0
@@ -113,7 +148,7 @@
         (for-each (lambda (e)
                     (let ((k (km:entity-kind e)))
                       (unless (or (memq k '(spawn stairs-down anchor chest locked-door secret))
-                                  (memq k item-kinds) (memq k trap-kinds) (assq k creature-kinds))
+                                  (memq k item-kinds) (memq k furniture-kinds) (memq k trap-kinds) (assq k creature-kinds))
                         (error "unknown entity in the map" (km:entity-id e) k))))
                   entities)
         (unless (= (length spawns) 1) (error "a map needs exactly one spawn" (length spawns)))
@@ -125,11 +160,15 @@
           (make-crypt-level
             depth w
             (map (lambda (e)
-                   (make-item (km:entity-kind e) (km:entity-x e) (km:entity-y e)
-                              (case (km:entity-kind e)
-                                ((gold potion) (need e 'amount))
-                                ((crypt-key) depth)
-                                (else 1))))
+                   (let ((kind (km:entity-kind e)) (x (km:entity-x e)) (y (km:entity-y e))
+                         (z (if (= (km:entity-z e) 0) 0 (km:entity-z e)))) ; the floor is an exact 0
+                     (case kind
+                       ((gold potion) (make-item kind x y (need e 'amount) z #f))
+                       ((crypt-key) (make-item kind x y depth z #f))
+                       ((reliquary) (make-item kind x y 1 z #f))
+                       (else
+                        (let ((thing (find-thing kind (need e 'id))))
+                          (make-item (thing-kind thing) x y 1 z thing))))))
                  (of-kind item-kinds))
             (map (lambda (e) (make-creature (km:entity-kind e) (km:entity-x e) (km:entity-y e)))
                  (of-kind (map car creature-kinds)))
@@ -149,7 +188,9 @@
                  (let* ((e (car stairs)) (x (cell (km:entity-x e))) (y (cell (km:entity-y e)))
                         (dx (exact (round (cos (radians e))))) (dy (exact (round (sin (radians e))))))
                    (list x y (+ x dx) (+ y dy) dx dy)))
-            (map (lambda (e) (list (need e 'name) (km:entity-x e) (km:entity-y e))) (of-kind '(anchor)))))))
+            (map (lambda (e) (list (need e 'name) (km:entity-x e) (km:entity-y e))) (of-kind '(anchor)))
+            (map (lambda (e) (make-furnishing (km:entity-kind e) (km:entity-x e) (km:entity-y e)))
+                 (of-kind furniture-kinds))))))
 
     ;; Files
 

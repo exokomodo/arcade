@@ -46,7 +46,7 @@ Ashmoor should feel and play like *Morrowind*. Today it is one walled town and o
 The crypt generator below is an authoring tool as well as a runtime system.
 
 - **Baked dungeons:** in the standard game, each dungeon is generated once from a chosen seed, written to a map file, and edited by hand. It is then the same for every player, and unique items have fixed locations. All three levels of Vel Aruun are baked. Next come 8–10 carefully made dungeons and about 90 smaller ones (planned).
-- **Map files:** `bazel run //ashmoor:bake -- <dungeon> <seed> <depth>` writes one level to `ashmoor/maps/<dungeon>-<depth>.dron`, a `(komodo world)` file. Its `tiles` layer is drawn in characters, and its entities are the spawn, stairs down, anchors, creatures, items, locks, traps, and secrets. `(ashmoor game_map)` lists the characters and entity kinds, and refuses a map with an unknown one, or with a door, secret, or stairs whose tile and entity disagree.
+- **Map files:** `bazel run //ashmoor:bake -- <dungeon> <seed> <depth>` writes one level to `ashmoor/maps/<dungeon>-<depth>.dron`, a `(komodo world)` file. Its `tiles` layer is drawn in characters, and its entities are the spawn, stairs down, anchors, creatures, items, furniture, locks, traps, and secrets. `(ashmoor game_map)` lists the characters and entity kinds, and refuses a map with an unknown one, or with a door, secret, or stairs whose tile and entity disagree.
 - **Shifting Barrows (the option is planned):** a New Game option that generates every dungeon interior from the run's seed instead. The moor, the entrances, and the quests stay the same. The save stores the choice, and older saves keep their generated barrow.
 - **Named anchors:** quests refer to places such as `boss-room` or `shrine`, never to coordinates, so every quest can be finished in either mode.
 
@@ -230,13 +230,14 @@ Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versi
   (quest-stage <nonneg-int>)
   (journal <(hours . text) entries>)
   (kills <nonneg-int>) (potions <nonneg-int>) (reliquary? <boolean>)
-  (crypts <(location . delta) alist>)
+  (crypts <(location . delta) alist, towns included>)
   (shifting? <boolean>))
 ```
 
 - **Locations:** a location pairs an ID from the `(ashmoor place)` table with a depth: 0 in the open, 1 and up in a dungeon, as in `(cinderfell . 0)` and `(vel-aruun . 2)`. Positions are measured within that level. A save naming an unknown place or depth is refused.
 - **Generated or baked:** `shifting?` is true when the run's dungeons are generated from its seed, and false when they are loaded from their maps.
-- **Crypt deltas:** a level can be loaded or generated again, so each one visited saves only what changed: `slain` creatures (index, corpse position, harvested), `opened` locks, `traps` (detected, disarmed, triggered), revealed `secrets`, the `items` still on the floor, and the `explored` automap as run lengths. Living creatures return to their posts at full health.
+- **Level deltas:** towns and crypts are built afresh or loaded again, so each built level saves only what changed: `slain` creatures (index, corpse position, harvested), `opened` locks, `traps` (detected, disarmed, triggered), revealed `secrets`, the `items` lying there, and the `explored` automap as run lengths. Living creatures return to their posts at full health.
+- **Loose items:** an item row is `(kind x y amount)` on the floor, or `(kind x y amount z thing)`, where `z` is the height it lies at and `thing` is the weapon, armor, potion, organ, or misc item as the inventory saves it. Furniture is part of the level and is not saved.
 - **Exact potions and growth:** brewed potions save their full recipe results, and characters save the skill increases that drive level-up multipliers.
 - **Version 1, 2, and 3 files:** these still load and are written back as version 4 with `shifting?` true, so they keep the barrow their seed made.
 - **Version 1 and 2 files:** Their one barrow becomes Vel Aruun, and town positions and Marks keep their coordinates within Cinderfell.
@@ -262,6 +263,7 @@ Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versi
 | Right click / `B` | Raise shield / Block; lowers a drawn bow |
 | `F` / `H` *(+ quick-slots)* | Cast spells (*Cinder Dart* / *Mend Flesh* and expanded spellbook) |
 | `E` | Talk, take, open, or harvest fallen creatures |
+| `X` / `R` *(in inventory)* | Drop one of the selected item / the whole stack |
 | `Q` | Drink a potion of mending |
 | `R` | Rest (8 hours; restores stats and triggers level-up if ready) |
 | `J` / `C` / `M` | Journal / character sheet / automap |
@@ -288,6 +290,8 @@ Opening a menu or conversation releases the mouse automatically, and closing it 
 | `(ashmoor weapons)` | Organ parts, living traits, directional weapon profiles, `graft-weapon`, catalog, and modular 16×24 ASCII weapon sprites |
 | `(ashmoor combat)` | Directional `chop`/`slash`/`thrust`, charge scaling, hit/damage/armor rolls, Block, and Stagger |
 | `(ashmoor creature)` | Legacy + Lovecraftian bestiary, windup telegraphs, stagger timers, organ harvest tables, and wall-sliding AI |
+| `(ashmoor items)` | Name, weight, and value of anything that can be carried or lie loose, the clutter catalog, and furniture heights |
+| `(ashmoor item_art)` | Pixel art for loose items and furniture |
 | `(ashmoor creature_art)` | Walk, attack, hurt, and corpse pixel art for every creature |
 | `(ashmoor dialogue)` | Keyword topics, quest stages, journal entries, and word wrapping |
 | `(ashmoor save)` | Versioned s-expression save schema, strict validation, and staged `$HOME/.ashmoor-save.scm` I/O |
