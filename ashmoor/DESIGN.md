@@ -105,6 +105,10 @@ Melee follows Morrowind: the player's skill decides whether a blow lands. Animat
 - **Skill classes & odds:** Hit chance (`weapon-hit-chance`) rolls against the equipped weapon's governing skill (`blade`, `short-blade`, `blunt`, `spear`, or `marksman`), Agility, Luck, fatigue fraction, and living weapon traits like `true-sight` (+8%). Armor absorbs damage as d² / (d + rating).
 - **Block & Stagger:** `block-chance` deflects incoming blows using Block (falling back to Armor where needed), Agility, Luck, shield bonus, and fatigue. Heavy hits dealing at least 25% of a target's max HP trigger **Stagger** (`stagger-hit?`), interrupting enemy windup telegraphs.
 
+### Sprinting (`(ashmoor game)`)
+
+Holding `Shift` while moving forward runs at 1.6× walking speed. It costs 28 fatigue a second, less 0.1 per point of Athletics (`sprint-fatigue`), which always outruns recovery. When fatigue runs out the sprint ends, and `Shift` must be pressed again to start another. Carrying more than capacity, raising a guard, charging a weapon, or drawing a bow prevents or ends a sprint. A tile sprinted teaches Athletics twice as much as a tile walked, but sprinting footfalls wake creatures within 10 tiles, through walls and *Whisper-Veil* alike; walking wakes only those that see you within 8.
+
 ### Lovecraftian Bestiary & Organ Harvesting (`(ashmoor creature)`)
 
 Legacy barrow foes live alongside eldritch crypt denizens, each with telegraphed windup durations, stagger timers, wake-on-sight AI, and one-time corpse harvesting (`creature-harvest!` / `creature-harvested?`):

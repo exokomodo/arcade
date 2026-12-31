@@ -16,6 +16,7 @@
           %potions-set! game-has-reliquary? %reliquary-set! game-kills %kills-set!
           game-swing-time %swing-set! %swing-length %swing-length-set! %strike %strike-set!
           %queued-attack %queued-attack-set! %vx %vx-set! %vy %vy-set! halt! %hit-pause %hit-pause-set!
+          %sprint %sprint-set!
           game-down-time %down-set! game-down? %cooldown %cooldown-set! game-hurt-time %hurt-set!
           game-shake-time %shake-set! %bile-ticks %bile-ticks-set! %bile-timer
           %bile-timer-set! %walked %walked-set! game-show-map? %show-map-set!
@@ -137,6 +138,7 @@
       (strike %strike %strike-set!) ; (weapon kind . charge) still to connect, or #f
       (vx %vx %vx-set!) ; walking velocity in tiles per second
       (vy %vy %vy-set!)
+      (sprint %sprint %sprint-set!) ; held, winded until Shift is let go, or #f
       (hit-pause %hit-pause %hit-pause-set!) ; seconds that creatures and the swing stay frozen
       (down game-down-time %down-set!) ; seconds left on the ground
       (queued-attack %queued-attack %queued-attack-set!) ; held, tapped, or #f
@@ -334,7 +336,8 @@
       (%charging-set! g #f)
       (%charge-set! g 0.0)
       (%queued-attack-set! g #f)
-      (%blocking-set! g #f))
+      (%blocking-set! g #f)
+      (%sprint-set! g #f))
 
     (define (set-state! g new-state)
       (unless (eq? new-state 'explore)
