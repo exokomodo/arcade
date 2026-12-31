@@ -372,9 +372,9 @@
                   (let ((at (lambda (kind n)
                               (make-creature kind (+ x (* n (car d))) (+ y (* n (cadr d)))))))
                     (game-teleport! g x y 0)
-                    (set-car! cs (at brute-kind 1))
-                    (set-car! (cdr cs) (at prey-kind (+ 1 gap)))
-                    (values (car cs) (cadr cs)))))
+                    (let ((brute (at brute-kind 1)) (prey (at prey-kind (+ 1 gap))))
+                      (game-set-creatures! g (cons brute (cons prey (cddr cs))))
+                      (values brute prey)))))
             (else (loop (+ x 1) y))))))
 
 (define (step-until! g done?)

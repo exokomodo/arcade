@@ -3,12 +3,12 @@
 (define-library (ashmoor game_crypt)
   (export lock-entry? lock-entry-lock lock-entry-x lock-entry-y lock-entry-loot trap-entry?
           trap-entry-trap trap-entry-x trap-entry-y make-quest-site quest-site-quest quest-site-x
-          quest-site-y game-site-choices level-world level-items %level-items-set!
-          level-creatures %level-creatures-set! level-locks level-traps level-secrets
+          quest-site-y game-site-choices make-level level-world level-items
+          %level-items-set! level-item-grid level-creatures %level-creatures-set! level-creature-grid level-locks level-traps level-secrets
           level-down-spot level-anchors make-item item-kind item-x item-y item-amount
           crypt-key-id crypt-key-name start-levels build-crypt-level filter)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor world)
-          (ashmoor creature) (ashmoor place) (ashmoor dungeon_interact))
+          (ashmoor creature) (ashmoor grid) (ashmoor place) (ashmoor dungeon_interact))
   (begin
     (define-record-type <lock-entry>
       (make-lock-entry lock x y loot)
@@ -38,12 +38,13 @@
     ;; One level of a dungeon, or all of a town. Quests find their spots by name in
     ;; anchors, which is ((name x y) ...).
     (define-record-type <crypt-level>
-      (make-crypt-level depth world items creatures locks traps secrets down-spot anchors)
+      (%make-level depth world item-grid creatures creature-grid locks traps secrets down-spot anchors)
       crypt-level?
       (depth level-depth)
       (world level-world)
-      (items level-items %level-items-set!)
-      (creatures level-creatures %level-creatures-set!)
+      (item-grid level-item-grid %item-grid-set!)
+      (creatures level-creatures %creatures-set!) ; in the order that saves number them
+      (creature-grid level-creature-grid %creature-grid-set!)
       (locks level-locks %level-locks-set!)
       (traps level-traps %level-traps-set!)
       (secrets level-secrets %level-secrets-set!)
@@ -57,6 +58,23 @@
       (x item-x)
       (y item-y)
       (amount item-amount))
+
+    (define (make-level depth world items creatures locks traps secrets down-spot anchors)
+      (%make-level depth world (grid-of world item-x item-y items)
+                   creatures (grid-of world creature-x creature-y creatures)
+                   locks traps secrets down-spot anchors))
+
+    (define (grid-of world x-of y-of things)
+      (make-grid (world-w world) (world-h world) x-of y-of things))
+
+    (define (level-items lvl) (grid-all (level-item-grid lvl)))
+
+    (define (%level-items-set! lvl items)
+      (%item-grid-set! lvl (grid-of (level-world lvl) item-x item-y items)))
+
+    (define (%level-creatures-set! lvl creatures)
+      (%creatures-set! lvl creatures)
+      (%creature-grid-set! lvl (grid-of (level-world lvl) creature-x creature-y creatures)))
 
     ;; Placements
 
@@ -385,11 +403,11 @@
                (key (make-item 'crypt-key (car key-spot) (cadr key-spot) depth))
                ;; The reliquary's pedestal stands in the middle of every boss room.
                (boss-room (cdr (assq 'reliquary (world-placements world)))))
-          (make-crypt-level depth world (append items (list key)) creatures
-                            (reverse locks) (reverse traps) (reverse secrets) down-spot
-                            (list (cons 'boss-room boss-room)
-                                  (cons 'shrine-1 shrine-1)
-                                  (cons 'shrine-2 shrine-2))))))
+          (make-level depth world (append items (list key)) creatures
+                      (reverse locks) (reverse traps) (reverse secrets) down-spot
+                      (list (cons 'boss-room boss-room)
+                            (cons 'shrine-1 shrine-1)
+                            (cons 'shrine-2 shrine-2))))))
 
     ;; ponytail: every dungeon shares Vel Aruun's tiers and seeds; #165 gives each its own maps.
     (define (build-crypt-level seed location)
@@ -409,14 +427,15 @@
              (items (placements->items (world-placements dungeon)))
              (creatures (placements->creatures rng (world-placements dungeon))))
         (list (cons '(cinderfell . 0)
-                    (make-crypt-level 0 town
-                                      (append (placements->items (world-placements town)) (extra-town-npcs))
-                                      '() '() '() '() #f '()))
+                    (make-level 0 town
+                                (append (placements->items (world-placements town)) (extra-town-npcs))
+                                '() '() '() '() #f '()))
               (cons '(vel-aruun . 1)
                     (decorate-crypt-level! '(vel-aruun . 1) dungeon items creatures
                                            (make-rng (+ (* seed 31) 1013)))))))
 
     (define (filter keep? xs)
-      (cond ((null? xs) '())
-            ((keep? (car xs)) (cons (car xs) (filter keep? (cdr xs))))
-            (else (filter keep? (cdr xs)))))))
+      (let loop ((xs xs) (acc '()))
+        (cond ((null? xs) (reverse acc))
+              ((keep? (car xs)) (loop (cdr xs) (cons (car xs) acc)))
+              (else (loop (cdr xs) acc)))))))

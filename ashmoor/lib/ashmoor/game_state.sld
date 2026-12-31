@@ -56,7 +56,8 @@
           make-game emit-cue! game-drain-audio-cues! game-organs game-brewed-potions
           game-spells game-active-spell game-select-spell! in-dungeon? current-level
           game-crypt-tier game-crypt-tier-name game-tier-hp-scale
-          game-creature-effective-max-hp game-creatures game-items set-items! game-locks
+          game-creature-effective-max-hp game-creatures creatures-near near-creatures
+          settle-creatures! game-items items-near near-items add-items! remove-item! game-locks
           game-traps game-secrets game-quest-sites set-state! say! callout-duration
           callout-text callout-kind callout-time callout! callout-damage! tick-callouts!
           clamp hours->clock npc-item? item->npc-id enter-world! add-journal! set-stage!
@@ -64,7 +65,7 @@
           buff-mag)
   (import (scheme base) (scheme char) (scheme cxr) (ashmoor world) (ashmoor character)
           (ashmoor creature) (ashmoor dialogue) (ashmoor weapons) (ashmoor magic)
-          (ashmoor alchemy) (ashmoor factions) (ashmoor dungeon_interact)
+          (ashmoor alchemy) (ashmoor factions) (ashmoor grid) (ashmoor dungeon_interact)
           (ashmoor game_crypt))
   (begin
     (define (projectile-x p) (vector-ref p 0))
@@ -304,8 +305,31 @@
       (let ((lvl (current-level g)))
         (if lvl (level-items lvl) '())))
 
-    (define (set-items! g items)
-      (%level-items-set! (current-level g) items))
+    ;; What is within radius of (x, y) on this level, with some a little beyond. Each frame
+    ;; uses these, so that its cost does not grow with the map.
+    (define (creatures-near g x y radius)
+      (let ((lvl (current-level g)))
+        (if lvl (grid-near (level-creature-grid lvl) x y radius) '())))
+
+    (define (items-near g x y radius)
+      (let ((lvl (current-level g)))
+        (if lvl (grid-near (level-item-grid lvl) x y radius) '())))
+
+    ;; The same around the player.
+    (define (near-creatures g radius) (creatures-near g (game-px g) (game-py g) radius))
+    (define (near-items g radius) (items-near g (game-px g) (game-py g) radius))
+
+    ;; Call after creatures within radius of the player move.
+    (define (settle-creatures! g radius)
+      (let ((lvl (current-level g)))
+        (when lvl
+          (grid-settle! (level-creature-grid lvl) (game-px g) (game-py g) radius))))
+
+    (define (add-items! g items)
+      (for-each (lambda (it) (grid-add! (level-item-grid (current-level g)) it)) items))
+
+    (define (remove-item! g it)
+      (grid-remove! (level-item-grid (current-level g)) it))
 
     (define (game-locks g)
       (let ((lvl (current-level g)))

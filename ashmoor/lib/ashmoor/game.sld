@@ -9,7 +9,7 @@
           game-custom-majors game-custom-minors game-custom-section game-custom-index
           game-custom-naming? game-custom-problem game-custom-preview
           game-character game-world game-town game-dungeon game-px game-py game-angle
-          game-creatures game-items game-projectiles game-messages game-journal
+          game-creatures near-creatures game-items near-items game-projectiles game-messages game-journal
           game-quest-stage game-hours game-potions game-has-reliquary? game-kills
           game-swing-time game-swing-progress game-pace game-stride
           game-down? game-down-time player-down-seconds game-hurt-time game-shake-time game-show-map?
@@ -822,7 +822,7 @@
                            (and (creature-alive? cr)
                                 (in-front? g (creature-x cr) (creature-y cr)
                                            7.0 (atan 0.45 (gap cr)))))
-                         (game-creatures g))
+                         (near-creatures g 7.0))
                  gap)))
 
     ;; Living weapon frames for weapon-sprite-rows at the given clock time, as
@@ -945,7 +945,7 @@
                                         (and (creature-alive? cr)
                                              (in-front? g (creature-x cr) (creature-y cr)
                                                         (weapon-reach w) cone)))
-                                      (game-creatures g))
+                                      (near-creatures g (weapon-reach w)))
                               gap)))
         (when target (resolve-weapon-strike! g w target kind ch))))
 
@@ -1099,7 +1099,8 @@
     ;; The creature a touch or target effect lands on, or #f.
     (define (spell-victim g range)
       (define (nearest-living near?)
-        (nearest (filter (lambda (cr) (and (creature-alive? cr) (near? cr))) (game-creatures g))
+        (nearest (filter (lambda (cr) (and (creature-alive? cr) (near? cr)))
+                         (near-creatures g target-reach))
                  (lambda (cr) (distance g (creature-x cr) (creature-y cr)))))
       (case range
         ((touch)
@@ -1303,7 +1304,7 @@
                   (loot (nearest (filter (lambda (it)
                                            (and (not (npc-item? it))
                                                 (in-front? g (item-x it) (item-y it) reach 0.75)))
-                                         (game-items g))
+                                         (near-items g reach))
                                  (lambda (it) (distance g (item-x it) (item-y it))))))
              (if loot
                  (take! g loot)
@@ -1328,7 +1329,8 @@
     (define (active? g x y) (< (distance g x y) active-radius))
 
     (define (active-creatures g)
-      (filter (lambda (cr) (active? g (creature-x cr) (creature-y cr))) (game-creatures g)))
+      (filter (lambda (cr) (active? g (creature-x cr) (creature-y cr)))
+              (near-creatures g active-radius)))
 
     (define (enemies-near? g)
       (let ((radius (if (> (game-veil-time g) 0.0) (stealth-aggro-radius g) 8.0)))
@@ -1486,7 +1488,7 @@
           (reveal-secret! sw)
           (tile-set! w sx sy tile:floor)
           (explore! w (+ sx 0.5) (+ sy 0.5) 2)
-          (set-items! g (append bonus (game-items g)))
+          (add-items! g bonus)
           (say! g (secret-wall-hint sw))
           (emit-cue! g 'cast))))
 
@@ -1556,7 +1558,8 @@
     ;; (door . place), (stairs), (stairs-down), (shrine), or #f.
     (define (activation-target g)
       (let* ((reach-mult (beckon-reach-mult g))
-             (items (game-items g))
+             (loot-reach (* 1.4 reach-mult))
+             (items (near-items g (max 2.0 loot-reach)))
              (npc (nearest (filter (lambda (it) (and (npc-item? it)
                                                      (in-front? g (item-x it) (item-y it) 2.0 0.6)))
                                    items)
@@ -1566,13 +1569,13 @@
                                     (game-quest-sites g))
                             (lambda (s) (distance g (quest-site-x s) (quest-site-y s)))))
              (loot (nearest (filter (lambda (it) (and (not (npc-item? it))
-                                                      (in-front? g (item-x it) (item-y it) (* 1.4 reach-mult) 0.7)))
+                                                      (in-front? g (item-x it) (item-y it) loot-reach 0.7)))
                                     items)
                             (lambda (it) (distance g (item-x it) (item-y it)))))
              (corpse (nearest (filter (lambda (cr) (and (not (creature-alive? cr))
                                                         (not (creature-harvested? cr))
                                                         (in-front? g (creature-x cr) (creature-y cr) 1.8 0.75)))
-                                      (game-creatures g))
+                                      (near-creatures g 1.8))
                               (lambda (cr) (distance g (creature-x cr) (creature-y cr)))))
              (lock-t (nearest (filter (lambda (le)
                                         (and (not (lock-opened? (lock-entry-lock le)))
@@ -1729,7 +1732,7 @@
             ((stairs) (game-ascend-crypt! g))))))
 
     (define (take! g it)
-      (set-items! g (remove-eq it (game-items g)))
+      (remove-item! g it)
       (say! g (string-append "You take " (item-title it) "."))
       (case (item-kind it)
         ((gold)
@@ -1838,7 +1841,8 @@
           (when (> live 0)
             (let ((creatures (active-creatures g)))
               (update-creatures! g creatures live)
-              (space-creatures! g creatures live)))
+              (space-creatures! g creatures live)
+              (settle-creatures! g active-radius)))
           (unless (alive? c)
             (say! g "You have died.")
             (set-state! g 'dead)))))
@@ -1989,7 +1993,7 @@
       (for-each (lambda (cr)
                   (when (< (distance g (creature-x cr) (creature-y cr)) radius)
                     (creature-wake! cr)))
-                (game-creatures g)))
+                (near-creatures g radius)))
 
     (define (update-projectiles! g dt)
       (%projectiles-set! g (filter (lambda (p) (fly-projectile! g p dt))
@@ -2010,7 +2014,7 @@
                 (let* ((x (vector-ref p 0)) (y (vector-ref p 1))
                        (victim (if (enemy-projectile? p)
                                    (and (< (distance g x y) 0.4) 'player)
-                                   (let find ((cs (game-creatures g)))
+                                   (let find ((cs (creatures-near g x y 0.5)))
                                      (cond ((null? cs) #f)
                                            ((and (creature-alive? (car cs))
                                                  (< (+ (square (- x (creature-x (car cs))))
@@ -2207,7 +2211,7 @@
                                       (and (<= d 6.0)
                                            (line-of-sight? (game-world g) x y
                                                            (creature-x o) (creature-y o)))))))
-                         (game-creatures g))
+                         (creatures-near g x y 6.0))
                  gap)))
 
     (define creature-gap 0.6)
