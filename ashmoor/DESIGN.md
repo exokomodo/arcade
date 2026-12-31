@@ -60,6 +60,13 @@ Vel Aruun Barrow is currently generated from each run's seed by an `into-the-cry
 - **Clean boundary sealing & sanctum:** Unconnected boundary exits are sealed with solid stone/moss walls. The deepest room from the entrance becomes the **Grand Reliquary Sanctum**, and flood-fill checks guarantee 100% reachability across every carved floor cell.
 - **Determinism:** The same seed always produces the same layout, placements, and boss room, so runs can be shared and replayed in headless tests.
 
+### Large Outdoor Maps (`(ashmoor world)`, `(ashmoor raycast)`)
+
+- **Wall heights:** every wall has a whole number of one-tile stories, 2 outdoors and 1 underground unless `height-set!` says otherwise. A ray keeps going past a low wall to the taller ones that rise above it, so towers and cliffs show over ruins.
+- **Haze:** outdoors, haze thickens from 5 tiles away. Over the last 16 of the 64 tiles drawn, walls, creatures, and items fade to nothing, so none of them pop in.
+- **Creatures:** only those within 24 tiles of the player update. The rest keep their state, and poison on them waits too. A shot is spent once it is 24 tiles from the player.
+- **Automap:** a map too large to fit pans with the player.
+
 ### Character Creation & Leveling (`(ashmoor character)`)
 
 - **Attributes (8):** Strength, Intelligence, Willpower, Agility, Speed, Endurance, Personality, Luck. Base values start at 40 (+10 for the class's two favored attributes), adjusted by race and birthsign modifiers.
@@ -241,9 +248,9 @@ Opening a menu or conversation releases the mouse automatically, and closing it 
 |---|---|
 | `(ashmoor rng)` | Seeded PRNG driving deterministic gameplay and dungeon generation |
 | `(ashmoor crypt)` | Modular 7×7 room templates, typed N/E/S/W sockets, 90° rotations, BFS assembly, loops, sealing, and sanctum placement |
-| `(ashmoor world)` | Tile maps, Cinderfell ASCII layout, `generate-dungeon` wrapper over `(ashmoor crypt)`, flood fill, and automap memory |
+| `(ashmoor world)` | Tile maps, wall heights, Cinderfell ASCII layout, `generate-dungeon` wrapper over `(ashmoor crypt)`, flood fill, and automap memory |
 | `(ashmoor place)` | Table of exteriors, towns, and dungeons by ID, with their entrances and depth counts |
-| `(ashmoor raycast)` | DDA ray casting (perpendicular distances, faces, texture coordinates) and line of sight |
+| `(ashmoor raycast)` | DDA ray casting (every visible wall along a ray, with its distance, face, texture coordinate, and height) and line of sight |
 | `(ashmoor lighting)` | Perspective floor bands, deterministic wall sconce placement, and light pools that walls block |
 | `(ashmoor character)` | 5 races, 6 birthsigns, 17 skills, 6 preset classes, custom class builder, use-based progress, and leveling |
 | `(ashmoor magic)` | 13 spell effects, 12 whimsical Morrowind-style spells, cast odds, and custom spellmaking |
@@ -273,7 +280,7 @@ Epic #56 built the systems described above: modular crypts, directional combat, 
 3. **Movement and bows:** Jump (#199), sprint (#200), Skyrim-style bows (#201), and arrows as items (#202). The jump, sprint, and bow work can start now.
 4. **Places and dungeons:** Place IDs and save version 3 (#161) come first. Then the baked Vel Aruun (#165), Shifting Barrows (#166), and the remaining dungeons (#167).
 5. **World files and editor:** The console in every game (#242), the outdoor world file (#243), and editing the moor (#244) and its dungeons (#245) in place.
-6. **The open moor:** Large outdoor maps (#162), the first region with two dungeons (#163), and reasons to wander (#188). Then the full-size map (#203), its generator (#204), the remaining regions (#164), and the full set of settlements and dungeons (#205).
+6. **The open moor:** Large outdoor maps (#162) are done. Next come the first region with two dungeons (#163), and reasons to wander (#188). Then the full-size map (#203), its generator (#204), the remaining regions (#164), and the full set of settlements and dungeons (#205).
 7. **People, buildings, and crime:** Townsfolk as people (#190), species and their attitudes (#191, #193), shared dialogue (#192), guilds (#197, #198), interiors (#194), loose items (#195), theft (#170), and bounties (#196).
 8. **Morrowind systems:** Spoken directions and paid travel (#168), danger by region and fixed unique loot (#169), persuasion and trainers (#171), and books, enchanting, wear, and routines (#172).
 9. **Leaping across the moor:** Seeing over and standing on walls, roofs, and cliffs (#206), then the charged jump (#207).
