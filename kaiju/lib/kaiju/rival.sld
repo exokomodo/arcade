@@ -2,7 +2,7 @@
 (define-library (kaiju rival)
   (export make-rival rival-frame rival-up rival-height rival-health rival-mood rival-stride rival-move
           rival-hurt-at rival-winding? rival-progress rival-start! rival-step! rival-hurt!
-          rival-apex rival-boss? rival-phase
+          rival-apex rival-boss? rival-phase rival->list list->rival
           apex-for prime-progenitor apex-name apex-scale apex-toughness apex-build
           bearing body-radius stomp-reach choose-move strike-hits? strike-damage blow reward)
   (import (scheme base) (scheme inexact) (kaiju sphere) (kaiju attack) (kaiju build))
@@ -54,10 +54,21 @@
       (rest rival-rest rival-rest-set!)        ; seconds until the next move
       (fire-rest rival-fire-rest rival-fire-rest-set!)
       (hurt-at rival-hurt-at rival-hurt-at-set!)
-      (apex rival-apex))                       ; #f for a stray
+      (apex rival-apex rival-apex-set!))                     ; #f for a stray
     (define (make-rival frame height . opt-apex)
       (%make-rival frame height 100.0 'roam 0.0 #f 0.0 0.8 2.0 -100.0 (and (pair? opt-apex) (car opt-apex))))
     (define (rival-up r) (frame-up (rival-frame r)))
+    ;; For snapshots, in the order of the fields. The apex is saved as the planet it rules, or `progenitor`.
+    (define (rival->list r)
+      (list (rival-frame r) (rival-height r) (rival-health r) (rival-mood r) (rival-stride r) (rival-move r) (rival-time r)
+            (rival-rest r) (rival-fire-rest r) (rival-hurt-at r)
+            (cond ((not (rival-apex r)) #f)
+                  ((rival-boss? r) 'progenitor)
+                  (else (let loop ((i 0)) (if (eq? (rival-apex r) (vector-ref rulers i)) i (loop (+ i 1))))))))
+    (define (list->rival fields)
+      (let ((made (apply %make-rival fields)))
+        (rival-apex-set! made (case (rival-apex made) ((#f) #f) ((progenitor) prime-progenitor) (else => apex-for)))
+        made))
 
     (define (rival-boss? r) (eq? (rival-apex r) prime-progenitor))
     ;; Only the boss changes with its wounds: 2 (enraged) below half health, 3 (desperate) below a quarter.

@@ -4,9 +4,9 @@
   (export number-arg choice-arg
           make-entry entry-name entry-example entry-section entry-label entry-about entry-specs entry-get entry-do entry-buttons
           entry-kind entry-rest problem log-scale? value->slider slider->value slider-range value-text wrap-text)
-  (import (scheme base) (scheme inexact) (kaiju math_util))
+  (import (scheme base) (scheme inexact) (scheme write) (kaiju math_util))
   (begin
-    ;; -- What an argument can be: 'flag, a number, or a choice --------------------------------
+    ;; -- What an argument can be: 'flag, 'text for a name in quotes, a number, or a choice --------
     ;; Limits can be procedures, for those that depend on the game. `scale` is linear, log, or whole,
     ;; which is linear without fractions. `rest` is the value that changes nothing, if there is one.
     (define-record-type <number-arg>
@@ -18,7 +18,9 @@
     (define (number-low n) (now (%low n)))
     (define (number-high n) (now (%high n)))
 
-    ;; `ids` is a procedure that lists the valid symbols.
+    (define longest-text 40)
+
+    ;; `ids` is a procedure that lists the valid symbols or strings.
     (define-record-type <choice-arg>
       (choice-arg ids)
       choice-arg?
@@ -40,7 +42,7 @@
       (do entry-do)
       (buttons entry-buttons))
     (define (entry-kind e)
-      (cond ((entry-buttons e) 'buttons) ((eq? (car (entry-specs e)) 'flag) 'flag) (else 'number)))
+      (cond ((entry-buttons e) 'buttons) ((memq (car (entry-specs e)) '(flag text)) => car) (else 'number)))
     ;; The arguments that turn an entry off, or #f if it isn't something that stays on.
     (define (entry-rest e)
       (case (entry-kind e)
@@ -58,14 +60,20 @@
     (define (every ok? xs ys) (or (null? xs) (and (ok? (car xs) (car ys)) (every ok? (cdr xs) (cdr ys)))))
     (define (fits? spec x)
       (cond ((eq? spec 'flag) (boolean? x))
+            ((eq? spec 'text) (and (string? x) (<= 1 (string-length x) longest-text)))
             ((number-arg? spec) (and (real? x) (finite? x) (<= (number-low spec) x (number-high spec))
                                  (or (not (eq? (number-scale spec) 'whole)) (integer? x))))
-            (else (and (memq x ((choice-ids spec))) #t))))
+            (else (and (member x ((choice-ids spec))) #t))))
     (define (describe spec)
       (cond ((eq? spec 'flag) "#t or #f")
+            ((eq? spec 'text) (string-append "a name of up to " (value-text longest-text) " characters in quotes"))
             ((number-arg? spec) (string-append (if (eq? (number-scale spec) 'whole) "a whole number from " "a number from ")
                                            (value-text (number-low spec)) " to " (value-text (number-high spec))))
-            (else (string-append "one of these: " (join (map symbol->string ((choice-ids spec))) ", ")))))
+            (else (let ((ids ((choice-ids spec))))
+                    (string-append "one of these: " (if (null? ids) "none yet" (join (map id-text ids) ", ")))))))
+    ;; The way it is typed, without the quote mark of a symbol.
+    (define (id-text id)
+      (let ((out (open-output-string))) (write id out) (get-output-string out)))
     (define (join strings between)
       (let loop ((ss (cdr strings)) (out (car strings)))
         (if (null? ss) out (loop (cdr ss) (string-append out between (car ss))))))
