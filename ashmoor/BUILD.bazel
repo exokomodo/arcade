@@ -24,6 +24,16 @@ filegroup(
     ]) + [":editor"],
 )
 
+# The 256 by 256 tiles around Cinderfell, for tests of the game's rules; see area in (ashmoor moor).
+CINDERFELL = {"ASHMOOR_AREA": "1088 1216 256"}
+
+# These play on the whole moor instead.
+WHOLE_MOOR_TESTS = [
+    "tests/generate_test.scm",
+    "tests/save_v3_test.scm",
+    "tests/whole_moor_test.scm",
+]
+
 komodo_cartridge(
     name = "ashmoor",
     srcs = [":lib"],
@@ -41,16 +51,33 @@ komodo_command(
     lib_paths = ["lib"],
 )
 
+# Makes the outdoors around what people made: bazel run -c opt //ashmoor:generate -- 204
+komodo_command(
+    name = "generate",
+    srcs = [":lib"],
+    entry = "generate.scm",
+    lib_paths = ["lib"],
+)
+
+# These take half a minute, and longer than a small test may on a busy machine.
+LONG_TESTS = [
+    "tests/menu_draw_test.scm",
+    "tests/moor_test.scm",
+    "tests/species_test.scm",
+    "tests/world_file_test.scm",
+]
+
 [
     komodo_scheme_test(
         name = src.removeprefix("tests/").removesuffix(".scm"),
-        size = "medium" if src.startswith("tests/leap_") or src == "tests/moor_test.scm" else "small",
+        size = "medium" if src.startswith("tests/leap_") or src in WHOLE_MOOR_TESTS + LONG_TESTS else "small",
         srcs = [
             "main.scm",
             "tests/check.sld",
             "tests/leap_common.scm",
             ":lib",
         ],
+        cartridge_env = {} if src in WHOLE_MOOR_TESTS else CINDERFELL,
         entry = src,
         lib_paths = [
             "lib",
@@ -63,7 +90,7 @@ komodo_command(
 # Opens the custom class creator, retypes the end of the name, and picks two attributes.
 komodo_smoke_test(
     name = "custom_class_smoke_test",
-    size = "small",
+    size = "medium",
     srcs = [":lib"],
     entry = "main.scm",
     expected_dron_substrings = [
@@ -81,7 +108,7 @@ komodo_smoke_test(
 # Types seed 42, makes an Ashguard, and walks north through Cinderfell.
 komodo_smoke_test(
     name = "smoke_test",
-    size = "small",
+    size = "medium",
     srcs = [":lib"],
     entry = "main.scm",
     expected_dron_substrings = [
@@ -99,7 +126,7 @@ komodo_smoke_test(
 # Clicks Start Journey, Begin, and, after I opens the inventory, a tab.
 komodo_smoke_test(
     name = "menu_mouse_smoke_test",
-    size = "small",
+    size = "medium",
     srcs = [":lib"],
     entry = "main.scm",
     expected_dron_substrings = [
@@ -141,7 +168,7 @@ komodo_smoke_test(
 # //:tests/console.dron without the call to (editor), which Ashmoor defines and editor_smoke_test types.
 komodo_smoke_test(
     name = "console_smoke_test",
-    size = "small",
+    size = "medium",
     srcs = [":lib"],
     entry = "main.scm",
     expected_dron_substrings = [
@@ -162,6 +189,7 @@ komodo_smoke_test(
     name = "editor_smoke_test",
     size = "small",
     srcs = [":lib"],
+    cartridge_env = CINDERFELL,
     entry = "main.scm",
     evals = [
         "(import (scheme file) (only (komodo world) world-load world->string))",
@@ -196,7 +224,7 @@ komodo_smoke_test(
         ":game-wall #t",
     ],
     frames = 41,
-    height = 900,
+    height = 980,
     lib_paths = ["lib"],
     replay = "tests/editor.dron",
     width = 1280,

@@ -9,37 +9,37 @@
     {:mx 0.0 :my 0.0 :mb () :keys (13) :text ""}
     {:mx 0.0 :my 0.0 :mb () :keys () :text ""}
     {:mx 0.0 :my 0.0 :mb () :keys () :text ""}
-    {:mx 700.0 :my 700.0 :mb () :keys () :text ""}
-    {:mx 700.0 :my 700.0 :mb (0) :keys () :text ""}
-    {:mx 700.0 :my 700.0 :mb (0) :keys () :text ""}
-    {:mx 700.0 :my 700.0 :mb () :keys () :text ""}
-    {:mx 154.0 :my 587.0 :mb () :keys () :text ""}
-    {:mx 154.0 :my 587.0 :mb (0) :keys () :text ""}
-    {:mx 154.0 :my 587.0 :mb (0) :keys () :text ""}
-    {:mx 154.0 :my 587.0 :mb () :keys () :text ""}
-    {:mx 1000.0 :my 640.0 :mb () :keys () :text ""}
-    {:mx 1000.0 :my 640.0 :mb (0) :keys () :text ""}
-    {:mx 1000.0 :my 640.0 :mb (0) :keys () :text ""}
-    {:mx 1000.0 :my 640.0 :mb () :keys () :text ""}
-    {:mx 995.0 :my 600.0 :mb () :keys (56) :text ""}
-    {:mx 995.0 :my 600.0 :mb () :keys () :text ""}
-    {:mx 995.0 :my 600.0 :mb (0) :keys () :text ""}
-    {:mx 960.0 :my 650.0 :mb (0) :keys () :text ""}
-    {:mx 900.0 :my 700.0 :mb (0) :keys () :text ""}
-    {:mx 900.0 :my 700.0 :mb (0) :keys () :text ""}
-    {:mx 900.0 :my 700.0 :mb () :keys () :text ""}
-    {:mx 57.0 :my 843.0 :mb () :keys () :text ""}
-    {:mx 57.0 :my 843.0 :mb (0) :keys () :text ""}
-    {:mx 57.0 :my 843.0 :mb (0) :keys () :text ""}
-    {:mx 57.0 :my 843.0 :mb () :keys () :text ""}
-    {:mx 154.0 :my 843.0 :mb () :keys () :text ""}
-    {:mx 154.0 :my 843.0 :mb (0) :keys () :text ""}
-    {:mx 154.0 :my 843.0 :mb (0) :keys () :text ""}
-    {:mx 154.0 :my 843.0 :mb () :keys () :text ""}
-    {:mx 154.0 :my 869.0 :mb () :keys () :text ""}
-    {:mx 154.0 :my 869.0 :mb (0) :keys () :text ""}
-    {:mx 154.0 :my 869.0 :mb (0) :keys () :text ""}
-    {:mx 154.0 :my 869.0 :mb () :keys () :text ""}
+    {:mx 705.0 :my 762.0 :mb () :keys () :text ""}
+    {:mx 705.0 :my 762.0 :mb (0) :keys () :text ""}
+    {:mx 705.0 :my 762.0 :mb (0) :keys () :text ""}
+    {:mx 705.0 :my 762.0 :mb () :keys () :text ""}
+    {:mx 154.0 :my 639.0 :mb () :keys () :text ""}
+    {:mx 154.0 :my 639.0 :mb (0) :keys () :text ""}
+    {:mx 154.0 :my 639.0 :mb (0) :keys () :text ""}
+    {:mx 154.0 :my 639.0 :mb () :keys () :text ""}
+    {:mx 1032.0 :my 697.0 :mb () :keys () :text ""}
+    {:mx 1032.0 :my 697.0 :mb (0) :keys () :text ""}
+    {:mx 1032.0 :my 697.0 :mb (0) :keys () :text ""}
+    {:mx 1032.0 :my 697.0 :mb () :keys () :text ""}
+    {:mx 1027.0 :my 653.0 :mb () :keys (56) :text ""}
+    {:mx 1027.0 :my 653.0 :mb () :keys () :text ""}
+    {:mx 1027.0 :my 653.0 :mb (0) :keys () :text ""}
+    {:mx 988.0 :my 708.0 :mb (0) :keys () :text ""}
+    {:mx 923.0 :my 762.0 :mb (0) :keys () :text ""}
+    {:mx 923.0 :my 762.0 :mb (0) :keys () :text ""}
+    {:mx 923.0 :my 762.0 :mb () :keys () :text ""}
+    {:mx 57.0 :my 921.0 :mb () :keys () :text ""}
+    {:mx 57.0 :my 921.0 :mb (0) :keys () :text ""}
+    {:mx 57.0 :my 921.0 :mb (0) :keys () :text ""}
+    {:mx 57.0 :my 921.0 :mb () :keys () :text ""}
+    {:mx 154.0 :my 921.0 :mb () :keys () :text ""}
+    {:mx 154.0 :my 921.0 :mb (0) :keys () :text ""}
+    {:mx 154.0 :my 921.0 :mb (0) :keys () :text ""}
+    {:mx 154.0 :my 921.0 :mb () :keys () :text ""}
+    {:mx 154.0 :my 947.0 :mb () :keys () :text ""}
+    {:mx 154.0 :my 947.0 :mb (0) :keys () :text ""}
+    {:mx 154.0 :my 947.0 :mb (0) :keys () :text ""}
+    {:mx 154.0 :my 947.0 :mb () :keys () :text ""}
     {:mx 0.0 :my 0.0 :mb () :keys () :text ""}
     {:mx 0.0 :my 0.0 :mb () :keys () :text ""}
   )
