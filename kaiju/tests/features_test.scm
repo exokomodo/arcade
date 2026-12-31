@@ -827,7 +827,7 @@
 (pause!)
 (check-true "Esc opens the pause menu" pause-open?)
 (let ((now0 now) (frame0 frame) (feet0 feet) (height0 height))
-  (run! 0.5 '(119 32 61))
+  (run! 0.5 '(119 32))
   (check-equal "clock frozen while paused" now0 now)
   (check-true "position frozen while paused" (eq? frame0 frame))
   (check-equal "feet frozen while paused" feet0 feet)

@@ -313,28 +313,36 @@
     (- (acos (clamp (/ (dot eye up) eye-radius) -1.0 1.0)) (acos (min 1.0 (/ (sea-radius) eye-radius))))))
 (define (rival-hidden?) (> (rival-sunk) (* 0.7 (acos (/ (sea-radius) (+ (sea-radius) (rival-height rival)))))))
 
+;; Outlines on the ground, for warnings and the dev menu. `at` projects a point `x` to the right of and `y`
+;; ahead of a frame, in units of `h` meters, at radius `r`.
+(define (ground-at fr r h)
+  (lambda (x y)
+    (let ((d (max 1e-6 (sqrt (+ (* x x) (* y y))))))
+      (project cam (scale (frame-up (frame-walk fr (/ x d) (/ y d) (/ (* d h) r))) r)))))
+(define (ring-outline at y radius sides)
+  (let loop ((i 0) (out '()))
+    (if (> i sides) out
+        (let ((a (* i (/ (* 2.0 pi) sides)))) (loop (+ i 1) (cons (at (* radius (sin a)) (+ y (* radius (cos a)))) out))))))
+;; The sides of the cone in `in-flames-scaled?`.
+(define (flame-outline at len-m wid-m)
+  (let ((side (lambda (way y) (at (* way wid-m (+ 0.12 (* 0.3 (- y 0.4)))) y)))
+        (far (* 2.0 len-m)) (tip-x (* 0.32 len-m wid-m)) (tip-y (* 2.3 len-m)))
+    (list (side -1.0 0.4) (side -1.0 far) (at (- tip-x) tip-y) (at 0.0 (* flame-length len-m))
+          (at tip-x tip-y) (side 1.0 far) (side 1.0 0.4) (side -1.0 0.4))))
+
 ;; The ground an attack is about to hit lights up during the warning.
 (define (draw-danger!)
   (when (and rival (rival-winding? rival) (< (rival-sunk) 0.0))
     (let* ((h (rival-height rival)) (fr (rival-frame rival)) (kind (rival-move rival)) (ready (/ (rival-progress rival) 0.3))
-           (at (lambda (x y)
-                 (let ((d (max 1e-6 (sqrt (+ (* x x) (* y y))))))
-                   (project cam (scale (frame-up (frame-walk fr (/ x d) (/ y d) (/ (* d h) (planet-radius)))) rival-feet)))))
-           (ring (lambda (y radius)
-                   (let loop ((i 0) (out '()))
-                     (if (> i 20) out
-                         (let ((a (* i (/ pi 10.0)))) (loop (+ i 1) (cons (at (* radius (sin a)) (+ y (* radius (cos a)))) out)))))))
+           (at (ground-at fr rival-feet h))
+           (ring (lambda (y radius) (ring-outline at y radius 20)))
            (len-m (stats-breath-length rival-stats)) (wid-m (stats-breath-width rival-stats))
            (middle (case kind ((claw) claw-ahead) ((tail stomp) 0.0) (else (* 1.3 len-m))))
-           ;; The sides of the cone in `in-flames-scaled?`.
-           (side (lambda (way y) (at (* way wid-m (+ 0.12 (* 0.3 (- y 0.4)))) y)))
-           (far (* 2.0 len-m)) (tip-x (* 0.32 len-m wid-m)) (tip-y (* 2.3 len-m))
            (edge (case kind
                    ((claw) (ring middle claw-reach))
                    ((tail) (ring middle tail-reach))
                    ((stomp) (ring middle stomp-reach))
-                   (else (list (side -1.0 0.4) (side -1.0 far) (at (- tip-x) tip-y) (at 0.0 (* flame-length len-m))
-                               (at tip-x tip-y) (side 1.0 far) (side 1.0 0.4) (side -1.0 0.4)))))
+                   (else (flame-outline at len-m wid-m))))
            (c (at 0.0 middle)) (alpha (exact (round (+ 50 (* 110 ready))))))
       (let loop ((ps edge))
         (when (pair? (cdr ps))

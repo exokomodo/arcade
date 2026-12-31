@@ -1,0 +1,43 @@
+;; Tests the dev menu's rules for arguments, sliders, and text.
+(import (scheme base) (scheme inexact) (kaiju dev) (check))
+
+(define (entry name example specs . more)
+  (apply make-entry name example "X" "Label" "about" specs #f (lambda args #f) (if (pair? more) more '(#f))))
+(define limit 100)
+(define flag (entry 'god! "(god! #t)" '(flag)))
+(define log-number (entry 'height! "(height! 900)" (list (number-arg 1.8 (lambda () limit) 'log))))
+(define whole-number (entry 'town! "(town! 3)" (list (number-arg 1 12 'whole))))
+(define both (entry 'spawn! "(spawn! 'tank 50)" (list (choice-arg (lambda () '(tank jet))) (number-arg 1 100 'log)) (lambda () '())))
+(define nothing (entry 'load! "(load!)" '() (lambda () '())))
+
+(for-each (lambda (e args) (check-false "fits" (problem e args)))
+          (list flag flag log-number log-number whole-number both nothing)
+          '((#t) (#f) (1.8) (100) (12) (jet 3.5) ()))
+(for-each (lambda (e args message) (check-equal "says what is valid" message (problem e args)))
+          (list flag flag log-number log-number log-number whole-number both both nothing)
+          '((1) () (1.7) (101) ("9") (1.5) (cow 50) (tank) (1))
+          (append (make-list 2 "god! takes #t or #f, as in (god! #t)")
+                  (make-list 3 "height! takes a number from 1.8 to 100, as in (height! 900)")
+                  '("town! takes a whole number from 1 to 12, as in (town! 3)")
+                  (make-list 2 "spawn! takes one of these: tank, jet and a number from 1 to 100, as in (spawn! 'tank 50)")
+                  '("load! takes nothing, as in (load!)")))
+(check-true "not a number" (problem log-number '(+nan.0)))
+(set! limit 200)
+(check-false "limits can move" (problem log-number '(150)))
+
+(check-equal "kinds" '(flag number buttons buttons) (map entry-kind (list flag log-number both nothing)))
+(check-equal "a flag rests at #f" '(#f) (entry-rest flag))
+(check-equal "a number can have a resting value" '(1.0) (entry-rest (entry 'growth! "" (list (number-arg 1 100 'linear 1.0)))))
+(check-false "or none" (entry-rest log-number))
+
+;; A log slider gives every tenfold the same room, and never leaves the range.
+(let ((n (number-arg 1.8 267e6 'log)))
+  (check-near "halfway between 10 and 1,000" 100.0 (slider->value n (/ (+ (value->slider n 10.0) (value->slider n 1000.0)) 2.0)))
+  (check-equal "the ends are exact" '(1.8 267e6) (map (lambda (at) (slider->value n at)) (list (- (car (slider-range n)) 0.001) (+ (cadr (slider-range n)) 0.001)))))
+(check-equal "whole sliders snap" 3 (slider->value (number-arg 1 12 'whole) 3.4))
+(check-equal "linear ones don't" 3.5 (slider->value (number-arg 1 12 'linear) 3.5))
+
+(check-equal "numbers as typed" '("900" "1.8" "0.25" "267000000") (map value-text '(900.0 1.8 0.25 267e6)))
+(check-equal "wraps" '("one two" "three" "extraordinary") (wrap-text "one two three extraordinary" 8))
+(check-equal "wraps nothing" '("") (wrap-text "" 8))
+(check-done)

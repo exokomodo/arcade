@@ -5,6 +5,7 @@
         (rename (kaiju solar) (body-radius solar-body-radius))
         (kaiju encounter)
         (kaiju progression) (kaiju map) (kaiju comfort) (kaiju monument) (kaiju sizes)
+        (kaiju dev)
         (kaiju juice) (kaiju math_util) (kaiju pose)
         ;; These take the window's size or a layout; the overlays wrap them under their own names.
         (rename (kaiju ui_layout)
@@ -76,7 +77,7 @@
 (define minimap-cache-samples '())
 (define comfort (make-comfort))
 (define comfort-open? #f)
-(define save-slot 1)           ; which file O, L, and autosave use
+(define save-slot 1)           ; which file O, L, and autosave use. `dev` is a marked run's own
 (define pause-open? #f)
 (define pause-reset-armed? #f) ; RESET RUN was pressed once, and waits for a second press
 (define hatched-at -100.0)     ; when the run began, for the banner
@@ -89,6 +90,24 @@
 (define last-sfx-tag #f)
 (define subtitle-text "")
 (define subtitle-until -100.0)
+
+;; Set from the dev menu, overlays/dev.scm.
+(define dev-open? #f)
+(define dev-marked? #f)        ; whether the menu or its commands have changed this run
+(define dev-paused? #f)        ; stays paused with the menu closed
+(define dev-steps 0)           ; frames to play even though the game is paused
+(define dev-closed? #f)        ; it closed since the last update, whose click or key was meant for it
+(define god? #f)
+(define endless-breath? #f)
+(define all-unlocked? #f)
+(define growth-rate 1.0)
+(define enemies-frozen? #f)
+(define free-view #f)          ; #(frame distance tilt lift) of the free camera, which looks `lift` meters above the ground
+(define (center-free-view!)
+  (when free-view (set! free-view (vector frame (vector-ref free-view 1) (vector-ref free-view 2) (* 0.35 height)))))
+;; The stage that parts and perks unlock by.
+(define (open-stage) (if all-unlocked? 6 (stage-of height)))
+
 (define (set-foot-on! i)
   (let ((p (vector-ref planets i)))
     (use-planet-radius! (vector-ref p 3))
@@ -103,6 +122,7 @@
     (set! world (vector-ref p 4))
     (set! frame (vector-ref p 5))
     (set! egg (vector-ref p 6))
+    (center-free-view!)
     (set! hitstop 0.0)
     (set! shards '())
     (set! decals '())
@@ -253,8 +273,15 @@
                 (lambda (t) (not (food? t)))))
 (define (hang) (max 0.0 (- feet footing)))
 (define (mix a b) (+ a (* spaciness (- b a))))
-(define (camera-distance) (mix (+ (* camera-bodies camera-h) (* 1.2 (hang))) (* space-bodies camera-h)))
-(define (the-camera)
+(define (camera-distance)
+  (if free-view (vector-ref free-view 1) (follow-distance)))
+(define (follow-distance) (mix (+ (* camera-bodies camera-h) (* 1.2 (hang))) (* space-bodies camera-h)))
+(define (the-camera) (if free-view (free-camera) (follow-camera)))
+(define (free-camera)
+  (let ((fr (vector-ref free-view 0)))
+    (make-camera fr (+ (if flight feet (terrain-radius world (frame-up fr))) (vector-ref free-view 3)) (vector-ref free-view 1)
+                 (inexact (km/width)) (inexact (km/height)) (vector-ref free-view 2))))
+(define (follow-camera)
   (shift-camera! (make-camera frame (+ feet (* 0.35 camera-h) (mix (* -0.35 (hang)) 0.0)) (camera-distance)
                               (inexact (km/width)) (inexact (km/height))
                               (comfort-camera-tilt comfort))
@@ -529,8 +556,9 @@
          (gain (/ (* nutrition scale (expt (/ height nutrition-height) late-nutrition)
                      (expt (max 1.0 (/ height 80.0)) giant-nutrition) amount)
                   (* 3.0 height height height))))
-    (set! meal (add-meal meal gain))
+    (swallow-meal! gain)
     (unless down-until (set! health (min 100.0 (+ health (min 3.0 (* 150.0 gain))))))))
+(define (swallow-meal! gain) (set! meal (add-meal meal (* growth-rate gain))))
 (define (cause-trouble! amount)
   (set! trouble-at now)
   (set! alert (min 5.0 (+ alert (* amount (stats-alert-rate player-stats) (prog-mult 'alert-rate))))))
@@ -689,7 +717,7 @@
     (cond ((or flight (not airborne?)) (start-move! (next-in-combo)))
           ((and (not escaping?) (< (altitude) (* 12.0 height))) (start-move! 'slam))
           (else (set! queued? #f))))
-  (set! fire (gauge-step-scaled fire burn? dt (stats-breath-drain player-stats) (stats-breath-refill player-stats)))
+  (set! fire (gauge-step-scaled fire burn? dt (if endless-breath? 0.0 (stats-breath-drain player-stats)) (stats-breath-refill player-stats)))
   (if (gauge-burning? fire)
       (breathe! dt)
       (set! breath-latched? #f)) ; out of breath, so let it refill
@@ -784,16 +812,18 @@
          (up (frame-up (frame-walk frame (sin a) (cos a) (min 2.5 (/ (+ 50.0 (* 5.0 height)) (planet-radius)))))))
     (if (or (= tries 1) (sea-at? up)) up (landing-spot (- tries 1)))))
 
+;; Meters away at which units give up and go home.
+(define (army-reach) (min (* 3.0 (planet-radius)) (+ 900.0 (* 14.0 height))))
 (define (update-army! dt)
   (when (> (- now trouble-at) calm-seconds) (set! alert (max 0.0 (- alert (* 0.12 dt)))))
   (when (> (- now hurt-at) calm-seconds) (set! health (min 100.0 (+ health (* 3.0 (stats-regen player-stats) (prog-mult 'regen) dt)))))
   ;; Reinforcements come from out of view, and units left far behind go home.
   (set! units (let loop ((us units) (out '()))
                 (cond ((null? us) out)
-                      ((< (dot (unit-up (car us)) (frame-up frame)) (cos (min 3.0 (/ (+ 900.0 (* 14.0 height)) (planet-radius)))))
+                      ((< (dot (unit-up (car us)) (frame-up frame)) (cos (/ (army-reach) (planet-radius))))
                        (loop (cdr us) out))
                       (else (loop (cdr us) (cons (car us) out))))))
-  (when (and (> now next-unit) (< (length units) (wanted-units alert)))
+  (when (and (not enemies-frozen?) (> now next-unit) (< (length units) (wanted-units alert)))
     (set! next-unit (+ now 1.2))
     (let* ((up (landing-spot (if (ocean-world?) 6 1)))
            (kind (spawn-kind height alert (km/rand-range 0.0 0.999) (sea-at? up) (ocean-world?) (mech-out?))))
@@ -801,12 +831,13 @@
         (cond ((eq? kind 'mech) (say! "A giant defense mech is coming! Jump over its stomps." 4.0))
               ((null? units) (say! "They're coming for you." 3.0)))
         (set! units (cons (make-unit kind up height (km/rand-range 0.0 0.999)) units)))))
-  (for-each (lambda (u)
-              (let ((attack (unit-step! u (frame-up frame) height dt sea-at?)))
-                (cond ((or (not attack) escaping?) #f)
-                      ((eq? attack 'stomp) (stomp! u))
-                      (else (shoot! u)))))
-            units)
+  (unless enemies-frozen?
+    (for-each (lambda (u)
+                (let ((attack (unit-step! u (frame-up frame) height dt sea-at?)))
+                  (cond ((or (not attack) escaping?) #f)
+                        ((eq? attack 'stomp) (stomp! u))
+                        (else (shoot! u)))))
+              units))
   ;; Mechs and ships much longer than the kaiju is tall are too big to trample.
   (unless airborne?
     (crush-units-if! unit-blow
@@ -814,7 +845,7 @@
                        (and (not (mech? u)) (< (unit-size u) (* 1.5 height)) (< (unit-top u) (* 0.3 height))
                             (< (* (planet-radius) (sqrt (dot d d))) (+ (* 0.25 height) (* 0.5 (unit-size u))))))
                      (frame-up frame)))
-  (update-shells! dt))
+  (unless enemies-frozen? (update-shells! dt)))
 
 (define shell-seconds 1.6)
 (define (shoot! u)
@@ -866,7 +897,7 @@
                 (else (loop (cdr ss) (cons s out))))))))
 
 (define (hurt! damage . rival-melee)
-  (unless down-until
+  (unless (or down-until god?)
     (let* ((melee? (and (pair? rival-melee) (car rival-melee)))
            (scaled (* damage (stats-damage-taken player-stats) (prog-mult 'damage-taken)
                       (if melee? (stats-rival-melee-taken player-stats) 1.0))))
@@ -922,13 +953,16 @@
   (cond ((progenitor-due?) prime-progenitor)
         ((campaign-marked? campaign 'rulers here) #f)
         (else (apex-for here))))
-(define (spawn-rival! apex)
-  (let ((a (km/rand-range 0.0 (* 2.0 pi))))
+;; Out of view in any direction, or `meters` straight ahead.
+(define (spawn-rival! apex . opt-meters)
+  (let ((a (if (pair? opt-meters) facing (km/rand-range 0.0 (* 2.0 pi))))
+        (meters (if (pair? opt-meters) (car opt-meters) (+ 500.0 (* 14.0 height)))))
     (set-rival-build! (if apex (apex-build apex) (pick-rival-build)))
     (set! rival-slow-until -100.0)
-    (set! rival (make-rival (frame-walk frame (sin a) (cos a) (min 2.2 (/ (+ 500.0 (* 14.0 height)) (planet-radius))))
+    (set! rival (make-rival (frame-walk frame (sin a) (cos a) (min (if (pair? opt-meters) 3.0 2.2) (/ meters (planet-radius))))
                             (* height (if apex (apex-scale apex) (km/rand-range 0.8 1.25)))
                             apex))
+    (set! rival-feet (terrain-radius world (rival-up rival)))
     (play-sfx! 'roar roar-sound 0.65 0.9 "[ROAR]")
     (say! (cond ((rival-boss? rival) "THE PRIME PROGENITOR, source of the eggs, has woken. Follow the purple arrow.")
                 (apex (string-append (apex-name apex) " rules here. Follow the purple arrow."))
@@ -947,11 +981,11 @@
     ;; It doesn't wait its turn, but lets the kaiju finish a fight or a meal.
     (set! next-rival (min next-rival (+ now 30.0)))
     (when (and rival (not (rival-boss? rival)) (eq? (rival-mood rival) 'roam)) (spawn-rival! prime-progenitor)))
-  (when (and (not rival) (>= height rival-stage) (> now next-rival)) (spawn-rival! (next-apex)))
+  (when (and (not rival) (not enemies-frozen?) (>= height rival-stage) (> now next-rival)) (spawn-rival! (next-apex)))
   (when rival
     (let* ((before (rival-mood rival)) (h (rival-height rival))
            (eff-dt (* dt (if (< now rival-slow-until) 0.55 1.0)))
-           (strike (rival-step! rival (and (not down-until) (not escaping?) (frame-up frame)) height (km/rand) eff-dt))
+           (strike (and (not enemies-frozen?) (rival-step! rival (and (not down-until) (not escaping?) (frame-up frame)) height (km/rand) eff-dt)))
            (gap (meters-from (frame-up frame) (rival-up rival))))
       (set! rival-feet (terrain-radius world (rival-up rival)))
       (when (and (eq? before 'roam) (eq? (rival-mood rival) 'fight))
@@ -1030,16 +1064,10 @@
    things)
   (set! things (remove-eaten things)))
 
-(define (wake-up!)
-  (release-latches!)
-  (set! down-until #f)
-  (when flight
-    (set! flight #f)
-    (set! rocks '())
-    (set-foot-on! trip-from))
-  (set! starmap-open? #f)
-  (set! molt-open? #f)
-  (set! comfort-open? #f)
+;; Back on the ground, whatever was going on.
+(define (come-to-rest!)
+  (set! flight #f)
+  (set! rocks '())
   (set! selected-dest #f)
   (set! space-enc #f)
   (set! space-enc-hurt-at -100.0)
@@ -1052,6 +1080,24 @@
   (set! off-y 0.0)
   (set! spaciness 0.0)
   (set! space-pull 0.0)
+  (set! airborne? #f)
+  (set! perched? #f)
+  (set! escaping? #f)
+  (set! gliding? #f)
+  (set! rise 0.0)
+  (set! air-rate 1.0)
+  (set! move #f)
+  (set! queued? #f)
+  (set! charge 0.0))
+
+(define (wake-up!)
+  (release-latches!)
+  (set! down-until #f)
+  (when flight (set-foot-on! trip-from))
+  (come-to-rest!)
+  (set! starmap-open? #f)
+  (set! molt-open? #f)
+  (set! comfort-open? #f)
   (set! frame (world-start world))
   (set! height (height-after-defeat height))
   (set! meal 0.0)
@@ -1063,11 +1109,6 @@
   (lose-rival! 30.0)
   (set! rival-slow-until -100.0)
   (set! player-slow-until -100.0)
-  (set! airborne? #f)
-  (set! perched? #f)
-  (set! escaping? #f)
-  (set! gliding? #f)
-  (set! rise 0.0)
   (set! feet (ground-here))
   (set! footing feet))
 
@@ -1412,7 +1453,7 @@
                       ((gone? (car rs)) (loop (cdr rs) out))
                       (else (loop (cdr rs) (cons (car rs) out)))))))
 (define (feed-on-rock! growth)
-  (set! meal (add-meal meal (* growth (mastery-bonus prog 'feast) (prog-mult 'growth))))
+  (swallow-meal! (* growth (mastery-bonus prog 'feast) (prog-mult 'growth)))
   (unless down-until (set! health (min 100.0 (+ health 1.0)))))
 (define (eat-rock! r)
   (set! bite-until (+ now 0.2))
@@ -1453,10 +1494,10 @@
   (define fx (flight-x flight))
   (define fy (flight-y flight))
   (define prad (* 0.28 (/ height body-unit)))
-  (update-space-hurls! fx fy prad dt)
+  (unless enemies-frozen? (update-space-hurls! fx fy prad dt))
   (when space-enc
     (let* ((was-mood (encounter-mood space-enc))
-           (ev (encounter-step! space-enc fx fy fvy dt (km/rand))))
+           (ev (and (not enemies-frozen?) (encounter-step! space-enc fx fy fvy dt (km/rand)))))
       (set! space-enc-event (if (and (pair? ev) (eq? (car ev) 'breath)) ev #f))
       (when (and (eq? was-mood 'approach) (eq? (encounter-mood space-enc) 'stalk))
         (play-sfx! 'roar roar-sound 0.75 0.85 "[ROAR]")
@@ -1522,7 +1563,7 @@
             (lambda (h-mult b-meal)
               (let ((rm (prog-mult 'rival-reward)))
                 (set! height (min max-height (* height (+ 1.0 (* (- h-mult 1.0) rm)))))
-                (set! meal (add-meal meal (* b-meal rm))))
+                (swallow-meal! (* b-meal rm)))
               (set! health 100.0)
               (set! bite-until (+ now 0.25))
               (puff! (flight-point ex ey) (* 1.6 height er))
@@ -1615,8 +1656,14 @@
           (begin (break-rock! r) (feed-on-rock! 0.006) (play-sfx! 'asteroid asteroid-sound 0.45 1.0 "[ASTEROID]") #t)))))
 
 (define (look-around!)
-  ;; From a roof, more ground is in view than the camera's distance alone suggests.
-  (define d (+ (* camera-bodies camera-h) (* 1.2 (altitude))))
+  (let ((view free-view))
+    ;; The kaiju stands on and eats what is around it, even while the camera is elsewhere.
+    (set! free-view #f)
+    ;; From a roof, more ground is in view than the camera's distance alone suggests.
+    (look-from! frame (+ (* camera-bodies camera-h) (* 1.2 (altitude))))
+    (set! free-view view)))
+;; Fills `ground` and `things` with what a camera `d` meters from `frame` sees.
+(define (look-from! frame d)
   (call-with-values (lambda () (ground-level (/ d camera-bodies)))
     (lambda (level room)
       (let* ((eye (camera-eye (planet-camera)))
@@ -1709,13 +1756,17 @@
   (make-save-data world-seed-base here height player-build health eaten-log
                   prog (discovered-ids) comfort campaign))
 
+(define (slot-file slot) (if (eq? slot 'dev) (dev-save-path) (save-path slot)))
+(define (slot-name slot) (if (eq? slot 'dev) "DEV" (whole slot)))
+;; Where this run saves. A marked run never touches the slots, whichever one L would load.
+(define (own-path) (slot-file (if dev-marked? 'dev save-slot)))
 (define (save-state! . opt-path)
-  (write-save-file! (current-save-data) (if (pair? opt-path) (car opt-path) (save-path save-slot))))
+  (write-save-file! (current-save-data) (if (pair? opt-path) (car opt-path) (own-path))))
 
 ;; At landings, molts, checkpoints, and victory. A save from an older version stays until the player
 ;; saves over it, so then this only adds a note to the message on screen.
 (define (autosave!)
-  (if (read-old-build (save-path save-slot))
+  (if (read-old-build (own-path))
       (begin
         (say! (string-append (if (> message-until now) message "") " Old save kept: O replaces it.")
               (max 4.0 (- message-until now)))
@@ -1728,11 +1779,14 @@
   (autosave!))
 
 (define (next-save-slot!)
-  (set! save-slot (+ 1 (modulo save-slot save-slots)))
-  (let ((data (read-save-file (save-path save-slot))))
-    (say! (string-append "Save slot " (whole save-slot)
+  (set! save-slot (cond ((eq? save-slot 'dev) 1)
+                        ((< save-slot save-slots) (+ save-slot 1))
+                        (dev-marked? 'dev)
+                        (else 1)))
+  (let ((data (read-save-file (slot-file save-slot))))
+    (say! (string-append "Save slot " (slot-name save-slot)
                          (cond (data (string-append ": " (planet (save-data-planet data) 0) ", " (meters-text (save-data-height data)) "."))
-                               ((read-old-build (save-path save-slot)) ": an old save. L starts over with its body.")
+                               ((read-old-build (slot-file save-slot)) ": an old save. L starts over with its body.")
                                (else " (no valid save).")))
           3.0)))
 
@@ -1749,8 +1803,13 @@
   (set! minimap-cache-samples '()))
 
 (define (load-state! . opt-path)
-  (let ((data (read-save-file (if (pair? opt-path) (car opt-path) (save-path save-slot)))))
-    (and data (begin (begin-run! data) #t))))
+  (let* ((path (if (pair? opt-path) (car opt-path) (slot-file save-slot))) (data (read-save-file path)))
+    (and data
+         (begin
+           (begin-run! data)
+           (cond ((equal? path (dev-save-path)) (mark-run!))
+                 (dev-marked? (unmark-run!)))
+           #t))))
 
 ;; Everything not in a save starts from rest. That includes rivals, so a boss fight starts over.
 (define (begin-run! data)
@@ -1760,8 +1819,7 @@
   (set! prog (save-data-progression data))
   (set! comfort (save-data-comfort data))
   (sync-mute!)
-  (set! flight #f)
-  (set! rocks '())
+  (come-to-rest!)
   (set! starmap-open? #f)
   (set! molt-open? #f)
   (set! comfort-open? #f)
@@ -1770,14 +1828,6 @@
   (set! hatched-at -100.0)
   (set! breath-use-acc 0.0)
   (release-latches!)
-  (set! selected-dest #f)
-  (set! space-enc #f)
-  (set! space-enc-hurt-at -100.0)
-  (set! space-enc-event #f)
-  (set! space-hurls '())
-  (set! space-hurl-dmg 10.0)
-  (set! space-recoil-x 0.0)
-  (set! space-recoil-y 0.0)
   (set! units '())
   (set! shells '())
   (set! flames '())
@@ -1787,22 +1837,9 @@
   (set! rival-slow-until -100.0)
   (set! player-slow-until -100.0)
   (set! down-until #f)
-  (set! move #f)
-  (set! queued? #f)
-  (set! charge 0.0)
   (set! alert 0.0)
   (set! meal 0.0)
   (set! fire full-gauge)
-  (set! off-x 0.0)
-  (set! off-y 0.0)
-  (set! spaciness 0.0)
-  (set! space-pull 0.0)
-  (set! airborne? #f)
-  (set! perched? #f)
-  (set! escaping? #f)
-  (set! gliding? #f)
-  (set! rise 0.0)
-  (set! air-rate 1.0)
   (set! hurt-at -100.0)
   (set! trouble-at -100.0)
   (set! facing 0.0)
@@ -1833,7 +1870,7 @@
 ;; don't. The finished run is saved first, so loading goes back to it. With an old save in the way,
 ;; that is up to the player.
 (define (new-game-plus!)
-  (if (read-old-build (save-path save-slot))
+  (if (read-old-build (own-path))
       (begin (close-victory!)
              (say! "Press O to save this run over the old file first, then V for New Game+." 6.0))
       (hatch-next-cycle!)))
@@ -1853,8 +1890,9 @@
   (hatch!))
 
 (define (save-game!)
+  (when dev-marked? (set! save-slot 'dev))
   (if (save-state!)
-      (say! (string-append "Saved to slot " (whole save-slot) ".") 2.5)
+      (say! (string-append "Saved to slot " (slot-name save-slot) ".") 2.5)
       (say! "Save failed." 2.5)))
 
 ;; A save from an older version can't continue, but its body can start a new run. The offer stands
@@ -1862,11 +1900,12 @@
 (define old-save-offer "This old save can't continue. Press L again for a new run with its body.")
 (define (load-game!)
   (if (load-state!)
-      (say! (string-append "Loaded slot " (whole save-slot) ": " (planet here 0) " (" (meters-text height) ").") 3.0)
-      (let ((body (read-old-build (save-path save-slot))))
-        (cond ((not body) (say! (string-append "No valid save in slot " (whole save-slot) ".") 2.5))
+      (say! (string-append "Loaded slot " (slot-name save-slot) ": " (planet here 0) " (" (meters-text height) ").") 3.0)
+      (let ((body (read-old-build (slot-file save-slot))))
+        (cond ((not body) (say! (string-append "No valid save in slot " (slot-name save-slot) ".") 2.5))
               ((and (> message-until now) (string=? message old-save-offer))
                (start-over! body)
+               (when dev-marked? (unmark-run!)) ; as when a slot loads
                (say! "Your old body hatches again. Press O to save over the old file." 6.0))
               (else (say! old-save-offer 8.0))))))
 
@@ -1877,7 +1916,7 @@
   (let ((b (decode-build code)))
     (and b
          (begin
-           (apply-build! (build-fit-stage b (stage-of height)))
+           (apply-build! (build-fit-stage b (open-stage)))
            #t))))
 
 (define (preset-note! ok? text)
@@ -1891,7 +1930,7 @@
          (preset-note! #t (if (build-equal? player-build (decode-build import-text))
                               "Imported!"
                               (string-append "Imported! Trimmed to Stage "
-                                             (number->string (stage-of height)) " budget"))))))
+                                             (number->string (open-stage)) " budget"))))))
 
 (define (save-as-rival!)
   (let* ((pool (load-rival-pool)) (code (copy-build-code)))
@@ -1918,6 +1957,8 @@
         ((km/key-pressed? 27) (set! import-focus? #f)))) ; Esc
 
 (define (sync-state!)
+  (km/set-state! "dev-menu" dev-open?)
+  (km/set-state! "dev-run" dev-marked?)
   (km/set-state! "height" height)
   (km/set-state! "perched" perched?)
   (km/set-state! "place" (if flight "space" (planet here 0)))
@@ -1928,12 +1969,28 @@
   (km/set-state! "paused" pause-open?)
   (km/set-state! "moved" (< (dot egg (frame-up frame)) 0.99999999)))
 
+;; `(editor)` at the ~ console, which the engine answers itself in games that don't define it.
+(define (editor)
+  (km/console-close!)
+  (open-dev-menu!))
+
 (define (km-update dt)
-  (when (and (not import-focus?) (km/key-pressed? 109)) ; M
+  (define step? (> dev-steps 0))
+  (when (and (not import-focus?) (not dev-open?) (km/key-pressed? 109)) ; M
     (toggle-mute!))
   (update-ambience!)
-  (update-latches! (not (or victory-open? pause-open? editor-open? starmap-open? molt-open? comfort-open? down-until)))
+  (update-latches! (not (or dev-open? victory-open? pause-open? editor-open? starmap-open? molt-open? comfort-open? down-until)))
   (cond
+    (step?
+     (set! dev-steps (- dev-steps 1))
+     (play-frame! dt)
+     (sync-state!))
+    (dev-open?
+     (when (km/key-pressed? 27) (close-dev-menu!)) ; Esc
+     (sync-state!))
+    (dev-closed?
+     (set! dev-closed? #f)
+     (sync-state!))
     (victory-open?
      (update-victory! dt)
      (sync-state!))
@@ -1990,8 +2047,10 @@
     (else
      (when (km/key-pressed? 103) ; G
        (set! minimap-open? (not minimap-open?)))
-     (if (> hitstop 0.0) (hold-still! dt) (update-game! dt))
+     (unless dev-paused? (play-frame! dt))
      (sync-state!))))
+
+(define (play-frame! dt) (if (> hitstop 0.0) (hold-still! dt) (update-game! dt)))
 
 ;; Hitstop: nothing moves, not even the clock, but attacks can still be queued.
 ;; ponytail: a space dodge pressed in these two or three frames is lost. Queue it too if anyone notices.
@@ -2003,16 +2062,13 @@
   (set! now (+ now dt))
   (set! campaign (campaign-play campaign (campaign-stage height) dt))
   (set! shake (max 0.0 (- shake dt)))
-  ;; - and =, or [ and ]
-  (let ((resize (clamp (+ (key-axis 45 61) (key-axis 91 93)) -1.0 1.0)))
-    (set! height (clamp (* height (exp (* 1.2 dt resize))) min-height max-height)))
   (set! body-h (ease body-h height 6.0 dt))
   (set! camera-h (ease camera-h height 2.5 dt))
   (let ((turn (if flight 0.0 (* 1.6 (comfort-turn-speed comfort) dt (key-axis 113 114)))))
     (set! frame (frame-turn frame turn))
     (set! facing (- facing turn))
     (set! look (- look turn)))
-  (call-with-values (lambda () (digest meal dt))
+  (call-with-values (lambda () (digest meal (* growth-rate dt)))
     (lambda (growth left)
       (set! meal left)
       (set! height (min max-height (* height (+ 1.0 growth))))))
@@ -2106,7 +2162,8 @@
 ;; they are found from the directory above kaiju/.
 (include "kaiju/render/scene.scm" "kaiju/render/actors.scm" "kaiju/render/space.scm" "kaiju/render/hud.scm"
          "kaiju/overlays/editor.scm" "kaiju/overlays/starmap.scm" "kaiju/overlays/molt.scm"
-         "kaiju/overlays/comfort.scm" "kaiju/overlays/victory.scm" "kaiju/overlays/pause.scm")
+         "kaiju/overlays/comfort.scm" "kaiju/overlays/victory.scm" "kaiju/overlays/pause.scm"
+         "kaiju/overlays/dev.scm")
 
 (define (km-draw)
   (cond (victory-open? (draw-victory!))
@@ -2115,7 +2172,9 @@
         (molt-open? (draw-molt!))
         (comfort-open? (draw-comfort!))
         (pause-open? (draw-pause!))
-        (else (draw-game!))))
+        (else
+         (draw-from-view!)
+         (when dev-open? (draw-dev-menu!)))))
 
 (define (draw-game!)
   (define my-cam (the-camera))
@@ -2189,6 +2248,8 @@
       (when (and (< (rival-sunk) 0.0) (not (rival-winding? rival))) (draw-slashes! (rival-pose)))
       (unless (rival-hidden?) (draw-rival-health!))
       (draw-warning! 'rival (rival-point 0.5) 15 (rival-hidden?) 206 110 255)))
+  (draw-shapes!)
+  (draw-hit-areas!)
   (when (or down-until (< (- now hurt-at) 0.12))
     (let* ((raw-al (if down-until (clamp (* 80.0 (- 3.0 (- down-until now))) 40.0 230.0) 45.0))
            (al (exact (round (apply-flash comfort raw-al)))))
@@ -2201,4 +2262,5 @@
   (draw-hud!)
   (when (and rival (not flight)) (draw-nameplate!))
   (when (and (not flight) minimap-open?)
-    (draw-minimap!)))
+    (draw-minimap!))
+  (draw-dev-hud!))

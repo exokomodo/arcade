@@ -620,7 +620,7 @@ Each system owns exactly one job so progression never collapses into redundant n
 
 ### Controls
 
-> **Current game.** Turning and aiming are replaced by [#214](https://github.com/exokomodo/arcade/issues/214), movement by [#217](https://github.com/exokomodo/arcade/issues/217), attacks by [#224](https://github.com/exokomodo/arcade/issues/224), and flight by [#233](https://github.com/exokomodo/arcade/issues/233). [#210](https://github.com/exokomodo/arcade/issues/210) removes the resize keys.
+> **Current game.** Turning and aiming are replaced by [#214](https://github.com/exokomodo/arcade/issues/214), movement by [#217](https://github.com/exokomodo/arcade/issues/217), attacks by [#224](https://github.com/exokomodo/arcade/issues/224), and flight by [#233](https://github.com/exokomodo/arcade/issues/233).
 
 | Action | Ground | Space | Editor (`C` / `Tab`) |
 | --- | --- | --- | --- |
@@ -631,7 +631,6 @@ Each system owns exactly one job so progression never collapses into redundant n
 | Primary Attack | Left click / `F` (3-hit combo, air slam) | Left click / `F` (smash / hit) | Live attack preview |
 | Breath Attack | Right click / `E` | Right click / `E` | Live breath preview |
 | Mute Audio | `M` | `M` | `M` |
-| Debug Resize (prototype) | `-` / `=` or `[` / `]` | `-` / `=` or `[` / `]` | — |
 
 Gamepad support follows the same action layout once added to Komodo in `exokomodo/summa`.
 
