@@ -1,12 +1,26 @@
 load("//:defs.bzl", "CONSOLE_FRAMES", "CONSOLE_STATE", "komodo_cartridge", "komodo_command", "komodo_scheme_test", "komodo_smoke_test")
 
+# The engine's world editor, with the few additions in editor.patch that Ashmoor needs: moving the
+# camera, saving through the game's own checks, picking by picture, and more buttons.
+# TODO: use (komodo editor) once the engine has them.
+genrule(
+    name = "editor",
+    srcs = [
+        "editor.patch",
+        "@summa_editor//:editor.sld",
+    ],
+    outs = ["lib/ashmoor/editor.sld"],
+    cmd = "patch -s -o $@ $(location @summa_editor//:editor.sld) $(location editor.patch)",
+)
+
 filegroup(
     name = "lib",
     srcs = glob([
+        "editor.scm",
         "lib/**/*.sld",
         "maps/*.dron",
         "maps/*.dronb",
-    ]),
+    ]) + [":editor"],
 )
 
 komodo_cartridge(
@@ -133,4 +147,50 @@ komodo_smoke_test(
     lib_paths = ["lib"],
     replay = "//:tests/console.dron",
     width = 960,
+)
+
+# Opens the editor from the ~ console, paints a cliff, places a sign, turns it, saves, loads the file again, and
+# closes. The file is in the test's own home. What it holds is compared with the editor's world on every frame.
+komodo_smoke_test(
+    name = "editor_smoke_test",
+    size = "small",
+    srcs = [":lib"],
+    entry = "main.scm",
+    evals = [
+        "(import (scheme file) (only (komodo world) world-load world->string))",
+        "(start-run! game 42 (car classes))",
+        "(set! ed-path (string-append (get-environment-variable \"HOME\") \"/moor.dronb\"))",
+        "(define draw-frame km-draw)",
+        "(define (sign) (ed-first (lambda (e) (eq? (entity-kind e) 'sign)) (vector->list (world-entities ed-draft))))",
+        """(define (km-draw)
+          (draw-frame)
+          (when ed
+            (km/set-state! "editor-open" (editing?))
+            (km/set-state! "editor-loaded" (equal? "Loaded " (string-copy (string-append (editor-message ed) "       ") 0 7)))
+            (km/set-state! "editor-painted" (ed-cell 11 11))
+            (km/set-state! "editor-unsaved" (editor-dirty? ed))
+            (when (sign)
+              (km/set-state! "editor-sign-x" (entity-x (sign)))
+              (km/set-state! "editor-sign-y" (entity-y (sign)))
+              (km/set-state! "editor-sign-angle" (entity-angle (sign))))
+            (when (file-exists? ed-path)
+              (km/set-state! "editor-reloaded" (string=? (world->string (world-load ed-path)) (world->string ed-draft))))
+            (km/set-state! "game-wall" (solid? (game-world game) 11 11))))""",
+    ],
+    expected_dron_substrings = [
+        ":editor-loaded #t",
+        ":editor-painted 35",
+        ":editor-sign-x 12.5",
+        ":editor-sign-y 10.5",
+        ":editor-sign-angle 120.0",
+        ":editor-reloaded #t",
+        ":editor-unsaved #f",
+        ":editor-open #f",
+        ":game-wall #t",
+    ],
+    frames = 41,
+    height = 900,
+    lib_paths = ["lib"],
+    replay = "tests/editor.dron",
+    width = 1280,
 )

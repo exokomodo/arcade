@@ -79,8 +79,25 @@
         "bB................................bB" "bB................................bB"
         "hh................................hh"))
 
+    (define sign
+      (let ((edge ".bbbbbbbbbbbbbbbbbbbbbbb.") (post "...........BB............"))
+        (append (list post edge)
+                '(".bwwwwwwwwwwwwwwwwwwwwwb." ".bwkkkwkkwkkkkwkkkwkkwwb." ".bwwwwwwwwwwwwwwwwwwwwwb."
+                  ".bwkkwkkkkwkkwkkkwwwwwwb." ".bwwwwwwwwwwwwwwwwwwwwwb.")
+                (list edge) (make-list 16 post))))
+
+    (define (repeat n rows) (if (= n 0) '() (append rows (repeat (- n 1) rows))))
+
+    ;; A standing stone, twice as tall as a person.
+    (define landmark
+      (append '("..............mmmmmm......" "...........mmmmmmmmmM....." ".........mmmmmmmmmmmMM....")
+              (append (repeat 24 '("........mmmgmmmmmmmMMM...."))
+                      (repeat 26 '("......mmmmmmmgmmmmMmMMMM.."))
+                      (repeat 20 '("....mmmmgmmmmmmmMmmmmMMMM."))
+                      (list "..MMMMMMMMMMMMMMMMMMMMMMMM"))))
+
     (define (furnishing-art kind)
-      (case kind ((table) table) ((bed) bed) (else shelf)))
+      (case kind ((table) table) ((bed) bed) ((sign) sign) ((landmark) landmark) (else shelf)))
 
     (define (recolor rows changes)
       (map (lambda (row)

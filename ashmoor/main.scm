@@ -4,7 +4,9 @@
         (ashmoor world) (ashmoor raycast) (ashmoor lighting) (ashmoor character) (ashmoor combat)
         (ashmoor creature) (ashmoor creature_art) (ashmoor people) (ashmoor items) (ashmoor item_art) (ashmoor dialogue) (ashmoor weapons) (ashmoor magic)
         (ashmoor alchemy) (ashmoor factions) (ashmoor dungeon_interact)
-        (ashmoor save) (ashmoor audio) (ashmoor game) (ashmoor menu))
+        (ashmoor save) (ashmoor audio) (ashmoor game) (ashmoor menu) (ashmoor moor_editor) (ashmoor editor)
+        (only (komodo world) world-width world-height world-layer world-entities world-revision world-entity
+              entity-id entity-kind entity-x entity-y entity-z entity-angle entity-prop))
 
 (define game (make-game))
 (define audio-mixer (make-audio-mixer))
@@ -145,6 +147,9 @@
 
 (define (km-update frame-dt)
   (sync-viewport!)
+  (unless (editing?) (update-game! frame-dt)))
+
+(define (update-game! frame-dt)
   (when (and (eq? (game-state game) 'title) (km/key-pressed? 27))
     (exit))
   (let ((dt (min frame-dt 1/30))
@@ -2843,6 +2848,9 @@
 
 (define (km-draw)
   (sync-viewport!)
+  (if (editing?) (draw-editor!) (draw-game)))
+
+(define (draw-game)
   (km/clear 10 8 8)
   (case (game-state game)
     ((title) (draw-title))
@@ -2885,3 +2893,6 @@
                        (- (/ screen-h 2) (* 10 s)) (* 1.5 s) 230 200 180 255))))))
   (draw-buttons)
   (draw-pointer))
+;; The world editor
+
+(include "ashmoor/editor.scm")

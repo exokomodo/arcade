@@ -66,7 +66,7 @@
           item-kind item-x item-y item-amount item-z item-thing projectile-x projectile-y projectile-z projectile-kind
           game-prompt game-prompt-detail game-key! game-click! game-list-top game-set-list-top!
           game-row-item game-worn-item game-compared-item game-item-stats
-          game-topics game-transcript game-transcript-top game-set-transcript-top! game-turn! game-set-pitch! game-teleport! game-set-creatures! game-update! hours->clock)
+          game-topics game-transcript game-transcript-top game-set-transcript-top! game-turn! game-set-pitch! game-teleport! game-change-moor! game-visit! say! game-set-creatures! game-update! hours->clock)
   (import (scheme base) (scheme char) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor world) (ashmoor raycast)
           (ashmoor character) (ashmoor combat) (ashmoor creature) (ashmoor dialogue)
           (ashmoor people) (ashmoor weapons) (ashmoor magic) (ashmoor alchemy) (ashmoor factions)
@@ -1788,7 +1788,14 @@
               ((and loot (or (not fixture)
                              (<= (facing-delta g (item-x loot) (item-y loot)) square-on)))
                (cons 'take loot))
-              (else fixture))))
+              (fixture fixture)
+              (else
+               (let ((text (nearest (filter (lambda (f)
+                                              (and (furnishing-text f)
+                                                   (in-front? g (furnishing-x f) (furnishing-y f) 2.0 0.6)))
+                                            (game-furniture g))
+                                    (lambda (f) (distance g (furnishing-x f) (furnishing-y f))))))
+                 (and text (cons 'read text)))))))
 
     (define (game-prompt g)
       (let ((target (and (eq? (game-state g) 'explore) (activation-target g))))
@@ -1810,6 +1817,7 @@
                ((trap)
                 (string-append "E: Disarm " (title-words (trap-kind (trap-entry-trap (cdr target))))))
                ((secret) "E: Inspect Cracked Wall")
+               ((read) (furnishing-text (cdr target)))
                ((door) (string-append "E: Enter " (place-name (cdr target))))
                ((passage)
                 (case (passage-way g (cdr target))
@@ -1995,6 +2003,34 @@
       (%py-set! g y)
       (%angle-set! g angle)
       (halt! g))
+
+    ;; Runs change!, which changes the world file's contents, and builds the outdoors again from
+    ;; it. What the player did there stays, as it does in a save.
+    (define (game-change-moor! g change!)
+      (let* ((here '(cinderfell . 0)) (old (assoc here (%levels g))) (outside? (equal? (game-location g) here))
+             (delta (and old (apply encode-level (cdr old) (if outside? (flying-arrows g) '()))))
+             (rows (map person->row (filter person-changed? (or (game-everyone g) '())))))
+        (change!)
+        (sync-townsfolk!)
+        (when old
+          (let ((lvl (town-level)) (everyone (make-people)))
+            (apply-level-delta! (game-character g) lvl delta)
+            (for-each (lambda (p)
+                        (let ((row (assq (person-id p) rows))) (when row (restore-person! p row))))
+                      everyone)
+            (%levels-set! g (map (lambda (e) (if (eq? e old) (cons here lvl) e)) (%levels g)))
+            (%everyone-set! g everyone)
+            (%dots-set! g '())
+            (unless (game-person g (game-dialogue-npc g))
+              (%dialogue-npc-set! g 'ilsa)
+              (when (eq? (game-state g) 'dialogue) (set-state! g 'explore)))
+            (when outside?
+              (enter-world! g (level-world lvl) (game-px g) (game-py g) (game-angle g)))))))
+
+    ;; Puts the player outdoors, to look around where the editor's camera is.
+    (define (game-visit! g x y angle)
+      (go-to! g '(cinderfell . 0) x y angle)
+      (set-state! g 'explore))
 
     ;; Replaces the current crypt level's creatures, for tests and debugging.
     (define (game-set-creatures! g creatures)

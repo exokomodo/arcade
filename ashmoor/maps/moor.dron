@@ -209,5 +209,59 @@
       :angle -90.0
       :props {:id barnaby-back-door}
     }
+    {
+      :id 22
+      :kind person
+      :x 2.5
+      :y 7.5
+      :z 0.0
+      :angle 0.0
+      :props {:id bosk}
+    }
+    {
+      :id 23
+      :kind person
+      :x 17.5
+      :y 14.5
+      :z 0.0
+      :angle 90.0
+      :props {:id dolm}
+    }
+    {
+      :id 24
+      :kind person
+      :x 20.5
+      :y 5.5
+      :z 0.0
+      :angle 90.0
+      :props {:id tansy}
+    }
+    {
+      :id 25
+      :kind person
+      :x 2.5
+      :y 14.5
+      :z 0.0
+      :angle 0.0
+      :props {:id yarrick}
+    }
+    {
+      :id 26
+      :kind person
+      :x 21.5
+      :y 11.5
+      :z 0.0
+      :angle 180.0
+      :props {:id pell}
+    }
+    {
+      :id 27
+      :kind person
+      :x 7.5
+      :y 7.5
+      :z 0.0
+      :angle 90.0
+      :props {:id cinna}
+    }
   )
 }

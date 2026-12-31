@@ -1,7 +1,7 @@
 ;; Everyone who can be met, by ID. A row of the table is all it takes to add someone.
 ;; A <person> is one of them in a running game, with a creature for a body.
 (define-library (ashmoor people)
-  (export add-person! people-ids person-name person-species person-guild person-rank person-home
+  (export add-person! sync-townsfolk! people-ids person-name person-species person-guild person-rank person-home
           person-services person-lessons person-level person-disposition person-response
           services service? service-title service-action
           make-people person-id person-body person-angle person-face!
@@ -9,10 +9,8 @@
           person->row person-changed? restore-person! arrow-ids restore-arrows!)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor character) (ashmoor creature) (ashmoor factions)
           (ashmoor items) (ashmoor moor) (ashmoor place)
-          (only (komodo world) entity-x entity-y entity-angle entity-prop))
+          (only (komodo world) entity-id entity-x entity-y entity-angle entity-prop))
   (begin
-    (define south (* 2 (atan 1)))
-
     ;; (id title action); (ashmoor game) carries out the action.
     (define services
       '((graft-bench "Graft & Weapon Shop" open-graft)
@@ -123,23 +121,44 @@
                  (disposition . 50) (response . flee) (carries (gold . 25)))
         ;; One of each species not yet in town, with placeholder names and no lines of their own.
         (bosk (name . "Bosk") (species . spore-folk) (guild . #f) (rank . 0)
-              (home (cinderfell . 0) 2.5 7.5 0.0) (services) (lessons) (level . 4)
+              (home . moor) (services) (lessons) (level . 4)
               (disposition . 50) (response . flee) (carries (gold . 8)))
         (dolm (name . "Dolm") (species . quarry-kin) (guild . #f) (rank . 0)
-              (home (cinderfell . 0) 17.5 14.5 ,south) (services) (lessons) (level . 9)
+              (home . moor) (services) (lessons) (level . 9)
               (disposition . 50) (response . fight) (carries (gold . 20)))
         (tansy (name . "Tansy Quill") (species . thornback) (guild . #f) (rank . 0)
-               (home (cinderfell . 0) 20.5 5.5 ,south) (services) (lessons) (level . 5)
+               (home . moor) (services) (lessons) (level . 5)
                (disposition . 50) (response . fight) (carries (gold . 14)))
         (yarrick (name . "Yarrick Longshank") (species . marsh-loper) (guild . #f) (rank . 0)
-                 (home (cinderfell . 0) 2.5 14.5 0.0) (services) (lessons) (level . 6)
+                 (home . moor) (services) (lessons) (level . 6)
                  (disposition . 50) (response . flee) (carries (gold . 11)))
         (pell (name . "Pell") (species . harkener) (guild . #f) (rank . 0)
-              (home (cinderfell . 0) 21.5 11.5 ,(* 2 south)) (services) (lessons) (level . 4)
+              (home . moor) (services) (lessons) (level . 4)
               (disposition . 50) (response . flee) (carries (gold . 9)))
         (cinna (name . "Cinna Ashpot") (species . kiln-born) (guild . #f) (rank . 0)
-               (home (cinderfell . 0) 7.5 7.5 ,south) (services) (lessons) (level . 6)
+               (home . moor) (services) (lessons) (level . 6)
                (disposition . 50) (response . fight) (carries (gold . 16)))))
+
+    ;; The world file's townsfolk, as rows of the table. Call it again when the file changes.
+    (define townsfolk '()) ; their IDs
+    (define (sync-townsfolk!)
+      (set! table (let loop ((rows table))
+                    (cond ((null? rows) '())
+                          ((memq (car (car rows)) townsfolk) (loop (cdr rows)))
+                          (else (cons (car rows) (loop (cdr rows)))))))
+      (set! townsfolk
+        (map (lambda (e)
+               (let ((id (string->symbol (string-append "townsfolk-" (number->string (entity-id e)))))
+                     (guild (entity-prop e 'guild)))
+                 (add-person!
+                   `(,id (name . ,(entity-prop e 'name)) (species . ,(entity-prop e 'species))
+                         (guild . ,(and (not (eq? guild 'none)) guild)) (rank . ,(if (eq? guild 'none) 0 1))
+                         (home (cinderfell . 0) ,(entity-x e) ,(entity-y e) ,(degrees->radians (entity-angle e)))
+                         (services) (lessons) (level . ,(entity-prop e 'level)) (disposition . 50)
+                         (response . ,(entity-prop e 'response)) (carries (gold . ,(+ 4 (entity-prop e 'level))))))
+                 id))
+             (moor-entities 'townsfolk))))
+    (sync-townsfolk!)
 
     ;; In a running game
 

@@ -309,8 +309,33 @@
            (moor-entities 'clutter)))
 
     (define (town-furniture)
-      (map (lambda (e) (make-furnishing (entity-kind e) (entity-x e) (entity-y e)))
-           (moor-entities 'shelf 'table)))
+      (map (lambda (e)
+             (make-furnishing (entity-kind e) (entity-x e) (entity-y e)
+                              (case (entity-kind e)
+                                ((sign) (string-append "The sign reads: " (entity-prop e 'says)))
+                                ((landmark) (entity-prop e 'name))
+                                (else #f))))
+           (moor-entities 'shelf 'table 'sign 'landmark)))
+
+    ;; The creatures of each area, on open ground, in the same spots every time.
+    ;; ponytail: saves number creatures across all areas, so a corpse in an older save can be
+    ;; another creature's once an area before it has changed.
+    (define (town-creatures w)
+      (apply append
+             (map (lambda (e)
+                    (let ((rng (make-rng (entity-id e))) (radius (entity-prop e 'radius)))
+                      (let loop ((left (entity-prop e 'count)) (tries 200) (acc '()))
+                        (if (or (= left 0) (= tries 0))
+                            (reverse acc)
+                            (let* ((a (* 6.283185307179586 (rng-float! rng))) (r (* radius (sqrt (rng-float! rng))))
+                                   (x (+ (entity-x e) (* r (cos a)))) (y (+ (entity-y e) (* r (sin a)))))
+                              (if (solid? w x y)
+                                  (loop left (- tries 1) acc)
+                                  (loop (- left 1) (- tries 1)
+                                        (cons (make-creature (entity-prop e 'creature)
+                                                             (+ 0.5 (floor x)) (+ 0.5 (floor y)))
+                                              acc))))))))
+                  (moor-entities 'creature-area))))
 
     ;; The entity IDs of what the world file put on a level and someone has since taken.
     (define (level-taken lvl)
@@ -579,7 +604,8 @@
                                (make-rng (+ (* seed 31) 1013)))))
 
     (define (town-level)
-      (make-level 0 (make-town) (town-items) '() (passage-locks '(cinderfell . 0)) '() '() #f '() (town-furniture)))
+      (let ((w (make-town)))
+        (make-level 0 w (town-items) (town-creatures w) (passage-locks '(cinderfell . 0)) '() '() #f '() (town-furniture))))
 
     ;; The levels a run with generated dungeons begins with, as (location . level). rng is the
     ;; run's own: the barrow's first level comes from it, and play continues from where that
