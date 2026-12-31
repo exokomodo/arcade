@@ -1303,7 +1303,7 @@
                         (world-name (game-world game))))
          (where (string-append loc-label "   " (hours->clock (game-hours game)))))
     (text where (- screen-w (* 12 s) (* 6 (* 1.2 s) (string-length where)))
-          (- screen-h (* 24 s)) (* 1.2 s) 230 210 160 220)
+          (- screen-h (* 32 s)) (* 1.2 s) 230 210 160 220)
     (when (mixer-muted? audio-mixer)
       (let ((mb "[MUTED]"))
         (text mb (- screen-w (* 12 s) (* 6 (* 1.2 s) (string-length mb)))
@@ -1432,7 +1432,7 @@
 
 (define (draw-key-hints)
   (let ((s (ui-scale)))
-    (text-center "WASD move  SHIFT sprint  SPACE jump  CLICK attack  B block  1-9/0/[] spell  F cast  E use  I inv  M map  J journal  C self  O save  L load  V mute"
+    (text-center "WASD move  SHIFT sprint  SPACE jump  CLICK attack  B block  1-9/0/[] spell  F cast  E use  I inv  M map  J journal  C self  O save  L load  V mute  ~ console"
                  (- screen-h (* 14 s)) (* 0.85 s) 180 160 130 200)))
 
 ;; The world view

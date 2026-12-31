@@ -29,6 +29,7 @@ Pass `-- --seed 3` for a different solar system seed. The default build works to
 | `Esc` | Pause: menu and scale comparison chart |
 | `-` / `+` | Shrink or grow, for testing. `[` and `]` work too |
 | `M` | Mute / unmute audio |
+| `~` | Open / close the [console](../README.md#console) |
 
 You hatch at 1.8 m, and can grow to 267,000 km. Sprinting covers 12 body heights a second at first and eases down to 1 by 250 m. Full jumps last 3 to 10 seconds unless they escape.
 
