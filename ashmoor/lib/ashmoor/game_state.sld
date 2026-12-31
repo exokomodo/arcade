@@ -25,7 +25,7 @@
           game-site-index %site-index-set! game-levelup-index %levelup-index-set!
           game-levelup-chosen %levelup-chosen-set! game-charging? %charging-set! game-charge
           %charge-set! game-blocking? %blocking-set! game-block-time %block-time-set!
-          game-strike-kind %strike-kind-set! game-vault-z %vault-z-set! %vault-vz
+          game-strike-kind %strike-kind-set! game-vault-z %vault-z-set! %leap-held %leap-held-set! %leap %leap-set! %vault-vz
           %vault-vz-set! game-vault-time %vault-time-set! game-detect-time %detect-time-set!
           game-veil-time %veil-time-set! game-murmur-time %murmur-time-set! game-spell-index
           %spell-index-set! game-mark %mark-set! game-inventory %inventory-set!
@@ -110,7 +110,8 @@
                   step-acc audio-cues
                   custom-spells swift-time buff-mags class-draft blessed-at
                   list-top site-picked topics transcript transcript-top likings offer
-                  arrow-choice pitch everyone people-index standings muttered mutter-wait)
+                  arrow-choice pitch everyone people-index standings muttered mutter-wait
+                  leap-held leap)
       game?
       (state game-state %state-set!)
       (seed-input game-seed-input %seed-input-set!)
@@ -167,6 +168,8 @@
       (strike-kind game-strike-kind %strike-kind-set!)
       (vault-z game-vault-z %vault-z-set!) ; how high the player's feet are, in tiles above the ground
       (vault-vz %vault-vz %vault-vz-set!)
+      (leap-held %leap-held %leap-held-set!) ; seconds that a leap has been charging, or #f
+      (leap %leap %leap-set!) ; how far the player can fall unhurt from the leap they are in, or #f
       (vault-time game-vault-time %vault-time-set!)
       (detect-time game-detect-time %detect-time-set!)
       (veil-time game-veil-time %veil-time-set!)
@@ -263,7 +266,8 @@
                   '() 0.0 '()
                   (make-class-draft "Oath-Stitcher" 'combat '() '() '() 'name 0) #f
                   #f #f '() '() #f '() #f
-                  #f 0.0 '() #f '() '() 0.0))
+                  #f 0.0 '() #f '() '() 0.0
+                  #f #f))
 
     (define (emit-cue! g cue)
       (%audio-cues-set! g (cons cue (%audio-cues g))))
@@ -388,6 +392,7 @@
       (%charge-set! g 0.0)
       (%queued-attack-set! g #f)
       (%blocking-set! g #f)
+      (%leap-held-set! g #f)
       (%sprint-set! g #f))
 
     (define (set-state! g new-state)
@@ -480,7 +485,9 @@
       (%vx-set! g 0.0)
       (%vy-set! g 0.0)
       (%vault-z-set! g (footing (game-world g) (game-px g) (game-py g)))
-      (%vault-vz-set! g 0.0))
+      (%vault-vz-set! g 0.0)
+      (%leap-held-set! g #f)
+      (%leap-set! g #f))
 
     ;; A saved or marked spot can be wall if the crypt's layout has changed since;
     ;; the player lands at the stairs instead. Outdoors they stand on top of the wall.

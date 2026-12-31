@@ -137,6 +137,25 @@ An `into-the-crypt`-style modular room assembler makes a dungeon level from a se
 - **Cost & practice:** 8 fatigue and a little Acrobatics practice per jump.
 - **Falls:** Each tile fallen past `1.5 + 0.025 × Acrobatics` costs 12 health. `fragile-landing` costs 3 more on every landing.
 
+### Leaping (`(ashmoor game)`)
+
+Holding `Space` outdoors for more than 0.2 s charges a leap. Letting go launches it at 45 degrees, the way the player faces; where they look up or down does not matter. Under a roof `Space` only jumps.
+
+| Acrobatics | Full charge | Farthest leap |
+|---|---|---|
+| 0 | 0.25 s | 4 tiles |
+| 25 | 0.5 s | 6 tiles |
+| 50 | 3 s | 40 tiles |
+| 75 | 8 s | 250 tiles |
+| 100 | 20 s | 1,280 tiles |
+
+- **Between rows** (`leap-table`) both columns grow by the same factor for each point. Distance is proportional to charge, so letting go early gives a shorter leap. Race, birthsign, and load change neither column.
+- **Fortify Jump** adds four tiles for each tile that it lifts the player, whatever the charge.
+- **Cost & practice:** 8 fatigue plus 0.1 a tile. A player without enough of it leaps only as far as it lasts, and the meter says so. Practice is a quarter of the fatigue spent, the same rate as a jump.
+- **Steering** nudges a leap by 0.5 tiles/s², which moves the landing by up to about a sixth of its length.
+- **Landing** stops the player where they come down. The height that skill took them to is safe; height from Fortify Jump, or from starting on something tall, counts as a fall. On the way up, a wall only holds the player back until they clear its top.
+- **Passing over** a place neither names it nor puts it on the automap.
+
 ### Directional & Charged Combat (`(ashmoor combat)`)
 
 Melee follows Morrowind: the player's skill decides whether a blow lands. Animation and feedback make each swing feel physical, whatever the roll.
@@ -331,7 +350,7 @@ Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versi
 | `W` `S` / `↑` `↓` | Walk forward / back (also picks **thrust**) |
 | `A` `D` | Strafe (also picks **slash**) |
 | Mouse / `←` `→` | Look (once mouse is captured) / turn |
-| `Space` | Jump |
+| `Space` | Jump when tapped; outdoors, hold to charge a leap |
 | Left click | Capture mouse; tap or hold-to-charge directional strike (`chop` / `slash` / `thrust`); hold to draw a bow, release to loose |
 | Left click *(in menus)* | Choose rows, tabs, arrows, and buttons, or a colored keyword in a reply |
 | Hover / double-click / drag *(in inventory)* | Compare an item with what is worn / equip, unequip, or drink it / move it onto or off the paper doll |
@@ -403,7 +422,7 @@ Epic #56 built the systems described above: modular crypts, directional combat, 
 6. **The open moor:** Large outdoor maps (#162), support for the full-size map (#203), and the first region with two dungeons (#163) are done. Next come reasons to wander (#188). Then the full-size map's generator (#204), the remaining regions (#164), and the full set of settlements and dungeons (#205).
 7. **People, buildings, and crime:** Townsfolk as people (#190, done), species (#191, done) and their attitudes (#193, done), shared dialogue (#192, done), guilds (#197, #198), interiors (#194, done), loose items (#195, done), theft (#170), and bounties (#196).
 8. **Morrowind systems:** Spoken directions and paid travel (#168), danger by region and fixed unique loot (#169), persuasion and trainers (#171), and books, enchanting, wear, and routines (#172).
-9. **Leaping across the moor:** Seeing over and standing on walls, roofs, and cliffs (#206, complete), then the charged jump (#207).
+9. **Leaping across the moor:** Seeing over and standing on walls, roofs, and cliffs (#206) and the charged jump (#207) are complete.
 
 ---
 
