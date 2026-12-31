@@ -26,11 +26,11 @@
     (set! footing feet))
   (see-afresh!))
 
-(define planet-ids '(home ember frost moon pelagia)) ; as in `planets`
+(define planet-ids '(home ember frost moon pelagia sleeper)) ; as in `planets`
 (define (landmark-planet id)
   (let loop ((p 0)) (and (< p (length planet-ids)) (if (memq id (landmark-ids p)) p (loop (+ p 1))))))
 (define (place-ids)
-  (cons 'start (append planet-ids district-ids (apply append (map landmark-ids '(0 1 2 3 4))))))
+  (cons 'start (append planet-ids district-ids (apply append (map landmark-ids '(0 1 2 3 4 5))))))
 
 ;; The parts of the capital, which is on Home.
 (define district-ids (map district-id (plan-districts (make-capital 1))))
@@ -56,7 +56,7 @@
 ;; A little short of a landmark, facing it.
 (define (landmark-frame id)
   (let ((up (let loop ((lms (current-landmarks))) (if (eq? id (landmark-id (car lms))) (landmark-up (car lms)) (loop (cdr lms))))))
-    (frame-walk (frame-at up) 0.0 -1.0 (/ (+ 60.0 height) (planet-radius)))))
+    (frame-walk (frame-at up) 0.0 -1.0 (/ (+ (* 60.0 (natural-size)) height) (planet-radius)))))
 (define (go-to-town! n)
   (set! last-town (exact n))
   (put-down! here (lambda () (town-frame world (- last-town 1)))))
@@ -487,8 +487,8 @@
    (if (or dev-open? dev-pinned?)
        (list (string-append (meters-text height) "  STAGE " (whole (stage-of height)) "  HEALTH " (whole health) "  BREATH " (whole (* 100.0 (gauge-level fire))) "%")
              (if flight
-                 (string-append "SPACE, " (planet trip-from 0) " TO " (planet (destination) 0))
-                 (string-append (if yard "TEST YARD" (planet here 0)) ", " (meters-text (altitude)) " UP"))
+                 (string-append "SPACE, " (planet-name trip-from) " TO " (planet-name (destination)))
+                 (string-append (if yard "TEST YARD" (planet-name here)) ", " (meters-text (altitude)) " UP"))
              (string-append "ALERT " (value-text alert) "  UNITS " (whole (length units))
                             (if rival (string-append "  RIVAL " (whole (rival-health rival)) "%") ""))
              (string-append "SPEED " (value-text (km/speed)) "x  GROWTH " (value-text growth-rate) "x"))

@@ -71,7 +71,7 @@
 ;; Input
 
 ;; Note: 'b' (98) and mouse button 2 handle hold-to-block in explore mode;
-;; 'space' (32) jumps in explore mode and confirms in menus.
+;; 'space' (32) held charges a leap in explore mode, tapped it jumps, and in menus it confirms.
 ;; 'z' (122) sneaks or stands; 'm' (109) toggles automap; 't' (116) readies the next arrow; 'v' (118) toggles audio mute; 'o' saves; 'l' loads.
 ;; '-' (45) and '=' (61) zoom the open automap.
 (define key-codes
@@ -170,6 +170,7 @@
                       ((toggle-mute) (mixer-toggle-mute! audio-mixer))
                       ((zoom-out) (zoom-map! 1))
                       ((zoom-in) (zoom-map! -1))
+                      ((space) (if (eq? (game-state game) 'explore) (game-begin-leap! game) (game-key! game sym)))
                       (else (game-key! game sym))))))
               (if (or (game-custom-naming? game) (game-spellmake-naming? game))
                   name-key-codes
@@ -185,6 +186,7 @@
                 (km/mouse-capture! #t)))
           (unless (and (km/mouse-captured?) (km/mouse-down? 0))
             (game-release-charge! game))
+          (unless (km/key-down? 32) (game-release-leap! game))
           (game-set-block! game (or (km/key-down? 98) (km/mouse-down? 2)))
           (game-set-sprint! game (odd? (km/mods))) ; bit 0 is Shift
           (when (km/mouse-captured?)
@@ -1009,10 +1011,12 @@
     (define (y-of height dist) (- horizon (* (- height eye) (/ focal (max dist 0.05)))))
     ;; How far away the highest part of a hit is, on the screen, and where.
     (define (end-of h) (vector-ref h (if (= (vector-ref h 2) 2) 3 0)))
-    (define (top-of h) (if outside? (y-of (vector-ref h 4) (end-of h)) -1e30))
+    ;; Walls indoors reach the ceiling.
+    (define (top-of h) (if (or outside? (= (vector-ref h 2) 2)) (y-of (vector-ref h 4) (end-of h)) -1e30))
     ;; The (r g b a) of something flat, dist away, with shade of its color's light.
     (define (flat-color tile shade dist)
-      (let ((color (land-color tile)) (haze (* 0.85 (haze-at dist range))) (n (* light shade)))
+      (let ((color (land-color tile)) (haze (if outside? (* 0.85 (haze-at dist range)) 0))
+            (n (if outside? (* light shade) (/ (* shade flicker) (+ 1 (* falloff dist dist))))))
         (list (int (lerp (* n (car color)) (car fog) haze))
               (int (lerp (* n (cadr color)) (cadr fog) haze))
               (int (lerp (* n (caddr color)) (caddr fog) haze))
@@ -1093,7 +1097,7 @@
     (vector-fill! flat-colors #f)
     (let loop ((c 0) (fog-rects '()))
       (if (= c columns)
-          (when outside? (km/draw-rects-instanced fog-rects))
+          (km/draw-rects-instanced fog-rects) ; in a dungeon, only its water and mud
           (let* ((x (* c col-w))
                  (cam (- (/ (* 2 (+ x (/ col-w 2.0))) screen-w) 1))
                  (rdx (+ dx (* plx cam))) (rdy (+ dy (* ply cam))))
@@ -1527,6 +1531,17 @@
               (map (lambda (i) (cons #f (* i 0.25 pi))) '(-3 -1 1 3))))
     (km/pop-clip)))
 
+;; While a leap charges: how far it goes now, and the farthest it can.
+(define (draw-leap-meter)
+  (let ((charge (game-leap-charge game)))
+    (when (> charge 0)
+      (let* ((s (ui-scale)) (w (* 200 s)) (y (+ (crosshair-y) (* 60 s)))
+             (tiles (lambda (n) (number->string (int (round n))))))
+        (bar (/ (- screen-w w) 2) y w (* 8 s) charge 1 130 (if (= charge 1) 235 190) 235)
+        (text-center (string-append "LEAP  " (tiles (game-leap-distance game)) " of "
+                                    (tiles (game-leap-farthest game)) " tiles")
+                     (+ y (* 12 s)) (* 1.3 s) 215 240 250 255)))))
+
 ;; Name, health, and condition of the creature or person under the crosshair.
 (define (draw-nameplate)
   (let ((cr (game-target game)))
@@ -1690,6 +1705,7 @@
       (when detail (text-center detail (+ (crosshair-y) (* 38 s)) (* 1.15 s) 215 205 175 255))))
   (when (game-down? game)
     (text-center "KNOCKED DOWN" (* 0.36 screen-h) (* 3 (ui-scale)) 255 170 60 255))
+  (draw-leap-meter)
   (draw-callouts)
   (draw-messages)
   (draw-nameplate)
@@ -1924,7 +1940,7 @@
 
 (define (draw-key-hints)
   (let ((s (ui-scale)))
-    (text-center "WASD move  SHIFT sprint  Z sneak  SPACE jump  CLICK attack  B block  T arrow  1-9/0/[] spell  F cast  E use  I inv  M map  J journal  C self  O save  L load  V mute  ~ console"
+    (text-center "WASD move  SHIFT sprint  Z sneak  SPACE jump/leap  CLICK attack  B block  T arrow  1-9/0/[] spell  F cast  E use  I inv  M map  J journal  C self  O save  L load  V mute  ~ console"
                  (- screen-h (* 14 s)) (* 0.85 s) 180 160 130 200)))
 
 ;; The world view

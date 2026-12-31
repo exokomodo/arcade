@@ -19,6 +19,7 @@
 (define eaten (find building?))
 (thing-eat! (node-thing eaten) (+ now 1000.0))
 (define left-from (frame-up frame))
+(select-destination! 3)
 (check-true "a full jump reaches space" (leave! 1300.0))
 (km-draw)
 (run! 3 '())
@@ -63,11 +64,11 @@
 (km-draw)
 (check-true "and lands" (until! (lambda () (not airborne?)) 15 '()))
 (check-near "with the planet right below" 0.0 (begin (run! 0.1 '()) (+ (abs off-x) (abs off-y))))
-(check-true "crushing part of town" (> alert 0.0))
+(check-true "in the middle of town" (town-near? world (frame-up frame)))
 (km-draw)
 
 ;; Losing in space goes back to the planet it left.
-(define ember world)
+(define moon world)
 (check-near "it's a smaller planet" 4000.0 (planet-radius))
 (check-true "on its ground" (< 3970.0 feet 4110.0))
 (check-false "450 m isn't enough here" (leave! 450.0))
@@ -77,20 +78,20 @@
 (km-draw)
 (cruise! (lambda () (not down-until)) 5)
 (check-false "out of space" flight)
-(check-true "back where it left" (eq? world ember))
+(check-true "back where it left" (eq? world moon))
 (check-true "on the ground" (and (not airborne?) (< feet (* 1.1 (planet-radius)))))
-(check-true "smaller" (< 400.0 height 450.0))
+(check-true "smaller" (< 480.0 height 520.0))
 
 ;; Also once the other planet is underneath.
 (check-true "leaves once more" (leave! 520.0))
 (define (skip-rocks!) (set! next-row rows) (set! rocks '()))
 (skip-rocks!)
-(cruise! (lambda () (not (eq? world ember))) 60)
-(check-near "past halfway, over a bigger planet" 6000.0 (planet-radius))
-(check-near "at its flight height" 24000.0 feet)
+(cruise! (lambda () (not (eq? world moon))) 60)
+(check-near "past halfway, over a bigger planet" 10000.0 (planet-radius))
+(check-near "at its flight height" 40000.0 feet)
 (hurt! 1000.0)
 (cruise! (lambda () (not down-until)) 5)
-(check-true "still back where it left" (eq? world ember))
+(check-true "still back where it left" (eq? world moon))
 (check-near "at its own size" 4000.0 (planet-radius))
 
 ;; The rest of the way around.
@@ -101,12 +102,20 @@
   (cruise! (lambda () (not airborne?)) 15)
   (km-draw))
 (travel! 520.0)
-(check-true "lands on the bigger planet" (< 5970.0 feet 6110.0))
-(check-false "650 m isn't enough there" (leave! 650.0))
-(travel! 800.0)
 (check-true "home again" (eq? world home))
 (check-near "at its own size too" 10000.0 (planet-radius))
 (check-true "near where it left" (> (dot left-from (frame-up frame)) 0.99))
 (check-true "what it ate is still gone" (thing-eaten? (node-thing eaten)))
+
+;; The next world out is ten times as wide, and what stands on it is as big to a kaiju that just left Home as a
+;; town is to one an eightieth of that.
+(check-false "too small to leave yet" (leave! 1000.0))
+(select-destination! 4)
+(travel! 1300.0)
+(check-near "on Pelagia" 100000.0 (planet-radius))
+(check-true "on its ground, or on something there" (< 97900.0 feet 116000.0))
+(run! 1 '())
+(look-around!)
+(check-true "with food in reach" (find (lambda (n) (and (food? (node-thing n)) (touching? n (frame-up frame) (* 5.0 height))))))
 
 (check-done)

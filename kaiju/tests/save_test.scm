@@ -246,7 +246,7 @@
          (sexp-with-field base 'stage 'attic)
          (sexp-with-field base 'seed 1.5)
          (sexp-with-field base 'planet -1)
-         (sexp-with-field base 'planet 5)
+         (sexp-with-field base 'planet 6)
          (sexp-with-field base 'height 1.7)
          (sexp-with-field base 'height 267000001.0)
          (sexp-with-field base 'height +nan.0)
@@ -386,12 +386,12 @@
           (prog-with 'perks '((2 laser-eyes)))
           (prog-with 'perks '((2 world-eater)))
           (prog-with 'perks '((1 titan-hide)))
-          (prog-with 'perks '((7 titan-hide)))
+          (prog-with 'perks '((10 titan-hide)))
           (prog-with 'perks '((2 titan-hide) (3 titan-hide)))
           (prog-with 'perks '((2 titan-hide) (2 rending-claws)))
           (prog-with 'perks '((2)))
           (prog-with 'perks '(2))
-          (prog-with 'quests '((5 dying-forest active 1)))
+          (prog-with 'quests '((6 dying-forest active 1)))
           (prog-with 'quests '((0.0 dying-forest active 1)))
           (prog-with 'quests '((0 fetch-milk active 1)))
           (prog-with 'quests '((0 dying-forest paused 1)))
@@ -811,7 +811,7 @@
   (check-equal "copy-build-code matches player-build" code (copy-build-code))
   (check-false "apply-build-code! rejects invalid code" (apply-build-code! "KJ1-BAD!-CODE-0000"))
   (check-true "rejected code leaves build unchanged" (build-equal? sample-build player-build))
-  (grow-to! 8.0) ; Stage 1
+  (grow-to! 5.0) ; Stage 1
   (check-true "apply-build-code! trims to stage 1 budget" (apply-build-code! code))
   (check-true "applied build valid at stage 1" (build-valid? player-build 1)))
 

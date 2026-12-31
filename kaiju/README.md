@@ -1,6 +1,6 @@
 # Kaiju (prototype)
 
-A small prototype for the kaiju game that is being remade as described in [`DESIGN.md`](DESIGN.md). Walk around small round planets seen from behind the kaiju, eat and grow through six stages, customize your kaiju, pick Molt Perks, explore landmarks on a globe minimap, and launch across a five-body solar system to confront cosmic rivals.
+A small prototype for the kaiju game that is being remade as described in [`DESIGN.md`](DESIGN.md). Walk around small round planets seen from behind the kaiju, eat and grow through nine stages, customize your kaiju, pick Molt Perks, explore landmarks on a globe minimap, and launch across a five-body solar system to confront cosmic rivals.
 
 ```bash
 bazel run -c opt //kaiju
@@ -34,9 +34,9 @@ Pass `-- --seed 3` for a different solar system seed. The default build works to
 
 You hatch at 1.8 m in an alley of Home's capital, and can grow to 267,000 km. Sprinting covers 12 body heights a second at first and eases down to 1 by 250 m. Full jumps last 3 to 10 seconds unless they escape.
 
-Walk into anything shorter than about three quarters of your height to eat it and grow. Taller things block you until you knock them down to size. Eating is digested over time, so growth has a top speed. Wrecking towns raises an alert that brings tanks, then helicopters and jets as you grow, destroyers wherever there's sea, and past 250 m a giant defense mech that takes many hits to bring down; red chevrons at the screen edge show where they are. Shells take about a second to land, so keep moving. Eating or staying out of trouble restores health. If you're beaten, you wake at the egg having lost some growth, but never a stage.
+Walk into anything shorter than about three quarters of your height to eat it and grow. Taller things block you until you knock them down to size. Eating is digested over time, so growth has a top speed. Food is worth less as you outgrow it. The `MOLT` bar shows how much of this stage is done, with what you are still digesting in a paler color, and what your last bites gave. When it fills, you molt into the next of nine stages, which begin at 1.8, 6, 40, and 250 m, then 1.25, 12.5, 125, 1,250, and 12,500 km. Wrecking towns raises an alert that brings tanks, then helicopters and jets as you grow, destroyers wherever there's sea, and past 250 m a giant defense mech that takes many hits to bring down; red chevrons at the screen edge show where they are. Shells take about a second to land, so keep moving. Eating or staying out of trouble restores health. If you're beaten, you wake at the egg having lost some growth, but never a stage.
 
-Once you reach 25 m, one rival kaiju roams the planet; a purple horned diamond at the screen edge points to it. It leaves you alone until you come close or hurt it. The ground lights up red where it is about to strike: jump over claws and tail, and step out of its fire. Each planet has its own rival with its own breath; frost slows you for a moment. Beat it and walk over it to devour it, which heals you and makes you about a quarter taller. The next one turns up a couple of minutes later.
+Once you reach 25 m, one rival kaiju roams the planet; a purple horned diamond at the screen edge points to it. It leaves you alone until you come close or hurt it. The ground lights up red where it is about to strike: jump over claws and tail, and step out of its fire. Each planet has its own rival with its own breath; frost slows you for a moment. Beat it and walk over it to devour it, which heals you and gives you about 2% of the stage. The next one turns up a couple of minutes later.
 
 In a town, people walk the sidewalks and cars, vans, buses, and trams follow the streets, stopping at the lights. Being near you scares them, and more so once you have made trouble. They run, freeze, hide indoors, film you, or drive off, and the fright spreads from one to the next until it fades. Your claws can grab anyone, but below about 2.3 m you are too small to swallow them, and they break free. Vehicles too tall to eat block you until you claw or burn them down. The bigger you get, the more simply the crowd is drawn: people one by one, then streams of dots, then moving lights.
 
@@ -44,9 +44,9 @@ Jump on top of a building or rock to stand on it; walk off the edge to drop. Eat
 
 ## Rulers, the Prime Progenitor & New Game+
 
-The first rival on each planet is its ruler, with its own build, size, and a nameplate while you fight: Gorrak (Home), Cindermaw (Ember), Hoarfang (Frost), Selene (Moon), and Thalassor (Pelagia). A ruler keeps coming back until you beat it. After that, unnamed strays move in.
+The first rival on each planet is its ruler, with its own build, size, and a nameplate while you fight: Gorrak (Home), Cindermaw (Ember), Hoarfang (Frost), Selene (Moon), and Thalassor (Pelagia). A ruler keeps coming back until you beat it. After that, unnamed strays move in. Devouring a ruler gives 15% of the stage, finishing a world quest 8%, and reaching a landmark for the first time 2%.
 
-Reach Stage 6 (2,500 m) on Frost and the **Prime Progenitor** wakes. Its health sets its phase:
+Beat Hoarfang on Frost and the **Prime Progenitor** wakes, for a kaiju at Stage 7 (125 km), which anything big enough to get there is. Its health sets its phase:
 
 1. Claws, tail, and frost breath.
 2. Below 50%, enraged: shorter warnings, and stomps that send a shockwave all around it. Jump over them.
@@ -96,7 +96,7 @@ The first change marks the run, and `DEV RUN` shows in the bottom left corner. A
 
 ### Starts & Snapshots
 
-`(starts)` lists the stages you can begin at: `street`, `rooftops`, `skyline`, `giant`, and `space`. Each starts a new run in the same solar system, just as tall as that stage begins, with a body, perks, and skill mastery to match. The other four arrive with their worlds in [#232](https://github.com/exokomodo/arcade/issues/232). To launch straight into one:
+`(starts)` lists the stages you can begin at: `street`, `rooftops`, `skyline`, `giant`, `pelagia`, `ember`, `frost`, `sleeper`, and `space`. Each starts a new run in the same solar system, just as tall as that stage begins, with a body, perks, and skill mastery to match. To launch straight into one:
 
 ```bash
 bazel run -c opt //kaiju -- --eval "(start! 'skyline)"
@@ -131,7 +131,7 @@ To use someone else's code, click `IMPORT CODE` in the Presets tab, type it, and
 ## Progression & Molt Perks (`P`)
 
 - **Skill Mastery**: Using `Claws`, `Tail`, `Breath` (throttled to 1 use per 0.8s of active breathing), `Leap`, and `Feast` levels each skill up to Lv 8 (up to +50% bonus with diminishing returns).
-- **Molt Perks (Stages 2–6)**: Reaching Stages 2–6 announces your perk slot without interrupting play. Press `P` to choose 1 of 3 deterministic perks (`1`/`2`/`3` or click a card), or press `R` to respec. Stage 6's `World Eater` also raises what you can swallow from 75% to 92% of your height, and your feet and jaws reach 25% further.
+- **Molt Perks (Stages 2–9)**: Each molt opens a perk slot without interrupting play. Press `P` to choose 1 of 3 deterministic perks (`1`/`2`/`3` or click a card), or press `R` to respec. `World Eater`, from Stage 6, also raises what you can swallow from 75% to 92% of your height, and your feet and jaws reach 25% further.
 - **World Quests & Planet Affinity**: Four diegetic quests per planet (`Rival's Challenge`, `Ancient Monolith`, `Dying Forest`, `Orbital Signal`) advance through devouring rivals, waking landmark monuments, defeating space kaiju, and landing on new worlds. Completed quests shift each planet's affinity stance (`NEUTRAL`, `WORSHIPED`, `FEARED`, `FOUGHT`) and grant stacking bonuses.
 
 ## Globe Minimap, Biomes & Landmarks (`G`)
@@ -142,15 +142,18 @@ A monument stands at each landmark: rune-carved monoliths and gates, towers and 
 
 ## Solar System & Space Encounters (`N`)
 
-Every world pulls at 10 m/s², so a full jump beats escape velocity once you're an eighth of its radius tall, carrying you to the destination selected on the Star Map (`N`, click a body or press `1`–`5`, `Tab` to cycle). Each planet keeps its own terrain (dry cratered plains and research domes on the Moon, island archipelagos on Pelagia, calderas and basalt spires on Ember, snow ridges and crystals on Frost) and growth pacing (`body-nutrition`):
+Every world pulls at 10 m/s², so a full jump beats escape velocity once you're an eighth of its radius tall, carrying you to the destination selected on the Star Map (`N`, click a body or press `1`–`6`, `Tab` to cycle). Each planet keeps its own terrain (dry cratered plains and research domes on the Moon, island archipelagos on Pelagia, calderas and basalt spires on Ember, snow ridges and crystals on Frost, and hair and skin on a world the map won't name):
 
-| Body | Radius | Height needed to leave | Nutrition scale |
-| --- | --- | --- | --- |
-| Moon | 4 km | 500 m | `1.15x` |
-| Home | 10 km | 1,250 m | `1.00x` |
-| Pelagia | 4 km | 500 m | `0.82x` |
-| Ember | 4 km | 500 m | `0.82x` |
-| Frost | 6 km | 750 m | `0.62x` |
+| Body | Radius | Height needed to leave |
+| --- | --- | --- |
+| Moon | 4 km | 500 m |
+| Home | 10 km | 1,250 m |
+| Pelagia | 100 km | 12.5 km |
+| Ember | 1,000 km | 125 km |
+| Frost | 10,000 km | 1,250 km |
+| Unnamed | 100,000 km | 12,500 km |
+
+Past Home, everything on a world grows with it: trees, beasts, ruins, reefs, and armies are ten times as big on each world as on the last. The Star Map says how tall you have to be before the next one has anything small enough to eat. You always are by the time you can leave the one before it. When you land, a sprint around any of them takes about 8 minutes.
 
 Trips take longer the further apart two orbits are: Home to the Moon is about half as far as the Moon to Frost. Fly through the golden slipstream rings along the way for a short burst of speed, a little health, and an instant dodge. Ember and Frost have rings of their own, which you can see from space.
 
@@ -189,9 +192,11 @@ Saves from versions 1 and 2 can't continue. Press `L` on one and the game says s
 bazel run //kaiju:pacing
 ```
 
-This prints how many hours each stage takes and the total, without opening a window. It plays through the stages with the game's own rules for food, digestion, rewards, perks, and quests, for three players: one who only follows the story, a typical one, and one who does everything.
+This prints how many hours each stage takes and the total, next to the target, without opening a window. It plays through the stages with the game's own rules for food, digestion, rewards, perks, and quests, for three players: one who only follows the story, a typical one, and one who does everything.
 
-How fast they eat, fight, travel, and finish missions is guesswork, and all of it sits in the `assumptions` table in [`lib/kaiju/pacing.sld`](lib/kaiju/pacing.sld). Correct it from the play times that the dev menu shows. `game-stages` in the same file lists what there is to do in each stage. There are no missions yet, no world past Frost, and defeats aren't counted.
+How fast they eat, fight, travel, and finish missions is guesswork, and all of it sits in the `assumptions` table in [`lib/kaiju/pacing.sld`](lib/kaiju/pacing.sld). Correct it from the play times that the dev menu shows. `game-stages` in the same file lists what there is to do in each stage. There are no missions yet, and defeats aren't counted.
+
+To make a stage longer or shorter, change its row in [`lib/kaiju/stages.sld`](lib/kaiju/stages.sld). That table also holds where each stage begins, its target hours, and what big rewards give. `pacing_test` fails if a typical player takes less than 30 hours, or if a stage misses its target by more than a quarter.
 
 ## Code
 
@@ -202,6 +207,7 @@ How fast they eat, fight, travel, and finish missions is guesswork, and all of i
 - [`lib/kaiju/crowd.sld`](lib/kaiju/crowd.sld): the people and traffic on a city plan, and how fright spreads through them.
 - [`lib/kaiju/world.sld`](lib/kaiju/world.sld): seeded planet, terrain quadtree, towns, and standing objects.
 - [`lib/kaiju/attack.sld`](lib/kaiju/attack.sld): fire/element gauge, flame cone, reach, jump strength, and aiming.
+- [`lib/kaiju/stages.sld`](lib/kaiju/stages.sld): the nine stages, and every number that sets how long they take.
 - [`lib/kaiju/growth.sld`](lib/kaiju/growth.sld): what food and big rewards are worth, and how fast food is digested.
 - [`lib/kaiju/pacing.sld`](lib/kaiju/pacing.sld): how long the campaign takes, and the assumptions behind that.
 - [`lib/kaiju/army.sld`](lib/kaiju/army.sld): alert, military units, and damage.
@@ -210,7 +216,7 @@ How fast they eat, fight, travel, and finish missions is guesswork, and all of i
 - [`lib/kaiju/space.sld`](lib/kaiju/space.sld): flight plane steering, dodging, slipstream rings, and asteroid belt.
 - [`lib/kaiju/build.sld`](lib/kaiju/build.sld): body proportions, stage-gated parts, budgets, palettes, presets, and stats.
 - [`lib/kaiju/save.sld`](lib/kaiju/save.sld): atomic save/load serialization, `KJ1-...` build sharing codes, and the local rival pool.
-- [`lib/kaiju/solar.sld`](lib/kaiju/solar.sld): 5-body solar system catalog, nutrition, orbital positions, planetary ring colors, and route helpers.
+- [`lib/kaiju/solar.sld`](lib/kaiju/solar.sld): 6-body solar system catalog, nutrition, orbital positions, planetary ring colors, and route helpers.
 - [`lib/kaiju/encounter.sld`](lib/kaiju/encounter.sld): cosmic space kaiju encounters (`Void Stalker`, `Nebula Leviathan`, `Moon Wurm`).
 - [`lib/kaiju/progression.sld`](lib/kaiju/progression.sld): skill mastery, Stage 2–6 Molt Perks, world quests, and planet affinity.
 - [`lib/kaiju/map.sld`](lib/kaiju/map.sld): orthographic globe projection, biomes, seeded landmarks, and minimap markers.

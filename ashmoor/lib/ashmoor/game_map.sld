@@ -29,7 +29,8 @@
     (define tile-chars
       (list (cons #\. tile:floor) (cons #\# tile:stone) (cons #\m tile:moss) (cons #\< tile:stairs)
             (cons #\> tile:stairs-down) (cons #\+ tile:locked-door) (cons #\? tile:secret)
-            (cons #\h tile:house) (cons #\D tile:house-door)))
+            (cons #\h tile:house) (cons #\D tile:house-door) (cons #\^ tile:cliff)
+            (cons #\~ tile:water) (cons #\, tile:marsh)))
 
     ;; The kinds whose tile and entity go together.
     (define (paired-tiles w)

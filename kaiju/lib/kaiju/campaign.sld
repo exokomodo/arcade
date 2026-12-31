@@ -18,22 +18,14 @@
           campaign-play stage-seconds campaign-checkpoint campaign-damage max-damage
           campaign-stages campaign-stage stage-start
           campaign->entries entries->campaign next-seed format-time)
-  (import (scheme base) (scheme inexact))
+  (import (scheme base) (scheme inexact) (kaiju stages))
   (begin
-    (define planet-count 5)
+    (define planet-count 6)
     (define max-damage 4096)
 
-    ;; The nine stages of #208, with the height each begins at. Saves hold a stage beside its height,
-    ;; so moving a boundary needs a new save version.
-    (define stage-starts
-      '((street . 0.0) (rooftops . 6.0) (skyline . 40.0) (giant . 250.0) (pelagia . 1250.0)
-        (ember . 12500.0) (frost . 125000.0) (sleeper . 1250000.0) (space . 12500000.0)))
-    (define campaign-stages (map car stage-starts))
-    (define (campaign-stage height)
-      (let loop ((ss stage-starts))
-        (if (or (null? (cdr ss)) (< height (cdr (cadr ss)))) (caar ss) (loop (cdr ss)))))
-
-    (define (stage-start stage) (cdr (assq stage stage-starts)))
+    ;; Saves hold a stage by name.
+    (define campaign-stages stage-names)
+    (define (campaign-stage height) (stage-named (stage-of height)))
 
     (define (new-campaign . opt-cycle)
       (list (cons 'cycle (if (pair? opt-cycle) (car opt-cycle) 0))
