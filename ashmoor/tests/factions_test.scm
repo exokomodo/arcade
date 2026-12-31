@@ -276,10 +276,10 @@
   (check-true "unknown merchant faction errors"
               (raises-error? (lambda () (merchant-buy-price 10 c-mid st-mid 'no-such-guild)))))
 
-;; 6. All 6 branching quests with alternate outcomes.
-(check-equal "6 quests total" 6 (length faction-quests))
+;; 6. All 9 branching quests with alternate outcomes.
+(check-equal "9 quests total" 9 (length faction-quests))
 (for-each (lambda (fid)
-            (check-equal "2 quests per faction" 2 (length (quests-for-faction fid))))
+            (check-equal "3 quests per faction" 3 (length (quests-for-faction fid))))
           faction-ids)
 (check-true "unknown quest errors" (raises-error? (lambda () (find-faction-quest 'lost-sock))))
 
@@ -325,7 +325,7 @@
   (check-true "invalid choice at stage 20 errors"
               (raises-error? (lambda () (advance-faction-quest! st 'cold-brazier 'dance)))))
 
-;; Exhaustively exercise every branch of all 6 quests.
+;; Exhaustively exercise every branch of all 9 quests.
 (for-each
   (lambda (q)
     (let* ((qid (faction-quest-id q))
