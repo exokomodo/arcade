@@ -133,7 +133,10 @@
                         (else (cons (car ts) (loop (cdr ts)))))))))
 
     (define (services-and-own-topics npc-id stage)
-      (append (map (lambda (id) (cons id (service-title id))) (person-services npc-id))
+      (append (let loop ((ids (person-services npc-id)))
+                (cond ((null? ids) '())
+                      ((service-action (car ids)) (cons (cons (car ids) (service-title (car ids))) (loop (cdr ids))))
+                      (else (loop (cdr ids)))))
               (own-topics npc-id stage)))
 
     (define (own-topic? npc-id id stage)

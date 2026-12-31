@@ -73,7 +73,7 @@
           game-enchant-row game-enchant-item game-enchant-effect game-enchant-jar game-enchant-price
           game-topics game-transcript game-transcript-top game-set-transcript-top! game-turn! game-set-pitch! game-teleport! game-change-moor! game-visit! say! game-set-creatures! game-update! hours->clock)
   (import (scheme base) (scheme char) (scheme cxr) (scheme inexact)
-          (only (komodo world) entity-id entity-kind entity-x entity-y entity-prop) (ashmoor attitudes) (ashmoor rng) (ashmoor world) (ashmoor raycast)
+          (only (komodo world) entity-id entity-kind entity-x entity-y entity-angle entity-prop) (ashmoor attitudes) (ashmoor rng) (ashmoor world) (ashmoor raycast)
           (ashmoor character) (ashmoor combat) (ashmoor creature) (ashmoor dialogue)
           (ashmoor people) (ashmoor weapons) (ashmoor magic) (ashmoor alchemy) (ashmoor factions)
           (ashmoor dungeon_interact) (ashmoor moor) (ashmoor place) (ashmoor items) (ashmoor game_crypt) (ashmoor game_map) (ashmoor game_state) (ashmoor game_body)
@@ -825,14 +825,15 @@
            (let* ((idx (modulo (game-dialogue-index g) n))
                   (id (car (list-ref ts idx))))
              (cond
-               ((and (or (service? id) (and (pair? id) (eq? (car id) 'train))) (refuses-service? g npc))
+               ((and (or (service? id) (and (pair? id) (memq (car id) '(train travel)))) (refuses-service? g npc))
                 (%dialogue-text-set! g (shared-line npc 'refusal (feelings g npc))))
-               ((and (or (service? id) (and (pair? id) (eq? (car id) 'train))) (shops-shut? g))
+               ((and (or (service? id) (and (pair? id) (memq (car id) '(train travel)))) (shops-shut? g))
                 (%dialogue-text-set! g "At this hour? I open at six in the morning, and I shut at eight in the evening. Come back then."))
                ((pair? id)
                  (case (car id)
                    ((persuade) (%dialogue-text-set! g (persuade! g npc (cadr id))))
                    ((train) (%dialogue-text-set! g (train! g npc (cadr id))))
+                   ((travel) (%dialogue-text-set! g (travel! g npc (cadr id))))
                    ((faction-join)
                     (let* ((fid (cadr id))
                            (fst (game-factions g)))
@@ -859,10 +860,10 @@
                                            (faction-rank-name fst fid) ".")
                             (faction-topic-response fst c fid 'advancement)))))
                    ((faction-accept-quest)
-                    (let* ((qid (cadr id))
-                           (fst (game-factions g)))
+                    (let ((qid (cadr id)))
                       (if (game-accept-faction-quest! g qid)
-                          (%dialogue-text-set! g (quest-journal fst qid))
+                          (%dialogue-text-set! g (string-append (faction-quest-desc (find-faction-quest qid)) " "
+                                                                (faction-quest-directions qid)))
                           (%dialogue-text-set! g "That task is not available to you."))))
                    ((faction-report-quest)
                     (let* ((qid (cadr id))
@@ -2200,6 +2201,22 @@
     (define (game-visit! g location x y angle)
       (go-to! g location x y angle)
       (set-state! g 'explore))
+
+    ;; Pays someone to take the player to the settlement that another carrier lives in, hours later.
+    ;; Returns what they say.
+    (define (travel! g npc to)
+      (let ((price (travel-price g npc to)) (hours (travel-hours npc to)) (c (game-character g)) (town (carrier-settlement to)))
+        (cond
+          ((< (character-gold c) price)
+           (string-append "It is " (number->string price) " marks to " (entity-prop town 'name) ". Come back when you have them, or start walking."))
+          (else
+           (character-gold-set! c (- (character-gold c) price))
+           (%hours-set! g (+ (game-hours g) hours))
+           (game-visit! g '(cinderfell . 0) (+ (floor (entity-x town)) 0.5) (+ (floor (entity-y town)) 0.5)
+                        (degrees->radians (entity-angle town)))
+           (say! g (string-append "You reach " (entity-prop town 'name) " after " (number->string hours)
+                                  (if (= hours 1) " hour." " hours.")))
+           "Hold on, and do not look down."))))
 
     ;; Replaces the current crypt level's creatures, for tests and debugging.
     (define (game-set-creatures! g creatures)
