@@ -591,17 +591,27 @@
 
     ;; What the current person can be asked: services and quest actions always,
     ;; the rest once heard of. A faction tells its own members what it knows.
-    ;; Persuasion and training come last.
+    ;; Then come what anyone can be asked, persuasion, and training.
     (define (game-current-dialogue-topics g)
-      (append (known-topics g) (social-topics g (game-dialogue-npc g))))
-
-    (define (known-topics g)
       (let* ((npc (game-dialogue-npc g))
              (stage (game-quest-stage g))
+             (topics (apply npc-topics npc stage (feelings g npc)))
+             (last? (lambda (t)
+                      (and (everyday-topic? npc (car t)) (not (own-topic? npc (car t) stage))))))
+        (append (known-topics g npc (filter (lambda (t) (not (last? t))) topics))
+                (filter last? topics)
+                (social-topics g npc))))
+
+    ;; How someone feels about the player, for (ashmoor dialogue). There are no bounties until #196.
+    (define (feelings g npc) (list (game-disposition g npc) 0))
+
+    (define (known-topics g npc topics)
+      (let* ((stage (game-quest-stage g))
              (base (price-topics g (filter (lambda (t)
                                              (or (memq (car t) (game-topics g))
+                                                 (everyday-topic? npc (car t))
                                                  (npc-topic-action npc (car t) stage)))
-                                           (npc-topics npc stage))))
+                                           topics)))
              (fid (npc-faction npc)))
         (if (not fid)
             base
@@ -773,7 +783,7 @@
                       (%dialogue-text-set! g
                         (faction-topic-response fst (game-character g) fid tid (game-favor g npc))))))
                  (let ((action (npc-topic-action npc id stage)))
-                   (%dialogue-text-set! g (npc-topic-response npc id stage))
+                   (%dialogue-text-set! g (apply npc-topic-response npc id stage (feelings g npc)))
                    (cond
                      ((integer? action)
                       (set-stage! g action)
@@ -1889,7 +1899,7 @@
                (person-face! p (angle-to (person-body p) (game-px g) (game-py g)))
                (%dialogue-npc-set! g npc)
                (%dialogue-index-set! g 0)
-               (%dialogue-text-set! g (npc-greeting npc (game-quest-stage g)))
+               (%dialogue-text-set! g (apply npc-greeting npc (game-quest-stage g) (feelings g npc)))
                (%transcript-set! g '())
                (hear! g #f (game-dialogue-text g))
                (set-state! g 'dialogue)))

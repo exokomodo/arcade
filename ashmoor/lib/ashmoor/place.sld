@@ -1,7 +1,7 @@
 ;; Every exterior, town, dungeon, and interior by ID. A location is (place-id . depth): depth
 ;; 0 is a place in the open. A dungeon's levels and an interior's floors count from 1.
 (define-library (ashmoor place)
-  (export places find-place place-id place-kind place-name place-depth-count place-entrances
+  (export places find-place place-id place-kind place-name place-region region-name place-depth-count place-entrances
           entrance-location entrance-door-x entrance-door-y entrance-x entrance-y entrance-angle
           location? dungeon-at
           place-passages passage-outer passage-inner passage-lock passage-from)
@@ -9,11 +9,12 @@
           (only (komodo world) entity-x entity-y entity-angle entity-prop))
   (begin
     (define-record-type <place>
-      (make-place id kind name depth-count passages)
+      (make-place id kind name region depth-count passages)
       place?
       (id place-id)
       (kind place-kind) ; exterior, town, dungeon, or interior
       (name place-name)
+      (region place-region)
       (depth-count place-depth-count) ; levels of a dungeon or floors of an interior, else 0
       (passages place-passages)) ; the doors and stairs of an interior
 
@@ -51,12 +52,19 @@
 
     ;; Floor 1 is the one the front door opens on. The others may be above or below it.
     (define (interior id name floors . passages)
-      (make-place id 'interior name floors passages))
+      (make-place id 'interior name 'ashmoor floors passages))
 
     (define (entity->entrance e)
       (let ((x (entity-x e)) (y (entity-y e)) (angle (degrees->radians (entity-angle e))))
         (make-entrance '(cinderfell . 0) (exact (floor x)) (exact (floor y))
                        (+ x (cos angle)) (+ y (sin angle)) angle)))
+
+    ;; (id . name)
+    (define regions '((ashmoor . "Ashmoor")))
+
+    ;; #f for an unknown region.
+    (define (region-name id)
+      (let ((r (assq id regions))) (and r (cdr r))))
 
     ;; The doors into a place, which the world file has. One leaves a step ahead of the door.
     (define (place-entrances p)
@@ -67,8 +75,8 @@
               (else (loop (cdr es))))))
 
     (define places
-      (list (make-place 'cinderfell 'town "Cinderfell" 0 '())
-            (make-place 'vel-aruun 'dungeon "Vel Aruun Barrow" 3 '())
+      (list (make-place 'cinderfell 'town "Cinderfell" 'ashmoor 0 '())
+            (make-place 'vel-aruun 'dungeon "Vel Aruun Barrow" 'ashmoor 3 '())
             (interior 'ilsa-house "Ilsa's House" 1
                       (make-passage (street 'ilsa-door) (end 'ilsa-house 1 4 6 0 -1) #f))
             (interior 'orlo-house "Orlo's Workshop" 2
