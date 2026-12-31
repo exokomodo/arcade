@@ -3,9 +3,9 @@
 (define-library (ashmoor world)
   (export tile:floor tile:stone tile:house tile:cliff tile:door tile:stairs tile:shrine tile:moss
           tile:locked-door tile:secret tile:stairs-down tile-set!
-          world? world-kind world-name world-w world-h world-spawn-x world-spawn-y world-spawn-angle
+          make-world world? world-kind world-name world-w world-h world-spawn-x world-spawn-y world-spawn-angle
           world-placements world-tiles tile-at solid? edge-height cell-height tile-height height-set!
-          world-max-height make-world parse-world make-town generate-dungeon
+          world-max-height parse-world make-town generate-dungeon
           flood-distances reachable? world-explored explore! explored?)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor crypt))
   (begin

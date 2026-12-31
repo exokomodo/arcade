@@ -1,8 +1,11 @@
-load("//:defs.bzl", "CONSOLE_FRAMES", "CONSOLE_STATE", "komodo_cartridge", "komodo_scheme_test", "komodo_smoke_test")
+load("//:defs.bzl", "CONSOLE_FRAMES", "CONSOLE_STATE", "komodo_cartridge", "komodo_command", "komodo_scheme_test", "komodo_smoke_test")
 
 filegroup(
     name = "lib",
-    srcs = glob(["lib/**/*.sld"]),
+    srcs = glob([
+        "lib/**/*.sld",
+        "maps/*.dron",
+    ]),
 )
 
 komodo_cartridge(
@@ -12,6 +15,14 @@ komodo_cartridge(
     height = 540,
     lib_paths = ["lib"],
     width = 960,
+)
+
+# Writes a generated dungeon level to maps/: bazel run //ashmoor:bake -- vel-aruun 42 1
+komodo_command(
+    name = "bake",
+    srcs = [":lib"],
+    entry = "bake.scm",
+    lib_paths = ["lib"],
 )
 
 [

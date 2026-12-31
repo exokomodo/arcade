@@ -231,7 +231,8 @@
 (for-each
   (lambda (seed)
     (let ((g (make-game)))
-      (start-run! g seed (car classes))
+      ;; 0 stands for the maps
+      (start-run! g seed (car classes) default-race default-birthsign (> seed 0))
       (game-teleport! g 11.5 14.5 (* 2 (atan 1)))
       (press! g 'e)
       (let down ((depth 1))
@@ -241,7 +242,7 @@
                   '(misc organ))
         (check-true (list seed depth "gear") (or (memq 'weapon (kinds g)) (memq 'armor (kinds g))))
         (when (game-descend-crypt! g) (down (+ depth 1))))))
-  '(1 2 3 42))
+  '(0 1 2 3 42))
 
 ;; What is dropped over a table lies on it.
 (let* ((g (new-run)) (before (game-items g))

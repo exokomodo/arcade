@@ -1,13 +1,13 @@
 ;; Levels for (ashmoor game): the level record and what stands in it, creature and loot
 ;; scaling by tier, and seeded placement of stairs, secrets, locks, traps, and anchors.
 (define-library (ashmoor game_crypt)
-  (export lock-entry? lock-entry-lock lock-entry-x lock-entry-y lock-entry-loot trap-entry?
+  (export make-lock-entry lock-entry? lock-entry-lock lock-entry-x lock-entry-y lock-entry-loot make-trap-entry trap-entry?
           trap-entry-trap trap-entry-x trap-entry-y make-quest-site quest-site-quest quest-site-x
-          quest-site-y game-site-choices make-level level-world
+          quest-site-y game-site-choices make-level level-depth level-world
           level-items %level-items-set! level-item-grid level-creatures %level-creatures-set!
           level-creature-grid level-locks level-traps level-secrets
           level-down-spot level-anchors level-furniture make-item item-kind item-x item-y
-          item-amount item-z item-thing crypt-key-id crypt-key-name crypt-key start-levels build-crypt-level filter)
+          item-amount item-z item-thing crypt-key-id crypt-key-name crypt-key town-level start-levels build-crypt-level filter)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor world)
           (ashmoor creature) (ashmoor grid) (ashmoor place) (ashmoor dungeon_interact) (ashmoor weapons)
           (ashmoor alchemy) (ashmoor items))
@@ -502,30 +502,39 @@
                       (list (make-furnishing 'table table-x table-y)
                             (make-furnishing 'shelf shelf-x shelf-y))))))
 
-    ;; ponytail: every dungeon shares Vel Aruun's tiers and seeds; #165 gives each its own maps.
+    ;; What a seed makes of a level. (ashmoor game_map) loads a baked map instead in most runs.
+    ;; ponytail: every dungeon shares Vel Aruun's tiers and seeds, which is enough to bake from.
     (define (build-crypt-level seed location)
-      (let* ((depth (cdr location))
-             (tier-rng (make-rng (+ (* seed 131) (* depth 4099))))
-             (tier (tier-for-depth depth))
-             (w (generate-dungeon tier-rng (tier-room-count tier) (tier-name tier)))
-             (its (placements->tier-items tier (world-placements w)))
-             (crs (placements->tier-creatures tier-rng tier (world-placements w))))
-        (decorate-crypt-level! location w its crs tier-rng)))
+      (if (equal? location '(vel-aruun . 1))
+          (first-level seed (make-rng seed))
+          (let* ((depth (cdr location))
+                 (tier-rng (make-rng (+ (* seed 131) (* depth 4099))))
+                 (tier (tier-for-depth depth))
+                 (w (generate-dungeon tier-rng (tier-room-count tier) (tier-name tier)))
+                 (its (placements->tier-items tier (world-placements w)))
+                 (crs (placements->tier-creatures tier-rng tier (world-placements w))))
+            (decorate-crypt-level! location w its crs tier-rng))))
 
-    ;; The levels a run begins with, as (location . level). rng is the run's own: the
-    ;; barrow's first level comes from it, and play continues from where that leaves it.
-    (define (start-levels seed rng)
-      (let* ((town (make-town))
-             (dungeon (generate-dungeon rng))
+    ;; The barrow's first level, with Aruun and the reliquary.
+    (define (first-level seed rng)
+      (let* ((dungeon (generate-dungeon rng))
              (items (placements->items (world-placements dungeon)))
              (creatures (placements->creatures rng (world-placements dungeon))))
-        (list (cons '(cinderfell . 0)
-                    (make-level 0 town
-                                (append (placements->items (world-placements town)) (town-clutter))
-                                '() '() '() '() #f '() town-furniture))
-              (cons '(vel-aruun . 1)
-                    (decorate-crypt-level! '(vel-aruun . 1) dungeon items creatures
-                                           (make-rng (+ (* seed 31) 1013)))))))
+        (decorate-crypt-level! '(vel-aruun . 1) dungeon items creatures
+                               (make-rng (+ (* seed 31) 1013)))))
+
+    (define (town-level)
+      (let ((town (make-town)))
+        (make-level 0 town
+                    (append (placements->items (world-placements town)) (town-clutter))
+                    '() '() '() '() #f '() town-furniture)))
+
+    ;; The levels a run with generated dungeons begins with, as (location . level). rng is the
+    ;; run's own: the barrow's first level comes from it, and play continues from where that
+    ;; leaves it.
+    (define (start-levels seed rng)
+      (list (cons '(cinderfell . 0) (town-level))
+            (cons '(vel-aruun . 1) (first-level seed rng))))
 
     (define (filter keep? xs)
       (let loop ((xs xs) (acc '()))

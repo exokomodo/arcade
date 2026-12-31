@@ -7,7 +7,7 @@
   (import (scheme base) (scheme cxr) (scheme file) (ashmoor rng) (ashmoor world)
           (ashmoor character) (ashmoor combat) (ashmoor creature) (ashmoor weapons)
           (ashmoor magic) (ashmoor alchemy) (ashmoor factions) (ashmoor people)
-          (ashmoor dungeon_interact) (ashmoor save) (ashmoor game_crypt) (ashmoor game_state) (ashmoor game_trade))
+          (ashmoor dungeon_interact) (ashmoor save) (ashmoor game_crypt) (ashmoor game_map) (ashmoor game_state) (ashmoor game_trade))
   (begin
     ;; Persistent atomic save / load (#74)
 
@@ -230,7 +230,7 @@
             (and (or thing (not saved))
                  (make-item kind (cadr row) (caddr row) (cadddr row) z thing)))))
 
-    ;; Everything on a level that would not be there in a new run; crypt-keys in
+    ;; Everything on a level that its map or seed would not bring back; crypt-keys in
     ;; (ashmoor save) describes each row.
     (define (encode-level lvl)
       (list
@@ -262,7 +262,7 @@
               (map encode-item (level-items lvl)))
         (cons 'explored (flags->runs (world-explored (level-world lvl))))))
 
-    ;; Replays a saved delta onto a level as a new run has it. Rows that match
+    ;; Replays a saved delta onto a freshly built level. Rows that match
     ;; nothing there are skipped. c is the
     ;; player's character, whose skill sets the strength of the oldest brews.
     (define (apply-level-delta! c lvl delta)
@@ -362,7 +362,8 @@
                 (max 0 (game-potions g))
                 (and (game-has-reliquary? g) #t)
                 (map (lambda (e) (cons (car e) (encode-level (cdr e)))) (%levels g))
-                (map person->row (game-everyone g)))))))
+                (map person->row (game-everyone g))
+                (and (game-shifting? g) #t))))))
 
     (define (game-save-exists? . opt-path)
       (guard (e (#t #f))
@@ -574,7 +575,8 @@
                      (qstage (save-data-quest-stage data))
                      (reliquary? (save-data-reliquary? data))
                      (rng (make-rng seed))
-                     (levels (start-levels seed rng))
+                     (shifting? (save-data-shifting? data))
+                     (levels (run-levels seed rng shifting?))
                      (t1-level (cdr (assoc '(vel-aruun . 1) levels)))
                      (_ (when (or reliquary? (>= qstage 20))
                           (%level-items-set! t1-level
@@ -584,7 +586,7 @@
                                 (let ((hit (assoc loc levels)))
                                   (if hit
                                       (cdr hit)
-                                      (let ((nl (build-crypt-level seed loc)))
+                                      (let ((nl (run-level seed loc shifting?)))
                                         (set! levels (cons (cons loc nl) levels))
                                         nl)))))
                      (_ (for-each (lambda (e) (apply-level-delta! c (get-lvl (car e)) (cdr e)))
@@ -607,6 +609,7 @@
                 (%rng-set! g rng)
                 (%character-set! g c)
                 (%levels-set! g levels)
+                (%shifting-set! g shifting?)
                 (%location-set! g location)
                 (%everyone-set! g everyone)
                 (%inventory-set! g inv)

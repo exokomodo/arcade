@@ -29,14 +29,15 @@
            (press! g 'return))
           (else (loop (cdr ts) (+ i 1))))))
 
-(define (new-run seed)
+;; Dungeons come from the seed when shifting is given, and from their maps otherwise.
+(define (new-run seed . shifting)
   (let ((g (make-game)))
-    (start-run! g seed (car classes))
+    (start-run! g seed (car classes) default-race default-birthsign (pair? shifting))
     g))
 
 ;; Sworn at rank 2 everywhere, so every quest can be accepted.
-(define (veteran-run seed)
-  (let* ((g (new-run seed)) (c (game-character g)) (fst (game-factions g)))
+(define (veteran-run seed . shifting)
+  (let* ((g (apply new-run seed shifting)) (c (game-character g)) (fst (game-factions g)))
     (do ((i 0 (+ i 1))) ((= i 30)) (level-up! c attributes))
     (for-each (lambda (s)
                 (let loop () (when (< (character-skill c s) 35) (exercise! c s 10000) (loop))))
@@ -89,8 +90,8 @@
                        (loop (cdr qs) (if (= (faction-quest-depth (car qs)) depth) (+ n 1) n))))))
   '(1 2 3))
 
-(do ((seed 1 (+ seed 1))) ((> seed 12))
-  (let ((g (veteran-run seed)))
+(do ((seed 0 (+ seed 1))) ((> seed 12)) ; 0 stands for the maps
+  (let ((g (if (= seed 0) (veteran-run 1) (veteran-run seed 'shifting))))
     (enter-depth! g 1)
     (check-equal "no sites before accepting" '() (game-quest-sites g))
     (accept-all! g)
