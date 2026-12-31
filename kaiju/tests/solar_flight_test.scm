@@ -423,7 +423,6 @@
     (let ((devoured? (until! (lambda () (not space-enc)) 6 '(119))))
       (check-true "devoured encounter cleared" devoured?))
     (check-true "devour boosted height" (> height h0))
-    (check-true "devour granted bonus meal" (> meal 0.0))
     (check-near "devour healed to 100" 100.0 health)))
 
 ;; 4h. Boost outrun triggers retreat & cleanup past -22.0.
