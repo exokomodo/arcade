@@ -81,18 +81,20 @@
   ;; A ramp's sides and back are walls, however fast it comes.
   (let ((p (car (having "RAMP"))))
     (put! (piece-x p) (+ (piece-y p) (* 0.5 (piece-deep p)) 1.0))
+    (set! shift? #f) ; a sprint would run up it
     (run! 1.0 '(115))
     (check-near (note "its back is a wall") (ground-here) feet)
     (check-true (note "that stops it") (> (dot (frame-up frame) (frame-ahead yard-frame)) 0.0)))
-  ;; A wall stops a sprint, and a jump beside it is measured.
+  ;; A wall stops a walk, and a jump beside it is measured.
   (let ((p (list-ref (having "WALL") 3)))
     (put! (+ (piece-x p) (* 0.5 (piece-wide p)) 1.0) (piece-y p))
-    (run! 1.0 '(97))
+    (run! 2.5 '(97))
     (check-false (note "a wall blocks") (or airborne? (> (- feet (ground-here)) 0.01)))
     (run! 1.1 '(32))
     (run! 0.05 '())
     (land-again!)
-    (check-true (note "height on a wall") (< 7.0 (bodies (meter-wall yard-meter)) 8.1)))
+    (check-true (note "height on a wall") (< 7.0 (bodies (meter-wall yard-meter)) 8.1))
+    (set! shift? #t))
   ;; Ledges: up the low one by walking, not the high one.
   (for-each (lambda (n up?)
               (let ((p (list-ref (filter-list (lambda (p) (= 14.0 (piece-x p))) (having "LEDGE")) n)))

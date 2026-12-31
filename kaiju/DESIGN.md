@@ -89,7 +89,7 @@ Each pillar exists to rule features in or out.
 | Glide | Air dash if unused, slam, wall run, landing |
 | Slam or long fall | Roll into a sprint, charged jump |
 
-The moves on the ground and in the air are built ([#217](https://github.com/exokomodo/arcade/issues/217)): sprint, vault, charged jump, air dash, slam, and roll. Their rules are in `lib/kaiju/moves.sld` and their numbers in the tuning panel. Wall runs, gliding for every body, and grabbing are still to come.
+The moves on the ground and in the air are built ([#217](https://github.com/exokomodo/arcade/issues/217)): sprint, vault, charged jump, air dash, slam, and roll. Their rules are in `lib/kaiju/moves.sld` and their numbers in the tuning panel. So are wall runs, climbing, and gliding for every body ([#221](https://github.com/exokomodo/arcade/issues/221)), with the rules for walls in `lib/kaiju/walls.sld`. Anything that can list its faces can be climbed, which is how cliffs and larger creatures will join in. Grabbing is still to come.
 
 ### What to Change
 
@@ -458,7 +458,7 @@ The editor (`C` / `Tab`) runs on an interactive turntable preview with unlimited
 ### Stats, Glide Wings & Breath Elements
 
 - Proportions and parts drive **speed**, **toughness / armor**, **melee reach & power**, **breath capacity**, and **presence** (intimidation/roar radius).
-- **Glide wings** reduce effective fall rate, stretch jump hang time, and assist horizontal control and near-escape arcs.
+- **Glide wings** make every glide go about four times as far, stretch jump hang time, and assist horizontal control and near-escape arcs.
 - **Breath elements:**
   - `fire` — balanced sustained cone damage and burning structures
   - `frost` — slows rivals and chills hazards
@@ -692,6 +692,7 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 | Library | Status | Responsibility |
 | --- | --- | --- |
 | `(kaiju sphere)` | Live | Planet radius/gravity, tangent frames, velocity-Verlet fall |
+| `(kaiju walls)` | Live | Taking hold of walls, running and climbing on them, corners, tops, and jumping off |
 | `(kaiju camera)` | Live | Camera angle and distance, staying out of walls and the ground, haze distance |
 | `(kaiju view)` | Live | Ground, building, and prop shapes as mesh triangles |
 | `(kaiju crowd)` | Live | People and traffic on a city plan: walking, driving, lights, and panic |

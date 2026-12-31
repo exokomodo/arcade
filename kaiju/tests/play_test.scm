@@ -17,7 +17,8 @@
 (km-draw)
 (run! 1 '(119))
 (check-true "walks around up there" perched?)
-(run! 12 '(119))
+(let loop ((n 0)) (when (and perched? (< n 720)) (run! (/ 1.0 60.0) '(119)) (loop (+ n 1))))
+(run! 12 '())
 (check-false "walked off the edge" (< (abs (- feet (roof-radius tower))) 1.0))
 (check-false "and landed again" airborne?)
 

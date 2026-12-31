@@ -6,13 +6,22 @@
 (define hurt-skin '#(#(198 154 216) #(255 230 246) #(162 128 182) #(166 255 255)))
 (define dead-skin '#(#(104 92 108) #(140 130 132) #(78 68 82) #(110 140 138)))
 
+;; On a wall the body turns to stand on it. `wall-tilt` is how far it has.
 (define (my-pose)
-  (make-pose frame (- feet lag) body-h look stride move (if move (move-progress) 0.0)
+  (if (< wall-tilt 0.01) (upright-pose)
+      (let* ((t wall-tilt) (up (add (scale (frame-up frame) (- 1.0 t)) (scale wall-out t)))
+             (ahead (add (scale (add (scale (frame-ahead frame) (cos look)) (scale (frame-right frame) (sin look))) (- 1.0 t)) (scale wall-way t)))
+             (across (cross ahead up)) (level (cross (frame-up frame) wall-out)))
+        (pose-in (make-frame up (if (> (dot across across) 0.01) ahead (cross up level))) 0.0
+                 (minus (scale (frame-up frame) (- feet lag)) (scale wall-out (* t (wall-gap body-h))))))))
+(define (upright-pose) (pose-in frame look (scale (frame-up frame) (- feet lag))))
+(define (pose-in fr look spot)
+  (make-pose fr (- feet lag) body-h look stride move (if move (move-progress) 0.0)
              (+ (if down-until 0.45 0.0) (* 0.16 charge) (if (eq? move 'slam) 0.08 0.0))
              (if (gauge-burning? fire) 1.0 0.0)
              (if (or move (gauge-burning? fire)) 0.0 (max 0.0 (sin (* pi (/ (- bite-until now) 0.2)))))
-             (if airborne? 1.0 0.0) (build-skin player-build) player-build
-             (if (or gliding? (and flight (stats-glide? player-stats))) 1.0 0.0) bend))
+             (if (and airborne? (not wall)) 1.0 0.0) (build-skin player-build) player-build
+             (if (or gliding? (and flight (stats-glide? player-stats))) 1.0 0.0) bend spot))
 (define (rival-pose)
   (let* ((dead? (eq? (rival-mood rival) 'dead)) (kind (rival-move rival)) (p (if kind (rival-progress rival) 0.0))
          (stride (rival-stride rival)))

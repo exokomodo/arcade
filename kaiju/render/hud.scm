@@ -76,7 +76,7 @@
     (km/rect 0 (- h 30) w 30 8 12 22 170)
     (km/text (if flight
                  "WASD steer  SHIFT boost  SPACE dodge  CLICK attack  R-CLICK breath  K comfort  M mute  ESC pause  ~ console"
-                 (string-append (if yard "B reset  " "") "WASD move  MOUSE look  SPACE jump  X dash  CLICK/E attack  C edit  P perks  N stars  G globe  K comfort  O/L save  J slot "
+                 (string-append (if yard "B reset  " "") "WASD move  MOUSE look  SPACE jump  " (if wall "X dash  Z let go" "X dash") "  CLICK/E attack  C edit  P perks  N stars  G globe  K comfort  O/L save  J slot "
                                 (slot-name save-slot) "  M mute  ESC pause  ~ console"))
              16 (- h 21) 1.3 200 208 222)
     (when (and (campaign-ref campaign 'won) (not flight))
