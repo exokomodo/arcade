@@ -82,6 +82,25 @@
           ((suits? (spot (* i (/ pi -16.0)))) (spot (* i (/ pi -16.0))))
           (else (loop (+ i 1))))))
 
+;; Knocks out most of the ground floor, on the kaiju's side.
+(define (topple-nearest!)
+  (let loop ((ns (town-things world (frame-up frame) (frame-up frame) (+ 200.0 (* 3.0 height)) #f #f)) (best #f))
+    (cond ((pair? ns)
+           (loop (cdr ns) (if (and (node-breakable? (car ns)) (> (thing-height (node-thing (car ns))) 10.0) (or (not best) (< (distance-to (car ns)) (distance-to best)))) (car ns) best)))
+          ((not best) (error "There is no building near enough. Go to a town first, with (town! 1)"))
+          (else
+           (let*-values (((x y) (town-spot (town-of best) (frame-up frame))) ((w) (values (node-wreck! best))) ((cells) (values (wreck-cells w (lambda (i j k) (= k 0))))))
+             (let ((near (take-n (list-sort-by (lambda (n) (+ (square (- (cell-x w n) x)) (square (- (cell-y w n) y)))) cells) (exact (ceiling (* 0.7 (length cells)))))))
+               (wreck-break! w near)
+               (cells-gone! best near x y)))))))
+(define (list-sort-by key xs) ; smallest first
+  (define (put x sorted) (if (or (null? sorted) (<= (key x) (key (car sorted)))) (cons x sorted) (cons (car sorted) (put x (cdr sorted)))))
+  (let loop ((xs xs) (out '())) (if (null? xs) out (loop (cdr xs) (put (car xs) out)))))
+(define (rebuild-all!)
+  (rebuild-some! world (+ now rebuild-seconds 1.0) 1000000 (lambda (node) #t) thing-changed!)
+  (clear-rubble!)
+  (see-afresh!))
+
 (define (step-game! n)
   (km/step! (exact n))
   (set! dev-steps (+ dev-steps (exact n))))
@@ -195,6 +214,11 @@
 (dev-entry spawn! "(spawn! 'tank 50)" "WORLD" "Spawn" "put an enemy this many meters ahead"
            (list (choice-arg spawn-kinds) (number-arg 1 spawn-reach 'log)) #f spawn-enemy!
            (lambda () (map (lambda (id) (list (id-label id) id (min spawn-distance (spawn-reach)))) (spawn-kinds))))
+
+(dev-entry topple! "(topple!)" "WORLD" "Buildings" "bring down the nearest building over 10 m tall"
+           '() #f topple-nearest! (lambda () '(("TOPPLE THE NEAREST"))))
+(dev-entry rebuild! "(rebuild!)" "WORLD" "City" "put back everything that was broken on this planet"
+           '() #f rebuild-all! (lambda () '(("REBUILD"))))
 
 (dev-entry pause! "(pause! #t)" "TIME" "Pause" "keep the game paused with the menu closed"
            '(flag) (lambda () dev-paused?) (lambda (on?) (set! dev-paused? on?)))

@@ -99,7 +99,7 @@
 
 ;; Something in this cell changed, so whatever shows it has to be made again.
 (define (thing-changed! node)
-  (unless yard ; which draws its things afresh each frame
+  (unless (or yard (loose? node)) ; which are drawn afresh each frame
     (for-each (lambda (n) (when (node-view n) (vector-set! (node-view n) 6 #f))) (node-path world node))
     (for-each thing-changed! (node-props node))))
 
@@ -205,6 +205,7 @@
   (let* ((lot (plot-lot node)) (t (node-thing node)))
     (cond ((not lot) (copy-pavement! piles node plain?))
           ((not (memq (lot-kind lot) '(building tank chimney crate crane pier ship wall spire mast))) (when (> detail-size 0.0) (copy-detail! piles node detail-size)))
+          ((and (node-wreck node) (> (wreck-broken (node-wreck node)) 0)) (copy-wreck! piles node))
           (else (copy-box! piles node (lot-mesh lot (thing-full-height t) plain?) (memq (lot-kind lot) '(ship crate)) 1.0 (thing-color t) (light-of node))))))
 (define (copy-detail! piles node grown)
   (let* ((kind (thing-kind (node-thing node))) (color (thing-color (node-thing node))))
@@ -341,6 +342,7 @@
   (when (and (= view-budget views-a-frame) (pair? later))
     (make-view! (car (reverse later))))
   (set! view-budget views-a-frame)
+  (when (= 0 (modulo view-stamp 60)) (trim-wreck-views!))
   (trim-views!))
 
 ;; -- In space ----------------------------------------------------------------------------------------

@@ -386,7 +386,7 @@ Orientation is never stored as latitude/longitude. Instead, a **frame** is an or
 - **Filling in:** Each block fills with buildings, alleys, street furniture, and road paint from the seed the first time something asks what is on it.
 - **Sizes:** A floor is 3.3 m, a window bay 3 m, a door 2.3 m, a lane of old town 3.4 m, and a kerb 15 cm. The tallest tower is 250 m.
 - **Roofs:** `city_test` checks that the roofs of each built-up district connect with the jumps of a 1.8 m, 4 m, and 6 m kaiju, that every road connects, and that no building stands on a road.
-- **On the planet:** `(kaiju world)` finds dry ground by the sea for the capital, levels the ground under each town, and blends it into the hills around. Everything in a plan becomes a node like any other thing, so eating, knocking down, and standing on it work the same. The moon keeps its domes and antennas instead of towns.
+- **On the planet:** `(kaiju world)` finds dry ground by the sea for the capital, levels the ground under each town, and blends it into the hills around. Everything in a plan becomes a node like any other thing, so eating and standing on it work the same. The moon keeps its domes and antennas instead of towns.
 - **Walls:** `(wall-near world up reach)` gives the nearest wall's distance, the way it faces, its roof, and what it belongs to. What has been eaten has no walls.
 - **Detail:** Street furniture is drawn up to about 250 m away and shrinks from sight as the kaiju grows from 30 to 50 m. Past about 500 m buildings are plain boxes, and past that whole blocks are one box each, with only the tall buildings standing out. From 90 m tall, the kaiju eats and bumps into whole blocks.
 
@@ -400,13 +400,16 @@ Orientation is never stored as latitude/longitude. Instead, a **frame** is an or
 - **Drawing:** One copy of a mesh each, whatever the size: a person below 20 m, a stream of dots below 120 m, and a string of lights above that. From 800 m there is no crowd.
 - **Not kept:** Saves and snapshots leave people and traffic out.
 
-### Destruction (`#14`)
-
-> **Current game.** Replaced by [#220](https://github.com/exokomodo/arcade/issues/220) (damage and rebuilding). The three-quarters rule stays.
+### Destruction (`#14`, `#220`)
 
 - **Crush threshold:** `crush-ratio = 0.75`. Anything whose current height is `≤ 0.75 × player-height` is immediately edible/crushable on contact.
-- **Blocking & knocking down:** Taller buildings and rocks block movement (moving away is always permitted so growth never traps the player) until attacks or breath reduce their height into edible range.
-- **Regrowth:** Eaten/destroyed props revive after `regrow-seconds = 60.0` once the player is more than `2.0 × height` away (persisted planet deltas track major destruction across visits under `#37`).
+- **Blocking:** Taller buildings and rocks block movement (moving away is always permitted so growth never traps the player). Trees and rocks lose height with each hit until they can be eaten.
+- **Damage grid (`(kaiju wreck)`):** A building is a grid of cells, 3 m wide and deep and a floor high. A cell breaks whole once it has taken `wall-strength = 1.8` in all. What is left is walked on, bumped into, and drawn as a few boxes. An unbroken cell is solid, so buildings have no rooms until something breaks one open.
+- **Force:** An attack hits with its power times the kaiju's height in meters, and running with `ram-force = 0.06` times that at full sprint, even from a standstill. So a man-sized kaiju needs several claws to open a wall, and from 30 m running is enough.
+- **Collapse:** A floor gives way when it has less than 40% as many cells as the fullest floor above it, or when the weight above is more than 18% of the building's width off the middle of what holds it. Everything above turns as one toward the gap, or away from the blow if there is no gap to speak of. It breaks the buildings, props, units, rival, and kaiju it lands on, which can set off the next one. What is too squat to fall over crumbles in place, as does anything that no longer touches the ground.
+- **Rubble (`(kaiju rubble)`):** At most 48 pieces and 6 falling towers at a time. A piece can be lifted up to 1.5 times the kaiju's height. Thrown, it hits with a tenth of its width times its speed.
+- **Rebuilding:** Each building is whole again `rebuild-seconds = 1800` after its last hit, going up floor by floor in about ten steps, and only changes out of sight. Street furniture, trees, and animals keep `regrow-seconds = 60`. A kaiju that has outgrown its planet gets everything back after a minute, or it would starve.
+- **Saves:** Damage is kept as runs of broken cells with the seconds since the last hit, for at most 4,096 buildings and 32,768 numbers. The most recent damage is kept. Rubble and falls under way aren't saved.
 - **No gore:** Towns read through stylized architecture, rubble puffs, and vehicle defense waves.
 
 ### Globe Navigation, Biomes & Landmarks (`#13`, `#15`, `#71`)
@@ -696,6 +699,7 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 | `(kaiju view)` | Live | Ground, building, and prop shapes as mesh triangles |
 | `(kaiju crowd)` | Live | People and traffic on a city plan: walking, driving, lights, and panic |
 | `(kaiju city)` | Live | Plans of the capital and smaller towns: roads, districts, blocks, buildings, and walls |
+| `(kaiju wreck)`, `(kaiju rubble)` | Live | Damage to buildings and what holds them up, loose pieces, and falling towers |
 | `(kaiju world)` | Live | Cube-sphere quadtree terrain, climate, towns on the planet, props, wall and roof collision |
 | `(kaiju attack)` | Live | Breath gauge state machine, claw/tail/flame hit volumes, jump charge, ray aim |
 | `(kaiju army)` | Live | Alert scaling, tank/helicopter/jet/destroyer/mech AI, damage fade |

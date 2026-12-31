@@ -10,18 +10,20 @@
 ;;   missions        finished ones, by ID
 ;;   checkpoint      (mission step) to go back to, or ()
 ;;   moves           learned ones, by ID
-;;   damage          what is broken: ((planet number ...) ...), with the numbers up to #220
+;;   damage          what is broken in towns: ((planet town block lot age run ...) ...), as (kaiju world)'s
+;;                   `world-damage` lists it
 ;;   eaten-planets   planets that are gone
-;; Nothing in the game fills in the last five yet. Later tickets of #208 do.
+;; Nothing in the game fills in missions, moves, or eaten-planets yet. Later tickets of #208 do.
 (define-library (kaiju campaign)
   (export new-campaign campaign-ref campaign-add campaign-mark campaign-marked? campaign-win
-          campaign-play stage-seconds campaign-checkpoint campaign-damage max-damage
+          campaign-play stage-seconds campaign-checkpoint campaign-damage max-damage max-damage-numbers fit-damage
           campaign-stages campaign-stage stage-start
           campaign->entries entries->campaign next-seed format-time)
-  (import (scheme base) (scheme inexact) (kaiju stages))
+  (import (scheme base) (scheme inexact) (scheme sort) (kaiju stages))
   (begin
     (define planet-count 6)
-    (define max-damage 4096)
+    (define max-damage 4096)           ; buildings
+    (define max-damage-numbers 32768)  ; and numbers for all of them, about 200 kB
 
     ;; Saves hold a stage by name.
     (define campaign-stages stage-names)
@@ -44,6 +46,12 @@
     (define (campaign-win c) (campaign-set c 'won #t))
     (define (campaign-checkpoint c mission step) (campaign-set c 'checkpoint (list mission step)))
     (define (campaign-damage c damage) (campaign-set c 'damage damage))
+    ;; As much of the damage as a save has room for. What is oldest goes first: it is closest to being rebuilt.
+    (define (fit-damage damage)
+      (let loop ((ds (list-sort (lambda (a b) (< (list-ref a 4) (list-ref b 4))) damage)) (count 0) (numbers 0) (out '()))
+        (let ((numbers (+ numbers (if (pair? ds) (length (car ds)) 0))))
+          (if (or (null? ds) (= count max-damage) (> numbers max-damage-numbers)) (reverse out)
+              (loop (cdr ds) (+ count 1) numbers (cons (car ds) out))))))
 
     (define (stage-seconds c stage)
       (let ((e (assq stage (campaign-ref c 'stage-times)))) (if e (cadr e) 0.0)))
@@ -70,14 +78,14 @@
       (or (null? xs)
           (and (= (length xs) 2) (symbol? (car xs)) (exact-integer? (cadr xs)) (>= (cadr xs) 0))))
     (define (damage? e)
-      (and (list? e) (pair? e) (planet? (car e))
+      (and (list? e) (>= (length e) 5) (planet? (car e))
            (all? (lambda (x) (and (real? x) (finite? x))) (cdr e))))
     (define (valid? key value)
       (case key
         ((visited rulers eaten-planets) (and (all? planet? value) (distinct? value)))
         ((missions moves) (and (all? symbol? value) (distinct? value)))
         ((checkpoint) (checkpoint? value))
-        ((damage) (and (<= (length value) max-damage) (all? damage? value)))
+        ((damage) (and (<= (length value) max-damage) (all? damage? value) (<= (apply + (map length value)) max-damage-numbers)))
         ((stage-times) (and (all? stage-time? value) (distinct? (map car value))))
         ((time) (seconds? value))
         ((won) (boolean? value))
