@@ -1,4 +1,4 @@
-load("//:defs.bzl", "komodo_cartridge", "komodo_smoke_test")
+load("//:defs.bzl", "CONSOLE_FRAMES", "CONSOLE_STATE", "komodo_cartridge", "komodo_smoke_test")
 
 komodo_cartridge(
     name = "komodo-demo",
@@ -18,5 +18,17 @@ komodo_smoke_test(
     frames = 30,
     height = 600,
     seed = 7,
+    width = 800,
+)
+
+# Opens the ~ console, runs lines in it, closes it, and checks that the game carries on.
+komodo_smoke_test(
+    name = "console_smoke_test",
+    size = "small",
+    entry = "main.scm",
+    expected_dron_substrings = CONSOLE_STATE,
+    frames = CONSOLE_FRAMES,
+    height = 600,
+    replay = "//:tests/console.dron",
     width = 800,
 )

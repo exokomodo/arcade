@@ -4,7 +4,7 @@
   (export spells spell-name spell-school spell-cost spell-min spell-max
           fatigue-term melee-chance melee-damage armor-rating absorb-damage resist-damage
           defense-chance cast-chance roll! swing-fatigue cast-fatigue fatigue-regen sprint-fatigue
-          strike-kind weapon-damage weapon-hit-chance charge-fatigue
+          strike-kind weapon-damage bow-damage draw-rate weapon-hit-chance charge-fatigue
           block-chance stagger-hit? best-weapon-skill)
   (import (scheme base) (ashmoor rng) (ashmoor character) (ashmoor weapons))
   (begin
@@ -61,6 +61,9 @@
 
     ;; Directional weapon damage interpolated by hold-to-charge fraction in [0.0, 1.0].
     (define (weapon-damage c weapon kind charge rng)
+      (max 1 (exact (round (raw-damage c weapon kind charge rng)))))
+
+    (define (raw-damage c weapon kind charge rng)
       (let* ((range (weapon-range weapon kind))
              (lo (car range))
              (hi (cdr range))
@@ -68,7 +71,21 @@
              (base (+ lo (* (- hi lo) ch)))
              (str-mult (+ 0.5 (/ (character-attribute c 'strength) 100)))
              (jitter (+ 0.9 (* 0.2 (rng-float! rng)))))
-        (max 1 (exact (round (* base str-mult jitter))))))
+        (* base str-mult jitter)))
+
+    ;; Damage of an arrow loosed at the given draw in [0.0, 1.0]. Arrows never roll
+    ;; to hit, so Marksman counts here instead.
+    (define (bow-damage c weapon draw rng)
+      (max 1 (exact (round (* (raw-damage c weapon 'thrust draw rng)
+                              (clamp draw 0.0 1.0)
+                              (+ 0.5 (/ (character-skill c 'marksman) 100))
+                              (+ 0.8 (/ (weapon-weight weapon) 22.5)))))))
+
+    ;; Share of a full draw gained per second; 0.8 for a plain bow at Marksman 30.
+    (define (draw-rate c weapon)
+      (* 0.8 (weapon-speed weapon)
+         (+ 0.7 (/ (character-skill c 'marksman) 100))
+         (/ 9.0 (+ 4.5 (weapon-weight weapon)))))
 
     ;; Hit chance using the weapon's skill class (with safe fallback) and traits.
     (define (weapon-hit-chance c weapon defense)

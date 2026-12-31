@@ -72,9 +72,9 @@
         (ed-text-cx subtitle-text (/ w 2.0) (- h 46.0) 1.3 255 242 200)))
     (km/rect 0 (- h 30) w 30 8 12 22 170)
     (km/text (if flight
-                 "WASD steer  SHIFT boost  SPACE dodge  CLICK attack  R-CLICK breath  K comfort  M mute  ESC pause"
+                 "WASD steer  SHIFT boost  SPACE dodge  CLICK attack  R-CLICK breath  K comfort  M mute  ESC pause  ~ console"
                  (string-append "WASD move  SPACE jump  CLICK/E attack  C edit  P perks  N stars  G globe  K comfort  O/L save  J slot "
-                                (whole save-slot) "  M mute  ESC pause"))
+                                (whole save-slot) "  M mute  ESC pause  ~ console"))
              16 (- h 21) 1.35 200 208 222)
     (when (and (campaign-ref campaign 'won) (not flight))
       (km/text "V ending" (- w 90) (- h 21) 1.35 255 214 90))))

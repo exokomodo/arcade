@@ -43,7 +43,7 @@
   (let ((cr (make-creature 'wight x 128.5)))
     (game-set-creatures! game (list cr))
     (%projectiles-set! game (list (vector 128.5 128.5 1.0 0.0 'dart 30.0
-                                          (list (make-spell-effect 'fire-damage 5 1 'target)) 0.0)))
+                                          (list (make-spell-effect 'fire-damage 5 1 'target)) 0.0 0.5 0.0)))
     (wait! 3)
     (check-equal "the shot is over" '() (game-projectiles game))
     (< (creature-hp cr) (creature-max-hp cr))))

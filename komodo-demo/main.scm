@@ -152,4 +152,4 @@
         (reset-run!))
       (km/ui-end-panel)))
 
-  (km/text "WASD / Arrows / Mouse | Komodo Engine" 204.0 16.0 1.5 168 184 210 255))
+  (km/text "WASD / Arrows / Mouse | ~ Console | Komodo Engine" 204.0 16.0 1.5 168 184 210 255))

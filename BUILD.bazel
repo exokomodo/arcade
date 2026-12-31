@@ -1,3 +1,5 @@
+exports_files(["tests/console.dron"])
+
 alias(
     name = "komodo",
     actual = "@summa//komodo:komodo",
