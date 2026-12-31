@@ -195,7 +195,7 @@ komodo_smoke_test(
         ":game-wall #t",
     ],
     frames = 41,
-    height = 900,
+    height = 980,
     lib_paths = ["lib"],
     replay = "tests/editor.dron",
     width = 1280,

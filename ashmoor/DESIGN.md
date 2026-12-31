@@ -33,17 +33,21 @@ Ashmoor should feel and play like *Morrowind*. Today it is one town, the 256×25
 
 ### The Open Moor
 
-The first region is built: a 256×256 map holding Cinderfell, a road, seven landmarks, and the doors to Vel Aruun and Skarn Kiln. It was laid out by hand and is all one location, `(cinderfell . 0)`.
+The first region is built: a 256×256 map holding Cinderfell, a road, seven landmarks, sixteen small places, and the doors to Vel Aruun and Skarn Kiln. It was laid out by hand and is all one location, `(cinderfell . 0)`.
 
-- **Landmarks:** each differs from the others in height and stone, and shows from the road at least 12 tiles off. The screen names the settlement or landmark one stands at, and otherwise the region.
+- **Landmarks:** each differs from the others in height and stone, and shows from the road at least 12 tiles off. The screen names the settlement, landmark, or small place one stands at, and otherwise the region.
+- **Small places:** a `site` in the world file is a camp, ruin, shrine, ring of stones, lone house, or cache with something to take, read, fight, or talk to. Coming to one, or to a landmark, says so once and marks it on the map. Places not yet found are not marked.
+- **Plants:** five kinds are carried, sold, and brewed as organs are, but are weaker. A gathered plant grows back after 72 in-game hours.
+- **Travelers:** `townsfolk` placed outside every settlement count as `abroad` in `(ashmoor lines)`. They give the way to the nearest small places and landmarks from where they stand, and pass on what is said of one.
+- **Hours:** outdoors the dead sleep from 6:00 to 20:00 and hunters that go by sight sleep through the night (`sleeps-at?` in `(ashmoor creature)`). A sleeper stays at its post, and notices only what comes within 3 tiles or wakes it.
+- **Rough nights:** a rest outside a settlement has a 30% chance to end after 1 to 6 hours, healing in proportion. If a creature that is awake lives within 20 tiles, it has walked over.
 - **Signposts:** they stand by the road, and `E` reads the places they name and the direction of each. Nothing is added to the map.
-- **Wild creatures:** each has a post in the world file. It gives up a chase 16 tiles from there (`roam` in `(ashmoor creature)`) and walks home. None live near town or a landmark.
+- **Wild creatures:** each has a post in the world file. It gives up a chase 16 tiles from there (`roam` in `(ashmoor creature)`) and walks home. None live near town or a landmark, and none appear out of nowhere.
 
 The rest is planned:
 
 
 - **Size:** one continuous map of 2,560×2,560 tiles at 2 m each, about 26 square kilometers, with no loading screens outdoors.
-- **Wandering:** from the first minute the player can leave Cinderfell and walk in any direction. Camps, ruins, shrines, plants, and travelers make a session spent only outdoors worthwhile.
 - **Regions:** each has its own look, creatures, and danger. Danger depends on the place and never on the player's level, and people and signs warn about the worst of it.
 - **Finding the way:** quests are given as spoken directions using roads and landmarks, and the journal records those words. Nothing marks the destination on the map. Settlements sell travel to one another.
 - **Authoring:** a tool generates the full map from a seed and a list of regions, and people then edit it in the in-game editor. World files are binary DRON with a text copy in git. Every player gets the same moor.
@@ -309,7 +313,7 @@ Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versi
 
 - **Locations:** a location pairs an ID from the `(ashmoor place)` table with a depth: 0 in the open, 1 and up in a dungeon or a building, as in `(cinderfell . 0)`, `(vel-aruun . 2)`, and `(orlo-house . 1)`. Positions are measured within that level. A save naming an unknown place or depth is refused.
 - **Generated or baked:** `shifting?` is true when the run's dungeons are generated from its seed, and false when they are loaded from their maps.
-- **Level deltas:** towns, crypts, and interiors are built afresh or loaded again, so each built level saves only what changed: `slain` creatures (index, or outdoors the entity ID; corpse position; harvested), `opened` locks, `traps` (detected, disarmed, triggered), revealed `secrets`, the `items` lying there, and the `explored` automap as run lengths. Living creatures return to their posts at full health.
+- **Level deltas:** towns, crypts, and interiors are built afresh or loaded again, so each built level saves only what changed: `slain` creatures (index, or outdoors the entity ID; corpse position; harvested), `opened` locks, `traps` (detected, disarmed, triggered), revealed `secrets`, the `items` lying there, and the `explored` automap as run lengths. Living creatures return to their posts at full health. The optional character keys `found` and `gathered` hold the entity IDs of places found, and of gathered plants with the hour of each.
 - **Loose items:** an item row is `(kind x y amount)` on the floor, or `(kind x y amount z thing)`, where `z` is the height it lies at and `thing` is the weapon, armor, potion, organ, or misc item as the inventory saves it. Furniture is part of the level and is not saved. Arrows in a corpse are listed by ID at the end of its `slain` row; those in a living creature or in the air are saved as lying below it.
 - **People:** everyone is saved by ID. Anyone a save does not mention is as the table has them, and an ID no longer in the table is skipped. Arrows in a person are listed by ID at the end of their row.
 - **Exact potions and growth:** brewed potions save their full recipe results, and characters save the skill increases that drive level-up multipliers.
@@ -400,7 +404,7 @@ Epic #56 built the systems described above: modular crypts, directional combat, 
 3. **Movement and bows:** Jump (#199), sprint (#200), Skyrim-style bows (#201), and arrows as items (#202) are complete.
 4. **Places and dungeons:** Place IDs (#161), the baked Vel Aruun (#165), and Shifting Barrows (#166) are done. Next come the remaining dungeons (#167).
 5. **World files and editor:** The console in every game (#242), the outdoor world file (#243, complete), editing the moor in place (#244, complete), and editing its dungeons (#245).
-6. **The open moor:** Large outdoor maps (#162), support for the full-size map (#203), and the first region with two dungeons (#163) are done. Next come reasons to wander (#188). Then the full-size map's generator (#204), the remaining regions (#164), and the full set of settlements and dungeons (#205).
+6. **The open moor:** Large outdoor maps (#162), support for the full-size map (#203), the first region with two dungeons (#163), and reasons to wander (#188) are done. Next come the full-size map's generator (#204), the remaining regions (#164), and the full set of settlements and dungeons (#205).
 7. **People, buildings, and crime:** Townsfolk as people (#190, done), species (#191, done) and their attitudes (#193, done), shared dialogue (#192, done), guilds (#197, #198), interiors (#194, done), loose items (#195, done), theft (#170), and bounties (#196).
 8. **Morrowind systems:** Spoken directions and paid travel (#168), danger by region and fixed unique loot (#169), persuasion and trainers (#171), and books, enchanting, wear, and routines (#172).
 9. **Leaping across the moor:** Seeing over and standing on walls, roofs, and cliffs (#206, complete), then the charged jump (#207).

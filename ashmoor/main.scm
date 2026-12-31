@@ -1536,6 +1536,7 @@
              (x (/ (- screen-w pw) 2))
              (y (* 30 s))
              (badges (append (if (creature-down? cr) '("DOWN") '())
+                             (if (game-asleep? game cr) '("ASLEEP") '())
                              (if (creature-staggered? cr) '("STAGGERED") '())
                              (if (creature-frenzied? cr) '("FRENZIED") '())
                              (if (creature-winding? cr) '("WINDING") '()))))
@@ -1859,6 +1860,19 @@
                           (if (< x (+ x1 shown-w))
                               (cells (+ x 1) x c acc)
                               (rows (+ y 1) acc))))))))))
+    ;; Places outdoors that the player has found. Names fit only on a close view.
+    (when (outdoors?)
+      (km/push-clip left top (* cell shown-w) (* cell shown-h))
+      (for-each
+        (lambda (e)
+          (when (shown? (entity-x e) (entity-y e))
+            (let ((x (+ x0 (* cell (entity-x e)))) (y (+ y0 (* cell (entity-y e)))) (r (* 3 s)))
+              (km/rect (- x r 1) (- y r 1) (+ 2 (* 2 r)) (+ 2 (* 2 r)) 30 24 18 255)
+              (km/rect (- x r) (- y r) (* 2 r) (* 2 r) 120 215 235 255)
+              (unless picture
+                (text (entity-prop e 'name) (+ x (* 6 s)) (- y (* 5 s)) (* 0.85 s) 215 240 245 255)))))
+        (game-found-places game))
+      (km/pop-clip))
     ;; Explored chests and barrels not yet opened, and detected active traps
     (for-each
       (lambda (le)
@@ -2118,6 +2132,8 @@
     (text "W/S choose   ENTER decide for good   ESC leave it be"
           tx (+ py ph (* -26 s)) (* 1.15 s) 170 150 120 255)))
 
+(define (organ-kind id) (if (memq id alchemical-plants) "Plant" "Organ"))
+
 (define (organ-label id)
   (let ((p (find-organ-part id)))
     (cond (p (organ-part-name p))
@@ -2328,7 +2344,7 @@
                            (thing (cdr entry))
                            (label (string-append
                                     (case (thing-kind thing)
-                                      ((organ) "[Organ] ") ((weapon) "[Weapon] ")
+                                      ((organ) (string-append "[" (organ-kind thing) "] ")) ((weapon) "[Weapon] ")
                                       ((armor) "[Armor] ") (else "[Misc] "))
                                     (stack-name thing (if (arrow? thing) (game-arrow-count game thing) 1))))
                            (price (game-item-sell-price game thing)))
@@ -2616,7 +2632,7 @@
                         (stack-name thing n))
                       (+ px (* 26 s)) (+ y (* 5 s)) (* 1.2 s)
                       (if sel? 255 225) (if sel? 225 200) 155 255)
-                (text (string-append (if (symbol? thing) "Organ" (title-case (cdr (assq 'kind thing))))
+                (text (string-append (if (symbol? thing) (organ-kind thing) (title-case (cdr (assq 'kind thing))))
                                      "   Wt " (fmt-wt (* n (thing-weight thing)))
                                      "   Value " (number->string (* n (thing-value thing)))
                                      (if (arrow? thing) (string-append "   " (arrow-text thing)) ""))
@@ -2639,13 +2655,13 @@
                                (text (if organ (organ-label organ) "None")
                                      (+ px (* 26 s)) (+ y (* 22 s)) (* 1.3 s)
                                      (if sel? 255 225) (if sel? 230 205) 170 255)))))
-            (draw-slot 0 "Organ 1" o1)
-            (draw-slot 1 "Organ 2" o2))
+            (draw-slot 0 "First" o1)
+            (draw-slot 1 "Second" o2))
           ;; Preview box on the right
           (let ((rx (+ px (* 464 s))) (ry (+ py (* 98 s))))
             (km/rect rx ry (* 338 s) (* 210 s) 36 28 24 245)
             (km/rect-lines rx ry (* 338 s) (* 210 s) 1 200 170 120 255)
-            (text "ORGAN PROPERTIES" (+ rx (* 14 s)) (+ ry (* 12 s)) (* 1.2 s) 240 200 120 255)
+            (text "PROPERTIES" (+ rx (* 14 s)) (+ ry (* 12 s)) (* 1.2 s) 240 200 120 255)
             (let ((show-org (lambda (oy tag org)
                               (let ((alc (and org (organ->alchemical-id org))))
                                 (if alc
@@ -2660,10 +2676,10 @@
                                           (+ rx (* 14 s)) oy (* 1.05 s) 180 170 155 255))))))
               (show-org (+ ry (* 42 s)) "1" o1)
               (show-org (+ ry (* 118 s)) "2" o2)))
-          (text "BREWABLE ORGANS:" (+ px (* 18 s)) (+ py (* 232 s)) (* 1.15 s) 240 200 120 255)
+          (text "BREWABLE:" (+ px (* 18 s)) (+ py (* 232 s)) (* 1.15 s) 240 200 120 255)
           (let ((os (game-brewable-organs game)))
             (if (< (length os) 2)
-                (draw-lines (word-wrap "Harvest at least two organs in Vel Aruun Barrow to brew a draught." 50)
+                (draw-lines (word-wrap "Gather plants on the moor or harvest organs from the dead. Two make a draught." 50)
                             (+ px (* 18 s)) (+ py (* 254 s)) (* 1.1 s) 215 200 175)
                 (draw-lines (word-wrap (join (map organ-label os)) 50)
                             (+ px (* 18 s)) (+ py (* 254 s)) (* 1.1 s) 215 200 175))))))

@@ -1,6 +1,7 @@
 ;; A 256x256 open map: which creatures update, how haze ends the view, and the automap.
 ;; include resolves against the runfiles root, where Bazel runs tests.
-(import (scheme base) (scheme inexact) (check) (only (ashmoor game_state) enter-world! %projectiles-set! %dots-set!))
+(import (scheme base) (scheme inexact) (check) (only (ashmoor game_state) enter-world! %levels-set! %projectiles-set! %dots-set!)
+        (only (ashmoor game_crypt) make-level))
 (include "ashmoor/main.scm")
 
 (define size 256)
@@ -16,6 +17,8 @@
 
 (km-init)
 (start-run! game 42 (car classes))
+;; This moor has nothing of the real one's.
+(%levels-set! game (list (cons '(cinderfell . 0) (make-level 0 moor '() '() '() '() '() #f '() '()))))
 
 ;; Only creatures near the player update.
 (define near (make-creature 'skeleton 133.5 128.5))

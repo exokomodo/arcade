@@ -45,7 +45,12 @@
 (define (refused? row) (guard (e (#t #t)) (add-person! row) #f))
 
 ;; ---- The table ----
-(check-equal "the townsfolk" '(ilsa orlo mirella barnaby bosk dolm tansy yarrick pell cinna) (people-ids))
+(define table-folk ; the rest are in the world file alone
+  (let loop ((ids (people-ids)))
+    (cond ((null? ids) '())
+          ((contains? (symbol->string (car ids)) "townsfolk-") (loop (cdr ids)))
+          (else (cons (car ids) (loop (cdr ids)))))))
+(check-equal "the townsfolk" '(ilsa orlo mirella barnaby bosk dolm tansy yarrick pell cinna) table-folk)
 (for-each
   (lambda (id guild)
     (check-equal (list id 'guild) guild (npc-faction id))
@@ -53,7 +58,7 @@
     (check-true (list id 'rank) (if guild (<= 1 (person-rank id) 5) (= 0 (person-rank id))))
     (check-equal (list id 'home) '(cinderfell . 0) (car (person-home id)))
     (check-true (list id 'level) (>= (person-level id) 1)))
-  (people-ids) '(hearth-keepers graft-guild #f deep-watchers #f #f #f #f #f #f))
+  table-folk '(hearth-keepers graft-guild #f deep-watchers #f #f #f #f #f #f))
 
 (define tam
   '(tam (name . "Tam Reed") (species . tide-born) (guild . graft-guild) (rank . 2)
@@ -84,7 +89,7 @@
                     (disposition . 50) (response . flee) (carries)))
 
 (define g (new-run))
-(check-equal "in town" 12 (length (game-people g)))
+(check-equal "everyone is there" (length (people-ids)) (length (game-people g)))
 (check-equal "disposition" (+ 40 (person-attitude 'tam 'ashlander)) (game-disposition g 'tam))
 (check-equal "faces as the row says" 0.0 (person-angle (game-person g 'tam)))
 (approach! g 'tam)
@@ -257,7 +262,7 @@
 (let ((g (load! (save->sexp old-save))))
   (check-false "someone added since the save is there" (dead? g 'tam)))
 (let ((g (load! (swap 'people (list (row-with 0 'nobody) row)))))
-  (check-equal "someone since removed is skipped" 12 (length (game-people g))))
+  (check-equal "someone since removed is skipped" (length (people-ids)) (length (game-people g))))
 
 (when (file-exists? save-file) (delete-file save-file))
 (check-done)

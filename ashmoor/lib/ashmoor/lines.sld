@@ -3,7 +3,8 @@
 (define-library (ashmoor lines)
   (export compass add-line! line-topics line-text everyday-topic?)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor attitudes) (ashmoor character) (ashmoor factions) (ashmoor people)
-          (ashmoor place))
+          (ashmoor place) (only (ashmoor moor) moor-entities settlement-at)
+          (only (komodo world) entity-x entity-y entity-prop))
   (begin
     ;; Each topic is (id title line ...). A title of #f is never listed. The settlement topic
     ;; goes by the ID and name of the speaker's own.
@@ -32,13 +33,18 @@
     ;; What a line can require of its speaker, each with how much it narrows things down.
     ;; More conditions always beat fewer, and a person beats everything.
     (define weights
-      '((person . 100000) (bounty . 1256) (disposition . 1128) (player . 1064) (attitude . 1032) (settlement . 1016)
+      '((person . 100000) (abroad . 1512) (bounty . 1256) (disposition . 1128) (player . 1064) (attitude . 1032) (settlement . 1016)
         (rank . 1008) (guild . 1004) (species . 1002) (region . 1001)))
 
     (define (weight conditions)
       (apply + (map (lambda (c) (cdr (assq (car c) weights))) conditions)))
 
     (define (home-place id) (find-place (car (car (person-home id)))))
+
+    ;; Whether someone lives out on the moor and not in a settlement: a traveler or a hermit.
+    (define (abroad? id)
+      (let ((home (person-home id)))
+        (and (equal? (car home) '(cinderfell . 0)) (not (settlement-at (cadr home) (caddr home))))))
 
     (define (valid-condition? c)
       (let ((v (cdr c)))
@@ -50,6 +56,7 @@
           ((rank) (memv v '(1 2 3 4 5))) ; at least
           ((settlement) (find-place v))
           ((region) (region-name v))
+          ((abroad) (eq? v #t))
           ((disposition) (and (list? v) (= (length v) 2) (<= 0 (car v) (cadr v) 100))) ; from, to
           ((bounty) (and (exact-integer? v) (> v 0))) ; at least
           (else #f))))
@@ -57,11 +64,13 @@
     ;; A line is a list of strings and words to fill in:
     ;;   name, rank, settlement, region   the speaker's own
     ;;   directions                       the way to each place near their home
+    ;;   sights                           the way to the two nearest small places or landmarks
+    ;;   hearsay                          the way to the nearest small place, and what is said of it
     ;;   player                           the player's species, if a condition is about it
     ;;   (place id)                       the name of a place
     (define (valid-part? part conditions)
       (or (string? part)
-          (memq part '(name settlement region directions))
+          (memq part '(name settlement region directions sights hearsay))
           (and (eq? part 'rank) (assq 'guild conditions))
           (and (eq? part 'player) (or (assq 'player conditions) (assq 'attitude conditions)))
           (and (list? part) (= (length part) 2) (eq? (car part) 'place) (find-place (cadr part)))))
@@ -97,7 +106,8 @@
                    ((species) (eq? (person-species id) v))
                    ((guild) (eq? (person-guild id) v))
                    ((rank) (>= (person-rank id) v))
-                   ((settlement) (eq? (place-id (home-place id)) v))
+                   ((settlement) (and (eq? (place-id (home-place id)) v) (not (abroad? id))))
+                   ((abroad) (abroad? id))
                    ((region) (eq? (place-region (home-place id)) v))
                    ((disposition) (<= (car v) disposition (cadr v)))
                    ((player) (eq? player v))
@@ -146,7 +156,31 @@
                ((rank) (list-ref (faction-ranks (find-faction (person-guild id))) (- (person-rank id) 1)))
                ((settlement) (place-name (home-place id)))
                ((region) (region-name (place-region (home-place id))))
+               ((sights)
+                (let ((es (sights-from id 'site 'landmark)))
+                  (string-append (way-to-entity id (car es)) " " (way-to-entity id (cadr es)))))
+               ((hearsay)
+                (let ((e (car (sights-from id 'site))))
+                  (string-append (way-to-entity id e) " " (entity-prop e 'rumor))))
                (else (directions id))))))
+
+    (define (gap id e)
+      (let ((home (person-home id)))
+        (sqrt (+ (square (- (entity-x e) (cadr home))) (square (- (entity-y e) (caddr home)))))))
+
+    ;; The entities of these kinds, nearest to someone's home first, but for the one they are at.
+    (define (sights-from id . kinds)
+      (define (insert-near e es)
+        (if (or (null? es) (< (gap id e) (gap id (car es)))) (cons e es) (cons (car es) (insert-near e (cdr es)))))
+      (let loop ((es (apply moor-entities kinds)) (acc '()))
+        (cond ((null? es) acc)
+              ((<= (gap id (car es)) (entity-prop (car es) 'radius)) (loop (cdr es) acc))
+              (else (loop (cdr es) (insert-near (car es) acc))))))
+
+    (define (way-to-entity id e)
+      (let ((home (person-home id)))
+        (string-append (entity-prop e 'name) " lies to the "
+                       (compass (- (entity-x e) (cadr home)) (- (entity-y e) (caddr home))) ".")))
 
     ;; The way from someone's home to every dungeon that opens near it, and out of the
     ;; dungeon they live in.
@@ -193,11 +227,13 @@
         (greeting ((species . marsh-loper)) "Mind my elbows. Mind the other one. Now, what is it?")
         (greeting ((species . harkener)) "I heard you come up the road. You favor the left boot. What do you need?")
         (greeting ((species . kiln-born)) "Stand near, if you are cold. Do not lean.")
+        (greeting ((abroad . #t)) "Well met. You are the first today who walked up on two legs and said nothing about my bones.")
         (greeting ((guild . hearth-keepers)) "Hearth keep you warm, outlander. Wipe your feet.")
         (greeting ((guild . graft-guild)) "All your fingers still attached? A pity. What can I do for you?")
         (greeting ((guild . deep-watchers)) "Quietly, now. It has only just stopped listening.")
 
         (my-name () "I am " name ", of " settlement ". And you are an outlander, by the boots.")
+        (my-name ((abroad . #t)) name ". Of nowhere much, lately. I move when the ash gets over my boots.")
         (my-name ((disposition 0 25)) name ". Remember it, and use it less.")
         (my-name ((disposition 75 100)) "Call me " name ". My friends do, and so should you.")
         (my-name ((species . ashlander)) "The name is " name ". My people have swept these steps for longer than there were steps.")
@@ -219,6 +255,7 @@
         (my-name ((person . barnaby)) "Brother Barnaby. Brother to whom, the stars have not said.")
 
         (trade () "Whatever needs doing. I haul, I mend, and I sweep the ash off " settlement " so that it can fall again.")
+        (trade ((abroad . #t)) "I walk, mostly. I carry word one way and salt the other, and I pick what grows beside the road.")
         (trade ((species . ashlander)) "I cut peat and bank fires. In " settlement " that is a trade, a duty, and most of the conversation.")
         (trade ((species . tide-born)) "I smoke eels and mend nets. Yes, up here. The eels come by cart, and so did I.")
         (trade ((species . hollow-kin)) "I tune things. Pipes, bells, kettles. Whatever rings, I can hear what is wrong with it.")
@@ -238,6 +275,7 @@
         (trade ((person . mirella)) "I buy what is strange and sell what is useful, dearie. You would be surprised how often it is the same jar.")
 
         (settlement () settlement "? It keeps the rain off, some nights. Out here in " region " that is all one asks.")
+        (settlement ((abroad . #t)) settlement "? I have slept there. The beds are softer than the road, and they charge you for it.")
         (settlement ((disposition 0 25)) settlement " was quieter before you came.")
         (settlement ((settlement . cinderfell)) "Cinderfell is one shrine, a few roofs, and a great deal of ash. You learn to like the taste.")
         (settlement ((settlement . cinderfell) (species . tide-born)) "Cinderfell? There is not a drop in it to breathe. Still, nobody here has ever drowned.")
@@ -254,6 +292,7 @@
         (settlement ((settlement . cinderfell) (guild . deep-watchers)) "Cinderfell is a lid with houses on it. Pleasant houses. I sleep on the upper floor.")
 
         (nearby () directions " Take a light, and tell somebody before you go.")
+        (nearby ((abroad . #t)) sights " " directions " Sleep light if you sleep out there.")
         (nearby ((disposition 0 25)) directions " Go and see it. Take your time.")
         (nearby ((species . spore-folk)) directions " I walked there once. It took a season, but I stopped to root.")
         (nearby ((species . lantern-child)) directions " It glows a little at night, if you let your eyes go soft.")
@@ -262,6 +301,7 @@
         (nearby ((guild . deep-watchers)) directions " It was there this morning, at least. We check.")
 
         (latest-rumor () "They say somebody heard hammering under " (place vel-aruun) ", from the inside.")
+        (latest-rumor ((abroad . #t)) hearsay)
         (latest-rumor ((bounty . 1)) "They say there is a price on somebody in " settlement ". They say the boots match yours.")
         (latest-rumor ((settlement . cinderfell)) "Somebody leaves a lamp at the door of " (place vel-aruun) " every evening. By morning it is empty, and it has been cleaned.")
         (latest-rumor ((settlement . cinderfell) (species . tide-born)) "The water in the bottom of " (place vel-aruun) " is salt. The sea is nowhere near it. Nobody else finds that rude.")

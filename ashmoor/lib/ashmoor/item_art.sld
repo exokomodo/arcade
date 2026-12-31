@@ -25,7 +25,12 @@
         (ichor-sac "...hh..." "..cGGc.." ".cGGGGc." "cGGwGGGc" "cGwGGGGc" "cGGGGGGc" ".cccccc.")
         (whispering-tendril "v..V..v...v" ".v.V.v..V.." "..vVv.vV..." ".VVpVVVpVV." "vVVVVVVVVVv")
         (hollow-bell "....Y...." "...YyY..." "..YyyyY.." "..YyOyY.." ".YyyyyyY." "YYYYYYYYY" "...kYk...")
-        (pale-chitin "...wwww..." ".wwCwwCww." "wwCwwwwCww" "wCwwggwwCw" "ggg....ggg")))
+        (pale-chitin "...wwww..." ".wwCwwCww." "wwCwwwwCww" "wCwwggwwCw" "ggg....ggg")
+        (ember-heather "..e...o..e." ".eoe.eoe.o." "..L..oLe.e." "e..L..L.L.." "oe.L.L.L..." ".L..LLL...." "..LLLL.....")
+        (grave-moss "....ll...l.." ".l.lLLl.lLl." "lLlLLLLlLLLl" "LLLLLLLLLLLL" ".BLLBLLLLB..")
+        (ash-cap "...ggg..." ".ggwggmg." "gwggmgggm" "MMMwwMMMM" "...ww...." "...ww.gg." "..wwwgmmg" "..www.ww.")
+        (bog-lantern "....y..." "...yOy.." "..yOOOy." "..yOOOy." "...yOy.." "....L..." ".l..L.l." ".LL.L.L." "..LLLLL.")
+        (iron-thistle "...V.V..." "..VpVpV.." "..mVVVm.." "..mMMMm.." ".m.MMM.m." "....L...." "m.L.L.L.m" ".mLLLLLm." "....L....")))
 
     ;; 1, 2, and 3 are the light, middle, and dark of the armor's material.
     (define armor-art
@@ -70,6 +75,16 @@
         (append (list board edge) (make-list 6 open) (list board edge) (make-list 8 open)
                 (list board edge) (make-list 4 open) (list board edge))))
 
+    ;; A standing slab with words cut in it.
+    (define inscription
+      '("....mmmmmmmm...." "..mmggggggggmm.." ".mggggggggggggM." ".mggggggggggggM." "mgkkgkgkkkgkkggM" "mggggggggggggggM"
+        "mgkgkkkgkkgkkkgM" "mggggggggggggggM" "mgkkkgkgkkkgkggM" "mggggggggggggggM" "mggkkgkkgkkkgggM" "mggggggggggggggM"
+        "mggggggggggggggM" "mgggggggggmggggM" "mggggmggggggggMM" "mgggggggggggggMM" ".mgggLgggggggLM." "lLmgLLLgggLgLLLl"))
+
+    (define campfire
+      '("......e......." ".....eo..e...." "....eoe..e...." "....eOoeoe...." "...eoOOoOe...." "...eOOOOoe...." "..eoOyyOOoe..."
+        ".hhBoyyyoBhh.." "hBBhhBBhhBBhhh" ".gkkhBhhBhkkg." "gmgkgmgkgmgkmg"))
+
     (define signpost
       (let ((post "............bB............"))
         (append (list post
@@ -90,7 +105,7 @@
         "hh................................hh"))
 
     (define (furnishing-art kind)
-      (case kind ((table) table) ((bed) bed) ((signpost) signpost) (else shelf)))
+      (case kind ((table) table) ((bed) bed) ((signpost) signpost) ((inscription) inscription) ((campfire) campfire) (else shelf)))
 
     (define (recolor rows changes)
       (map (lambda (row)

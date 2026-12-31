@@ -1139,7 +1139,7 @@
                       (skill-text old))))))
 
     (define (game-add-organ! g organ-id)
-      (when (or (find-organ-part organ-id) (memq organ-id alchemical-organs))
+      (when (or (find-organ-part organ-id) (organ->alchemical-id organ-id))
         (inv-add-organ! (game-inventory g) organ-id)))
 
     (define (add-weapon-and-equip! g w)

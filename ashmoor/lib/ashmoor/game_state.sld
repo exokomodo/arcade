@@ -54,7 +54,7 @@
           game-list-top %list-top-set! game-site-picked? %site-picked-set!
           game-shifting? %shifting-set! game-topics %topics-set! game-transcript %transcript-set!
           game-transcript-top %transcript-top-set! %likings %likings-set! %standings %standings-set! %muttered %muttered-set!
-          %mutter-wait %mutter-wait-set! %offer %offer-set! make-starter-inventory
+          %mutter-wait %mutter-wait-set! %found %found-set! %gathered %gathered-set! %offer %offer-set! make-starter-inventory
           make-game emit-cue! game-drain-audio-cues! game-organs game-brewed-potions
           game-spells game-active-spell game-select-spell! indoors? in-dungeon? current-level
           game-crypt-tier game-crypt-tier-name game-tier-hp-scale
@@ -110,7 +110,7 @@
                   step-acc audio-cues
                   custom-spells swift-time buff-mags class-draft blessed-at
                   list-top site-picked topics transcript transcript-top likings offer
-                  arrow-choice pitch everyone people-index standings muttered mutter-wait)
+                  arrow-choice pitch everyone people-index standings muttered mutter-wait found gathered)
       game?
       (state game-state %state-set!)
       (seed-input game-seed-input %seed-input-set!)
@@ -232,7 +232,9 @@
       (people-index %people-index %people-index-set!) ; see people-grid
       (standings %standings %standings-set!) ; what each species makes of the player's deeds, as (species . points)
       (muttered %muttered %muttered-set!) ; IDs of people already overheard
-      (mutter-wait %mutter-wait %mutter-wait-set!)) ; seconds until someone else is
+      (mutter-wait %mutter-wait %mutter-wait-set!) ; seconds until someone else is
+      (found %found %found-set!) ; entity IDs of the places outdoors the player has been to
+      (gathered %gathered %gathered-set!)) ; plants yet to grow back, as (entity ID . hours when taken)
 
     (define (make-starter-inventory weapon)
       (let ((inv (make-inventory))
@@ -263,7 +265,7 @@
                   '() 0.0 '()
                   (make-class-draft "Oath-Stitcher" 'combat '() '() '() 'name 0) #f
                   #f #f '() '() #f '() #f
-                  #f 0.0 '() #f '() '() 0.0))
+                  #f 0.0 '() #f '() '() 0.0 '() '()))
 
     (define (emit-cue! g cue)
       (%audio-cues-set! g (cons cue (%audio-cues g))))

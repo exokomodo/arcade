@@ -1,7 +1,7 @@
 ;; Older saves are converted: v3 made locations (place . depth), v4 added people, v5 says
 ;; whether dungeons are generated from the run's seed, and v6 put the moor around Cinderfell.
 (import (scheme base) (scheme cxr) (scheme file) (scheme process-context) (scheme write) (check)
-        (ashmoor character) (ashmoor creature) (ashmoor save) (ashmoor world) (ashmoor moor) (ashmoor game_crypt) (ashmoor game))
+        (ashmoor character) (ashmoor creature) (ashmoor people) (ashmoor save) (ashmoor world) (ashmoor moor) (ashmoor game_crypt) (ashmoor game))
 
 (define save-file
   (string-append (or (get-environment-variable "TEST_TMPDIR") "/tmp") "/save-v3.scm"))
@@ -61,7 +61,7 @@
   (check-equal "town items, not the crypt's"
                (map item-kind (game-items (let ((g (make-game))) (start-run! g 42 (car classes)) g)))
                (map item-kind (game-items g2)))
-  (check-equal "all the townsfolk" 10 (length (game-people g2)))
+  (check-equal "all the townsfolk" (length (people-ids)) (length (game-people g2)))
   (check-equal "only the moor's creatures" (map creature-id (wild-creatures)) (map creature-id (game-creatures g2))))
 
 ;; ---- 2. Every old name for a location ----
