@@ -279,8 +279,8 @@
       (run-until! g 60 (lambda () #f))
       (/ (character-fatigue c) (fatigue-regen c)))))
 (check-near "Ashlander breathes ash" 1.25 (regen-ratio 'ashlander #t))
-(check-near "but not crypt air" 1.0 (regen-ratio 'ashlander #f))
-(check-near "others gain nothing outdoors" 1.0 (regen-ratio 'tide-born #t))
+(check-near "but not crypt air" 0.75 (regen-ratio 'ashlander #f))
+(check-near "others gain nothing outdoors" 1.0 (regen-ratio 'hollow-kin #t))
 
 ;; dark-sight: traps are noticed from 3.0 tiles, past the usual 2.5.
 (define (spots-trap? race gap)

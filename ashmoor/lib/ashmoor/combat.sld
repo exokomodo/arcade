@@ -120,13 +120,17 @@
     (define (absorb-damage damage rating)
       (max 1 (exact (round (/ (* damage damage) (+ damage rating))))))
 
-    ;; Damage left after racial and birthsign traits. kinds lists what the harm is
-    ;; made of: magic, poison, fire, or nothing for plain steel and teeth.
-    (define (resist-damage c damage kinds)
+    ;; Damage left after racial and birthsign traits. who is a character or a list of
+    ;; traits. kinds lists what the harm is made of: magic, poison, fire, or blow for
+    ;; steel, teeth, and arrows.
+    (define (resist-damage who damage kinds)
+      (define traits (if (character? who) (character-traits who) who))
       (define (factor kind trait scale)
-        (if (and (memq kind kinds) (character-has-trait? c trait)) scale 1))
+        (if (and (memq kind kinds) (memq trait traits)) scale 1))
       (max 1 (exact (round (* damage
                               (factor 'magic 'spell-resistance 3/5)
+                              (factor 'magic 'tender-ears 5/4)
+                              (factor 'blow 'soft-belly 6/5)
                               (factor 'poison 'poison-resistance 1/2)
                               (factor 'fire 'fire-weakness 5/4))))))
 

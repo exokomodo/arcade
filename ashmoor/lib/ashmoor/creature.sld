@@ -12,7 +12,7 @@
           creature-special creature-event hymn-radius
           creature-frenzy creature-frenzy! creature-frenzied?
           creature-dodge! creature-lean creature-push! creature-knock!
-          creature-tire! creature-down? creature-frame)
+          creature-tire! creature-rest! creature-breath creature-down? creature-frame)
   (import (scheme base) (scheme inexact) (ashmoor world) (ashmoor raycast))
   (begin
     ;; kind name hp attack defense min-dmg max-dmg speed reach cooldown scale windup drops
@@ -47,7 +47,7 @@
 
     ;; Landed blows wear a creature out; at zero fatigue it falls.
     (define (max-fatigue-for hp) (* 0.7 hp))
-    (define fatigue-regen 3.0) ; per second
+    (define creature-breath 3.0) ; fatigue regained per second
     (define down-seconds 1.6)
 
     (define circle-pace 0.35) ; of walking speed, while waiting to attack
@@ -241,6 +241,11 @@
              (interrupt! c)
              #t)))
 
+    ;; Gives back fatigue beyond what creature-update! does, or takes it if negative,
+    ;; without knocking the creature down.
+    (define (creature-rest! c amount)
+      (%fatigue-set! c (max 0.1 (min (max-fatigue-for (creature-max-hp c)) (+ (%fatigue c) amount)))))
+
     ;; Shoves a living creature by (dx, dy) tiles over the next moments.
     (define (creature-knock! c dx dy)
       (when (creature-alive? c)
@@ -375,7 +380,7 @@
       (%frenzy-set! c (max 0.0 (- (creature-frenzy c) dt)))
       (%down-set! c (max 0.0 (- (%down c) dt)))
       (%flee-set! c (max 0.0 (- (%flee c) dt)))
-      (%fatigue-set! c (min (max-fatigue-for (creature-max-hp c)) (+ (%fatigue c) (* fatigue-regen dt))))
+      (%fatigue-set! c (min (max-fatigue-for (creature-max-hp c)) (+ (%fatigue c) (* creature-breath dt))))
       (when (creature-alive? c) (glide! c dt w))
       (cond
         ((or (not (creature-alive? c)) (creature-staggered? c) (creature-down? c))
