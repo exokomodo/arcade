@@ -8,7 +8,7 @@ A first-person, whimsical Lovecraftian RPG set on a volcanic moor. You are an ou
 
 Ashmoor is strange, tactile, and slightly dry-humored rather than grimdark. It keeps the systems that made old-school first-person RPGs feel like lived-in places, and swaps sterile loot tables for wet anatomy you can bolt onto a hilt.
 
-Ashmoor should feel and play like *Morrowind*. Today it is one town, the 256×256-tile region around it, and two dungeons. The rest of the [open moor](#the-open-moor) and anything else marked *planned* are not built yet, and the [roadmap](#roadmap) lists the issues that add them.
+Ashmoor should feel and play like *Morrowind*. Today it is one town, the hand-made region around it, two dungeons, and generated land as far as the sea, with sites marked for what is still to be built. What fills the [open moor](#the-open-moor), and anything else marked *planned*, is not built yet, and the [roadmap](#roadmap) lists the issues that add them.
 
 ---
 
@@ -16,7 +16,7 @@ Ashmoor should feel and play like *Morrowind*. Today it is one town, the 256×25
 
 | Pillar | Inspiration | In Ashmoor |
 |---|---|---|
-| **An open moor to wander** *(first region built)* | Morrowind | One continuous outdoor map at least the size of Morrowind's island, with settlements, landmarks, and many dungeons. No quest, level, or key gates it. |
+| **An open moor to wander** *(land and first region built)* | Morrowind | One continuous outdoor map at least the size of Morrowind's island, with settlements, landmarks, and many dungeons. No quest, level, or key gates it. |
 | **You get better at what you do** | Daggerfall / Morrowind | Seventeen skills rise by use across Combat, Magic, and Stealth. Ten major or minor skill increases earn a level, taken by resting; attributes gain ×1–×5 multipliers from their governed skills. |
 | **Modular tiled crypts** | `into-the-crypt` / Daggerfall | Seeded dungeons are assembled from authored 7×7 room templates with typed N/E/S/W connector sockets (`arch`, `narrow`, `sanctum`, `none`), 90° rotations, neighbor-shape rules, BFS expansion, loop links, clean boundary sealing, and a boss sanctum at max depth — guaranteeing 100% flood-fill reachability. |
 | **Directional & charged combat** | Morrowind | Movement selects your strike (`chop`, `slash`, `thrust`); holding to charge scales damage across the weapon's directional range and raises fatigue cost. Weapon skill classes, Block, and heavy-hit Stagger reward positioning and timing while odds still run through skill and fatigue rolls. |
@@ -33,7 +33,12 @@ Ashmoor should feel and play like *Morrowind*. Today it is one town, the 256×25
 
 ### The Open Moor
 
-The first region is built: a 256×256 map holding Cinderfell, a road, seven landmarks, and the doors to Vel Aruun and Skarn Kiln. It was laid out by hand and is all one location, `(cinderfell . 0)`.
+The moor is one continuous map of 2,560×2,560 tiles at 2 m each, about 26 square kilometers, with the sea around it. It is all one location, `(cinderfell . 0)`. The first region, 256×256 tiles with Cinderfell, seven landmarks, and the doors to Vel Aruun and Skarn Kiln, was laid out by hand. The rest was generated, and is the same for every player.
+
+- **Regions:** six, listed in [`maps/regions.dron`](maps/regions.dron), each with its own ground, stone, cliffs, and landmarks. They mix in patches where they meet. Names are placeholders.
+- **Generator:** `bazel run -c opt //ashmoor:generate -- <seed>` makes the land from that list. It leaves room for settlements, dungeons, and small places, and marks each with a `site` entity that only the editor shows. Roads join every settlement to Cinderfell and go around cliffs and lava. Everything can be walked to.
+- **Edits stay:** the generator records what it made in `maps/moor-generated.dronb`. On the next run, whatever differs from that was changed by hand and is left alone, as are the hand-made areas in the list.
+- **Lava:** it burns whoever stands in it, and for a moment after. Fire resistance helps. Creatures and people do not mind it yet.
 
 - **Landmarks:** each differs from the others in height and stone, and shows from the road at least 12 tiles off. The screen names the settlement or landmark one stands at, and otherwise the region.
 - **Signposts:** they stand by the road, and `E` reads the places they name and the direction of each. Nothing is added to the map.
@@ -41,12 +46,10 @@ The first region is built: a 256×256 map holding Cinderfell, a road, seven land
 
 The rest is planned:
 
-
-- **Size:** one continuous map of 2,560×2,560 tiles at 2 m each, about 26 square kilometers, with no loading screens outdoors.
 - **Wandering:** from the first minute the player can leave Cinderfell and walk in any direction. Camps, ruins, shrines, plants, and travelers make a session spent only outdoors worthwhile.
-- **Regions:** each has its own look, creatures, and danger. Danger depends on the place and never on the player's level, and people and signs warn about the worst of it.
+- **Danger by region:** each region has its own creatures and danger. Danger depends on the place and never on the player's level, and people and signs warn about the worst of it.
 - **Finding the way:** quests are given as spoken directions using roads and landmarks, and the journal records those words. Nothing marks the destination on the map. Settlements sell travel to one another.
-- **Authoring:** a tool generates the full map from a seed and a list of regions, and people then edit it in the in-game editor. World files are binary DRON with a text copy in git. Every player gets the same moor.
+- **Filling it in:** settlements and dungeons are built by hand on the marked sites, in the in-game editor.
 - **Performance:** only creatures near the player update, and a frame stays under 8 ms of script time in an optimized build on an M2 Pro, anywhere on the map.
 - **Flat ground:** see [Limits and Non-Goals](#limits-and-non-goals).
 
@@ -84,7 +87,7 @@ An `into-the-crypt`-style modular room assembler makes a dungeon level from a se
 - **Lookup by area:** creatures, people, and items are kept in 16×16-tile buckets. Each frame looks only at the buckets near the player, so its cost depends on what is near and not on the size of the map.
 - **Wall heights:** every wall has a whole number of one-tile stories, 2 outdoors and 1 in dungeons and buildings unless `height-set!` says otherwise. A ray keeps going past a wall to whatever rises above it or, for a viewer higher up, lies behind it: towers and cliffs over ruins, and roofs and cliff tops from above. People, creatures, and items behind a wall are cut off at its top.
 - **Standing on things:** outdoors, the player passes over anything no higher than their feet, and lands and stands on walls, roofs, and cliffs. Walking off an edge starts a fall. Walls in dungeons and buildings reach the ceiling, and nobody can leave the map.
-- **Ground:** `tile:road`, `tile:water`, and `tile:marsh` are walked on like open floor, and have their own colors up close, from afar, and (roads and water) on the automap.
+- **Ground:** roads, water, marsh, ash, heath, sand, black glass, and lava are walked on like open floor, and have their own colors up close and from afar. Roads, water, and lava have them on the automap too. The floor is drawn as the kind that covers the land around the player, so only patches of other kinds cost extra.
 - **The far land:** one picture with a pixel for each 4×4 block of tiles shows roads, water, regions, and settlements as flat colors. `komodo` draws it as a mesh under the rest of the view, so it costs no script time. It is painted when the player first comes to a map.
 - **Haze:** outdoors, haze thickens from 5 to 23 tiles away on the ground, and starts 30% farther off for each tile the player is up, which is about 2,200 tiles from 320 up. Over the last 16 of the 64 tiles drawn in detail, walls, creatures, and items fade into the far land, so none of them pop in.
 - **Creatures:** only those within 24 tiles of the player update. The rest keep their state, and poison on them waits too. A shot is spent once it is 24 tiles from the player.
@@ -253,7 +256,7 @@ The line with the most conditions wins, and one for a person beats any shared on
 | `:people` | Attitudes of one person that differ from their people's, for better or worse |
 | `:refuses-at` | How badly someone must see the player before they refuse to trade or teach |
 | `:guilds` | The disposition a guild's member needs before swearing in each species |
-| `:quarters` | The parts of a settlement, by area, and who lives in each. The HUD names the one the player is in |
+| `:quarters` | The parts of a settlement, by area in tiles from its middle, and who lives in each. The HUD names the one the player is in |
 | `:history` | Past events, which become topics once somebody names them |
 | `:lines` | Rows for shared lines: asides, refusals, opinions, mutterings, and each species' own account of each event |
 
@@ -286,11 +289,11 @@ Each of the six faction quests has a shrine in Vel Aruun Barrow: *The Cold Brazi
 
 ### Persistent Atomic Saves (`(ashmoor save)`)
 
-Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versioned, strictly validated s-expression envelope (`save-version` = 6):
+Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versioned, strictly validated s-expression envelope (`save-version` = 7):
 
 ```scheme
 (ashmoor-save
-  (version 6)
+  (version 7)
   (seed <nonneg-int>)
   (location (<place-id> . <depth>))
   (x <nonneg-real>) (y <nonneg-real>) (angle <finite-real>) (hours <nonneg-real>)
@@ -313,7 +316,7 @@ Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versi
 - **Loose items:** an item row is `(kind x y amount)` on the floor, or `(kind x y amount z thing)`, where `z` is the height it lies at and `thing` is the weapon, armor, potion, organ, or misc item as the inventory saves it. Furniture is part of the level and is not saved. Arrows in a corpse are listed by ID at the end of its `slain` row; those in a living creature or in the air are saved as lying below it.
 - **People:** everyone is saved by ID. Anyone a save does not mention is as the table has them, and an ID no longer in the table is skipped. Arrows in a person are listed by ID at the end of their row.
 - **Exact potions and growth:** brewed potions save their full recipe results, and characters save the skill increases that drive level-up multipliers.
-- **Version 1 to 5 files:** these still load and are written back as version 6. The outdoors was only the town then, so everything outdoors moves to where the town now stands: the player, the Mark, people, items, and the explored map.
+- **Version 1 to 6 files:** these still load and are written back as version 7. The outdoors was only the region around Cinderfell in version 6, and only the town before that, so everything outdoors moves to where that part now is: the player, the Mark, people, items, the slain, and the explored map.
 - **Version 1 to 4 files:** they get `shifting?` true, so they keep the barrow their seed made.
 - **Version 1 to 3 files:** everyone is alive and at home.
 - **Version 1 and 2 files:** their one barrow becomes Vel Aruun, and town positions and Marks stay in Cinderfell.
@@ -381,6 +384,7 @@ Opening a menu or conversation releases the mouse automatically, and closing it 
 | `(ashmoor game_crypt)` | Crypt level record, tier creature and loot scaling, and seeded lock, trap, secret, and anchor placement |
 | `(ashmoor game_map)` | Dungeon levels as `(komodo world)` files, and where a run's levels come from |
 | `(ashmoor bake)` | The bake command |
+| `(ashmoor generate)` | The generate command: land, roads, and sites from a seed and `maps/regions.dron`, laid around what people made |
 | `(ashmoor game_state)` | Mutable session record, its accessors, and helpers shared by the `game` libraries |
 | `(ashmoor game_trade)` | Prices, shops, inventory, organ alchemy, spellmaking, grafting, and their menu keys |
 | `(ashmoor game_save)` | Encodes and restores sessions as `(ashmoor save)` data |
@@ -400,7 +404,7 @@ Epic #56 built the systems described above: modular crypts, directional combat, 
 3. **Movement and bows:** Jump (#199), sprint (#200), Skyrim-style bows (#201), and arrows as items (#202) are complete.
 4. **Places and dungeons:** Place IDs (#161), the baked Vel Aruun (#165), and Shifting Barrows (#166) are done. Next come the remaining dungeons (#167).
 5. **World files and editor:** The console in every game (#242), the outdoor world file (#243, complete), editing the moor in place (#244, complete), and editing its dungeons (#245).
-6. **The open moor:** Large outdoor maps (#162), support for the full-size map (#203), and the first region with two dungeons (#163) are done. Next come reasons to wander (#188). Then the full-size map's generator (#204), the remaining regions (#164), and the full set of settlements and dungeons (#205).
+6. **The open moor:** Large outdoor maps (#162), support for the full-size map (#203), the first region with two dungeons (#163), and the full-size map's generator (#204) are done. Next come reasons to wander (#188), the remaining regions (#164), and the full set of settlements and dungeons (#205).
 7. **People, buildings, and crime:** Townsfolk as people (#190, done), species (#191, done) and their attitudes (#193, done), shared dialogue (#192, done), guilds (#197, #198), interiors (#194, done), loose items (#195, done), theft (#170), and bounties (#196).
 8. **Morrowind systems:** Spoken directions and paid travel (#168), danger by region and fixed unique loot (#169), persuasion and trainers (#171), and books, enchanting, wear, and routines (#172).
 9. **Leaping across the moor:** Seeing over and standing on walls, roofs, and cliffs (#206, complete), then the charged jump (#207).

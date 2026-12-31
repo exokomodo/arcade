@@ -3,9 +3,10 @@
 (define-library (ashmoor moor)
   (export maps-dir moor-file moor load-moor moor-entities wild-creatures make-town degrees->radians
           entity-kinds moor-problems)
-  (import (scheme base) (scheme file) (scheme inexact) (scheme process-context) (ashmoor world) (ashmoor items)
+  (import (scheme base) (scheme file) (scheme inexact) (scheme process-context) (scheme read)
+          (except (ashmoor world) make-world) (ashmoor items)
           (only (ashmoor character) races race-id) (only (ashmoor creature) creature-kinds make-creature)
-          (only (komodo world) world-load world-width world-height world-layer world-entities world-revision
+          (only (komodo world) make-world world-put-entity! entity-with world-load world-width world-height world-layer world-entities world-revision
                 entity-id entity-kind entity-x entity-y entity-angle entity-prop entity-props))
   (begin
     ;; The Bazel rules say where the cartridge is; without them, look from the repository's root.
@@ -32,6 +33,8 @@
             '(signpost (text . text)) ; "Skarn Kiln east, Cinderfell west"
             '(landmark (name . text) (radius . #(1 64))) ; the screen names it this near, in tiles
             '(settlement (name . text) (radius . #(1 64))) ; the same
+            ;; Room that the generator left for something to be built. Only the editor shows it.
+            '(site (use settlement dungeon place) (name . text))
             '(spawn (name . text))) ; where a new game starts
        ;; A creature lives where it is put; see roam in (ashmoor creature).
        (map (lambda (k) (list (car k))) creature-kinds)))
@@ -45,6 +48,24 @@
     (define (fail . parts) (error (apply string-append (map text parts))))
 
     (define fix "Restore it with `git checkout -- ashmoor/maps/moor.dronb`.")
+
+    ;; Tests of the game's rules set ASHMOOR_AREA to "x y size", in tiles. The moor is then that part of the
+    ;; world file, measured from its own corner. They stay quick, and know where things in Cinderfell are.
+    (define area
+      (let ((text (get-environment-variable "ASHMOOR_AREA")))
+        (and text (read (open-input-string (string-append "(" text ")"))))))
+
+    (define (cut w x y size)
+      (let ((part (make-world size size '((tiles . #\.)))) (from (world-layer w 'tiles)))
+        (do ((row 0 (+ row 1))) ((= row size))
+          (let ((i (+ x (* (world-width w) (+ y row)))))
+            (bytevector-copy! (world-layer part 'tiles) (* row size) from i (+ i size))))
+        (vector-for-each
+          (lambda (e)
+            (let ((ex (- (entity-x e) x)) (ey (- (entity-y e) y)))
+              (when (and (< 0 ex size) (< 0 ey size)) (world-put-entity! part (entity-with e 'x ex 'y ey)))))
+          (world-entities w))
+        part))
 
     ;; The world in a file, once everything in it is known to make sense to the game.
     ;; The fix comes before the reason: the engine cuts a long message short.
@@ -92,9 +113,10 @@
           (bytevector-u8-set! table i (or (f (integer->char i)) 255)))))
     (define tile-table (byte-table char->tile))
     (define height-table (byte-table char->height))
+    (define tallest (let loop ((i 0) (n 0)) (if (= i 256) n (loop (+ i 1) (max n (bytevector-u8-ref height-table i))))))
 
     ;; Where a byte that means nothing is, or n. A loop of its own, as the runtime runs those fast.
-    ;; ponytail: this and draw-town visit each tile, which takes seconds on a full-size map (#204)
+    ;; ponytail: this and draw-town visit each tile, about 0.3 s a pass on a full-size map
     (define (find-unknown cells table i n)
       (if (and (< i n) (< (bytevector-u8-ref table (bytevector-u8-ref cells i)) 255))
           (find-unknown cells table (+ i 1) n)
@@ -144,7 +166,7 @@
                 ((memq (entity-kind (vector-ref all i)) kinds) (loop (- i 1) (cons (vector-ref all i) acc)))
                 (else (loop (- i 1) acc))))))
 
-    (define moor (load-moor moor-file))
+    (define moor (if area (apply cut (world-load moor-file) area) (load-moor moor-file)))
 
     ;; In file order. Kept until the world changes, because the game asks every frame.
     (define found '()) ; ((kind ...) . entities)
@@ -170,22 +192,14 @@
         (bytevector-u8-set! to i (bytevector-u8-ref table (bytevector-u8-ref cells i)))
         (translate! cells table to (+ i 1) n)))
 
-    (define (set-heights! w heights width i n)
-      (when (< i n)
-        (let ((height (bytevector-u8-ref heights i)))
-          (unless (= height 2) (height-set! w (modulo i width) (quotient i width) height))
-          (set-heights! w heights width (+ i 1) n))))
-
     (define (draw-town)
       (let* ((cells (world-layer moor 'tiles)) (n (bytevector-length cells))
              (tiles (make-bytevector n)) (heights (make-bytevector n))
              (start (car (moor-entities 'spawn))))
         (translate! cells tile-table tiles 0 n)
         (translate! cells height-table heights 0 n)
-        (let ((w (make-world 'town (entity-prop start 'name) (world-width moor) (world-height moor) tiles
-                             (entity-x start) (entity-y start) (degrees->radians (entity-angle start)) '())))
-          (set-heights! w heights (world-width moor) 0 n)
-          w)))
+        (make-land (entity-prop start 'name) (world-width moor) (world-height moor) tiles heights tallest
+                   (entity-x start) (entity-y start) (degrees->radians (entity-angle start)))))
 
     ;; The outdoors, untouched. It is drawn from the world file once for each change to that.
     (define drawn #f) ; (revision . world)

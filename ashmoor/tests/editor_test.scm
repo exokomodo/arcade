@@ -39,13 +39,13 @@
     (moor-check w)))
 (define (first-of w kind) (ed-first (lambda (e) (eq? (entity-kind e) kind)) (vector->list (world-entities w))))
 (check-equal "the moor that ships has no problems" '() (check-of (lambda (w) #f)))
-(check-equal "inside a wall" '(("person 2 is inside a wall" 104.5 102.5 . 2))
+(check-equal "inside a wall" '(("person 2 is inside a wall or lava" 104.5 102.5 . 2))
              (check-of (lambda (w) (world-put-entity! w (entity-with (first-of w 'person) 'x 104.5 'y 102.5)))))
 (check-equal "a missing property" '(("entity 6 has no valid to" 111.5 115.5 . 6))
              (check-of (lambda (w) (world-put-entity! w (entity-with (first-of w 'dungeon-entrance) 'props '())))))
 (check-equal "a door away from its tile" '(("house-door 17 is not on a door tile" 105.5 107.5 . 17))
              (check-of (lambda (w) (world-put-entity! w (entity-with (first-of w 'house-door) 'y 107.5)))))
-(check-equal "a door that faces its own wall" '(("house-door 17 faces a wall" 105.5 104.5 . 17))
+(check-equal "a door that faces its own wall" '(("house-door 17 faces a wall or lava" 105.5 104.5 . 17))
              (check-of (lambda (w) (world-put-entity! w (entity-with (first-of w 'house-door) 'angle 270.0)))))
 (check-equal "two of someone" '(("it needs one person who is bosk" 106.5 107.5 . 76))
              (check-of (lambda (w) (world-add-entity! w 'person 106.5 107.5 0.0 0.0 '((id . bosk))))))
@@ -57,8 +57,8 @@
   (check-equal "walled off" '(("signpost 76 cannot be reached" 122.5 101.5 . 76)
                               ("2 tiles of ground cannot be reached" 122.5 101.5 . #f))
                problems))
-;; Roads, water, and marsh are ground.
-(define grounds (map char->integer (string->list "=~,")))
+;; Roads, water, marsh, and the rest are ground.
+(define grounds (map char->integer (string->list "=~,:';`")))
 (for-each
   (lambda (byte)
     (check-true (list "can be painted" byte) (assv (integer->char byte) (cddr (assq 'tiles editor-layers))))
