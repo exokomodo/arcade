@@ -80,7 +80,7 @@
               ((= (cdar cs) t) (char->integer (caar cs)))
               (else (loop (cdr cs))))))
 
-    (define (level->world level)
+    (define (level->world location level)
       (let* ((w (level-world level)) (ww (world-w w)) (wh (world-h w))
              (m (km:make-world ww wh '((tiles . #\.))))
              (add! (lambda (kind x y angle props)
@@ -109,7 +109,7 @@
                             (lock-entry-x e) (lock-entry-y e) 0.0
                             (append (if (eq? (lock-entry-hours e) 'never) '() (list (cons 'level (lock-level lock))))
                                     (if (and (lock-key-id lock)
-                                             (not (eq? (lock-key-id lock) (crypt-key-id (level-depth level)))))
+                                             (not (eq? (lock-key-id lock) (crypt-key-id location))))
                                         (list (cons 'key-id (lock-key-id lock)))
                                         '())
                                     (lock-entry-loot e)))))
@@ -196,7 +196,7 @@
                           (level (if door? (need e 'level) (km:entity-prop e 'level))))
                      (make-lock-entry (make-lock (if door? 'door (km:entity-kind e)) (or level 1)
                                                  (or (km:entity-prop e 'key-id)
-                                                     (and door? (eq? kind 'dungeon) (crypt-key-id depth))))
+                                                     (and door? (eq? kind 'dungeon) (crypt-key-id location))))
                                       (km:entity-x e) (km:entity-y e)
                                       (filter (lambda (p) (memq (car p) loot-kinds)) (km:entity-props e))
                                       (if level 'always 'never))))

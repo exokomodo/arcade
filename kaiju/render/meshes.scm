@@ -82,14 +82,26 @@
                      (+ (* (- 1.0 v) (+ (* (- 1.0 u) (at i j)) (* u (at (+ i 1) j))))
                         (* v (+ (* (- 1.0 u) (at i (+ j 1))) (* u (at (+ i 1) (+ j 1))))))))))
     (paint-texture size (lambda (x y) (gray (+ 188.0 (* 28.0 (blotch x y 16)) (* 24.0 (blotch x y 4)) (* 15.0 (blotch x y 1))))))))
-;; One window and the wall around it.
-(define window-texture
-  (paint-texture 16 (lambda (x y)
-                      (cond ((and (<= 4 x 11) (<= 3 y 11))
-                             (cond ((or (= x 4) (= x 11) (= y 3)) #(150 156 164)) ((< (+ x y) 13) #(104 124 146)) (else #(66 82 104))))
-                            ((and (<= 3 x 12) (= y 12)) #(255 255 255)) ; sill
-                            ((= y 15) #(214 210 206)) ; between floors
-                            (else #(242 240 238))))))
+;; One window and the wall around it, three meters across and a floor high, for each style of building.
+(define (window-texture style)
+  (define size 32)
+  (define (within? x y x0 y0 x1 y1) (and (<= x0 x x1) (<= y0 y y1)))
+  (define (pane x y) (if (< (+ x y) 26) '#(112 134 156) '#(74 92 114)))
+  (paint-texture size
+    (lambda (x y)
+      (case style
+        ((glass) (cond ((>= y 28) '#(226 228 232)) ((memv (modulo x 16) '(0 15)) '#(232 234 236)) (else (let ((k (- 28 y))) (vector (+ 104 (* 2 k)) (+ 120 (* 2 k)) (+ 138 (* 2 k)))))))
+        ((shed) (cond ((>= y 30) (gray 196)) (else (gray (if (< (modulo x 8) 3) 208 238)))))
+        (else
+         (cond ((within? x y 10 6 21 21) (if (or (memv x '(10 21)) (memv y '(6 21)) (= x 15) (and (eq? style 'house) (= y 13))) '#(232 232 228) (pane x y)))
+               ((within? x y 8 22 23 23) '#(250 248 244)) ; sill
+               ((and (eq? style 'brick) (within? x y 9 3 22 5)) '#(214 206 200)) ; lintel
+               ((and (eq? style 'plaster) (>= y 30)) (gray 212)) ; between floors
+               ((eq? style 'brick)
+                (let* ((row (quotient y 3)) (x (+ x (* 4 (modulo row 2)))))
+                  (if (or (= 2 (modulo y 3)) (= 7 (modulo x 8))) (gray 250) (gray (+ 218.0 (* 22.0 (hash 9 (quotient (modulo x size) 8) row)))))))
+               (else (gray 242))))))))
+(define window-textures (map (lambda (style) (cons style (window-texture style))) '(brick plaster glass shed house)))
 
 ;; -- The meshes ----------------------------------------------------------------------------------
 ;; Things that stand on the ground reach from y = 0 to 1, and below it, so slopes show no gap.
@@ -98,40 +110,83 @@
   (let ((shape (new-shape))) (build! shape) (apply shape->mesh shape texture)))
 (define cube-mesh (make-things-mesh (lambda (s) (box! s 0.0 0.0 1.0 1.0 0.0 1.0 1.0 white 0.0 0.0)
                                             (face! s #(0.0 0.5 0.0) white 0.0 0.0 #(-1.0 0.0 -1.0) #(1.0 0.0 -1.0) #(1.0 0.0 1.0) #(-1.0 0.0 1.0)))))
-;; A building `wide` windows across and `floors` high, with a plinth, a cornice, and a door `door` of
-;; its height on two sides.
-(define (building-mesh wide floors door)
+;; A building `wide` by `deep` windows and `floors` high, with a plinth, a cornice, and doors of real size.
+(define (building-mesh style wide deep floors)
   (make-things-mesh
    (lambda (s)
-     (box! s 0.0 0.0 1.0 1.0 0.0 1.0 1.0 white (inexact wide) (inexact floors))
-     (let ((blank (/ 0.5 16.0)) (trim #(206 200 192)) (dark #(70 58 52)))
-       (define (plain! . args) ; one texel of bare wall, all over
-         (let ((from (vector-ref s 5)))
-           (apply box! s args)
-           (vector-set! s 3 (let loop ((uvs (vector-ref s 3)) (n (* 2 (- (vector-ref s 5) from))))
-                              (if (= n 0) uvs (cons blank (loop (cdr uvs) (- n 1))))))))
-       (plain! 0.0 0.0 1.015 1.015 foot (* 0.12 door) 1.0 trim 0.0 0.0)
-       (plain! 0.0 0.0 1.03 1.03 (- 1.0 (* 0.14 door)) 1.0 1.0 trim 0.0 0.0)
-       (let ((half (/ 0.34 wide)))
-         (plain! 0.0 0.0 half 1.02 foot door 1.0 dark 0.0 0.0)
-         (plain! 0.0 0.0 (* 1.35 half) 1.012 foot (* 1.1 door) 1.0 trim 0.0 0.0)
-         (plain! 0.0 0.0 1.02 half foot door 1.0 dark 0.0 0.0)
-         (plain! 0.0 0.0 1.012 (* 1.35 half) foot (* 1.1 door) 1.0 trim 0.0 0.0))))
-   window-texture))
-(define tower-mesh (building-mesh 13 29 0.025))
-(define block-mesh (building-mesh 8 12 0.055))
-(define flats-mesh (building-mesh 4 5 0.14))
-(define cottage-mesh (building-mesh 3 2 0.31))
+     (define tall (* 3.3 floors))
+     (define house? (eq? style 'house))
+     (define eaves (if house? 0.74 1.0))
+     (define trim (if (eq? style 'glass) '#(120 126 134) '#(206 200 192)))
+     (define dark '#(70 58 52))
+     (define blank (/ 0.5 32.0))
+     (define (walls! w d y0 y1 us vs)
+       (let ((side (lambda (ax az bx bz us)
+                     (face! s (vector 0.0 (* 0.5 (+ y0 y1)) 0.0) white us vs (vector ax y0 az) (vector bx y0 bz) (vector bx y1 bz) (vector ax y1 az)))))
+         (side (- w) (- d) w (- d) (car us)) (side w d (- w) d (car us)) (side w (- d) w d (cdr us)) (side (- w) d (- w) (- d) (cdr us))))
+     (define (plain! . args) ; one texel of bare wall, all over
+       (let ((from (vector-ref s 5)))
+         (apply box! s args)
+         (vector-set! s 3 (let loop ((uvs (vector-ref s 3)) (n (* 2 (- (vector-ref s 5) from))))
+                            (if (= n 0) uvs (cons blank (loop (cdr uvs) (- n 1))))))))
+     ;; `m` meters, as a share of the building's half width, half depth, and height
+     (define (over m bays) (/ m (* 1.5 bays)))
+     (define (up m) (/ m tall))
+     (define (door! x half) ; on all four sides, near the middle
+       (plain! (over x wide) 0.0 (over half wide) (+ 1.0 (over 0.06 deep)) foot (up 2.3) 1.0 dark 0.0 0.0)
+       (plain! (over x wide) 0.0 (over (+ half 0.18) wide) (+ 1.0 (over 0.03 deep)) foot (up 2.5) 1.0 trim 0.0 0.0)
+       (plain! 0.0 (over x deep) (+ 1.0 (over 0.06 wide)) (over half deep) foot (up 2.3) 1.0 dark 0.0 0.0)
+       (plain! 0.0 (over x deep) (+ 1.0 (over 0.03 wide)) (over (+ half 0.18) deep) foot (up 2.5) 1.0 trim 0.0 0.0))
+     (walls! 1.0 1.0 0.0 eaves (cons (inexact wide) (inexact deep)) (max 1.0 (round (* eaves floors))))
+     (plain! 0.0 0.0 (+ 1.0 (over 0.02 wide)) (+ 1.0 (over 0.02 deep)) foot (up 0.3) 1.0 trim 0.0 0.0)
+     (if house?
+         (plain! 0.0 0.0 1.07 1.07 eaves 1.0 0.5 '#(150 100 88) 0.0 0.0)
+         (begin ; a flat roof inside a low rim
+           (face! s nowhere-inside '#(150 150 150) 0.0 0.0 #(-1.0 0.999 -1.0) #(1.0 0.999 -1.0) #(1.0 0.999 1.0) #(-1.0 0.999 1.0))
+           (for-each (lambda (cx cz w d) (plain! cx cz w d (- 1.0 (up 0.5)) (+ 1.0 (up 0.35)) 1.0 trim 0.0 0.0))
+                     (list 0.0 0.0 1.0 -1.0) (list 1.0 -1.0 0.0 0.0)
+                     (list (+ 1.0 (over 0.2 wide)) (+ 1.0 (over 0.2 wide)) (over 0.2 wide) (over 0.2 wide))
+                     (list (over 0.2 deep) (over 0.2 deep) (+ 1.0 (over 0.2 deep)) (+ 1.0 (over 0.2 deep))))))
+     (case style
+       ((shed) (door! 0.0 1.9))
+       ((glass) (door! 0.0 1.5))
+       (else (door! (if (odd? wide) 0.0 1.5) 0.55))))
+   (cdr (assq style window-textures))))
+(define nowhere-inside #(0.0 -1.0 0.0))
+;; Made as they are asked for, and shared by every building of about the same size.
+(define building-meshes '())
+(define (bays meters) (max 1 (exact (round (/ meters 3.0)))))
+(define (lot-mesh lot tall plain?)
+  (case (lot-kind lot)
+    ((building)
+     (if plain? slab-mesh
+         (let* ((b (lot-box lot)) (wide (bays (- (box-x1 b) (box-x0 b)))) (deep (bays (- (box-y1 b) (box-y0 b)))) (floors (max 1 (exact (round (/ tall 3.3)))))
+                (style (lot-style lot)) (key (+ (length (memq style '(brick plaster glass shed house))) (* 10 (+ wide (* 100 (+ deep (* 100 floors))))))))
+           (cond ((assv key building-meshes) => cdr)
+                 (else (let ((mesh (building-mesh style wide deep floors)))
+                         (set! building-meshes (cons (cons key mesh) building-meshes))
+                         mesh))))))
+    ((tank) drum-mesh)
+    ((chimney) chimney-mesh)
+    ((crate) crate-mesh)
+    ((crane) crane-mesh)
+    ((ship) ship-mesh)
+    ((spire) steeple-mesh)
+    ((mast) mast-mesh)
+    ((pier) pier-mesh)
+    (else cube-mesh)))
 ;; The same from afar, with the windows blended into the walls.
 (define slab-mesh (make-things-mesh (lambda (s) (box! s 0.0 0.0 1.0 1.0 foot 1.0 1.0 '#(196 197 200) 0.0 0.0))))
-(define car-mesh
-  (make-things-mesh
-   (lambda (s)
+(define thing-box! box!)
+(define (car-shape! s long) ; `long` is half its length
+  (define (box! s x z w d y0 y1 taper color us vs) (thing-box! s x (* z (/ long 1.78)) w (* d (/ long 1.78)) y0 y1 taper color us vs))
      (box! s 0.0 0.0 0.92 1.75 0.2 0.58 0.96 white 0.0 0.0)
      (box! s 0.0 -0.1 0.8 0.95 0.58 1.0 0.76 '#(70 82 96) 0.0 0.0)
      (box! s 0.0 -0.1 0.62 0.68 0.98 1.01 0.98 white 0.0 0.0)
      (for-each (lambda (x) (for-each (lambda (z) (box! s x z 0.12 0.34 foot 0.4 0.9 '#(34 34 38) 0.0 0.0)) '(-1.1 1.1))) '(-0.84 0.84))
-     (for-each (lambda (x) (box! s x 1.72 0.16 0.06 0.36 0.5 1.0 '#(255 248 214) 0.0 0.0)) '(-0.6 0.6)))))
+     (for-each (lambda (x) (box! s x 1.72 0.16 0.06 0.36 0.5 1.0 '#(255 248 214) 0.0 0.0)) '(-0.6 0.6)))
+(define car-mesh (make-things-mesh (lambda (s) (car-shape! s 1.78))))
+(define street-car-mesh (make-things-mesh (lambda (s) (car-shape! s 1.0))))
 (define dome-mesh (make-things-mesh (lambda (s) (stack! s 10 (list (list 1.0 foot) '(1.0 0.3) '(0.92 0.62) '(0.72 0.88) '(0.5 1.0)) white even)
                                             (box! s 0.0 0.0 0.2 1.04 foot 0.34 1.0 '#(90 98 112) 0.0 0.0))))
 (define mast-mesh (make-things-mesh (lambda (s) (stack! s 4 (list (list 1.0 foot) '(0.62 0.4) '(0.34 0.75) '(0.15 1.0)) white even)
@@ -208,6 +263,56 @@
 (define lump-mesh ; an asteroid
   (make-things-mesh (lambda (s) (stack! s 9 '((0.05 -1.0) (0.62 -0.8) (0.98 -0.3) (1.0 0.25) (0.7 0.75) (0.2 1.0)) white
                                         (lambda (k y) (+ 0.8 (* 0.34 (hash 7 k (exact (round (* 100.0 y)))))))))))
+;; -- What stands in towns. Like buildings, they fill a box from -1 to 1 across and 0 to 1 high.
+(define (posts! s w d thick y0 y1 color) (for-each (lambda (x) (for-each (lambda (z) (box! s x z thick thick y0 y1 1.0 color 0.0 0.0)) (list (- d) d))) (list (- w) w)))
+(define drum-mesh (make-things-mesh (lambda (s) (stack! s 14 (list (list 1.0 foot) '(1.0 0.9) '(0.55 0.98) '(0.2 1.0)) white even)
+                                            (stack! s 14 '((1.02 0.62) (1.02 0.66)) '#(170 170 170) even))))
+(define chimney-mesh (make-things-mesh (lambda (s) (stack! s 10 (list (list 1.0 foot) '(0.62 0.8)) white even)
+                                               (stack! s 10 '((0.63 0.8) (0.6 0.88)) '#(236 236 236) even)
+                                               (stack! s 10 '((0.61 0.88) (0.58 1.0)) '#(170 120 110) even))))
+(define crate-mesh (make-things-mesh (lambda (s) (box! s 0.0 0.0 0.99 0.99 foot 1.0 1.0 white 0.0 0.0)
+                                             (do ((i 0 (+ i 1))) ((= i 9)) (box! s 0.0 (- (* 0.22 i) 0.88) 1.0 0.05 0.03 0.97 1.0 '#(196 196 196) 0.0 0.0))
+                                             (box! s 0.0 0.0 1.003 1.003 0.49 0.51 1.0 '#(120 120 120) 0.0 0.0))))
+(define crane-mesh ; on four legs, with an arm out over the water
+  (make-things-mesh (lambda (s) (posts! s 0.85 0.85 0.1 foot 0.62 white)
+                            (box! s 0.0 0.0 1.0 1.0 0.6 0.66 1.0 white 0.0 0.0) (box! s 0.0 0.0 0.94 0.94 0.24 0.27 1.0 white 0.0 0.0)
+                            (box! s 0.0 -0.3 0.5 0.5 0.66 0.76 1.0 '#(220 220 224) 0.0 0.0)
+                            (posts! s 0.4 0.5 0.07 0.66 1.0 white)
+                            (box! s 0.0 1.6 0.16 4.6 0.77 0.81 1.0 white 0.0 0.0)
+                            (box! s 0.0 4.0 0.03 0.03 0.45 0.77 1.0 '#(60 60 64) 0.0 0.0) (box! s 0.0 4.0 0.3 0.3 0.42 0.45 1.0 '#(70 70 76) 0.0 0.0))))
+(define ship-mesh ; its deck is the top, and the bridge stands above it
+  (make-things-mesh (lambda (s) (box! s 0.0 0.12 0.96 0.86 -0.1 1.0 1.0 white 0.0 0.0) (box! s 0.0 -0.8 0.55 0.2 -0.1 1.0 1.0 white 0.0 0.0)
+                            (box! s 0.0 0.12 0.97 0.865 -0.1 0.35 1.0 '#(120 60 60) 0.0 0.0)
+                            (box! s 0.0 0.8 0.8 0.12 1.0 2.4 1.0 '#(244 244 240) 0.0 0.0) (box! s 0.0 0.79 0.82 0.12 1.95 2.2 1.0 '#(70 86 104) 0.0 0.0)
+                            (box! s 0.0 0.86 0.25 0.05 2.4 3.0 1.0 '#(190 80 66) 0.0 0.0))))
+(define steeple-mesh (make-things-mesh (lambda (s) (box! s 0.0 0.0 1.0 1.0 foot 0.5 1.0 white 0.0 0.0) (box! s 0.0 0.0 1.06 1.06 0.48 0.51 1.0 '#(214 214 214) 0.0 0.0)
+                                               (box! s 0.0 0.0 0.3 1.01 0.32 0.45 1.0 '#(80 84 96) 0.0 0.0) (box! s 0.0 0.0 1.01 0.3 0.32 0.45 1.0 '#(80 84 96) 0.0 0.0)
+                                               (box! s 0.0 0.0 0.96 0.96 0.51 1.0 0.03 '#(120 132 128) 0.0 0.0))))
+(define pier-mesh (make-things-mesh (lambda (s) (box! s 0.0 0.0 1.0 1.0 0.8 1.0 1.0 white 0.0 0.0)
+                                            (do ((i 0 (+ i 1))) ((= i 7)) (for-each (lambda (x) (box! s x (- (* 0.3 i) 0.9) 0.09 0.012 foot 0.8 1.0 '#(150 130 112) 0.0 0.0)) '(-0.8 0.8))))))
+;; A post with an arm that reaches out over the road, one for each side of a block: west, south, east, and north.
+(define lamp-meshes
+  (vector-map (lambda (x z)
+                (make-things-mesh (lambda (s) (box! s 0.0 0.0 0.34 0.34 0.0 1.0 0.7 white 0.0 0.0) (box! s 0.0 0.0 0.8 0.8 0.0 0.06 1.0 white 0.0 0.0)
+                                          (box! s (* 3.4 x) (* 3.4 z) (+ 0.24 (* 3.4 (abs x))) (+ 0.24 (* 3.4 (abs z))) 0.98 1.0 1.0 white 0.0 0.0)
+                                          (box! s (* 6.0 x) (* 6.0 z) (if (= x 0.0) 0.7 1.5) (if (= z 0.0) 0.7 1.5) 0.965 0.985 1.0 '#(255 246 214) 0.0 0.0))))
+              '#(-1.0 0.0 1.0 0.0) '#(0.0 1.0 0.0 -1.0)))
+(define roof-tank-mesh (make-things-mesh (lambda (s) (posts! s 0.6 0.6 0.08 -0.02 0.4 '#(120 120 124)) (stack! s 10 '((0.95 0.36) (0.95 0.84) (0.1 1.0)) white even))))
+(define vent-mesh (make-things-mesh (lambda (s) (box! s 0.0 0.0 0.9 0.9 -0.02 0.75 1.0 white 0.0 0.0) (box! s 0.0 0.0 1.0 1.0 0.75 1.0 0.9 '#(214 214 214) 0.0 0.0)
+                                            (box! s 0.0 0.0 0.92 0.7 0.2 0.6 1.0 '#(90 94 98) 0.0 0.0))))
+(define roof-shed-mesh (make-things-mesh (lambda (s) (box! s 0.0 0.0 0.94 0.94 -0.1 0.92 1.0 white 0.0 0.0) (box! s 0.0 0.0 1.0 1.0 0.92 1.0 1.0 '#(190 190 190) 0.0 0.0)
+                                                 (box! s 0.0 0.0 0.34 0.96 -0.1 0.84 1.0 '#(84 74 68) 0.0 0.0))))
+(define aerial-mesh (make-things-mesh (lambda (s) (box! s 0.0 0.0 0.12 0.12 -0.02 1.0 0.5 white 0.0 0.0)
+                                              (for-each (lambda (y w) (box! s 0.0 0.0 w 0.06 y (+ y 0.012) 1.0 white 0.0 0.0)) '(0.7 0.8 0.9) '(1.6 1.2 0.8)))))
+(define bin-mesh (make-things-mesh (lambda (s) (box! s 0.0 0.0 0.86 0.86 -0.02 0.88 1.0 white 0.0 0.0) (box! s 0.0 0.0 1.0 1.0 0.86 1.0 0.9 '#(170 170 170) 0.0 0.0))))
+(define (flat! s x0 z0 x1 z1) (face! s #(0.0 -1.0 0.0) white 0.0 0.0 (vector x0 0.0 z0) (vector x1 0.0 z0) (vector x1 0.0 z1) (vector x0 0.0 z1)))
+(define crossing-mesh (make-things-mesh (lambda (s) (do ((i 0 (+ i 1))) ((= i 5)) (let ((z (- (* 0.4 i) 0.95))) (flat! s -1.0 z 1.0 (+ z 0.22)))))))
+(define dash-mesh (make-things-mesh (lambda (s) (flat! s -1.0 -1.0 1.0 1.0))))
+(define (detail-mesh kind)
+  (case kind
+    ((car) street-car-mesh) ((tank) roof-tank-mesh) ((vent) vent-mesh) ((shed) roof-shed-mesh) ((antenna) aerial-mesh) ((bin) bin-mesh)
+    ((crossing) crossing-mesh) ((dash) dash-mesh) (else cube-mesh)))
+
 ;; Boxes that narrow toward the top, made as they are asked for.
 (define taper-meshes '())
 (define (taper-mesh taper)

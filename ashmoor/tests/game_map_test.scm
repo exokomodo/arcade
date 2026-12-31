@@ -40,7 +40,7 @@
 
 ;; ---- 1. Baking and loading gives back the same dungeon ----
 (define (rebuild location level)
-  (world->level location (km:string->world (km:world->string (level->world level)))))
+  (world->level location (km:string->world (km:world->string (level->world location level)))))
 (for-each
   (lambda (seed)
     (for-each
@@ -57,7 +57,7 @@
 
 ;; A map that would load as something else is refused.
 (define (refuses? change!)
-  (let ((w (level->world (build-crypt-level 42 '(vel-aruun . 1)))))
+  (let ((w (level->world '(vel-aruun . 1) (build-crypt-level 42 '(vel-aruun . 1)))))
     (change! w)
     (guard (e ((error-object? e) #t)) (world->level '(vel-aruun . 1) w) #f)))
 (define (id-of w kind)
@@ -200,7 +200,7 @@
     (apply start-run! g seed (car classes) opts)
     g))
 (define (enter! g depth)
-  (game-teleport! g 11.5 14.5 south)
+  (game-teleport! g 111.5 114.5 south)
   (game-key! g 'e)
   (let down () (when (< (game-crypt-depth g) depth) (game-descend-crypt! g) (down))))
 (define (tiles-at g depth) (enter! g depth) (world-tiles (game-world g)))

@@ -38,7 +38,7 @@
       (vector-for-each (lambda (i) (unless (< -1 i count) (check-true "triangles use its corners" #f))) chunk-indices)
       (do ((k 0 (+ k 1))) ((= k (square (+ chunk-squares 1))))
         (let* ((p (add center (at positions k))) (r (sqrt (dot p p))))
-          (check-true "lies on the ground" (< (abs (- r (terrain-radius world (normalize p)))) 1e-3))
+          (check-true "lies on the ground" (< (abs (- r (bare-radius world (normalize p)))) 1e-3))
           (check-true "faces up" (> (dot (at normals k) (node-center n)) 0.3)))))))
 
 ;; -- A street scene ----------------------------------------------------------------------------
@@ -71,7 +71,7 @@
   (km-draw)
   (let loop ((bs boxes) (n 0))
     (cond ((null? bs) n)
-          ((memv (caar bs) (list cottage-mesh flats-mesh block-mesh tower-mesh slab-mesh)) (loop (cdr bs) (+ n (cdar bs))))
+          ((or (eqv? (caar bs) slab-mesh) (memv (caar bs) (map cdr building-meshes))) (loop (cdr bs) (+ n (cdar bs))))
           (else (loop (cdr bs) n)))))
 (grow-to! 40.0)
 (do ((i 0 (+ i 1))) ((= i 60)) (km-draw)) ; until all the ground is in

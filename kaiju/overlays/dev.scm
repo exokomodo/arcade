@@ -30,8 +30,10 @@
 (define (landmark-planet id)
   (let loop ((p 0)) (and (< p (length planet-ids)) (if (memq id (landmark-ids p)) p (loop (+ p 1))))))
 (define (place-ids)
-  (cons 'start (append planet-ids (apply append (map landmark-ids '(0 1 2 3 4))))))
+  (cons 'start (append planet-ids district-ids (apply append (map landmark-ids '(0 1 2 3 4))))))
 
+;; The parts of the capital, which is on Home.
+(define district-ids (map district-id (plan-districts (make-capital 1))))
 ;; Puts the kaiju down on a planet, at `(place)`, or wherever it last was there if that is #f.
 (define (put-down! planet place)
   (unless (or flight yard) (vector-set! (vector-ref planets here) 5 frame))
@@ -48,6 +50,7 @@
   (see-afresh!))
 (define (go-to! id)
   (cond ((eq? id 'start) (put-down! 0 (lambda () (world-start world))))
+        ((memq id district-ids) (put-down! 0 (lambda () (district-frame world id))))
         ((memq id planet-ids) (put-down! (- (length planet-ids) (length (memq id planet-ids))) #f))
         (else (put-down! (landmark-planet id) (lambda () (landmark-frame id))))))
 ;; A little short of a landmark, facing it.
@@ -159,9 +162,9 @@
 (dev-entry height! "(height! 900)" "SIZE" "Height" "be this many meters tall"
            (list (number-arg min-height max-height 'log)) (lambda () height) resize!)
 
-(dev-entry go! "(go! 'ember)" "PLACE" "Go to" "go to start, a planet, or a landmark"
+(dev-entry go! "(go! 'ember)" "PLACE" "Go to" "go to start, a planet, a part of the capital, or a landmark"
            (list (choice-arg place-ids)) #f go-to!
-           (lambda () (map (lambda (id) (list (id-label id) id)) (cons 'start (append planet-ids (landmark-ids here))))))
+           (lambda () (map (lambda (id) (list (id-label id) id)) (cons 'start (append planet-ids (if (= here 0) district-ids '()) (landmark-ids here))))))
 (dev-entry yard! "(yard!)" "PLACE" "Movement test yard" "go to the movement test yard, built to the kaiju's size"
            '() #f (lambda () (come-to-rest!) (open-yard!)) (lambda () '(("OPEN TEST YARD"))))
 (dev-entry town! "(town! 3)" "PLACE" "Town" "go to a town on this planet, by number"
@@ -460,6 +463,20 @@
         (draw-outline! (flame-outline at (stats-breath-length rival-stats) (stats-breath-width rival-stats)) 255 80 70)))
     (for-each (lambda (u) (when (mech? u) (draw-ground-ring! (unit-up u) (terrain-radius world (unit-up u)) (stomp-radius u) 255 80 70))) units)))
 
+;; Time played in each stage, next to what the pacing tool expects of a typical player.
+(define typical-times #f) ; worked out when it shows, and again when one of
+(define typical-growth #f) ; the numbers for growth has changed
+(define (pacing-lines)
+  (define (row name played expected) (string-append (pad name 10) (pad played -9) (pad expected -11)))
+  (define (time-text seconds) (if seconds (format-time seconds) "NEVER"))
+  (let ((growth (map (lambda (k) (if (string=? (knob-group k) "GROWTH") (tuned (knob-name k)) 0)) knobs)))
+    (unless (equal? growth typical-growth)
+      (set! typical-growth growth)
+      (set! typical-times (game-estimate 'typical))))
+  (append (list (row "STAGE" "PLAYED" "ESTIMATED"))
+          (map (lambda (e) (row (id-label (car e)) (time-text (stage-seconds campaign (car e))) (time-text (cdr e)))) typical-times)
+          (list (row "TOTAL" (time-text (campaign-ref campaign 'time)) (time-text (total-seconds typical-times))))))
+
 (define (dev-readouts)
   (append
    (if yard (yard-readouts) '())
@@ -472,6 +489,7 @@
                             (if rival (string-append "  RIVAL " (whole (rival-health rival)) "%") ""))
              (string-append "SPEED " (value-text (km/speed)) "x  GROWTH " (value-text growth-rate) "x"))
        '())
+   (if (or dev-open? dev-pinned?) (pacing-lines) '())
    (let ((stat (lambda (key) (cdr (assq key (km/stats))))))
      (append
       (if show-frame-time?

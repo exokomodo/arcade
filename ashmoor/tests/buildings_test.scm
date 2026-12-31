@@ -98,7 +98,7 @@
 (for-each
   (lambda (loc)
     (let* ((level (load-level maps-dir loc))
-           (back (world->level loc (km:string->world (km:world->string (level->world level))))))
+           (back (world->level loc (km:string->world (km:world->string (level->world loc level))))))
       (check-equal (list loc 'kind) 'interior (world-kind (level-world back)))
       (check-equal (list loc 'tiles) (world-tiles (level-world level)) (world-tiles (level-world back)))
       (check-equal (list loc 'locks) (map lock->list (level-locks level)) (map lock->list (level-locks back)))
@@ -232,7 +232,7 @@
   (check-equal "and down" "E: Go downstairs" (game-prompt g))
   (press! g 'e)
   (check-equal "in by the front, out by the back" #t
-               (begin (go-through! g (passage-inner (passage 'barnaby-house 1))) (< (game-py g) 2.0))))
+               (begin (go-through! g (passage-inner (passage 'barnaby-house 1))) (< (game-py g) 102.0))))
 
 ;; ---- 6. Locks by day and by night ----
 (define orlo-door (passage-outer (passage 'orlo-house 0)))
@@ -259,7 +259,7 @@
   (game-carry! g (find-key 'orlo-key) 1)
   (check-equal "the right one does" "E: Unlock Locked Door (Lv 30)" (prompt-at g orlo-door))
   (press! g 'e)
-  (check-equal "the door stays a door" tile:house-door (tile-at (game-world g) 6 11))
+  (check-equal "the door stays a door" tile:house-door (tile-at (game-world g) 106 111))
   (check-equal "and opens" "E: Enter Orlo's Workshop" (prompt-at g orlo-door)))
 (define (try-until g door act!)
   (let loop ((n 0))
@@ -274,7 +274,7 @@
   (check-true "unlatched" (try-until g mirella-door (lambda () (game-cast-spell! g "Unlatch")))))
 ;; A crypt's key is no use on a lock with none of its own.
 (for-each (lambda (loc)
-            (for-each (lambda (e) (check-false "a crypt key" (eq? (lock-key-id (lock-entry-lock e)) (crypt-key-id (cdr loc)))))
+            (for-each (lambda (e) (check-false "a crypt key" (eq? (lock-key-id (lock-entry-lock e)) (crypt-key-id (cons 'vel-aruun (cdr loc))))))
                       (level-locks (load-level maps-dir loc))))
           floors)
 

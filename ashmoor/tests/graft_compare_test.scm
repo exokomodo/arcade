@@ -19,7 +19,7 @@
 (start-run! game 42 (car classes))
 (for-each (lambda (id) (game-add-organ! game id))
           '(gaping-maw coiled-tendril serrated-mandible rib-spine hollow-bell))
-(game-teleport! game 9.5 11.8 (* -0.5 pi))
+(game-teleport! game 109.5 111.8 (* -0.5 pi))
 (game-key! game 'e)
 (game-key! game 'return)
 (check-equal "at the bench" 'graft (game-state game))

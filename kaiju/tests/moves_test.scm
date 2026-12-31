@@ -225,4 +225,27 @@
 (put! 0.0 0.0)
 (tap! 120)
 (check-near "no dash on the ground" 0.0 dash-left)
+
+;; In the city, a parked car too big to eat goes flying, and doesn't slow the sprint.
+(go! 'start)
+(height! 1.8)
+(go-to! (frame-up (town-middle world 0))) ; the busiest crossing
+(set! things (town-things world (frame-up frame) (frame-up frame) 150.0 #t #f))
+(define parked (find (lambda (n) (and (eq? 'car (thing-kind (node-thing n))) (< 1.36 (thing-height (node-thing n)) 1.95)))))
+(check-true "there is a car about" parked)
+(when parked
+  (set! shift? #t)
+  (stop-moving!)
+  (set! airborne? #f)
+  (set! facing 0.0)
+  (set! frame (frame-walk (make-frame (node-center parked) (frame-ahead frame)) 0.0 -1.0 (/ (+ 3.0 (collision-radius parked)) (planet-radius))))
+  (set! feet (ground-here))
+  (set! look-around! (lambda () #f))
+  (set! things (list parked))
+  (set! drift (sideways 0.0 (sprint-speed height)))
+  (check-false "too big to eat" (food? (node-thing parked)))
+  (let loop ((n 0) (slowest 1e9))
+    (if (< n 30) (begin (run! dt '(119)) (loop (+ n 1) (min slowest (going))))
+        (check-true "the sprint goes on" (> slowest (* 0.98 (sprint-speed 1.8))))))
+  (check-true "and the car doesn't" (thing-eaten? (node-thing parked))))
 (check-done)

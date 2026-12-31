@@ -46,7 +46,7 @@
 (km-init)
 (start-run! game 42 (car classes))
 (define base-billboards (length (billboards)))
-(game-teleport! game 18.5 13.5 0)
+(game-teleport! game 118.5 113.5 0)
 (define things
   (list (find-weapon 'maw-hilt-dirk) (find-armor 'iron-plate-helm) brew 'mending 'ichor-sac
         (find-clutter 'candle) (find-arrow 'iron-arrow) '((id . k) (name . "Old Key") (kind . key) (weight . 0.1))))

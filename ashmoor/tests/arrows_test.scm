@@ -116,7 +116,7 @@
     (press! g 'return)
     (check-equal "ENTER readies the selected arrow" bile (car (game-arrow g))))
   (press! g 'i)
-  (game-teleport! g 1.5 12.5 0)
+  (game-teleport! g 101.5 112.5 0)
   (game-swing! g 1.0)
   (land! g)
   (check-equal "the chosen one is shot" 1 (cdr (game-arrow g)))
@@ -135,7 +135,7 @@
 
 ;; ---- 5. Misses lie where they landed, and are kept ----
 (let ((g (new-run archer)) (g2 (make-game)))
-  (game-teleport! g 1.5 12.5 0)
+  (game-teleport! g 101.5 112.5 0)
   (game-swing! g 1.0)
   (land! g)
   (check-equal "one lies there" 1 (lying g))
@@ -153,13 +153,13 @@
 
 ;; However far it flies, it comes down. Over the edge of the map it is gone, and saving works.
 (let ((g (new-run archer)))
-  (game-teleport! g 1.5 12.5 0)
+  (game-teleport! g 101.5 112.5 0)
   (game-set-pitch! g 0.6)
   (game-swing! g 1.0)
   (land! g)
   (check-equal "it came down" '() (game-projectiles g))
   (wait! g 1)
-  (game-teleport! g 1.5 12.5 pi)
+  (game-teleport! g 101.5 112.5 pi)
   (game-set-pitch! g 0.9)
   (game-swing! g 1.0)
   (land! g)
@@ -168,19 +168,19 @@
 
 ;; In flight when the player leaves, or saves, it still comes down.
 (let ((g (new-run archer)) (g2 (make-game)))
-  (game-teleport! g 11.5 12.5 0)
+  (game-teleport! g 111.5 112.5 0)
   (game-swing! g 0.0)
   (game-save! g save-file)
   (game-load! g2 save-file)
   (check-equal "saved in flight" quiver-size (+ (carried g2) (lying g2)))
-  (game-teleport! g 11.5 14.5 south)
+  (game-teleport! g 111.5 114.5 south)
   (press! g 'e)
   (game-ascend-crypt! g)
   (check-equal "left in flight" quiver-size (+ (carried g) (lying g))))
 
 ;; ---- 6. Shoot a quiver empty and account for every arrow ----
 (define (into-crypt! g . kinds)
-  (game-teleport! g 11.5 14.5 south)
+  (game-teleport! g 111.5 114.5 south)
   (press! g 'e)
   ;; Only the player's own arrows count.
   (for-each (lambda (it)
@@ -248,7 +248,7 @@
 
 ;; Arrows in a corpse are saved with it.
 (let* ((g (new-run archer)) (g2 (make-game)))
-  (game-teleport! g 11.5 14.5 south)
+  (game-teleport! g 111.5 114.5 south)
   (press! g 'e)
   (let ((cr (car (game-creatures g))))
     (creature-lodge! cr iron)
@@ -330,7 +330,7 @@
 (let* ((g (new-run (car classes))) (c (game-character g))
        (row (let loop ((i 0)) (if (eq? (list-ref shop-stock i) iron) i (loop (+ i 1))))))
   (character-gold-set! c 500)
-  (game-teleport! g 9.5 11.5 (* -0.5 pi))
+  (game-teleport! g 109.5 111.5 (* -0.5 pi))
   (press! g 'e)
   (let ((ts (game-current-dialogue-topics g)))
     (let loop ((ts ts) (i 0))
@@ -359,7 +359,7 @@
   (lambda (seed)
     (let ((g (make-game)))
       (start-run! g seed (car classes))
-      (game-teleport! g 11.5 14.5 south)
+      (game-teleport! g 111.5 114.5 south)
       (press! g 'e)
       (let down ()
         (check-true (list seed (game-crypt-depth g) "arrows to find") (> (lying g) 1))

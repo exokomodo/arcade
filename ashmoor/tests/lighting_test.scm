@@ -67,21 +67,21 @@
 
 ;; Light pools. The town square west of the shrine is open floor.
 (define town (make-town))
-(define grid (make-light-grid town (list (make-light 9.5 7.5 '(1.0 0.5 0.0)))))
+(define grid (make-light-grid town (list (make-light 109.5 107.5 '(1.0 0.5 0.0)))))
 (define (red x y) (car (light-at grid x y 0.0)))
-(check-true "bright beside the light" (> (red 9.5 7.6) 0.5))
-(check-true "fades with distance" (> (red 9.5 7.6) (red 8.5 7.5) (red 7.5 7.5) 0))
-(check-equal "nothing past the radius" '(0 0 0) (light-at grid 5.5 7.5 0.0))
-(check-equal "walls block light" '(0 0 0) (light-at grid 12.1 7.5 0.0))
-(check-equal "out of bounds is dark" '(0 0 0) (light-at grid -3 99 0.0))
-(check-near "tint scales each channel" (* 0.5 (red 8.5 7.5)) (cadr (light-at grid 8.5 7.5 0.0)))
-(check-true "light flickers" (not (= (red 9.5 7.6) (car (light-at grid 9.5 7.6 0.1)))))
+(check-true "bright beside the light" (> (red 109.5 107.6) 0.5))
+(check-true "fades with distance" (> (red 109.5 107.6) (red 108.5 107.5) (red 107.5 107.5) 0))
+(check-equal "nothing past the radius" '(0 0 0) (light-at grid 105.5 107.5 0.0))
+(check-equal "walls block light" '(0 0 0) (light-at grid 112.1 107.5 0.0))
+(check-equal "out of bounds is dark" '(0 0 0) (light-at grid -3 999 0.0))
+(check-near "tint scales each channel" (* 0.5 (red 108.5 107.5)) (cadr (light-at grid 108.5 107.5 0.0)))
+(check-true "light flickers" (not (= (red 109.5 107.6) (car (light-at grid 109.5 107.6 0.1)))))
 
 ;; The Hearth Shrine glows on every open face.
 (let ((shrine (shrine-lights town)))
   (check-equal "one light per open shrine face" 8 (length shrine))
   (let ((g (make-light-grid town (map (lambda (s) (make-light (car s) (cadr s) '(1 1 1))) shrine))))
-    (check-true "lit from the south" (> (car (light-at g 11.0 8.5 0.0)) 0.3))
-    (check-true "lit from the north" (> (car (light-at g 11.0 5.5 0.0)) 0.3))))
+    (check-true "lit from the south" (> (car (light-at g 111.0 108.5 0.0)) 0.3))
+    (check-true "lit from the north" (> (car (light-at g 111.0 105.5 0.0)) 0.3))))
 
 (check-done)

@@ -221,7 +221,7 @@
 (let ((g (new-run 'ashlander)))
   (define (wait! seconds) (do ((i 0 (+ i 1))) ((= i seconds)) (game-update! g 1.0 0 0 0)))
   (define (mutters) (length (filter (lambda (m) (contains? (car m) " mutters, ")) (game-messages g))))
-  (game-teleport! g 8.5 8.5 0.0)
+  (game-teleport! g 108.5 108.5 0.0)
   (check-equal "silence at first" 0 (mutters))
   (let loop ((n 0) (heard 0))
     (if (= n 200)
