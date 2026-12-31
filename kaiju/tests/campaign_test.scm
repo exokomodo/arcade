@@ -38,6 +38,7 @@
    '((0 5 1.0 0.0 0.0 0.5) (4 3 0.0 1.0 0.0 1))))
 (check-equal "checkpoint" '(the-dam 2) (campaign-ref full 'checkpoint))
 (check-equal "a new checkpoint replaces it" '(the-dam 3) (campaign-ref (campaign-checkpoint full 'the-dam 3) 'checkpoint))
+(check-equal "or none is left" '() (campaign-ref (campaign-no-checkpoint full) 'checkpoint))
 (check-true "learned" (campaign-marked? full 'moves 'wall-run))
 
 ;; Saved form.

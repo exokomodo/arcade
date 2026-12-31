@@ -54,9 +54,9 @@
         ((memq id planet-ids) (put-down! (- (length planet-ids) (length (memq id planet-ids))) #f))
         (else (put-down! (landmark-planet id) (lambda () (landmark-frame id))))))
 ;; A little short of a landmark, facing it.
-(define (landmark-frame id)
-  (let ((up (let loop ((lms (current-landmarks))) (if (eq? id (landmark-id (car lms))) (landmark-up (car lms)) (loop (cdr lms))))))
-    (frame-walk (frame-at up) 0.0 -1.0 (/ (+ (* 60.0 (natural-size)) height) (planet-radius)))))
+(define (landmark-frame id) (short-of (landmark-place id)))
+(define (landmark-place id) (let loop ((lms (current-landmarks))) (if (eq? id (landmark-id (car lms))) (landmark-up (car lms)) (loop (cdr lms)))))
+(define (short-of up) (frame-walk (frame-at up) 0.0 -1.0 (/ (+ (* 60.0 (natural-size)) height) (planet-radius))))
 (define (go-to-town! n)
   (set! last-town (exact n))
   (put-down! here (lambda () (town-frame world (- last-town 1)))))
@@ -158,6 +158,27 @@
   (unless (load-state! (dev-save-path)) (error "There is no dev save yet. O makes one, once the menu has changed a run"))
   (set! save-slot 'dev))
 
+;; -- Missions ----------------------------------------------------------------------------------
+
+(define (mission-ids) (map mission-id (missions)))
+(define (mission-buttons) (map (lambda (m) (list (string-upcase (mission-title m)) (mission-id m))) (missions)))
+;; At the place where it starts, and tall enough for it.
+(define (go-to-mission! m)
+  (let ((least (stage-start (mission-stage m))))
+    (when mission (leave-mission!))
+    (when (< (stage-of height) (stage-of least)) (resize! least))
+    (put-down! (mission-planet m) (lambda () (place-frame (mission-place m))))))
+(define (start-mission-at! id)
+  (let ((m (find-mission id)))
+    (go-to-mission! m)
+    (start-mission! m)))
+(define (skip-mission-step!)
+  (unless mission (error "No mission is under way. Start one first, with (mission! 'first-night)"))
+  (next-step!))
+(define (finish-mission-named! id)
+  (when (and mission (not (eq? id (mission-id (task-mission mission))))) (leave-mission!))
+  (finish-mission-now! (find-mission id)))
+
 ;; -- The list ----------------------------------------------------------------------------------
 ;; Each entry makes a command, its line in `(help)`, and its place in the menu:
 ;;   (dev-entry command example section label help arguments get do)
@@ -204,6 +225,13 @@
            '() #f (lambda () (come-to-rest!) (open-yard!)) (lambda () '(("OPEN TEST YARD"))))
 (dev-entry town! "(town! 3)" "PLACE" "Town" "go to a town on this planet, by number"
            (list (number-arg 1 (lambda () (town-count (planet here 4))) 'whole)) (lambda () (min last-town (town-count (planet here 4)))) go-to-town!)
+
+(dev-entry mission! "(mission! 'first-night)" "START" "Start a mission" "start a mission at its place, whether or not it is open yet"
+           (list (choice-arg mission-ids)) #f start-mission-at! mission-buttons)
+(dev-entry skip-step! "(skip-step!)" "START" "Step under way" "finish the step of the mission that is under way"
+           '() #f skip-mission-step! (lambda () (if mission '(("SKIP STEP")) '())))
+(dev-entry finish-mission! "(finish-mission! 'first-night)" "START" "Finish a mission" "finish a mission, whether or not it is under way"
+           (list (choice-arg mission-ids)) #f finish-mission-named! mission-buttons)
 
 (dev-entry god! "(god! #t)" "KAIJU" "Take no damage" "take no damage"
            '(flag) (lambda () god?) (lambda (on?) (set! god? on?)))

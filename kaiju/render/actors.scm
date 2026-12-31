@@ -364,7 +364,7 @@
            (both! 1.6 0.0 0.0 0.35 -1.6 0.0)
            (both! 0.0 1.4 0.35 0.0 -0.35 0.0)))
         (let ((inward (+ size 28.0)))
-          (ed-text-cx (case kind ((army) "ARMY") ((police) "POLICE") ((rival) "RIVAL") ((destination) "GOAL") ((devour) "DEVOUR") (else "SPACE"))
+          (ed-text-cx (case kind ((army) "ARMY") ((police) "POLICE") ((rival) "RIVAL") ((destination) "GOAL") ((mission) "MISSION") ((devour) "DEVOUR") (else "SPACE"))
                       (- cx (* inward x)) (- cy (* inward y) 4.0) 1.0 r g b))))))
 
 ;; -- Drawing the rival -------------------------------------------------------------------------

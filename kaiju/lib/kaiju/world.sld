@@ -14,7 +14,7 @@
           collision-radius thing-hull thing-canopy barrier barrier-up
           roof-radius roof-at floor-radius
           make-thing-of stand-thing thing-fixed? thing-flimsy?
-          bare-radius town-middle town-plan town-plan! town-around town-level town-spot town-direction town-east town-north district-frame
+          bare-radius town-numbered town-middle town-plan town-plan! town-around town-level town-spot town-direction town-east town-north district-frame road-near
           node-world node-plot plot-lot plot-block node-axes node-size node-area node-standing? node-eat! node-revive! node-props
           node-large? node-breakable? node-wreck node-wreck! node-parts node-broke! rebuild-seconds rebuild-some! world-damage damage-world!
           block-level detail-level city-cell? city-cell-things block-node box-axes town-things wall-near sight-clear? lot-standing?)
@@ -377,22 +377,28 @@
     ;; Standing at (x y) on the town's plan, looking along (east north).
     (define (plan-frame town x y east north)
       (make-frame (town-direction town x y) (add (scale (town-east town) east) (scale (town-north town) north))))
+    ;; In the middle of the nearest road that runs north, looking along it.
+    (define (road-frame town x y)
+      (let nearest ((rs (plan-roads (town-plan! town))) (best #f) (gap 1e30))
+        (if (null? rs)
+            (plan-frame town (car best) (cdr best) 0.0 1.0)
+            (let* ((r (road-box (car rs))) (rx (max (box-x0 r) (min x (box-x1 r)))) (ry (max (box-y0 r) (min y (box-y1 r))))
+                   (tall? (> (- (box-y1 r) (box-y0 r)) (- (box-x1 r) (box-x0 r))))
+                   (g (+ (abs (- rx x)) (abs (- ry y)))))
+              (if (and tall? (< g gap))
+                  (nearest (cdr rs) (cons (* 0.5 (+ (box-x0 r) (box-x1 r))) ry) g)
+                  (nearest (cdr rs) best gap))))))
+    ;; The same for a spot in a town, or #f out of town and where there are no roads.
+    (define (road-near world up)
+      (let ((town (town-around world up)))
+        (and town (planned? town) (call-with-values (lambda () (town-spot town up)) (lambda (x y) (road-frame town x y))))))
     ;; A street in the middle of one of the capital's districts, by its ID, or #f.
     (define (district-frame world id)
       (let* ((town (car (world-towns world))) (plan (and (planned? town) (town-plan! town))))
         (let loop ((ds (if plan (plan-districts plan) '())))
           (cond ((null? ds) #f)
                 ((eq? id (district-id (car ds)))
-                 (let* ((b (district-box (car ds))) (x (* 0.5 (+ (box-x0 b) (box-x1 b)))) (y (* 0.5 (+ (box-y0 b) (box-y1 b)))))
-                   (let nearest ((rs (plan-roads plan)) (best #f) (gap 1e30))
-                     (if (null? rs)
-                         (plan-frame town (car best) (cdr best) 0.0 1.0)
-                         (let* ((r (road-box (car rs))) (rx (max (box-x0 r) (min x (box-x1 r)))) (ry (max (box-y0 r) (min y (box-y1 r))))
-                                (tall? (> (- (box-y1 r) (box-y0 r)) (- (box-x1 r) (box-x0 r))))
-                                (g (+ (abs (- rx x)) (abs (- ry y)))))
-                           (if (and tall? (< g gap))
-                               (nearest (cdr rs) (cons (* 0.5 (+ (box-x0 r) (box-x1 r))) ry) g)
-                               (nearest (cdr rs) best gap)))))))
+                 (let ((b (district-box (car ds)))) (road-frame town (* 0.5 (+ (box-x0 b) (box-x1 b))) (* 0.5 (+ (box-y0 b) (box-y1 b))))))
                 (else (loop (cdr ds)))))))
 
     ;; -- Quadtree nodes ----------------------------------------------------------------------

@@ -774,11 +774,12 @@
 (grow-to! 30.0)
 (km-update (/ 1.0 60.0))
 (check-near "a molt autosaves" 30.0 (save-data-height (read-save-file slot-path)))
-(reach-checkpoint! 'the-dam 2)
-(check-equal "a checkpoint autosaves" '(the-dam 2) (campaign-ref (save-data-campaign (read-save-file slot-path)) 'checkpoint))
+(reach-checkpoint! 'first-night 1)
+(check-equal "a checkpoint autosaves" '(first-night 1) (campaign-ref (save-data-campaign (read-save-file slot-path)) 'checkpoint))
 (set! campaign (new-campaign))
 (tap-key! 108)
-(check-equal "and loads" '(the-dam 2) (campaign-ref campaign 'checkpoint))
+(check-equal "and loads" '(first-night 1) (campaign-ref campaign 'checkpoint))
+(leave-mission!)
 
 ;; J cycles slots, and O and L use the active one.
 (for-each (lambda (slot) (when (file-exists? (save-path slot)) (delete-file (save-path slot)))) '(1 2 3))

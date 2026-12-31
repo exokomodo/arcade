@@ -31,7 +31,8 @@ Pass `-- --seed 3` for a different solar system seed. The default build works to
 | `G` | Toggle the orthographic globe minimap |
 | `V` | Reopen the victory summary, once you have won |
 | `K` | Open Comfort & Accessibility settings |
-| `O` / `L` | Save / load the active slot (also autosaves on molts and landings) |
+| `O` / `L` | Save / load the active slot (also autosaves on molts, landings, and mission checkpoints) |
+| `Enter` | Start the [mission](#missions) whose ring you stand in |
 | `J` | Switch between save slots 1, 2, and 3 |
 | `Esc` | Pause: menu and scale comparison chart |
 | `M` | Mute / unmute audio |
@@ -78,6 +79,16 @@ Below 40 m, a lot of trouble also brings a special hunter about as tall as you. 
 They come from real places. The capital has five police stations and two army bases, Shore Barracks and Fort Halden, and units drive from there along the streets or fly. Wreck a station or base and it is out of action for five minutes: help has to come from the next one, more slowly and only half as much. It also tells everyone where you are.
 
 Markers at the screen edge show where units are. Shells take about a second to land, so keep moving.
+
+### Missions
+
+A gold ring and beam mark where a mission starts, and so does an orange square on the minimap. Stand in it and press `Enter`. There is one mission at a time, and some open only once you are tall enough or have finished another. Two are in the capital so far: First Night, near the alley you hatch in, and The Empty Shell after it.
+
+A mission is a few steps: get somewhere, eat, destroy, or beat something, protect a place, hold out, or get away. The panel at the top shows the step, how far along it is, and the time left. The beam moves to where it leads. You never say a word: the story comes over the radio, in the news, and from what people shout.
+
+Each step is a checkpoint, and is saved. If you go down, run out of time, or lose what you protect, you are back at the last one within a few seconds, and you don't lose growth. Loading a save goes back to it too. Finishing a mission gives growth, once, and points to spend on moves when there are moves to learn. `P` shows how many you have. `Esc` and `LEAVE MISSION` gives up on one, and so does leaving the planet. It starts over from its place.
+
+To add one, add it to the list in [`lib/kaiju/mission.sld`](lib/kaiju/mission.sld), which describes the parts. `mission_walk_test` then plays it from start to end.
 
 ### Breaking buildings
 
@@ -178,6 +189,7 @@ If it beats you, or you load a save, the fight starts over. Devour it to win. Th
 | Molt Perks | `P` | No |
 | Comfort | `K` | Yes |
 | Save / Load | `O` / `L` | No |
+| Leave Mission | `Q` | No, and only during one |
 | Reset Run | `R` twice | Yes |
 
 Resetting hatches a new 1.8 m kaiju at home in the same solar system and clears growth, build, perks, mastery, and quests. It doesn't touch your comfort settings, and your save file stays until you next save, molt, or land.
@@ -192,7 +204,7 @@ Everything in it is also a command, listed by `(help)`. A bad argument gets a me
 
 | Tab | Commands |
 | --- | --- |
-| Start | `(start! 'skyline)` begins at a stage; `(snapshot! "name")` and `(restore! "name")`, with a box and buttons in the menu |
+| Start | `(start! 'skyline)` begins at a stage; `(snapshot! "name")` and `(restore! "name")`, with a box and buttons in the menu; `(mission! 'first-night)` starts any mission, `(skip-step!)` finishes the step under way, and `(finish-mission! 'first-night)` finishes one |
 | Size | `(height! 900)` in meters |
 | Place | `(go! 'ember)` for a planet, a part of the capital such as `'downtown` or `'long-dock`, a landmark such as `'magma-well`, or `'start`; `(town! 3)` for a town on this planet; `(yard!)` for the [test yard](#test-yard-yard) |
 | Kaiju | `(god! #t)`, `(breath! #t)`, `(unlock! #t)`, `(growth! 10)` from 1 to 100, `(load-dev!)` |
@@ -215,7 +227,7 @@ The first change marks the run, and `DEV RUN` shows in the bottom left corner. A
 bazel run -c opt //kaiju -- --eval "(start! 'skyline)"
 ```
 
-A snapshot keeps the exact moment: where you are and how you are moving, attacks under way, enemies and shells, what the hunters know, a trip through space, and everything knocked down or eaten on the planet you are on. Only what you were locked on to, people and traffic, dust, debris, loose rubble, and marks on the ground are left out, and a tower on its way down has already landed, and what happens next still depends on luck. Using a name again replaces its snapshot, and `(snapshots)` lists them. They are kept in `~/.kaiju-snapshots.scm`, in the save format with an extra `moment` section. Taking one doesn't mark the run, but going back to one does.
+A snapshot keeps the exact moment: where you are and how you are moving, attacks under way, enemies and shells, what the hunters know, the mission step under way, a trip through space, and everything knocked down or eaten on the planet you are on. Only what you were locked on to, people and traffic, dust, debris, loose rubble, and marks on the ground are left out, and a tower on its way down has already landed, and what happens next still depends on luck. Using a name again replaces its snapshot, and `(snapshots)` lists them. They are kept in `~/.kaiju-snapshots.scm`, in the save format with an extra `moment` section. Taking one doesn't mark the run, but going back to one does.
 
 To add a start, add it to [`lib/kaiju/starts.sld`](lib/kaiju/starts.sld). A new variable that a snapshot should keep goes in both [`lib/kaiju/moment.sld`](lib/kaiju/moment.sld) and `moment-table` in `main.scm`. To add an entry to the menu, add a `dev-entry` to the list in [`overlays/dev.scm`](overlays/dev.scm).
 
@@ -251,7 +263,7 @@ To use someone else's code, click `IMPORT CODE` in the Presets tab, type it, and
 
 ## Globe Minimap, Biomes & Landmarks (`G`)
 
-A lightweight orthographic globe minimap sits in the top-right corner during ground play (toggle with `G`). It caches sparse biome samples (`ocean`, `coast`, `plains`, `forest`, `highland`, `peak`, `ashfield`, `glacier`, and `crater` on the Moon), plots units, your rival, and 6 seeded landmarks from each planet's own catalog (clamping back-hemisphere landmarks and rivals to the rim), and displays your current biome and nearest landmark. It points the way to monuments.
+A lightweight orthographic globe minimap sits in the top-right corner during ground play (toggle with `G`). It caches sparse biome samples (`ocean`, `coast`, `plains`, `forest`, `highland`, `peak`, `ashfield`, `glacier`, and `crater` on the Moon), plots units, your rival, and 6 seeded landmarks from each planet's own catalog (clamping back-hemisphere landmarks and rivals to the rim), and displays your current biome and nearest landmark. It points the way to monuments, and to where missions start and lead.
 
 A monument stands at each landmark: rune-carved monoliths and gates, towers and citadels, glowing craters and sunken basins, beacons, a cracked nest, town banners, and jagged crests. They are dull and dark until you walk up to one, or attack or breathe (`E`) from a little further off. Then it lights up for good with a chime and a spreading ring, and matching world quests advance. They never block your way.
 
@@ -306,9 +318,9 @@ Audio includes element-matched breath sounds (`fire`, `frost`, `plasma`, `acid`)
 
 ## Save & Load (`O` / `L`)
 
-Press `J` to switch between three save slots (shown in the bottom bar), `O` to save, and `L` to load. Slot 1 is `~/.kaiju-save.scm`; slots 2 and 3 are `~/.kaiju-save-2.scm` and `~/.kaiju-save-3.scm`. Writes are staged in a `.tmp` file for crash recovery. Reaching a new stage (a molt), landing on a planet, and winning autosave to the active slot. So will mission checkpoints once there are missions.
+Press `J` to switch between three save slots (shown in the bottom bar), `O` to save, and `L` to load. Slot 1 is `~/.kaiju-save.scm`; slots 2 and 3 are `~/.kaiju-save-2.scm` and `~/.kaiju-save-3.scm`. Writes are staged in a `.tmp` file for crash recovery. Reaching a new stage (a molt), landing on a planet, reaching a mission checkpoint, finishing a mission, and winning autosave to the active slot.
 
-A save holds your seed, planet, height, health, build, eaten-object log, skill mastery, Molt Perks, world quests, discovered landmarks, comfort settings, and campaign record (total time and time per stage, planets, quests, kills, fallen rulers, victory), and what is broken in the cities of every planet. Loose rubble isn't kept, and past 4,096 damaged buildings the oldest damage is dropped. It also has room for missions and checkpoints, learned moves, and eaten planets, which stay empty until the game has them. A damaged or out-of-range save is refused and leaves the current game untouched.
+A save holds your seed, planet, height, health, build, eaten-object log, skill mastery, Molt Perks, world quests, discovered landmarks, comfort settings, and campaign record (total time and time per stage, planets, quests, kills, fallen rulers, victory), and what is broken in the cities of every planet. Loose rubble isn't kept, and past 4,096 damaged buildings the oldest damage is dropped. It also holds finished missions and the last checkpoint. It has room for learned moves and eaten planets, which stay empty until the game has them. A damaged or out-of-range save is refused and leaves the current game untouched.
 
 Saves from versions 1 and 2 can't continue. Press `L` on one and the game says so, and pressing `L` again starts a new run with its body. The old file is kept until you press `O` to save over it. Until then nothing autosaves to that slot, and New Game+ asks you to save first.
 
@@ -320,7 +332,7 @@ bazel run //kaiju:pacing
 
 This prints how many hours each stage takes and the total, next to the target, without opening a window. It plays through the stages with the game's own rules for food, digestion, rewards, perks, and quests, for three players: one who only follows the story, a typical one, and one who does everything.
 
-How fast they eat, fight, travel, and finish missions is guesswork, and all of it sits in the `assumptions` table in [`lib/kaiju/pacing.sld`](lib/kaiju/pacing.sld). Correct it from the play times that the dev menu shows. `game-stages` in the same file lists what there is to do in each stage. There are no missions yet, and defeats aren't counted.
+How fast they eat, fight, travel, and finish missions is guesswork, and all of it sits in the `assumptions` table in [`lib/kaiju/pacing.sld`](lib/kaiju/pacing.sld). Correct it from the play times that the dev menu shows. `game-stages` in the same file lists what there is to do in each stage. There are only two missions yet, and defeats aren't counted.
 
 To make a stage longer or shorter, change its row in [`lib/kaiju/stages.sld`](lib/kaiju/stages.sld). That table also holds where each stage begins, its target hours, and what big rewards give. `pacing_test` fails if a typical player takes less than 30 hours, or if a stage misses its target by more than a quarter.
 
@@ -344,6 +356,7 @@ To make a stage longer or shorter, change its row in [`lib/kaiju/stages.sld`](li
 - [`lib/kaiju/pacing.sld`](lib/kaiju/pacing.sld): how long the campaign takes, and the assumptions behind that.
 - [`lib/kaiju/army.sld`](lib/kaiju/army.sld): police, military units, and special hunters, which of them suit your size and deeds, how they move and attack, and damage.
 - [`lib/kaiju/hunt.sld`](lib/kaiju/hunt.sld): being unseen, searched for, or seen, how far everyone can see, and which station or base sends help.
+- [`lib/kaiju/mission.sld`](lib/kaiju/mission.sld): the missions, their steps, and when a step is finished or failed.
 - [`lib/kaiju/rival.sld`](lib/kaiju/rival.sld): rival kaiju AI, planetary rulers, the Prime Progenitor's phases, telegraphed attacks, and damage.
 - [`lib/kaiju/campaign.sld`](lib/kaiju/campaign.sld): what a run has done so far, for the victory summary, saves, and New Game+.
 - [`lib/kaiju/space.sld`](lib/kaiju/space.sld): swimming through open space, the pull of worlds, rolls, kicks, asteroids, and moons.
@@ -367,7 +380,7 @@ To make a stage longer or shorter, change its row in [`lib/kaiju/stages.sld`](li
 - [`lib/kaiju/math_util.sld`](lib/kaiju/math_util.sld): clamping, easing, number formatting, and projected-point helpers.
 - [`pacing.scm`](pacing.scm): entry point of the pacing tool.
 - [`main.scm`](main.scm): state, input, rules, audio hooks, and the frame loop. It includes the files below, which share its state.
-- [`render/`](render/): drawing for the meshes, the scene, the kaiju and its enemies, space trips, and the HUD and minimap.
+- [`render/`](render/): drawing for the meshes, the scene, the kaiju and its enemies, space trips, missions, and the HUD and minimap.
 - [`overlays/`](overlays/): input and drawing for the editor, star map, molt, comfort, victory, and pause screens, the dev menu, and the test yard.
 
 The sounds come from [`sounds/make_sounds.py`](sounds/make_sounds.py).
