@@ -46,7 +46,7 @@
                        (next-x (if x-step? (+ side-x ddx) side-x))
                        (next-y (if x-step? side-y (+ side-y ddy)))
                        (tile (bytevector-u8-ref tiles next)))
-                  (if (eq? tile tile:floor)
+                  (if (or (eq? tile tile:floor) (eq? tile tile:road))
                       (loop next next-x next-y end 0 top hits)
                       (let* ((height (cell-height w next))
                              (rise (/ (- height eye) (max dist 1e-6))))

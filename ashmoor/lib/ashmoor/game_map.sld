@@ -180,7 +180,7 @@
             (map (lambda (e)
                    (make-lock-entry (if (eq? (km:entity-kind e) 'chest)
                                         (make-lock 'chest (need e 'level))
-                                        (make-lock 'door (need e 'level) (crypt-key-id depth)))
+                                        (make-lock 'door (need e 'level) (crypt-key-id location)))
                                     (km:entity-x e) (km:entity-y e)
                                     (filter (lambda (p) (memq (car p) loot-kinds)) (km:entity-props e))))
                  (of-kind '(chest locked-door)))

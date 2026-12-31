@@ -250,7 +250,7 @@
   (unless (memq (game-state game) '(title chargen custom-class))
     (let ((c (game-character game)))
       (km/set-state! "seed" (game-seed game))
-      (km/set-state! "location" (world-name (game-world game)))
+      (km/set-state! "location" (if (outdoors?) (game-place-name game) (world-name (game-world game))))
       (km/set-state! "quest-stage" (game-quest-stage game))
       (km/set-state! "level" (character-level c))
       (km/set-state! "health" (character-health c))
@@ -752,6 +752,65 @@
                 (let ((t (clamp (/ z 16) 0 1)))
                   (map (lambda (near far) (* light (lerp near far t))) '(58 46 38) '(98 82 67))))
               0.12))
+
+;; The road, a paler strip on the ground. Its tiles near the viewer are gathered into short
+;; rows whenever they step onto another tile, and walls are drawn over them.
+
+(define road-reach 24) ; tiles
+(define road-rows '()) ; (x0 x1 y), from x0 up to x1
+(define road-seen #f)  ; (world x y) that road-rows is for
+
+(define (sync-road!)
+  (let* ((w (game-world game)) (cx (int (game-px game))) (cy (int (game-py game)))
+         (x-end (min (world-w w) (+ cx road-reach 1))) (y-end (min (world-h w) (+ cy road-reach 1))))
+    (define (road? x y) (= tile:road (bytevector-u8-ref (world-tiles w) (+ x (* y (world-w w))))))
+    (unless (and road-seen (eq? w (car road-seen)) (= cx (cadr road-seen)) (= cy (caddr road-seen)))
+      (set! road-seen (list w cx cy))
+      (set! road-rows
+        (let rows ((y (max 0 (- cy road-reach))) (acc '()))
+          (if (>= y y-end)
+              acc
+              (let tiles ((x (max 0 (- cx road-reach))) (from #f) (acc acc))
+                (let ((on? (and (< x x-end) (road? x y))))
+                  (cond ((and from (or (not on?) (= (- x from) 4)))
+                         (tiles x #f (cons (list from x y) acc)))
+                        ((>= x x-end) (rows (+ y 1) acc))
+                        (else (tiles (+ x 1) (or from (and on? x)) acc)))))))))))
+
+(define (draw-road light)
+  (sync-road!)
+  (let* ((dx (cos (game-angle game))) (dy (sin (game-angle game)))
+         (px (game-px game)) (py (game-py game)) (eye (+ 0.5 (eye-z))) (near 0.3))
+    ;; Corners are (depth . side) from the viewer, and lose what is nearer than near.
+    (define (corner x y)
+      (let ((rx (- x px)) (ry (- y py))) (cons (+ (* rx dx) (* ry dy)) (- (* ry dx) (* rx dy)))))
+    (define (clip corners)
+      (let loop ((cs corners) (last (list-ref corners 3)) (acc '()))
+        (if (null? cs)
+            acc
+            (let* ((c (car cs)) (in? (>= (car c) near))
+                   (acc (if (eq? in? (>= (car last) near))
+                            acc
+                            (cons (cons near (lerp (cdr last) (cdr c) (/ (- near (car last)) (- (car c) (car last))))) acc))))
+              (loop (cdr cs) c (if in? (cons c acc) acc))))))
+    (define (sx c) (+ (/ screen-w 2) (/ (* focal (cdr c)) (car c))))
+    (define (sy c) (+ horizon (/ (* focal eye) (car c))))
+    (for-each
+      (lambda (row)
+        (let* ((x0 (car row)) (x1 (cadr row)) (y (caddr row))
+               (cs (clip (list (corner x0 y) (corner x1 y) (corner x1 (+ y 1)) (corner x0 (+ y 1))))))
+          (when (pair? cs)
+            (let* ((middle (corner (/ (+ x0 x1) 2) (+ y 0.5)))
+                   (t (clamp (/ (car middle) road-reach) 0 1))
+                   ;; As pale as the ground in the distance by the end of its reach.
+                   (c (map (lambda (from to) (int (* light (lerp from to t)))) '(104 86 66) '(98 82 67)))
+                   (a (car cs)))
+              (let fan ((cs (cdr cs)))
+                (when (pair? (cdr cs))
+                  (km/triangle (sx a) (sy a) (sx (car cs)) (sy (car cs)) (sx (cadr cs)) (sy (cadr cs))
+                               (car c) (cadr c) (caddr c))
+                  (fan (cdr cs))))))))
+      road-rows)))
 
 (define (draw-crypt-floor depth-lvl)
   (let ((falloff (crypt-falloff depth-lvl))
@@ -1460,9 +1519,9 @@
       (text-center sline (- screen-h (* 32 s)) (* 1.2 s) 160 215 245 235)))
   (let* ((s (ui-scale))
          (loc-label (if (> (game-crypt-depth game) 0)
-                        (string-append (game-crypt-tier-name game)
+                        (string-append (game-place-name game)
                                        " (Depth " (number->string (game-crypt-depth game)) ")")
-                        (world-name (game-world game))))
+                        (game-place-name game)))
          (where (string-append loc-label "   " (hours->clock (game-hours game)))))
     (text where (- screen-w (* 12 s) (* 6 (* 1.2 s) (string-length where)))
           (- screen-h (* 32 s)) (* 1.2 s) 230 210 160 220)
@@ -1489,6 +1548,7 @@
 ;; further out as a picture with a pixel for each block of tiles.
 
 (define map-ground '(170 150 115 255))
+(define map-road '(215 195 150 255))
 (define map-wall '(70 58 45 255))
 (define map-tiles 55) ; across the automap, zoomed all the way in
 
@@ -1544,7 +1604,8 @@
 (define (tally-row explored tiles i end n)
   (cond ((>= i end) n)
         ((= 0 (bytevector-u8-ref explored i)) (tally-row explored tiles (+ i fine-block) end n))
-        ((= tile:floor (bytevector-u8-ref tiles i)) (tally-row explored tiles (+ i fine-block) end (+ n 1)))
+        ((or (= tile:floor (bytevector-u8-ref tiles i)) (= tile:road (bytevector-u8-ref tiles i)))
+         (tally-row explored tiles (+ i fine-block) end (+ n 1)))
         (else (tally-row explored tiles (+ i fine-block) end (+ n 257)))))
 
 ;; Paints the blocks that hold tiles from (x0, y0) to (x1, y1).
@@ -1617,6 +1678,7 @@
       (and (explored? w x y)
            (let ((t (tile-at w x y)))
              (cond ((= t tile:floor) map-ground)
+                   ((= t tile:road) map-road)
                    ((or (= t tile:door) (= t tile:stairs)) '(230 140 40 255))
                    ((= t tile:stairs-down) '(70 215 225 255))
                    ((= t tile:locked-door) '(235 195 60 255))
@@ -1625,9 +1687,9 @@
     (km/rect (- left 6) (- top 6) (+ 12 (* cell shown-w)) (+ 12 (* cell shown-h)) 30 24 18 220)
     (km/rect-lines (- left 6) (- top 6) (+ 12 (* cell shown-w)) (+ 12 (* cell shown-h)) 1 200 170 120 220)
     (let ((label (if (> (game-crypt-depth game) 0)
-                     (string-append (game-crypt-tier-name game)
+                     (string-append (game-place-name game)
                                     " (D" (number->string (game-crypt-depth game)) ")")
-                     (string-append (world-name w) (if (pair? (cdr (map-spans w))) "   - = zoom" "")))))
+                     (string-append (game-place-name game) (if (pair? (cdr (map-spans w))) "   - = zoom" "")))))
       (text label (- left 4) (- top (* 16 s)) (* 1.0 s) 235 215 170 235))
     (if picture
         (let ((n (car picture)))
@@ -1723,7 +1785,8 @@
       (let ((light (daylight)))
         (gradient 0 horizon (sky-top light) (sky-horizon light) 16)
         (draw-volcano light)
-        (draw-town-floor light))
+        (draw-town-floor light)
+        (draw-road light))
       (let ((d (game-crypt-depth game)))
         (cond ((>= d 3)
                (gradient 0 horizon '(12 14 24) '(3 4 8) 10))

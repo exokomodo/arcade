@@ -1,7 +1,7 @@
 ;; Lines anyone can say, chosen by who is speaking. A row of the table is all it takes to
 ;; add one.
 (define-library (ashmoor lines)
-  (export add-line! line-topics line-text everyday-topic?)
+  (export compass add-line! line-topics line-text everyday-topic?)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor character) (ashmoor factions) (ashmoor people)
           (ashmoor place))
   (begin

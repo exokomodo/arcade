@@ -69,7 +69,7 @@
   (import (scheme base) (scheme char) (scheme cxr) (ashmoor world) (ashmoor character)
           (ashmoor creature) (ashmoor dialogue) (ashmoor people) (ashmoor weapons) (ashmoor magic)
           (ashmoor alchemy) (ashmoor factions) (ashmoor grid) (ashmoor dungeon_interact)
-          (ashmoor game_crypt))
+          (ashmoor place) (ashmoor game_crypt))
   (begin
     (define (projectile-x p) (vector-ref p 0))
     (define (projectile-y p) (vector-ref p 1))
@@ -298,8 +298,7 @@
            (tier-for-depth (game-crypt-depth g))))
 
     (define (game-crypt-tier-name g)
-      (let ((t (game-crypt-tier g)))
-        (and t (tier-name t))))
+      (and (in-dungeon? g) (level-name (game-location g))))
 
     (define (game-tier-hp-scale g)
       (let ((t (game-crypt-tier g)))

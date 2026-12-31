@@ -2,19 +2,22 @@
 ;; place in the open, and a dungeon's levels count from 1.
 (define-library (ashmoor place)
   (export places find-place place-id place-kind place-name place-region region-name place-depth-count place-entrances
+          level-name dungeon-levels dungeon-index
           entrance-location entrance-door-x entrance-door-y entrance-x entrance-y entrance-angle
           location? dungeon-at)
   (import (scheme base) (scheme inexact) (ashmoor moor)
           (only (komodo world) entity-x entity-y entity-angle entity-prop))
   (begin
     (define-record-type <place>
-      (make-place id kind name region depth-count)
+      (make-place id kind name region level-names)
       place?
       (id place-id)
       (kind place-kind) ; exterior, town, or dungeon
       (name place-name)
       (region place-region)
-      (depth-count place-depth-count)) ; levels of a dungeon, else 0
+      (level-names place-level-names)) ; of a dungeon, from the top down, else ()
+
+    (define (place-depth-count p) (length (place-level-names p)))
 
     ;; A door into a dungeon's first level: its location and cell, and where one stands on leaving.
     (define-record-type <entrance>
@@ -35,8 +38,29 @@
       (let ((r (assq id regions))) (and r (cdr r))))
 
     (define places
-      (list (make-place 'cinderfell 'town "Cinderfell" 'ashmoor 0)
-            (make-place 'vel-aruun 'dungeon "Vel Aruun Barrow" 'ashmoor 3)))
+      (list (make-place 'cinderfell 'town "Cinderfell" 'ashmoor '()) ; and all of the moor around it
+            (make-place 'vel-aruun 'dungeon "Vel Aruun Barrow" 'ashmoor
+                        '("Sunken Ossuary" "Whispering Catacombs" "Abyssal Nave"))
+            (make-place 'skarn-kiln 'dungeon "Skarn Kiln" 'ashmoor '("Cold Flues" "Drowned Hearth"))))
+
+    ;; What a level of a dungeon is called.
+    (define (level-name location)
+      (list-ref (place-level-names (find-place (car location))) (- (cdr location) 1)))
+
+    ;; The locations of every level of every dungeon, in table order.
+    (define (dungeon-levels)
+      (apply append
+             (map (lambda (p)
+                    (let loop ((depth (place-depth-count p)) (acc '()))
+                      (if (= depth 0) acc (loop (- depth 1) (cons (cons (place-id p) depth) acc)))))
+                  places)))
+
+    ;; How many dungeons the table lists before this one.
+    (define (dungeon-index id)
+      (let loop ((ps places) (n 0))
+        (cond ((eq? (place-id (car ps)) id) n)
+              ((eq? (place-kind (car ps)) 'dungeon) (loop (cdr ps) (+ n 1)))
+              (else (loop (cdr ps) n)))))
 
     ;; The doors into a place, which the world file has. One leaves a step ahead of the door.
     (define (place-entrances p)

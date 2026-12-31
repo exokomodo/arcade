@@ -53,7 +53,7 @@
   (any? (lambda (t) (equal? (target-action t) action)) (menu-targets g 960 540)))
 
 (define (talk-to-orlo! g)
-  (game-teleport! g 9.5 11.8 (* -2 (atan 1)))
+  (game-teleport! g 109.5 111.8 (* -2 (atan 1)))
   (press! g 'e)
   (check-equal "talking to Orlo" 'orlo (game-dialogue-npc g)))
 
@@ -142,7 +142,7 @@
 
 ;; Mirella's conversation holds the buttons that change an offer.
 (press! g 'escape)
-(game-teleport! g 16.5 9.8 (* -2 (atan 1)))
+(game-teleport! g 116.5 109.8 (* -2 (atan 1)))
 (press! g 'e)
 (check-layout 'mirella g)
 (let ((asking (game-offer g)))
@@ -331,7 +331,7 @@
 (check-equal "empty journal" '() (journal-lines g))
 (press! g 'j)
 (do ((i 0 (+ i 1))) ((= i 5))
-  (game-teleport! g 9.5 11.8 (* -2 (atan 1)))
+  (game-teleport! g 109.5 111.8 (* -2 (atan 1)))
   (for-each (lambda (n) (add-journal! g "A long day of walking the ash roads, one careful step after another."))
             '(1 2 3)))
 (press! g 'j)
@@ -456,7 +456,7 @@
 ;; Spellmaking
 (set! g (new-run))
 (character-gold-set! (game-character g) 5000)
-(game-teleport! g 14.5 7.8 (* -2 (atan 1)))
+(game-teleport! g 114.5 107.8 (* -2 (atan 1)))
 (press! g 'e)
 (click! g (list 'row (topic-index g 'open-spellmake) 'return))
 (check-equal "spellmaking" 'spellmake (game-state g))
@@ -509,7 +509,7 @@
 ;; Quest shrine: a final choice takes a click on the choice and one on the button.
 (join-faction! (game-factions g) 'hearth-keepers)
 (game-accept-faction-quest! g 'cold-brazier)
-(game-teleport! g 11.5 14.5 (* 2 (atan 1)))
+(game-teleport! g 111.5 114.5 (* 2 (atan 1)))
 (press! g 'e)
 (let ((site (let loop ((ss (game-quest-sites g)))
               (if (eq? (quest-site-quest (car ss)) 'cold-brazier) (car ss) (loop (cdr ss))))))

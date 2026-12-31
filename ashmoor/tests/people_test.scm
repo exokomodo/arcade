@@ -57,7 +57,7 @@
 
 (define tam
   '(tam (name . "Tam Reed") (species . tide-born) (guild . graft-guild) (rank . 2)
-        (home (cinderfell . 0) 5.5 13.5 0.0) (services buy-potion) (lessons (blade . 40)) (level . 3)
+        (home (cinderfell . 0) 105.5 113.5 0.0) (services buy-potion) (lessons (blade . 40)) (level . 3)
         (disposition . 40) (response . fight) (carries (gold . 12) (potion . 1))))
 (define (with key value) (cons 'other (map (lambda (f) (if (eq? (car f) key) (cons key value) f)) (cdr tam))))
 (for-each
@@ -80,7 +80,7 @@
 (add-person! tam)
 ;; No guild, no services, and nothing to talk about.
 (add-person! '(wren (name . "Wren") (species . spore-folk) (guild . #f) (rank . 0)
-                    (home (cinderfell . 0) 20.5 13.5 0.0) (services) (lessons) (level . 1)
+                    (home (cinderfell . 0) 120.5 113.5 0.0) (services) (lessons) (level . 1)
                     (disposition . 50) (response . flee) (carries)))
 
 (define g (new-run))
@@ -176,8 +176,8 @@
   (check-equal "and never struck" (max-health c) (character-health c))
   (press! g 'r)
   (check-true "someone fleeing does not stop a rest" (said? g "You rest"))
-  (game-teleport! g 5.5 13.5 0.0)
-  (creature-restore! b 22.5 1.5 (creature-hp b) #t)
+  (game-teleport! g 105.5 113.5 0.0)
+  (creature-restore! b 122.5 101.5 (creature-hp b) #t)
   (game-update! g 0.1 0 0 0)
   (check-false "forgets at a distance" (person-hostile? (game-person g 'mirella)))
   (approach! g 'mirella)

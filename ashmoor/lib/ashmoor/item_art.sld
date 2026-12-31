@@ -70,8 +70,18 @@
         (append (list board edge) (make-list 6 open) (list board edge) (make-list 8 open)
                 (list board edge) (make-list 4 open) (list board edge))))
 
+    (define signpost
+      (let ((post "............bB............"))
+        (append (list post
+                      ".bbbbbbbbbbbbbbbbbbbbbbb.." ".bBkBkkBkBBkkBkkBkBkBBBbb." ".bBBBBBBBBBBBBBBBBBBBBBBbb"
+                      ".bBkkBkBkkBkBBkkBkkBBBBbb." ".bbbbbbbbbbbbbbbbbbbbbbb.." post
+                      "..bbbbbbbbbbbbbbbbbbbbbbb." ".bbBBBkBkkBkBkkBBkBkkBkBb." "bbBBBBBBBBBBBBBBBBBBBBBBb."
+                      ".bbBBkkBkBkkBBkBkkBkBkkBb." "..bbbbbbbbbbbbbbbbbbbbbbb.")
+                (make-list 17 post)
+                (list "..........hhbBhh.........."))))
+
     (define (furnishing-art kind)
-      (case kind ((table) table) (else shelf)))
+      (case kind ((table) table) ((signpost) signpost) (else shelf)))
 
     (define (recolor rows changes)
       (map (lambda (row)

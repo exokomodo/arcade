@@ -2,10 +2,10 @@
 ;; Cell (x, y) spans [x, x+1) x [y, y+1); y grows southward.
 (define-library (ashmoor world)
   (export tile:floor tile:stone tile:house tile:cliff tile:door tile:stairs tile:shrine tile:moss
-          tile:locked-door tile:secret tile:stairs-down tile-set!
-          make-world world? world-kind world-name world-w world-h world-spawn-x world-spawn-y world-spawn-angle
+          tile:locked-door tile:secret tile:stairs-down tile:road tile-set!
+          make-world copy-world world? world-kind world-name world-w world-h world-spawn-x world-spawn-y world-spawn-angle
           world-placements world-tiles tile-at solid? edge-height cell-height tile-height height-set!
-          world-max-height char->tile parse-world generate-dungeon
+          world-max-height char->tile char->height parse-world generate-dungeon
           flood-distances reachable? world-explored explore! explored?)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor crypt))
   (begin
@@ -20,6 +20,7 @@
     (define tile:locked-door 8)
     (define tile:secret 9)
     (define tile:stairs-down 10)
+    (define tile:road 11) ; open ground too
 
     (define pi (* 4 (atan 1)))
 
@@ -48,6 +49,13 @@
       (let ((stories (default-height kind)))
         (%make-world kind name w h tiles (make-bytevector (* w h) stories) stories
                      (make-bytevector (* w h) 0) sx sy angle placements)))
+
+    ;; The same place, unexplored. Changing either world's tiles leaves the other alone.
+    (define (copy-world w)
+      (%make-world (world-kind w) (world-name w) (world-w w) (world-h w) (bytevector-copy (world-tiles w))
+                   (bytevector-copy (%heights w)) (world-max-height w)
+                   (make-bytevector (* (world-w w) (world-h w)) 0)
+                   (world-spawn-x w) (world-spawn-y w) (world-spawn-angle w) (world-placements w)))
 
     (define (default-height kind) (if (eq? kind 'dungeon) 1 2))
 
@@ -88,7 +96,8 @@
           (%max-height-set! w (max height (world-max-height w))))))
 
     (define (solid? w x y)
-      (not (= (tile-at w x y) tile:floor)))
+      (let ((t (tile-at w x y)))
+        (not (or (= t tile:floor) (= t tile:road)))))
 
     ;; Automap memory: marks cells within radius of (x, y).
     (define (explore! w x y radius)
@@ -106,12 +115,20 @@
     (define (char->tile c)
       (case c
         ((#\.) tile:floor)
-        ((#\#) tile:cliff)
+        ((#\:) tile:road)
+        ((#\# #\^ #\A) tile:cliff)
         ((#\h) tile:house)
         ((#\w) tile:shrine)
         ((#\B) tile:door)
-        ((#\S) tile:stone)
+        ((#\S #\I #\P #\T) tile:stone)
+        ((#\m #\M) tile:moss)
         (else #f)))
+
+    ;; How many stories tall such a character's wall is.
+    (define (char->height c)
+      (case c
+        ((#\m) 3) ((#\^) 4) ((#\M) 5) ((#\I) 6) ((#\P) 8) ((#\A) 9) ((#\T) 12)
+        (else 2)))
 
     ;; A map from rows of such characters, where any other is floor.
     (define (parse-world kind name rows)

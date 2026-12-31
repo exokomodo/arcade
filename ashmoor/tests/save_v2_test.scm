@@ -27,7 +27,7 @@
             (loop (cdr dirs)))))))
 
 (define (enter-crypt! g)
-  (game-teleport! g 11.5 14.5 south)
+  (game-teleport! g 111.5 114.5 south)
   (press! g 'e))
 
 (define (find-tile w target)
@@ -207,7 +207,7 @@
   (write-sexp! (->v1 now))
   (let ((data (read-save-file save-file)))
     (check-true "v1 reads" (save-data? data))
-    (check-equal "v1 migrates to v5" 5 (save-data-version data))
+    (check-equal "v1 migrates to v6" 6 (save-data-version data))
     (check-equal "v1 has no crypt deltas" '() (save-data-crypts data)))
   (check-true "v1 loads" (game-load! g2 save-file))
   (start-run! fresh 42 (car classes) default-race default-birthsign #t)

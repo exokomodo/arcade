@@ -134,7 +134,7 @@
          (string=? (substring str (- slen xlen) slen) suffix))))
 
 ;; Version & save-path
-(check-equal "save-version is 5" 5 save-version)
+(check-equal "save-version is 6" 6 save-version)
 (let ((p (save-path)))
   (check-true "save-path is a string under TEST_TMPDIR HOME" (string? p))
   (check-true "save-path ends with /.ashmoor-save.scm" (ends-with? p "/.ashmoor-save.scm")))
@@ -148,7 +148,7 @@
   (check-true "save->sexp produces list" (list? sexp))
   (check-equal "envelope tag" 'ashmoor-save (car sexp))
   (check-true "sexp->save succeeds" (save-data? decoded))
-  (check-equal "version" 5 (save-data-version decoded))
+  (check-equal "version" 6 (save-data-version decoded))
   (check-equal "seed" 1337 (save-data-seed decoded))
   (check-equal "location" '(vel-aruun . 1) (save-data-location decoded))
   (check-near "x" 14.25 (save-data-x decoded))
@@ -288,7 +288,7 @@
   (lambda (bad-ver)
     (check-false "bad version rejected"
                  (sexp->save (replace-field valid-sexp 'version bad-ver))))
-  '(0 -1 1 2 3 4 6 99 "1" 1.5 #f))
+  '(0 -1 1 2 3 4 7 99 "1" 1.5 #f))
 
 (check-false "missing required key" (sexp->save (remove-field valid-sexp 'mark)))
 (check-false "duplicate key" (sexp->save (append valid-sexp '((kills 1)))))

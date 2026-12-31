@@ -29,7 +29,7 @@
 (km-init)
 (start-run! game 42 (car classes))
 ;; Facing Orlo's house from the south.
-(game-teleport! game 6.5 13.5 (* -0.5 pi))
+(game-teleport! game 106.5 113.5 (* -0.5 pi))
 
 (define start (homes))
 (check-equal "everyone in town" 10 (length start))
@@ -63,9 +63,9 @@
 (check-false "flickers" (= (window-glow 0.3 0.0 0) (window-glow 0.3 0.2 0)))
 
 ;; People face a way of their own: Orlo looks south, and turns to whoever speaks up.
-(game-teleport! game 9.5 11.8 (* -0.5 pi))
+(game-teleport! game 109.5 111.8 (* -0.5 pi))
 (check-true "face from the south" (eq? (view-of 'orlo) (person-art 'hollow-kin 'front)))
-(game-teleport! game 9.5 9.3 (* 0.5 pi))
+(game-teleport! game 109.5 109.3 (* 0.5 pi))
 (check-true "back from the north" (eq? (view-of 'orlo) (person-art 'hollow-kin 'back)))
 (draw!)
 (game-key! game 'e)
@@ -114,17 +114,17 @@
 
 ;; Someone from a bare row, with nothing to talk about, still draws and says hello.
 (add-person! '(wren (name . "Wren") (species . spore-folk) (guild . #f) (rank . 0)
-                    (home (cinderfell . 0) 20.5 13.5 0.0) (services) (lessons) (level . 1)
+                    (home (cinderfell . 0) 120.5 113.5 0.0) (services) (lessons) (level . 1)
                     (disposition . 50) (response . flee) (carries)))
 (start-run! game 42 (car classes))
-(game-teleport! game 20.5 14.5 (* -0.5 pi))
+(game-teleport! game 120.5 114.5 (* -0.5 pi))
 (game-key! game 'e)
 (check-equal "talking to Wren" '(dialogue wren) (list (game-state game) (game-dialogue-npc game)))
 (draw!)
 (game-key! game 'escape)
 
 ;; The barrow has no houses to light.
-(game-teleport! game 11.5 14.5 (* 0.5 pi))
+(game-teleport! game 111.5 114.5 (* 0.5 pi))
 (game-key! game 'e)
 (draw!)
 (check-equal "no windows underground" '() panes)

@@ -16,7 +16,7 @@
 (define (new-run)
   (let ((g (make-game)))
     (start-run! g 42 (car classes))
-    (game-teleport! g 18.5 13.5 0)
+    (game-teleport! g 118.5 113.5 0)
     g))
 
 (define dirk (find-weapon 'maw-hilt-dirk))
@@ -131,7 +131,7 @@
                                                 (square (- (item-y a) (item-y b))))) 0.15))))
                   lots)
         ;; Each can be aimed at from where they were dropped, and only it is taken.
-        (game-teleport! g 18.5 13.5 (atan (- (item-y a) 13.5) (- (item-x a) 18.5)))
+        (game-teleport! g 118.5 113.5 (atan (- (item-y a) 113.5) (- (item-x a) 118.5)))
         (let ((n (length (game-items g))))
           (press! g 'e)
           (check-false "the one aimed at is taken" (memq a (game-items g)))
@@ -183,7 +183,7 @@
   (game-carry! g candle 12)
   (do ((i 0 (+ i 1))) ((= i 12))
     (let ((before (game-items g)))
-      (game-teleport! g 22.8 1.2 (* i 0.55)) ; hard in the town's corner
+      (game-teleport! g 122.8 101.2 (* i 0.55)) ; hard in the town's corner
       (game-drop-item! g candle)
       (let ((it (car (added before (game-items g)))))
         (check-false "on open ground" (solid? (game-world g) (item-x it) (item-y it)))))))
@@ -219,7 +219,8 @@
     (for-each
       (lambda (f)
         (check-false (list label "stands on open floor") (solid? w (furnishing-x f) (furnishing-y f)))
-        (check-true (list label "holds things") (pair? (keep (lambda (it) (on? it f)) (game-items g)))))
+        (check-true (list label "holds things, if it has anywhere to put them")
+                    (or (null? (furnishing-heights (furnishing-kind f))) (pair? (keep (lambda (it) (on? it f)) (game-items g))))))
       fs)
     (for-each
       (lambda (it)
@@ -234,7 +235,7 @@
     (let ((g (make-game)))
       ;; 0 stands for the maps
       (start-run! g seed (car classes) default-race default-birthsign (> seed 0))
-      (game-teleport! g 11.5 14.5 (* 2 (atan 1)))
+      (game-teleport! g 111.5 114.5 (* 2 (atan 1)))
       (press! g 'e)
       (let down ((depth 1))
         (check-equal "in the barrow" depth (game-crypt-depth g))
@@ -262,14 +263,14 @@
                             (thing->list (item-thing it))))
          (game-items g)))
   (define (visit! g)
-    (game-teleport! g 11.5 14.5 (* 2 (atan 1)))
+    (game-teleport! g 111.5 114.5 (* 2 (atan 1)))
     (press! g 'e))
   (let ((it (car (game-items g))))
     (game-teleport! g (- (item-x it) 0.3) (item-y it) 0)
     (press! g 'e)
     (check-false "taken from town" (memq it (game-items g))))
   (game-carry! g dirk 1)
-  (game-teleport! g 18.5 13.5 0)
+  (game-teleport! g 118.5 113.5 0)
   (game-drop-item! g dirk)
   (let ((town (snapshot g)))
     (visit! g)
@@ -286,7 +287,7 @@
 ;; ---- 8. The way ahead is not blocked by litter ----
 (let ((g (new-run)))
   (game-carry! g candle 1)
-  (game-teleport! g 11.5 14.5 (* 2 (atan 1)))
+  (game-teleport! g 111.5 114.5 (* 2 (atan 1)))
   (game-drop-item! g candle)
   (game-turn! g 0.5)
   (check-equal "looking past it, the door" "E: Enter Vel Aruun Barrow" (game-prompt g))

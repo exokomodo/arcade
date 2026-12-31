@@ -57,7 +57,7 @@
 (define (enter-depth! g depth)
   (let up () (when (> (game-crypt-depth g) 0) (game-ascend-crypt! g) (up)))
   (when (> depth 0)
-    (game-teleport! g 11.5 14.5 south)
+    (game-teleport! g 111.5 114.5 south)
     (press! g 'e)
     (let down () (when (< (game-crypt-depth g) depth) (game-descend-crypt! g) (down)))))
 
@@ -78,7 +78,7 @@
 
 (define (talk-ilsa! g)
   (enter-depth! g 0)
-  (game-teleport! g 9.5 6.0 north)
+  (game-teleport! g 109.5 106.0 north)
   (press! g 'e))
 
 ;; ---- 1. Two quests per tier, with reachable, unobstructed sites on every seed ----

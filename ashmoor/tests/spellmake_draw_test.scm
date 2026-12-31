@@ -36,7 +36,7 @@
 (km-init)
 (start-run! game 42 (car classes))
 (character-gold-set! (game-character game) 5000)
-(game-teleport! game 14.5 7.8 (* -0.5 pi))
+(game-teleport! game 114.5 107.8 (* -0.5 pi))
 (type! 101)
 (draw!)
 (check-true "topic drawn" (drew? "Craft Custom Spell"))
