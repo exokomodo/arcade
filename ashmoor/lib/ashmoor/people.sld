@@ -2,13 +2,14 @@
 ;; A <person> is one of them in a running game, with a creature for a body.
 (define-library (ashmoor people)
   (export add-person! people-ids person-name person-species person-guild person-rank person-home
-          person-services person-lessons person-level person-disposition person-response person-look
+          person-services person-lessons person-level person-disposition person-response
           services service? service-title service-action
           make-people person-id person-body person-angle person-face!
           person-location person-alive? person-hostile? person-coward?
-          person->row restore-person!)
+          person->row person-changed? restore-person! arrow-ids restore-arrows!)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor character) (ashmoor creature) (ashmoor factions)
-          (ashmoor place))
+          (ashmoor items) (ashmoor moor) (ashmoor place)
+          (only (komodo world) entity-x entity-y entity-angle entity-prop))
   (begin
     (define south (* 2 (atan 1)))
 
@@ -24,20 +25,20 @@
 
     ;; Each row is (id (field . value) ...), with every field:
     ;;   name        as shown
-    ;;   species     a race from (ashmoor character)
+    ;;   species     a race from (ashmoor character), which also sets their size, traits, and picture
     ;;   guild rank  a faction and a rank in it from 1 to 5, or #f and 0
-    ;;   home        (location x y angle), where they stand and which way they face
+    ;;   home        (location x y angle), where they stand and which way they face, or moor for
+    ;;               where the world file puts them
     ;;   services    IDs from the list above
     ;;   lessons     what they train, as (skill . their own level)
     ;;   level       sets their health and fighting skill
     ;;   disposition toward the player at first, from 0 to 100; 50 is neutral
     ;;   response    fight or flee, when attacked
     ;;   carries     what their corpse holds: (gold . marks), (potion . count), (organ . id), (armor . id)
-    ;;   look        the picture main.scm draws
     (define table '())
 
     (define person-fields
-      '(name species guild rank home services lessons level disposition response carries look))
+      '(name species guild rank home services lessons level disposition response carries))
 
     (define (all? pred xs)
       (or (null? xs) (and (pred (car xs)) (all? pred (cdr xs)))))
@@ -57,7 +58,7 @@
             (check 'rank (memv (field 'rank) '(1 2 3 4 5))))
           (check 'rank (eqv? (field 'rank) 0)))
       (let ((home (field 'home)))
-        (check 'home (and (list? home) (= (length home) 4) (location? (car home)) (all? real? (cdr home)))))
+        (check 'home (if (eq? home 'moor) (moor-person (car row)) (and (list? home) (= (length home) 4) (location? (car home)) (all? real? (cdr home))))))
       (check 'services (all? service? (field 'services)))
       (check 'lessons (all? (lambda (e)
                               (and (pair? e) (skill-governor (car e)) (exact-integer? (cdr e)) (<= 1 (cdr e) 100)))
@@ -72,7 +73,6 @@
                                      ((organ armor) (symbol? (cdr e)))
                                      (else #f))))
                             (field 'carries)))
-      (check 'look (symbol? (field 'look)))
       (set! table (append table (list row))))
 
     (define (people-ids) (map car table))
@@ -83,32 +83,63 @@
     (define (person-species id) (person-field id 'species))
     (define (person-guild id) (person-field id 'guild))
     (define (person-rank id) (person-field id 'rank))
-    (define (person-home id) (person-field id 'home))
+    (define (person-home id)
+      (let ((home (person-field id 'home)))
+        (if (eq? home 'moor)
+            (let ((e (moor-person id)))
+              (list '(cinderfell . 0) (entity-x e) (entity-y e) (degrees->radians (entity-angle e))))
+            home)))
+
+    ;; Someone's entity in the world file, or #f.
+    (define (moor-person id)
+      (let loop ((es (moor-entities 'person)))
+        (cond ((null? es) #f)
+              ((eq? (entity-prop (car es) 'id) id) (car es))
+              (else (loop (cdr es))))))
     (define (person-services id) (person-field id 'services))
     (define (person-lessons id) (person-field id 'lessons))
     (define (person-level id) (person-field id 'level))
     (define (person-disposition id) (person-field id 'disposition))
     (define (person-response id) (person-field id 'response))
-    (define (person-look id) (person-field id 'look))
 
-    ;; Cinderfell's folk stand on floor cells clear of column x=11.5, which smoke_test walks.
+    ;; The world file has Cinderfell's folk on floor cells clear of column x=11.5, which
+    ;; smoke_test walks.
     (for-each add-person!
       `((ilsa (name . "Ilsa Marrow") (species . ashlander) (guild . hearth-keepers) (rank . 3)
-              (home (cinderfell . 0) 9.5 4.5 ,south) (services)
+              (home . moor) (services)
               (lessons (restoration . 50) (block . 40) (blade . 35)) (level . 8)
-              (disposition . 50) (response . fight) (carries (gold . 30) (potion . 1)) (look . ilsa))
+              (disposition . 50) (response . fight) (carries (gold . 30) (potion . 1)))
         (orlo (name . "Orlo the Bone-Graft") (species . hollow-kin) (guild . graft-guild) (rank . 3)
-              (home (cinderfell . 0) 9.5 10.5 ,south) (services graft-bench)
+              (home . moor) (services graft-bench)
               (lessons (grafting . 60) (short-blade . 45) (blunt . 40)) (level . 10)
-              (disposition . 50) (response . fight) (carries (gold . 120) (organ . rib-spine)) (look . orlo))
+              (disposition . 50) (response . fight) (carries (gold . 120) (organ . rib-spine)))
         (mirella (name . "Mirella the Odd-Broker") (species . tide-born) (guild . #f) (rank . 0)
-                 (home (cinderfell . 0) 16.5 8.5 ,south) (services buy-potion brew-alchemy)
+                 (home . moor) (services buy-potion brew-alchemy)
                  (lessons (mercantile . 60) (alchemy . 55) (illusion . 40)) (level . 5)
-                 (disposition . 50) (response . flee) (carries (gold . 90) (potion . 1)) (look . mirella))
+                 (disposition . 50) (response . flee) (carries (gold . 90) (potion . 1)))
         (barnaby (name . "Brother Barnaby") (species . lantern-child) (guild . deep-watchers) (rank . 3)
-                 (home (cinderfell . 0) 14.5 6.5 ,south) (services open-spellmake)
+                 (home . moor) (services open-spellmake)
                  (lessons (mysticism . 60) (alteration . 50) (destruction . 45)) (level . 6)
-                 (disposition . 50) (response . flee) (carries (gold . 25)) (look . barnaby))))
+                 (disposition . 50) (response . flee) (carries (gold . 25)))
+        ;; One of each species not yet in town, with placeholder names and no lines of their own.
+        (bosk (name . "Bosk") (species . spore-folk) (guild . #f) (rank . 0)
+              (home (cinderfell . 0) 2.5 7.5 0.0) (services) (lessons) (level . 4)
+              (disposition . 50) (response . flee) (carries (gold . 8)))
+        (dolm (name . "Dolm") (species . quarry-kin) (guild . #f) (rank . 0)
+              (home (cinderfell . 0) 17.5 14.5 ,south) (services) (lessons) (level . 9)
+              (disposition . 50) (response . fight) (carries (gold . 20)))
+        (tansy (name . "Tansy Quill") (species . thornback) (guild . #f) (rank . 0)
+               (home (cinderfell . 0) 20.5 5.5 ,south) (services) (lessons) (level . 5)
+               (disposition . 50) (response . fight) (carries (gold . 14)))
+        (yarrick (name . "Yarrick Longshank") (species . marsh-loper) (guild . #f) (rank . 0)
+                 (home (cinderfell . 0) 2.5 14.5 0.0) (services) (lessons) (level . 6)
+                 (disposition . 50) (response . flee) (carries (gold . 11)))
+        (pell (name . "Pell") (species . harkener) (guild . #f) (rank . 0)
+              (home (cinderfell . 0) 21.5 11.5 ,(* 2 south)) (services) (lessons) (level . 4)
+              (disposition . 50) (response . flee) (carries (gold . 9)))
+        (cinna (name . "Cinna Ashpot") (species . kiln-born) (guild . #f) (rank . 0)
+               (home (cinderfell . 0) 7.5 7.5 ,south) (services) (lessons) (level . 6)
+               (disposition . 50) (response . fight) (carries (gold . 16)))))
 
     ;; In a running game
 
@@ -121,13 +152,17 @@
       (angle person-angle person-face!)) ; radians, as the player's
 
     (define (new-person id)
-      (let* ((home (person-home id)) (n (person-level id)))
+      (let* ((home (person-home id)) (n (person-level id))
+             (race (find-race (person-species id)))
+             (trait? (lambda (t) (memq t (race-traits race)))))
         (make-person id (car home)
                      ;; Stats as in creature-kinds. What they carry is taken as organs are.
                      (make-body 'person
                                 (list (person-name id) (+ 20 (* 5 n)) (+ 45 (* 2 n)) (+ 8 n)
                                       (+ 2 (quotient n 3)) (+ 6 (quotient (* 2 n) 3))
-                                      1.5 1.2 1.3 0.95 0.35 (person-field id 'carries))
+                                      (if (trait? 'slow-walk) (* slow-walk-pace 1.5) 1.5)
+                                      (if (trait? 'long-arms) (+ long-arms-reach 1.2) 1.2)
+                                      1.3 (race-height race) 0.35 (person-field id 'carries))
                                 (cadr home) (caddr home))
                      (cadddr home))))
 
@@ -139,16 +174,27 @@
     (define (person-hostile? p) (and (person-alive? p) (creature-aggro? (person-body p))))
     (define (person-coward? p) (eq? (person-response (person-id p)) 'flee))
 
-    ;; Saves: (id location x y angle health hostile? searched?).
+    ;; Saves: (id location x y angle health hostile? searched?), then the IDs of arrows in them.
     (define (person->row p)
       (let ((b (person-body p)))
-        (list (person-id p) (person-location p) (creature-x b) (creature-y b) (person-angle p)
-              (creature-hp b) (person-hostile? p) (creature-harvested? b))))
+        (append (list (person-id p) (person-location p) (creature-x b) (creature-y b) (person-angle p)
+                      (creature-hp b) (person-hostile? p) (creature-harvested? b))
+                (arrow-ids b))))
+
+    ;; Whether a save must hold them. The rest follow the world file and the table.
+    (define (person-changed? p)
+      (not (equal? (person->row p) (person->row (new-person (person-id p))))))
+
+    ;; Arrows stuck in a body, as saves list them.
+    (define (arrow-ids b) (map (lambda (a) (cdr (assq 'id a))) (creature-arrows b)))
+    (define (restore-arrows! b ids)
+      (for-each (lambda (id) (let ((a (find-arrow id))) (when a (creature-lodge! b a)))) (reverse ids)))
 
     (define (restore-person! p row)
       (let ((b (person-body p)) (field (lambda (i) (list-ref row i))))
         (%location-set! p (field 1))
         (person-face! p (field 4))
+        (restore-arrows! b (list-tail row 8))
         (if (> (field 5) 0)
             (creature-restore! b (field 2) (field 3) (field 5) (field 6))
             (creature-restore-slain! b (field 2) (field 3) (field 7)))))))

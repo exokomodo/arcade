@@ -61,7 +61,7 @@
   (check-equal "town items, not the crypt's"
                (map item-kind (game-items (let ((g (make-game))) (start-run! g 42 (car classes)) g)))
                (map item-kind (game-items g2)))
-  (check-equal "the four townsfolk" 4 (length (game-people g2)))
+  (check-equal "all the townsfolk" 10 (length (game-people g2)))
   (check-equal "no creatures in town" '() (game-creatures g2)))
 
 ;; ---- 2. Every old name for a location ----

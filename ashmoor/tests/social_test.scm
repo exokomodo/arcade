@@ -181,8 +181,8 @@
 (press! g 'escape)
 
 ;; ---- Trainers ----
-(check-true "everyone teaches something"
-            (let loop ((ids (people-ids))) (or (null? ids) (and (pair? (person-lessons (car ids))) (loop (cdr ids))))))
+(check-true "each guildsman and trader teaches something"
+            (let loop ((ids '(ilsa orlo mirella barnaby))) (or (null? ids) (and (pair? (person-lessons (car ids))) (loop (cdr ids))))))
 (set! g (new-run))
 (gold! g 1000)
 (talk! g 'orlo)

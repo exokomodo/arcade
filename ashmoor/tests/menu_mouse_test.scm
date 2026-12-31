@@ -5,7 +5,7 @@
         (ashmoor game) (ashmoor world) (ashmoor magic)
         (only (ashmoor game_state) add-journal! set-state!) (ashmoor menu))
 
-(define sizes '((960 540) (1920 1080) (1280 1024) (800 600)))
+(define sizes '((960 540) (1920 1080) (1280 1024) (800 600) (720 405))) ; the scale stops shrinking at 720x405
 
 (define (press! g . keys) (for-each (lambda (k) (game-key! g k)) keys))
 
@@ -137,8 +137,8 @@
           ((pair? (list-ref (car segs) 2)) (cons (car segs) (loop (cdr segs))))
           (else (loop (cdr segs))))))
 (let* ((seg (car (links g))) (r (car seg)) (before (length (game-transcript g))))
-  (check-equal "the greeting's first link" "organs" (cadr seg))
-  (check-equal "hit rect is the drawn rect" (list 'row (topic-index g 'organs) 'return)
+  (check-equal "the greeting's first link" "barrow" (cadr seg))
+  (check-equal "hit rect is the drawn rect" (list 'row (topic-index g 'barrow) 'return)
                (menu-hit g 960 540 (+ (car r) (/ (caddr r) 2)) (+ (cadr r) (/ (cadddr r) 2))))
   (game-click! g (list-ref seg 2))
   (check-true "answered in the transcript" (> (length (game-transcript g)) before)))

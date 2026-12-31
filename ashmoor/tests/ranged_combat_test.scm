@@ -1,12 +1,13 @@
 ;; Marksman weapons loose arrows; staves ease spellcasting.
 (import (scheme base) (scheme inexact) (check)
         (ashmoor rng) (ashmoor world) (ashmoor raycast) (ashmoor character) (ashmoor combat)
-        (ashmoor creature) (ashmoor weapons) (ashmoor magic) (ashmoor game))
+        (ashmoor creature) (ashmoor weapons) (ashmoor magic) (ashmoor items) (ashmoor game))
 
 (define pi (* 4 (atan 1)))
 (define north (* -0.5 pi))
 (define south (* 0.5 pi))
 (define shortbow (find-weapon 'sinew-shortbow))
+(define iron (find-arrow 'iron-arrow))
 
 (define (any? pred xs)
   (and (pair? xs) (or (pred (car xs)) (any? pred (cdr xs)))))
@@ -15,7 +16,16 @@
   (let ((g (make-game)))
     (start-run! g 42 (car classes))
     (game-equip-weapon! g weapon)
+    (game-carry! g iron 50)
     g))
+
+;; Where the player's arrows lie, oldest first: (x y z).
+(define (landed g)
+  (let loop ((its (game-items g)))
+    (cond ((null? its) '())
+          ((eq? (item-thing (car its)) iron)
+           (cons (list (item-x (car its)) (item-y (car its)) (item-z (car its))) (loop (cdr its))))
+          (else (loop (cdr its))))))
 
 (define (train! g skill)
   (do ((i 0 (+ i 1))) ((= i 90))
@@ -102,9 +112,9 @@
             (loop (+ n 1) (max far d))))
         (check-true "arrow crosses several tiles" (> far 3))))
   (check-equal "something stops it" '() (game-projectiles g))
-  (check-equal "and it sticks there" 1 (length (game-stuck-arrows g)))
+  (check-equal "and it sticks there" 1 (length (landed g)))
   (check-false "in the open, not inside the wall"
-               (solid? (game-world g) (car (car (game-stuck-arrows g))) (cadr (car (game-stuck-arrows g))))))
+               (solid? (game-world g) (car (car (landed g))) (cadr (car (landed g))))))
 
 ;; A distant creature takes damage, traits apply, and Marksman improves.
 (let ((g (new-game shortbow)))
@@ -165,7 +175,7 @@
     c))
 (define novice (skilled 0))
 (define master (skilled 90))
-(define (damage c w draw) (bow-damage c w draw (make-rng 7)))
+(define (damage c w draw) (bow-damage c w draw (make-rng 7) 0))
 
 (check-true "a fuller draw hits harder"
             (< (damage novice shortbow 0.3) (damage novice shortbow 0.6) (damage novice shortbow 1.0)))
@@ -238,8 +248,8 @@
     (game-set-pitch! g pitch)
     (game-swing! g draw)
     (fly! g dt)
-    (check-equal "an arrow comes down" 1 (length (game-stuck-arrows g)))
-    (car (game-stuck-arrows g))))
+    (check-equal "an arrow comes down" 1 (length (landed g)))
+    (car (landed g))))
 (define (reach pitch draw) (- (car (landing pitch draw 1/60)) 1.5))
 
 (check-true "a level arrow drops to the ground" (< 9 (reach 0.0 1.0) 11))
@@ -259,7 +269,7 @@
       (game-update! g dt 0 0 0)
       (let ((ps (game-projectiles g)))
         (if (null? ps)
-            (append acc (car (game-stuck-arrows g)))
+            (append acc (car (landed g)))
             (loop (+ i 1)
                   (if (= 0 (modulo i every))
                       (append acc (list (projectile-x (car ps)) (projectile-y (car ps))
@@ -322,17 +332,21 @@
   (game-set-pitch! g 1.4)
   (game-swing! g 1.0)
   (fly! g 1/60)
-  (check-near "stuck in the ceiling" 1 (caddr (car (game-stuck-arrows g))))
-  (game-ascend-crypt! g)
-  (check-equal "arrows stay behind" '() (game-stuck-arrows g)))
+  (let ((found (landed g)))
+    (check-near "stuck in the ceiling" 1 (caddr (list-ref found (- (length found) 1))))
+    (game-ascend-crypt! g)
+    (check-equal "arrows stay behind" '() (landed g))
+    (game-teleport! g 11.5 14.5 south)
+    (game-key! g 'e)
+    (check-equal "and are there on the way back" found (landed g))))
 
-;; Old arrows make way for new ones.
+;; Every arrow stays where it fell.
 (let ((g (new-game shortbow)))
   (do ((i 0 (+ i 1))) ((= i 40))
     (game-swing! g 0.0)
     (fly! g 1/30)
     (game-update! g 1.0 0 0 0))
-  (check-equal "only so many arrows stay stuck" 30 (length (game-stuck-arrows g))))
+  (check-equal "all of them" 40 (length (landed g))))
 
 ;; Melee weapons still loose nothing.
 (let ((g (new-game starting-weapon)))

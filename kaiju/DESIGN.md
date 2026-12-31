@@ -103,7 +103,7 @@ Each pillar exists to rule features in or out.
 
 The camera sits behind and above the kaiju and turns with the mouse, from near the ground to almost overhead. Movement follows its direction. It pulls back with speed and size, and never goes through a wall or the ground. In space no direction is fixed as up, though a Comfort setting keeps the horizon level.
 
-The world is drawn with depth through Komodo's 3D meshes (exokomodo/summa#443) and the HUD stays 2D on top. [#214](https://github.com/exokomodo/arcade/issues/214) builds this and removes the overhead camera. [#233](https://github.com/exokomodo/arcade/issues/233) does the same in space.
+The world is drawn with depth through Komodo's 3D meshes (exokomodo/summa#443) and the HUD stays 2D on top. [#214](https://github.com/exokomodo/arcade/issues/214) built this on the ground. [#233](https://github.com/exokomodo/arcade/issues/233) does the same in space, where trips still use an overhead view.
 
 ---
 
@@ -317,24 +317,22 @@ In every ending an egg leaves you. New Game+ is what hatches from it: 1.8 m tall
 
 # Part 2: The Game Today
 
-The current game runs from 1.8 m to 267,000 km in six stages, which start at 1.8, 25, 80, 250, 800, and 2,500 m, and is seen from overhead at a 30° tilt. Its five bodies are Home (10 km), the Moon, Pelagia, and Ember (4 km), and Frost (6 km). Sprinting speed comes from `sprint-curve` in `(kaiju sphere)`, and walking is 0.4 times that. [#226](https://github.com/exokomodo/arcade/issues/226) the stages, [#214](https://github.com/exokomodo/arcade/issues/214) the camera, and [#232](https://github.com/exokomodo/arcade/issues/232) the other planets. The [README](README.md) has its controls and rules.
+The current game runs from 1.8 m to 267,000 km in six stages, which start at 1.8, 25, 80, 250, 800, and 2,500 m, and is seen from behind the kaiju, or from overhead during space trips. Its five bodies are Home (10 km), the Moon, Pelagia, and Ember (4 km), and Frost (6 km). Sprinting speed comes from `sprint-curve` in `(kaiju sphere)`, and walking is 0.4 times that. [#226](https://github.com/exokomodo/arcade/issues/226) replaces the stages, and [#232](https://github.com/exokomodo/arcade/issues/232) the other planets. The [README](README.md) has its controls and rules.
 
 ## Rendering
 
-### Rudimentary 3D via Komodo 2D Calls (`#9`)
+### Meshes (`#214`)
 
-> **Current game.** Replaced by [#214](https://github.com/exokomodo/arcade/issues/214).
+The world is drawn with Komodo's 3D meshes, with depth. The HUD, the edge markers, and the menus are 2D and always on top. Everything is placed relative to the camera, which keeps positions exact on kilometer-scale worlds.
 
-Komodo exposes 2D drawing primitives (`km/triangle`, `km/circle`, `km/rect`). All 3D rendering runs camera-relative to preserve floating-point precision across kilometer-scale worlds:
-
-1. `(project cam p)` transforms a world point into `#(screen-x screen-y pixels-per-meter)`. Points closer than `0.5 m` depth return `pixels-per-meter = -1.0` (clipped).
-2. `pixels-per-meter` grows closer to the eye, doubling as the far-to-near depth-sort key.
-3. Draw order: sky/space backdrop & atmosphere halo → visible ground patches → shadows → depth-sorted buildings, props, vehicles, rivals, player, and dust puffs.
-4. Occluding geometry fade / silhouette outline keeps small kaiju readable among taller skyscrapers.
+1. The planet is a quadtree of ground chunks. Each chunk in view has a mesh of its own for the ground. Buildings, trees, and rocks are copies of shared meshes. A chunk is built once and kept until it is far away or something on it changes.
+2. At most two chunks are built per frame. Things grow in with distance and age, so nothing pops into view.
+3. Haze matches the sky color and is complete just past the horizon, where the tallest things drop out of sight, so the far edge of the world is never seen.
+4. The kaiju fades out when a wall squeezes the camera right up against it.
 
 ### Visual Direction & Size Cues (`#35`)
 
-> **Current game.** Flat shading and the palettes are replaced by [#214](https://github.com/exokomodo/arcade/issues/214). How the look changes over the campaign is [#236](https://github.com/exokomodo/arcade/issues/236).
+> **Current game.** How the look changes over the campaign is [#236](https://github.com/exokomodo/arcade/issues/236).
 
 - Flat-shaded geometry with strong top-down silhouettes and a limited palette per planet (`home-look`, Ember, Frost, plus Cairn and Pelagos).
 - Directional sun vector `#(0.55 0.6 0.58)` (normalized) shades terrain and sides; walking around a sphere naturally cycles between day and night.
@@ -620,13 +618,13 @@ Each system owns exactly one job so progression never collapses into redundant n
 
 ### Controls
 
-> **Current game.** Turning and aiming are replaced by [#214](https://github.com/exokomodo/arcade/issues/214), movement by [#217](https://github.com/exokomodo/arcade/issues/217), attacks by [#224](https://github.com/exokomodo/arcade/issues/224), and flight by [#233](https://github.com/exokomodo/arcade/issues/233).
+> **Current game.** Movement is replaced by [#217](https://github.com/exokomodo/arcade/issues/217), attacks by [#224](https://github.com/exokomodo/arcade/issues/224), and flight by [#233](https://github.com/exokomodo/arcade/issues/233).
 
 | Action | Ground | Space | Editor (`C` / `Tab`) |
 | --- | --- | --- | --- |
-| Move / Steer | `W` `A` `S` `D` (screen-relative) | `W` `A` `S` `D` (steer / throttle) | Mouse drag turntable |
+| Move / Steer | `W` `A` `S` `D` (camera-relative) | `W` `A` `S` `D` (steer / throttle) | Mouse drag turntable |
 | Run / Boost | `Shift` | `Shift` | — |
-| Turn View | `Q` / `R` | Fixed forward | `Q` / `R` or drag |
+| Turn View | Mouse, or `Q` / `R` | Fixed forward | `Q` / `R` or drag |
 | Jump / Dodge | `Space` (hold to charge) | `Space` (lateral dodge) | — |
 | Primary Attack | Left click / `F` (3-hit combo, air slam) | Left click / `F` (smash / hit) | Live attack preview |
 | Breath Attack | Right click / `E` | Right click / `E` | Live breath preview |
@@ -653,9 +651,9 @@ Gamepad support follows the same action layout once added to Komodo in `exokomod
 
 ### Accessibility & Comfort Settings (`#40`, `#73`)
 
-> **Current game.** Camera settings are replaced by [#214](https://github.com/exokomodo/arcade/issues/214). [#233](https://github.com/exokomodo/arcade/issues/233) and [#236](https://github.com/exokomodo/arcade/issues/236) add their own.
+> **Current game.** [#233](https://github.com/exokomodo/arcade/issues/233) and [#236](https://github.com/exokomodo/arcade/issues/236) add their own.
 
-- **Motion & camera:** Screen-shake intensity slider, camera smoothing/sensitivity control, optional FOV comfort limit, and a toggle to prevent automatic camera turning.
+- **Motion & camera:** Screen-shake intensity slider, camera sway, mouse sensitivity, inverted look, and field of view. The camera never turns by itself.
 - **Visual clarity:** Reduced flashing toggle for breath and explosions; no state signaled by color alone (edge markers pair red, purple, magenta, and gold with a chevron, horned diamond, four-point star, and ringed circle, each labeled).
 - **Input & defaults:** Hold-vs-toggle options for sprint/breath, held by default; gentle defaults that players can dial up.
 
@@ -669,7 +667,9 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 
 | Library | Status | Responsibility |
 | --- | --- | --- |
-| `(kaiju sphere)` | Live | Planet radius/gravity, tangent frames, velocity-Verlet fall, stages, 30° camera projection |
+| `(kaiju sphere)` | Live | Planet radius/gravity, tangent frames, velocity-Verlet fall, stages |
+| `(kaiju camera)` | Live | Camera angle and distance, staying out of walls and the ground, haze distance |
+| `(kaiju view)` | Live | Ground, building, and prop shapes as mesh triangles |
 | `(kaiju world)` | Live | Seeded hash, cube-sphere quadtree terrain, climate/towns, props, roof collision |
 | `(kaiju attack)` | Live | Breath gauge state machine, claw/tail/flame hit volumes, jump charge, ray aim |
 | `(kaiju army)` | Live | Stomach/digestion cap, alert scaling, tank/helicopter/jet/destroyer/mech AI, damage fade, defeat floor |
@@ -685,10 +685,10 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 
 ### Performance Budgets (`#38`)
 
-> **Current game.** Terrain and drawing budgets are replaced by [#214](https://github.com/exokomodo/arcade/issues/214) and [#232](https://github.com/exokomodo/arcade/issues/232), and the crowd and enemy caps by [#219](https://github.com/exokomodo/arcade/issues/219) and [#225](https://github.com/exokomodo/arcade/issues/225).
+> **Current game.** Terrain budgets are replaced by [#232](https://github.com/exokomodo/arcade/issues/232), and the crowd and enemy caps by [#219](https://github.com/exokomodo/arcade/issues/219) and [#225](https://github.com/exokomodo/arcade/issues/225).
 
 - **Target:** 60 FPS (`16.6 ms` frame budget) in `-c opt` builds.
-- **Terrain & visibility:** `split-budget = 12` newly allocated quadtree nodes per frame, horizon culling, shrinking/removing outgrown detail levels, and idling off-screen planets during spaceflight.
+- **Terrain & visibility:** at most two ground meshes built and `split-budget = 12` newly allocated quadtree nodes per frame, horizon culling, shrinking/removing outgrown detail levels, and idling off-screen planets during spaceflight.
 - **Entity caps:** Bounded active army units (`≤ 8` at max alert), one ground rival per planet, at most one active space encounter per trip, expiring flame/puff particle pools.
 - **C offload rule:** Keep policy and rules in Scheme; move inner per-vertex / per-triangle loops into Komodo C calls if profiling shows Scheme exceeding frame budget.
 

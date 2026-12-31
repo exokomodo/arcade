@@ -1,12 +1,12 @@
-;; Kaiju prototype: walk around a small round planet, seen from above, and grow.
+;; Kaiju prototype: walk around a small round planet, seen from behind, and grow.
 ;; Rules and numbers come from the design tickets (exokomodo/arcade#4). Lengths are in meters.
 (import (scheme base) (scheme char) (scheme inexact) (scheme sort) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju army) (kaiju rival)
-        (kaiju space) (kaiju build) (kaiju campaign) (kaiju save)
+        (kaiju space) (kaiju build) (kaiju campaign) (kaiju save) (kaiju moment) (kaiju starts)
         (rename (kaiju solar) (body-radius solar-body-radius))
         (kaiju encounter)
         (kaiju progression) (kaiju map) (kaiju comfort) (kaiju monument) (kaiju sizes)
         (kaiju dev)
-        (kaiju juice) (kaiju math_util) (kaiju pose)
+        (kaiju juice) (kaiju math_util) (kaiju pose) (kaiju camera) (kaiju view)
         ;; These take the window's size or a layout; the overlays wrap them under their own names.
         (rename (kaiju ui_layout)
                 (ed-layout ed-layout-in) (starmap-layout starmap-layout-in) (starmap-body-rect starmap-body-rect-in)
@@ -15,7 +15,7 @@
                 (comfort-row-rect comfort-row-rect-in)))
 
 ;; -- Tuning ----------------------------------------------------------------------------------
-(define camera-bodies 6.0)     ; camera distance in body heights
+(define sight-bodies 6.0)      ; how far around it things can be eaten or hit, in body heights
 (define crush-ratio 0.75)      ; anything shorter than this much of the kaiju is food
 (define eater-crush 0.92)      ; and with the World Eater perk, which also
 (define eater-reach 1.25)      ; stretches how far the feet and jaws swallow
@@ -27,7 +27,9 @@
 (define regrow-seconds 60.0)
 (define slam-reach 0.9)        ; in body heights, all around; a high slam reaches further
 (define rival-stage 25.0)      ; height at which rivals start to appear
-(define space-bodies 10.0)     ; camera distance in space, in body heights
+(define space-bodies 10.0)     ; camera distance in space, in body heights,
+(define space-look 60.0)       ; how many degrees above the kaiju it is there,
+(define space-view 40.0)       ; its field of view,
 (define space-lead 1.8)        ; and how far ahead of the kaiju it looks
 (define (leave-radius) (* 2.5 (planet-radius))) ; an escaping jump becomes space travel here
 (define (flight-radius) (* 4.0 (planet-radius))) ; and levels off here
@@ -102,7 +104,7 @@
 (define all-unlocked? #f)
 (define growth-rate 1.0)
 (define enemies-frozen? #f)
-(define free-view #f)          ; #(frame distance tilt lift) of the free camera, which looks `lift` meters above the ground
+(define free-view #f)          ; #(frame distance look lift) of the free camera. It aims `lift` meters above the ground, from `look` degrees up
 (define (center-free-view!)
   (when free-view (set! free-view (vector frame (vector-ref free-view 1) (vector-ref free-view 2) (* 0.35 height)))))
 ;; The stage that parts and perks unlock by.
@@ -158,10 +160,11 @@
 (define airborne? #f)
 (define perched? #f)           ; standing on a roof
 (define footing feet)          ; radius the camera treats as the floor, easing between roofs and ground
+(define eye-line feet)         ; and as the feet, so that steps don't jolt it
 (define escaping? #f)
 (define air-rate 1.0)          ; big jumps play faster than real time
 (define charge 0.0)
-(define facing 0.0)            ; radians clockwise from the top of the screen
+(define facing 0.0)            ; radians clockwise from where the camera points
 (define stride 0.0)
 (define look 0.0)              ; drawn facing, turning toward `facing`
 (define move #f)               ; attack under way: right, left, tail, slam, or #f
@@ -202,6 +205,14 @@
 (define off-y 0.0)             ; and ahead
 (define star-x 0.0)
 (define star-y 0.0)
+;; The camera's compass direction is `frame-ahead`, so turning it turns `frame`.
+(define cam-look start-look)   ; degrees it sits above the kaiju
+(define boom 100.0)            ; how far back there is room for it, in body heights
+(define hurry 0.0)             ; how close to sprinting the kaiju is, 0 to 1, eased
+(define pace-share 0.0)        ; and right now
+(define camera-solids '())     ; what is near enough to get in its way
+(define recapture? #t)         ; take the mouse as soon as play goes on
+(define grabbing? #f)          ; this frame's click only took the mouse back
 (define spaciness 0.0)         ; 0 for the camera used on the ground, 1 for the one in space
 (define space-pull 0.0)        ; spaciness follows this, so the camera starts and stops gently
 (define rival #f)
@@ -215,11 +226,8 @@
 (define message-until 0.0)
 (define puffs '())             ; #(world-point born radius color)
 (define ghosts '())            ; #(x y look born), afterimages of a dodge in flight-plane coords, newest first
-(define ground '())            ; visible ground nodes
-(define things '())            ; visible nodes with a thing standing on them
-(define shrink 1.0)            ; size of the smallest kind of thing, which is about to be outgrown
-(define finest 0)              ; level of that kind
-(define split-budget 100000)   ; terrain cells made per frame; unlimited for the first frame only
+(define things '())            ; nearby nodes with a thing standing on them
+(define split-budget 100000)   ; world cells made per frame; unlimited for the first frame only
 (define player-build default-build)
 (define player-stats (build-stats default-build))
 (define (set-player-build! b)
@@ -273,19 +281,93 @@
                 (lambda (t) (not (food? t)))))
 (define (hang) (max 0.0 (- feet footing)))
 (define (mix a b) (+ a (* spaciness (- b a))))
+;; How far back the camera wants to be, in meters.
 (define (camera-distance)
-  (if free-view (vector-ref free-view 1) (follow-distance)))
-(define (follow-distance) (mix (+ (* camera-bodies camera-h) (* 1.2 (hang))) (* space-bodies camera-h)))
+  (mix (+ (follow-length camera-h hurry) (* 0.3 (min (hang) (* 8.0 camera-h)))) (* space-bodies camera-h)))
+;; The point it looks at, and where it would like to be if nothing were in the way.
+(define (camera-focus)
+  (add (scale (frame-up frame) (+ eye-line (* (mix 0.9 0.35) camera-h))) (scale (frame-ahead frame) (* spaciness space-lead camera-h))))
+(define (camera-look) (mix cam-look space-look))
+(define (camera-spot focus meters)
+  (let ((a (* (camera-look) (/ pi 180.0))))
+    (add focus (add (scale (frame-up frame) (* meters (sin a))) (scale (frame-ahead frame) (- (* meters (cos a))))))))
+;; The camera never touches anything closer than this many meters.
+(define (camera-clearance) (* 0.12 camera-h))
 (define (the-camera) (if free-view (free-camera) (follow-camera)))
+;; The dev menu's camera looks at a spot of its own, and keeps out of the ground but not out of walls.
 (define (free-camera)
-  (let ((fr (vector-ref free-view 0)))
-    (make-camera fr (+ (if flight feet (terrain-radius world (frame-up fr))) (vector-ref free-view 3)) (vector-ref free-view 1)
-                 (inexact (km/width)) (inexact (km/height)) (vector-ref free-view 2))))
+  (let* ((fr (vector-ref free-view 0))
+         (r (+ (if flight feet (terrain-radius world (frame-up fr))) (vector-ref free-view 3)))
+         (focus (scale (frame-up fr) r)) (spot (orbit-eye fr r (vector-ref free-view 1) (vector-ref free-view 2))))
+    (look-at focus spot (if flight spot (rest-eye focus spot (lambda (up) (terrain-radius world up)) '() 0.5)) fr)))
 (define (follow-camera)
-  (shift-camera! (make-camera frame (+ feet (* 0.35 camera-h) (mix (* -0.35 (hang)) 0.0)) (camera-distance)
-                              (inexact (km/width)) (inexact (km/height))
-                              (comfort-camera-tilt comfort))
-                 0.0 (* spaciness space-lead camera-h)))
+  (let* ((focus (camera-focus)) (focus (if flight focus (lift-out focus camera-solids (camera-clearance))))
+         (spot (camera-spot focus (min (camera-distance) (* boom camera-h)))) (eye (if flight spot (resting-eye focus spot))))
+    (look-at focus spot eye frame)))
+;; The last bit is for a camera squeezed right up to what it looks at.
+(define (look-at focus spot eye fr)
+  (aim-camera eye (frame-right fr) (add (add focus (scale eye -1.0)) (scale (add focus (scale spot -1.0)) 1e-3)) (inexact (km/width)) (inexact (km/height))
+              (mix (comfort-field-of-view comfort) space-view)))
+(define (resting-eye focus spot)
+  (rest-eye focus spot (lambda (up) (terrain-radius world up)) camera-solids (camera-clearance)))
+;; Pulls the camera in at once when something gets in its way, and lets it back out gently.
+(define (update-camera! dt)
+  (set! eye-line (clamp (ease eye-line feet 14.0 dt) (- feet (* 0.25 height)) (+ feet (* 0.25 height))))
+  (set! hurry (ease hurry pace-share 2.5 dt))
+  (if flight
+    (set! boom 100.0)
+    (let* ((want (camera-distance)) (focus (camera-focus)))
+      (set! camera-solids (solids-near focus want))
+      (let* ((focus (lift-out focus camera-solids (camera-clearance)))
+             (way (add (resting-eye focus (camera-spot focus want)) (scale focus -1.0)))
+             (room (max 0.02 (/ (sqrt (dot way way)) camera-h))) (most (/ want camera-h)))
+        (set! boom (if (< room (* 0.99 most)) (min room (ease boom room 4.0 dt)) (ease (min boom most) (* 1.01 most) 4.0 dt)))))))
+;; Everything big enough to matter around the line from `focus` to a camera `meters` back.
+(define (solids-near focus meters)
+  (define up (frame-up frame))
+  (define back (scale (frame-ahead frame) -1.0))
+  (define margin (camera-clearance))
+  (define out (* meters (cos (* (camera-look) (/ pi 180.0)))))
+  (define (near? spot radius)
+    (let* ((d (scale (add spot (scale up -1.0)) (planet-radius))) (along (dot d back)) (reach (+ radius margin)))
+      (and (< (- reach) along (+ out reach)) (< (- (dot d d) (square along)) (square reach)))))
+  (define others
+    (let ((big (apply append (map monument-solids (filter-list (lambda (lm) (near? (landmark-up lm) (* 2.0 monument-height))) (current-landmarks))))))
+      (if (and rival (near? (rival-up rival) (rival-height rival)))
+          (cons (ball (scale (rival-up rival) (+ rival-feet (* 0.45 (rival-height rival)))) (* 0.35 (rival-height rival))) big)
+          big)))
+  (let loop ((ns things) (out others))
+    (if (null? ns) out
+        (let* ((n (car ns)) (t (node-thing n)))
+          (loop (cdr ns)
+                (cond ((or (< (thing-height t) margin) (eq? (thing-kind t) 'cow)
+                           (not (near? (node-center n) (if (eq? (thing-kind t) 'tree) (thing-width t) (* 1.5 (collision-radius n)))))) out)
+                      ((eq? (thing-kind t) 'tree)
+                       (append (map (lambda (leaves) (ball (car leaves) (cdr leaves))) (thing-canopy n)) out))
+                      (else (cons (hull (thing-hull n)) out))))))))
+(define (filter-list ok? xs)
+  (let loop ((xs xs) (out '())) (cond ((null? xs) (reverse out)) ((ok? (car xs)) (loop (cdr xs) (cons (car xs) out))) (else (loop (cdr xs) out)))))
+
+;; Turns the camera clockwise. The kaiju keeps facing the way it was.
+(define (turn-view! turn)
+  (set! frame (frame-turn frame turn))
+  (set! facing (- facing turn))
+  (set! look (- look turn)))
+(define (mouse-look!)
+  (when (and (km/mouse-captured?) (not flight))
+    (let ((speed (comfort-look-speed comfort)))
+      (turn-view! (* speed degrees-a-pixel (/ pi 180.0) (km/mouse-dx)))
+      (set! cam-look (look-step cam-look (km/mouse-dy) speed (comfort-invert-look? comfort))))))
+;; Play on the ground holds the mouse. Menus and space flight need its pointer. If the window lost it
+;; some other way, the next click takes it back.
+(define (hold-mouse! playing?)
+  (set! grabbing? #f)
+  (cond ((or (not playing?) flight)
+         (when (km/mouse-captured?) (km/mouse-capture! #f))
+         (set! recapture? #t))
+        (recapture? (set! recapture? #f) (km/mouse-capture! #t))
+        ((and (not (km/mouse-captured?)) (km/mouse-pressed? 0)) (set! grabbing? #t) (km/mouse-capture! #t))))
+
 ;; The camera as seen from the planet underneath, which the kaiju may not be straight above.
 (define (planet-camera) (shift-camera! (the-camera) off-x off-y))
 (define (shift-camera! cam x y) ; meters right and ahead
@@ -323,6 +405,7 @@
 (define (lower! node to)
   (let* ((t (node-thing node)) (tall (thing-height t)) (stood? (not (food? t))))
     (thing-height-set! t to)
+    (thing-changed! node)
     (and stood? (food? t) (begin (collapse! node tall) #t))))
 
 ;; Sounds. A missing file loads as 0, which plays nothing.
@@ -460,13 +543,6 @@
   (set! sprint-latched? #f)
   (set! breath-latched? #f))
 
-(define (collision-radius node)
-  (let ((t (node-thing node)))
-    (case (thing-kind t)
-      ((tree) (* 0.4 (thing-width t)))
-      ((cow) (thing-width t))
-      (else (* 0.5 (thing-width t) (cell-size (node-level node)))))))
-
 (define (distance-to node) (distance-from (frame-up frame) node))
 (define (distance-from spot node) (meters-from spot (node-center node)))
 (define (meters-from a b)
@@ -482,21 +558,29 @@
 (define (food? t) (<= (thing-height t) (* (if (world-eater?) eater-crush crush-ratio) height)))
 (define (swallow-reach) (* 0.28 (stats-eat-reach player-stats) (if (world-eater?) eater-reach 1.0) height))
 
-;; Something too tall to eat is in the way, unless the kaiju is above it. Moving away from it is always allowed, so growing or
-;; landing up against a building never traps the kaiju.
+;; Something too tall to eat is in the way, unless the kaiju is above it. Returns the unit direction
+;; back out of it, or #f. Moving away from it is always allowed, so growing or landing up against a
+;; building never traps the kaiju.
 (define (blocked? from)
+  (define up (frame-up frame))
+  (define margin (* 0.25 height))
   (let loop ((ns things))
     (if (null? ns)
         (rival-blocks? from)
-        (or (and (not (food? (node-thing (car ns))))
-                 (> (roof-radius (car ns)) (+ feet (* step-up height)))
-                 (< (distance-to (car ns)) (+ (collision-radius (car ns)) (* 0.25 height)))
-                 (> (dot (node-center (car ns)) (frame-up frame)) (dot (node-center (car ns)) from)))
-            (loop (cdr ns))))))
+        (let ((n (car ns)))
+          (or (and (not (food? (node-thing n)))
+                   (> (roof-radius n) (+ feet (* step-up height)))
+                   (< (distance-to n) (+ (* 1.5 (collision-radius n)) margin))
+                   (call-with-values (lambda () (barrier n up margin))
+                     (lambda (depth out)
+                       (and (> depth 0.0) (> depth (call-with-values (lambda () (barrier n from margin)) (lambda (depth out) depth)))
+                            out))))
+              (loop (cdr ns)))))))
 (define (rival-blocks? from)
   (and (rival-standing?) (< (altitude) (* 0.8 (rival-height rival)))
        (< (meters-from (frame-up frame) (rival-up rival)) (* 0.28 (+ height (rival-height rival))))
-       (> (dot (rival-up rival) (frame-up frame)) (dot (rival-up rival) from))))
+       (> (dot (rival-up rival) (frame-up frame)) (dot (rival-up rival) from))
+       (normalize (add (frame-up frame) (scale (rival-up rival) -1.0)))))
 
 (define (volume node)
   (let* ((t (node-thing node)) (h (thing-full-height t)) (w (thing-width t)))
@@ -532,6 +616,7 @@
            (cond ((null? es)
                   (when matched?
                     (thing-eat! t now)
+                    (thing-changed! node)
                     (set! pending-eaten (reverse keep))))
                  ((and (not matched?) (eaten-matches? (car es) node))
                   (loop (cdr es) keep #t))
@@ -542,6 +627,7 @@
 (define (swallow! node share)
   (let ((t (node-thing node)))
     (thing-eat! t now)
+    (thing-changed! node)
     (record-eaten! node)
     (record-skill-use! 'feast)
     (puff! (thing-point node 0.0) (max (* 0.12 height) (collision-radius node)))
@@ -577,12 +663,6 @@
   (let loop ((ns ns) (out '()))
     (cond ((null? ns) out)
           ((thing-eaten? (node-thing (car ns))) (loop (cdr ns) out))
-          (else (loop (cdr ns) (cons (car ns) out))))))
-
-(define (remove-finest ns)
-  (let loop ((ns ns) (out '()))
-    (cond ((null? ns) out)
-          ((= (node-level (car ns)) finest) (loop (cdr ns) out))
           (else (loop (cdr ns) (cons (car ns) out))))))
 
 ;; -- Attacks ----------------------------------------------------------------------------------
@@ -696,9 +776,10 @@
         (else 'right)))
 
 (define (read-attack-keys!)
-  (define click? (km/mouse-pressed? 0))
+  (define click? (and (km/mouse-pressed? 0) (not grabbing?)))
+  ;; On the ground attacks go where the camera points, and in space where the pointer is.
   (when (or click? (and (breathing?) (not breath-by-key?)))
-    (set! facing (aim-angle (the-camera) frame feet (km/mouse-x) (km/mouse-y))))
+    (set! facing (if flight (aim-angle (the-camera) frame feet (km/mouse-x) (km/mouse-y)) 0.0)))
   (when (or click? (km/key-pressed? 102)) (set! queued? #t))) ; F
 
 (define (update-attacks! dt)
@@ -1058,6 +1139,7 @@
               (fell? (lower! n (- tall (* share (max full (rival-height rival)))))))
          (when (< (thing-height t) (* 0.15 full))
            (thing-eat! t now)
+           (thing-changed! n)
            (cond (fell? #f)
                  ((> full (* crush-ratio height)) (collapse! n (max 0.0 tall)))
                  (else (puff! (thing-point n 0.0) (collision-radius n))))))))
@@ -1110,18 +1192,37 @@
   (set! rival-slow-until -100.0)
   (set! player-slow-until -100.0)
   (set! feet (ground-here))
-  (set! footing feet))
+  (set! footing feet)
+  (rest-camera!))
+;; Behind the kaiju, with no memory of where it was.
+(define (rest-camera!)
+  (set! boom 100.0)
+  (set! hurry 0.0)
+  (set! pace-share 0.0)
+  (set! eye-line feet)
+  (update-camera! 0.0))
 
+;; Takes a step, unless something is in the way. Then it returns the direction back out of it.
 (define (try-walk! mx my angle)
   (let ((old frame))
     (set! frame (frame-walk frame mx my angle))
-    (or (not (blocked? (frame-up old))) (begin (set! frame old) #f))))
+    (let ((out (blocked? (frame-up old))))
+      (when out (set! frame old))
+      out)))
+;; The same, but slides along whatever is in the way.
+(define (slide-walk! mx my angle)
+  (let ((out (try-walk! mx my angle)))
+    (when out
+      (let* ((way (sideways mx my)) (along (add way (scale out (- 0.02 (dot way out)))))
+             (x (dot along (frame-right frame))) (y (dot along (frame-ahead frame))) (share (sqrt (+ (* x x) (* y y)))))
+        (when (> share 0.03) (try-walk! (/ x share) (/ y share) (* share angle)))))))
 
 (define (turn-toward from to rate dt)
   (let ((turn (- to from)))
     (ease from (- to (* 2.0 pi (round (/ turn (* 2.0 pi))))) rate dt)))
 
 (define (walk! dt)
+  (set! pace-share 0.0)
   (let* ((x (+ (key-axis 97 100))) (y (key-axis 115 119)) (len (sqrt (+ (* x x) (* y y)))))
     (when (> len 0.0)
       (let* ((mx (/ x len)) (my (/ y len))
@@ -1129,16 +1230,14 @@
                      (if gliding? 1.4 1.0)))
              ;; Once outgrown, a planet stops spinning any faster underfoot.
              (angle (/ (* pace dt (min air-rate air-steer)) (max feet height))))
+        (set! pace-share (clamp (/ pace (sprint-speed height)) 0.0 1.0))
         ;; Attacks and fire keep their aim while walking.
         (unless (or move (gauge-burning? fire)) (set! facing (turn-toward facing (atan mx my) 10.0 dt)))
         (let ((before (floor (/ stride pi))))
           (set! stride (+ stride (* dt (stride-rate (/ pace height)))))
           (unless (or airborne? (= before (floor (/ stride pi))))
             (play! step-sound (clamp (* 0.1 (expt (/ height min-height) 0.25)) 0.1 0.4))))
-        ;; Slide along whatever is in the way.
-        (or (try-walk! mx my angle)
-            (and (not (= x 0.0)) (try-walk! x 0.0 (* 0.7 angle)))
-            (and (not (= y 0.0)) (try-walk! 0.0 y (* 0.7 angle))))))))
+        (slide-walk! mx my angle)))))
 
 (define (jump!)
   (record-skill-use! 'leap)
@@ -1322,11 +1421,6 @@
              (let ((radius (* 1.2 (planet-radius) (vector-ref p 2))))
                (and (< (- radius) (vector-ref p 0) (+ (km/width) radius))
                     (< (- radius) (vector-ref p 1) (+ (km/height) radius))))))))
-;; Out of sight, a planet only needs work while its ground is being made, just after halfway.
-(define (planet-idle?)
-  (and flight (not (planet-in-view? (planet-camera)))
-       (or (= here trip-from) (> (flight-y flight) (* 0.6 (flight-length flight))))))
-
 (define (update-flight! dt)
   (define was-x (flight-x flight))
   (define was-y (flight-y flight))
@@ -1655,74 +1749,68 @@
           (struck? (rock-side r) (rock-front r) (rock-size r))
           (begin (break-rock! r) (feed-on-rock! 0.006) (play-sfx! 'asteroid asteroid-sound 0.45 1.0 "[ASTEROID]") #t)))))
 
+;; Finds the things near enough to eat, hit, or bump into.
 (define (look-around!)
-  (let ((view free-view))
-    ;; The kaiju stands on and eats what is around it, even while the camera is elsewhere.
-    (set! free-view #f)
-    ;; From a roof, more ground is in view than the camera's distance alone suggests.
-    (look-from! frame (+ (* camera-bodies camera-h) (* 1.2 (altitude))))
-    (set! free-view view)))
-;; Fills `ground` and `things` with what a camera `d` meters from `frame` sees.
-(define (look-from! frame d)
-  (call-with-values (lambda () (ground-level (/ d camera-bodies)))
+  ;; From a roof or in the air, more ground is within reach.
+  (define d (+ (* sight-bodies camera-h) (* 1.2 (altitude))))
+  (call-with-values (lambda () (ground-level (/ d sight-bodies)))
     (lambda (level room)
-      (let* ((eye (camera-eye (planet-camera)))
-             (out (sqrt (dot eye eye)))
-             (wide (/ (km/width) (km/height)))
+      (let* ((wide (/ (km/width) (km/height)))
              (footprint (/ (* d (sqrt (+ 0.32 (square (* 0.56 wide))))) (planet-radius)))
-             (horizon (+ 0.06 (acos (min 1.0 (/ (planet-radius) out)))))
+             (horizon (+ 0.06 (acos (min 1.0 (/ (planet-radius) (+ feet (* 0.87 d)))))))
              (near? (< footprint horizon))
-             (seen-ground '()) (seen-things '()))
-        (set! finest (min (max-level) (+ level 1)))
-        (set! shrink (cond ((= level (max-level)) 1.0)
-                           ;; From far enough away even trees and towers are specks.
-                           ((= level 4) (clamp (- 3.0 (/ d 1.5 (planet-radius))) 0.0 1.0))
-                           (else (clamp (* 5.0 room) 0.0 1.0))))
+             ;; The smallest kind goes once the kaiju has outgrown it.
+             (outgrown (and (< (cond ((= level (max-level)) 1.0)
+                                     ((= level 4) (- 3.0 (/ d 1.5 (planet-radius))))
+                                     (else (* 5.0 room)))
+                               0.1)
+                            (+ level 1)))
+             (seen '()))
         (visit-world world
-                     (if near? (frame-up (frame-walk frame 0.0 1.0 (/ (* 0.09 d) (planet-radius))))
-                         (scale eye (/ 1.0 out)))
+                     (if near? (frame-up (frame-walk frame 0.0 1.0 (/ (* 0.09 d) (planet-radius)))) (frame-up frame))
                      (if near? footprint horizon)
                      level split-budget
-                     (lambda (n) (set! seen-ground (cons n seen-ground)))
-                     (lambda (n) (set! seen-things (cons n seen-things))))
+                     (lambda (n) #f)
+                     (lambda (n) (unless (eqv? outgrown (node-level n)) (set! seen (cons n seen)))))
         (set! split-budget 12)
-        (set! ground seen-ground)
         (for-each (lambda (n)
                     (let ((t (node-thing n)))
+                      ;; Nothing grows back in front of the camera.
                       (when (and (thing-eaten? t) (> (- now (thing-eaten? t)) regrow-seconds)
-                                 (> (distance-to n) (* 2.0 height)))
-                        (thing-revive! t))))
-                  seen-things)
-        (when (pair? pending-eaten) (apply-pending-eaten! seen-things))
-        (let ((standing (remove-overgrowth (remove-eaten seen-things))))
-          (set! things (if (< shrink 0.1) (remove-finest standing) standing)))))))
+                                 (> (distance-to n) (* 2.0 height))
+                                 (not (and cam (on-screen? (thing-point n 0.0) (max (thing-full-height t) (cell-size (node-level n)))))))
+                        (thing-revive! t)
+                        (thing-changed! n))))
+                  seen)
+        (when (pair? pending-eaten) (apply-pending-eaten! seen))
+        (set! things (remove-overgrowth (remove-eaten seen)))))))
 
 ;; Nothing stands where a monument does, or it could be buried in a boulder too big to get past.
 (define (remove-overgrowth ns)
-  (define eye (camera-eye (planet-camera)))
-  (define (clear-around up ns)
-    (let loop ((ns ns) (out '()))
-      (cond ((null? ns) out)
-            ;; Nothing is as much as eight degrees across, so most need no closer look.
-            ((and (> (dot (node-center (car ns)) up) 0.99) (touching? (car ns) up (* 0.5 monument-height)))
-             (loop (cdr ns) out))
-            (else (loop (cdr ns) (cons (car ns) out))))))
   (let loop ((lms (current-landmarks)) (ns ns))
     (cond ((null? lms) ns)
-          ((above-horizon? eye (landmark-up (car lms)) (sea-radius))
-           (loop (cdr lms) (clear-around (landmark-up (car lms)) ns)))
+          ((above-horizon? (scale (frame-up frame) (+ feet (* sight-bodies camera-h))) (landmark-up (car lms)) (sea-radius))
+           (loop (cdr lms)
+                 (let ((up (landmark-up (car lms))))
+                   (filter-list (lambda (n) ; nothing is as much as eight degrees across, so most need no closer look
+                                  (not (and (> (dot (node-center n) up) 0.99) (touching? n up (* 0.5 monument-height)))))
+                                ns))))
           (else (loop (cdr lms) ns)))))
 
 (define (km-init) (hatch!))
 
 (define (hatch!)
   (set! hatched-at now)
-  ;; Clear the hatching spot, so the kaiju never starts inside a rock.
+  ;; Clear the hatching spot, so the kaiju never starts inside a rock. Bigger ones, from (start!), only
+  ;; need room to stand.
   (look-around!)
   (for-each (lambda (n)
-              (when (< (distance-to n) (+ (* 2.0 height) (collision-radius n)))
-                (thing-eat! (node-thing n) now)))
-            things))
+              (when (< (distance-to n) (+ (max (* 2.0 min-height) (* 0.5 height)) (collision-radius n)))
+                (thing-eat! (node-thing n) now)
+                (thing-changed! n)))
+            things)
+  (set! things (remove-eaten things))
+  (rest-camera!))
 
 ;; The banner holds for a moment, then fades. Play goes on underneath.
 (define (hatch-alpha) (exact (round (* 255.0 (clamp (/ (- 3.5 (- now hatched-at)) 1.5) 0.0 1.0)))))
@@ -1755,6 +1843,49 @@
 (define (current-save-data)
   (make-save-data world-seed-base here height player-build health eaten-log
                   prog (discovered-ids) comfort campaign))
+
+;; -- Snapshots ----------------------------------------------------------------------------------
+;; What a snapshot adds to a save: ((name get set) ...), one for each part listed in (kaiju moment).
+(define-syntax moment-parts
+  (syntax-rules () ((_ name ...) (list (list 'name (lambda () name) (lambda (x) (set! name x))) ...))))
+(define moment-table
+  (append
+   (moment-parts now body-h camera-h frame feet rise footing eye-line airborne? perched? escaping? gliding? air-rate charge
+                 facing stride look move move-time landed-hit? queued? last-move combo-until fire meal hurt-at alert trouble-at
+                 next-unit down-until breath-use-acc hitstop shake bite-until message message-until hatched-at
+                 cam-look boom hurry pace-share spaciness space-pull
+                 rival-feet rival-fell next-rival rival-slow-until player-slow-until pending-eaten
+                 trip-from selected-dest body-unit slide climb next-row space-enc-hurt-at space-hurl-dmg
+                 space-recoil-x space-recoil-y off-x off-y star-x star-y)
+   ;; These are changed in place, so both ways make copies.
+   (let ((copies (lambda (vectors) (map vector-copy vectors))))
+     (list
+      (list 'shells (lambda () (copies shells)) (lambda (xs) (set! shells (copies xs))))
+      (list 'space-hurls (lambda () (copies space-hurls)) (lambda (xs) (set! space-hurls (copies xs))))))
+   (list
+    (list 'units (lambda () (map unit->list units)) (lambda (xs) (set! units (map list->unit xs))))
+    (list 'rival (lambda () (and rival (rival->list rival))) (lambda (x) (set! rival (and x (list->rival x)))))
+    (list 'rival-build (lambda () (build->alist rival-build)) (lambda (x) (set-rival-build! (parse-build x))))
+    (list 'flight (lambda () (and flight (flight->list flight))) (lambda (x) (set! flight (and x (list->flight x)))))
+    (list 'rocks (lambda () (map rock->list rocks)) (lambda (xs) (set! rocks (map list->rock xs))))
+    (list 'space-enc (lambda () (and space-enc (encounter->list space-enc))) (lambda (x) (set! space-enc (and x (list->encounter x)))))
+    (list 'world (lambda () (thing-changes world)) (lambda (xs) (for-each (lambda (x) (change-thing! world x)) xs))))))
+
+(define (snapshot-data)
+  (make-save-data world-seed-base here height player-build health eaten-log prog (discovered-ids) comfort campaign
+                  (map (lambda (part) (list (car part) ((cadr part)))) moment-table)))
+(define (restore-moment! moment)
+  (define elsewhere (filter-list (lambda (e) (not (= (car e) here))) eaten-log))
+  (for-each (lambda (part) ((caddr part) (moment-ref moment (car part)))) moment-table)
+  ;; The damage here is exact. What was eaten on other planets is still found by the log.
+  (set! pending-eaten (append (filter-list (lambda (e) (= (car e) here)) pending-eaten) elsewhere))
+  ;; The clock may have gone back, so these would wait for it.
+  (set! next-eat-sound 0.0)
+  (set! next-fire-sound 0.0)
+  (set! next-shot-sound 0.0)
+  (set! subtitle-until -100.0)
+  (set! split-budget 100000)
+  (if flight (set! things '()) (look-around!)))
 
 (define (slot-file slot) (if (eq? slot 'dev) (dev-save-path) (save-path slot)))
 (define (slot-name slot) (if (eq? slot 'dev) "DEV" (whole slot)))
@@ -1864,7 +1995,11 @@
   (set! feet (ground-here))
   (set! footing feet)
   (set! split-budget 100000)
-  (look-around!))
+  (set! cam #f)
+  (set! cam-look start-look)
+  (look-around!)
+  (rest-camera!)
+  (when (save-data-moment data) (restore-moment! (save-data-moment data))))
 
 ;; Another egg, in another solar system. The build carries over; growth, perks, mastery, and quests
 ;; don't. The finished run is saved first, so loading goes back to it. With an old save in the way,
@@ -1888,6 +2023,19 @@
   (begin-run! (make-save-data world-seed-base 0 min-height build 100.0 '() (make-progression) '() comfort))
   (set! message-until now)
   (hatch!))
+
+;; Hatches at a later stage, under the same stars. Space starts on the way from Home to the next planet.
+(define (begin-start! id)
+  (begin-run! (start-save id world-seed-base comfort))
+  (hatch!)
+  (set! hatched-at -100.0)
+  (when (start-in-space? id)
+    (set! feet (flight-radius))
+    (set! things '())
+    (leave-planet! 0.0)
+    (set! space-pull 1.0)
+    (set! spaciness 1.0))
+  (say! (string-append (string-upcase (symbol->string id)) ": " (meters-text height) ".") 4.0))
 
 (define (save-game!)
   (when dev-marked? (set! save-slot 'dev))
@@ -1979,7 +2127,9 @@
   (when (and (not import-focus?) (not dev-open?) (km/key-pressed? 109)) ; M
     (toggle-mute!))
   (update-ambience!)
-  (update-latches! (not (or dev-open? victory-open? pause-open? editor-open? starmap-open? molt-open? comfort-open? down-until)))
+  (let ((menu? (or dev-open? victory-open? pause-open? editor-open? starmap-open? molt-open? comfort-open?)))
+    (hold-mouse! (not menu?))
+    (update-latches! (not (or menu? down-until))))
   (cond
     (step?
      (set! dev-steps (- dev-steps 1))
@@ -2056,6 +2206,7 @@
 ;; ponytail: a space dodge pressed in these two or three frames is lost. Queue it too if anyone notices.
 (define (hold-still! dt)
   (set! hitstop (max 0.0 (- hitstop dt)))
+  (mouse-look!)
   (unless down-until (read-attack-keys!)))
 
 (define (update-game! dt)
@@ -2064,10 +2215,8 @@
   (set! shake (max 0.0 (- shake dt)))
   (set! body-h (ease body-h height 6.0 dt))
   (set! camera-h (ease camera-h height 2.5 dt))
-  (let ((turn (if flight 0.0 (* 1.6 (comfort-turn-speed comfort) dt (key-axis 113 114)))))
-    (set! frame (frame-turn frame turn))
-    (set! facing (- facing turn))
-    (set! look (- look turn)))
+  (mouse-look!)
+  (unless flight (turn-view! (* 1.6 (comfort-turn-speed comfort) dt (key-axis 113 114)))) ; Q and R
   (call-with-values (lambda () (digest meal (* growth-rate dt)))
     (lambda (growth left)
       (set! meal left)
@@ -2107,9 +2256,7 @@
   (set! footing (if (or airborne? perched? (> (abs (- footing feet)) (* 0.1 height)))
                     (ease footing (if airborne? (floor-below feet) feet) 5.0 dt)
                     feet))
-  (if (planet-idle?)
-      (begin (set! ground '()) (set! things '()))
-      (look-around!))
+  (if flight (set! things '()) (look-around!))
   (unless (or airborne? down-until)
     ;; Feet and jaws.
     (let ((eat-r (swallow-reach)))
@@ -2124,7 +2271,8 @@
   (set! puffs (let loop ((ps puffs) (out '()))
                 (cond ((null? ps) out)
                       ((> (- now (vector-ref (car ps) 1)) 0.6) (loop (cdr ps) out))
-                      (else (loop (cdr ps) (cons (car ps) out)))))))
+                      (else (loop (cdr ps) (cons (car ps) out))))))
+  (update-camera! dt))
 
 ;; -- Landmarks --------------------------------------------------------------------------------
 
@@ -2160,7 +2308,7 @@
 ;; -- Draw ------------------------------------------------------------------------------------
 ;; Drawing and overlays share this file's state, so they are included, not imported. Like the sounds,
 ;; they are found from the directory above kaiju/.
-(include "kaiju/render/scene.scm" "kaiju/render/actors.scm" "kaiju/render/space.scm" "kaiju/render/hud.scm"
+(include "kaiju/render/meshes.scm" "kaiju/render/scene.scm" "kaiju/render/actors.scm" "kaiju/render/space.scm" "kaiju/render/hud.scm"
          "kaiju/overlays/editor.scm" "kaiju/overlays/starmap.scm" "kaiju/overlays/molt.scm"
          "kaiju/overlays/comfort.scm" "kaiju/overlays/victory.scm" "kaiju/overlays/pause.scm"
          "kaiju/overlays/dev.scm")
@@ -2173,81 +2321,52 @@
         (comfort-open? (draw-comfort!))
         (pause-open? (draw-pause!))
         (else
-         (draw-from-view!)
+         (draw-game!)
          (when dev-open? (draw-dev-menu!)))))
 
 (define (draw-game!)
-  (define my-cam (the-camera))
-  (set! cam (planet-camera))
-  (set! eye-radius (sqrt (dot (camera-eye cam) (camera-eye cam))))
-  (let ((eff-shake (apply-shake comfort shake)))
-    (when (> eff-shake 0.0)
-      (let ((kick (* 14.0 eff-shake)))
-        (for-each (lambda (c)
-                    (vector-set! c 13 (+ (vector-ref c 13) (* kick (sin (* 90.0 now)))))
-                    (vector-set! c 14 (+ (vector-ref c 14) (* kick (cos (* 73.0 now))))))
-                  (list cam my-cam)))))
-  (draw-space!)
-  ;; Beyond the horizon, the ground covers its lower half.
-  (when (and rival (>= (rival-sunk) 0.0) (not (rival-hidden?))) (draw-kaiju! (rival-pose)))
-  (draw-planet-rings! #f)
+  (define my-cam (steady-cam))
+  (define pose (my-pose))
+  (define body-alpha ; the kaiju fades when the camera has to squeeze up against it
+    (let ((gap (/ (length-of (minus (camera-eye my-cam) (scale (frame-up frame) (+ feet (* 0.6 body-h))))) body-h)))
+      (exact (round (* 255.0 (clamp (/ (- gap 0.6) 0.6) 0.0 1.0))))))
+  (set! cam (shift-camera! (vector-copy my-cam) off-x off-y))
+  (set! eye-radius (length-of (camera-eye cam)))
+  (begin-scene!)
   (when (planet-in-view? cam)
-    (for-each draw-ground! ground)
+    (draw-planet!)
+    (draw-monuments!)
     (for-each draw-decal! (reverse decals)))
-  (draw-planet-rings! #t)
-  (let* ((me (project my-cam (scale (frame-up frame) feet)))
-         (w (km/width)) (h (km/height))
-         (placed (let loop ((ns things) (out '()))
-                   (if (null? ns)
-                       (let ((p (and rival (< (rival-sunk) 0.0) (project cam (rival-point 0.0)))))
-                         (place-rocks my-cam (place-units (place-monuments (if (and p (seen? p)) (cons (cons p rival) out) out)) #t)))
-                       (let* ((p (project cam (thing-point (car ns) 0.0)))
-                              (room (* (px p) (max (thing-height (node-thing (car ns)))
-                                                   (cell-size (node-level (car ns)))))))
-                         (loop (cdr ns)
-                               (if (and (seen? p) (< (- room) (sx p) (+ w room)) (< (- room) (sy p) (+ h room)))
-                                   (cons (cons p (car ns)) out)
-                                   out))))))
-         (sorted (list-sort (lambda (a b) (< (px (car a)) (px (car b)))) placed)))
-    (define on-roof? (> (floor-below feet) (+ (ground-here) 0.01)))
-    (define pose (my-pose))
-    (define (my-shadow!) (unless flight (draw-kaiju-shadow! pose (floor-below feet))))
-    (when (and rival (< (rival-sunk) 0.0)) (draw-kaiju-shadow! (rival-pose) rival-feet))
+  (draw-planet-rings!)
+  (when (and rival (not (rival-hidden?)))
+    (when (< (rival-sunk) 0.0) (draw-kaiju-shadow! (rival-pose) rival-feet))
     (draw-danger!)
-    (unless on-roof? (my-shadow!))
-    (for-each (lambda (e) (if (node? (cdr e)) (draw-shadow! (cdr e) (car e)))) sorted)
-    (for-each draw-mech-warning! units)
-    (for-each draw-unit-shadow! units)
-    (let loop ((es sorted) (drawn? #f))
-      (cond ((and (not drawn?) (or (null? es) (> (px (caar es)) (px me))))
-             (when on-roof? (my-shadow!))
-             ;; High up, the kaiju may not be straight above the planet. Everything from here on is nearer.
-             (set! cam my-cam)
-             (when flight
-               (for-each draw-ring! (flight-rings flight))
-               (for-each draw-ghost! ghosts)
-               (for-each draw-space-hurl! space-hurls)
-               (when space-enc (draw-space-encounter-body!)))
-             (draw-kaiju! pose) (loop es #t))
-            ((pair? es)
-             (cond ((node? (cdar es)) (draw-thing! (cdar es) (caar es) me))
-                   ((eq? (cdar es) rival) (draw-kaiju! (rival-pose)))
-                   ((rock? (cdar es)) (draw-rock! (cdar es) (caar es)))
-                   ((landmark? (cdar es)) (draw-monument! (cdar es) (caar es) me))
-                   (else (draw-ground-unit! (cdar es) (caar es))))
-             (loop (cdr es) drawn?))))
-    (for-each draw-puff! puffs)
-    (for-each draw-shard! shards)
-    (for-each (lambda (e) (draw-flyer! (cdr e) (car e))) (place-units '() #f))
-    (for-each draw-flame! flames)
-    (for-each draw-shell! shells)
-    (draw-slashes! pose)
-    (for-each (lambda (u) (draw-warning! 'army (unit-point u) 10 (unit-hidden? u) 255 84 60)) units)
-    (for-each draw-mech-health! units)
-    (when (and rival (not flight))
-      (when (and (< (rival-sunk) 0.0) (not (rival-winding? rival))) (draw-slashes! (rival-pose)))
-      (unless (rival-hidden?) (draw-rival-health!))
-      (draw-warning! 'rival (rival-point 0.5) 15 (rival-hidden?) 206 110 255)))
+    (draw-kaiju! (rival-pose) 255)
+    (unless (rival-winding? rival) (draw-slashes! (rival-pose))))
+  (draw-units!)
+  (for-each draw-shell! shells)
+  (unless flight (draw-kaiju-shadow! pose (floor-below feet)))
+  ;; High up, the kaiju may not be straight above the planet. Everything from here on is up there with it.
+  (set! space-shift (sideways off-x off-y))
+  (when flight
+    (for-each draw-ring! (flight-rings flight))
+    (for-each draw-ghost! ghosts)
+    (for-each draw-rock! rocks)
+    (for-each draw-space-hurl! space-hurls)
+    (when space-enc (draw-space-encounter-body!)))
+  (draw-kaiju! pose body-alpha)
+  (for-each draw-shard! shards)
+  (for-each draw-puff! puffs)
+  (for-each draw-flame! flames)
+  (draw-slashes! pose)
+  (set! space-shift nowhere)
+  ;; From here on it is all flat, over the world.
+  (for-each (lambda (u) (draw-warning! 'army (unit-point u) 10 (unit-hidden? u) 255 84 60)) units)
+  (for-each draw-mech-health! units)
+  (when (and rival (not flight))
+    (unless (rival-hidden?) (draw-rival-health!))
+    (draw-warning! 'rival (rival-point 0.5) 15 (rival-hidden?) 206 110 255))
+  (set! cam my-cam)
   (draw-shapes!)
   (draw-hit-areas!)
   (when (or down-until (< (- now hurt-at) 0.12))
@@ -2264,3 +2383,12 @@
   (when (and (not flight) minimap-open?)
     (draw-minimap!))
   (draw-dev-hud!))
+
+;; The camera with its shake, and its sway while the kaiju walks.
+(define (steady-cam)
+  (let ((kick (* 0.022 (apply-shake comfort shake)))
+        (sway (if (or flight free-view airborne? (reduced-motion-on?)) 0.0 (* 0.006 hurry (comfort-sway comfort)))))
+    (jolt-camera (the-camera)
+                 (+ (* kick (sin (* 90.0 now))) (* sway (sin stride)))
+                 (+ (* kick (cos (* 73.0 now))) (* 0.7 sway (cos (* 2.0 stride))))
+                 (* 0.8 sway (sin stride)))))

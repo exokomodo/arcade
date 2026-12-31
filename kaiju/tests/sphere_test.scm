@@ -88,7 +88,7 @@
 (check-equal "stages" '(1 1 2 3 4 5 6) (map stage-of '(8.0 24.9 25.0 80.0 250.0 800.0 2500.0)))
 
 ;; Camera: the kaiju is at the center, and right and ahead are right and up.
-(define (cam-for h) (make-camera equator (planet-radius) (* 6.0 h) 960.0 540.0))
+(define (cam-for h) (make-camera equator (planet-radius) (* 6.0 h) 960.0 540.0 60.0 40.0))
 (define (at fr) (project (cam-for 8.0) (scale (frame-up fr) (planet-radius))))
 (let ((p (at equator)))
   (check-near "center x" 480.0 (vector-ref p 0))
@@ -97,13 +97,18 @@
 (check-true "ahead is up" (< (vector-ref (at (frame-walk equator 0.0 1.0 0.002)) 1) 250.0))
 (check-true "behind the camera" (< (vector-ref (project (cam-for 8.0) (scale (frame-up equator) 19000.0)) 2) 0.0))
 
-;; The far edge of the planet enters the top of the screen by about 1,250 m tall, when it can leave.
-(define (horizon-y h)
-  (let* ((cam (cam-for h)) (eye (camera-eye cam))
-         (edge (frame-walk (make-frame eye (frame-ahead equator)) 0.0 1.0
-                           (acos (/ (planet-radius) (sqrt (dot eye eye)))))))
-    (vector-ref (project cam (scale (frame-up edge) (planet-radius))) 1)))
-(check-true "no horizon at 1,000 m" (< (horizon-y 1000.0) 0.0))
-(check-true "horizon at 1,250 m" (> (horizon-y 1250.0) 0.0))
+;; It sits behind and above, as far away and as high as asked.
+(let* ((cam (make-camera equator 10000.0 100.0 960.0 540.0 30.0 60.0)) (eye (camera-eye cam)))
+  (check-near "height" 10050.0 (dot eye (frame-up equator)))
+  (check-near "behind" (* -100.0 (cos (/ pi 6.0))) (dot eye (frame-ahead equator)))
+  (check-near "level" 0.0 (dot (camera-right cam) (frame-up equator)))
+  (check-near "field of view" (* 270.0 (sqrt 3.0)) (vector-ref cam 12))
+  ;; A jolt moves what it shows but not the camera.
+  (let ((jolted (jolt-camera cam 0.01 0.0 0.0)))
+    (check-near "stays put" 0.0 (let ((d (add (camera-eye jolted) (scale eye -1.0)))) (dot d d)))
+    (check-true "turns right" (< (vector-ref (project jolted (scale (frame-up equator) 10000.0)) 0) 479.0)))
+  (let ((rolled (jolt-camera cam 0.0 0.0 0.1)))
+    (check-near "rolls about the middle" 480.0 (vector-ref (project rolled (scale (frame-up equator) 10000.0)) 0))
+    (check-true "and leans" (> (abs (dot (camera-right rolled) (frame-up equator))) 0.05))))
 
 (check-done)

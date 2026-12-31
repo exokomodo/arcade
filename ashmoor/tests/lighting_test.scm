@@ -1,4 +1,4 @@
-(import (scheme base) (scheme cxr) (check) (ashmoor rng) (ashmoor world) (ashmoor raycast)
+(import (scheme base) (scheme cxr) (check) (ashmoor rng) (ashmoor world) (ashmoor moor) (ashmoor raycast)
         (ashmoor lighting))
 
 (define (every? ok? xs)

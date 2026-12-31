@@ -75,11 +75,12 @@
   (check-equal "misc rise does not count toward level" 0 (character-level-progress c))
   (check-equal "misc rise still feeds governor multiplier" 2 (attribute-multiplier c 'intelligence)))
 
-;; 5 weird races.
-(check-equal "5 races" 5 (length races))
+;; 10 weird races.
+(check-equal "10 races" 10 (length races))
 (check-equal "default race is ashlander" 'ashlander (race-id default-race))
 (check-equal "race ids"
-             '(ashlander tide-born hollow-kin spore-folk lantern-child)
+             '(ashlander tide-born hollow-kin spore-folk lantern-child
+               quarry-kin thornback marsh-loper harkener kiln-born)
              (map race-id races))
 (for-each (lambda (r)
             (check-true "race predicate" (race? r))
@@ -101,8 +102,7 @@
   (check-equal "tide-born agility +10" 50 (character-attribute tb 'agility))
   (check-equal "tide-born willpower +10" 50 (character-attribute tb 'willpower))
   (check-equal "tide-born endurance -10" 40 (character-attribute tb 'endurance))
-  (check-true "tide-born water-breath" (character-has-trait? tb 'water-breath))
-  (check-true "tide-born cold-resistance" (character-has-trait? tb 'cold-resistance)))
+  (check-true "tide-born slick-skin" (character-has-trait? tb 'slick-skin)))
 
 (let ((hk (make-character ashguard (find-race 'hollow-kin))))
   (check-equal "hollow-kin intelligence +10" 50 (character-attribute hk 'intelligence))

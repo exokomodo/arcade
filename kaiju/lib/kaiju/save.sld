@@ -13,14 +13,15 @@
           make-save-data save-data?
           save-data-version save-data-seed save-data-planet save-data-stage
           save-data-height save-data-build save-data-health save-data-eaten
-          save-data-progression save-data-landmarks save-data-comfort save-data-campaign
+          save-data-progression save-data-landmarks save-data-comfort save-data-campaign save-data-moment
           save->sexp sexp->save old-save-build
           save-path dev-save-path write-save-file! read-save-file read-old-build
-          encode-build decode-build
+          snapshot-path read-snapshots write-snapshot!
+          build->alist parse-build encode-build decode-build
           max-rivals rival-pool-path rival-pool-add load-rival-pool save-rival-pool!)
   (import (scheme base) (scheme char) (scheme file) (scheme inexact)
           (scheme process-context) (scheme read) (scheme write)
-          (kaiju build) (kaiju campaign)
+          (kaiju build) (kaiju campaign) (kaiju moment)
           (only (kaiju sphere) min-height max-height)
           (only (kaiju progression) make-progression progression? progression->sexp sexp->progression)
           (only (kaiju map) landmark-ids)
@@ -34,7 +35,7 @@
 
     ;; -- Save record -------------------------------------------------------------------------
     (define-record-type <save-data>
-      (%make-save-data version seed planet height build health eaten progression landmarks comfort campaign)
+      (%make-save-data version seed planet height build health eaten progression landmarks comfort campaign moment)
       save-data?
       (version save-data-version)
       (seed save-data-seed)
@@ -46,17 +47,20 @@
       (progression save-data-progression)
       (landmarks save-data-landmarks)    ; discovered ones: ((planet id ...) ...)
       (comfort save-data-comfort)
-      (campaign save-data-campaign))
+      (campaign save-data-campaign)
+      (moment save-data-moment))         ; only in snapshots, or #f: see (kaiju moment)
     (define (save-data-stage data) (campaign-stage (save-data-height data)))
 
-    ;; Optional: progression, landmarks, comfort, and after those a campaign. Left out, they start fresh.
+    ;; Optional: progression, landmarks, comfort, and after those a campaign and then a moment. Left out,
+    ;; they start fresh.
     (define (make-save-data seed planet height build health eaten . extras)
       (let-values (((progression landmarks comfort . opt-campaign)
                     (if (null? extras)
                         (values (make-progression) '() (make-comfort))
                         (apply values extras))))
         (%make-save-data save-version seed planet height build health eaten progression landmarks comfort
-                         (if (pair? opt-campaign) (car opt-campaign) (new-campaign)))))
+                         (if (pair? opt-campaign) (car opt-campaign) (new-campaign))
+                         (and (pair? opt-campaign) (pair? (cdr opt-campaign)) (cadr opt-campaign)))))
 
     ;; -- Validation helpers ------------------------------------------------------------------
     (define (exact-int-in? x lo hi)
@@ -196,19 +200,21 @@
            (build? (save-data-build data))
            (progression? (save-data-progression data))
            (comfort? (save-data-comfort data))
-           (list 'kaiju-save
-                 (list 'version (save-data-version data))
-                 (list 'seed (save-data-seed data))
-                 (list 'planet (save-data-planet data))
-                 (list 'height (save-data-height data))
-                 (list 'stage (save-data-stage data))
-                 (list 'health (save-data-health data))
-                 (cons 'build (build->alist (save-data-build data)))
-                 (list 'eaten (save-data-eaten data))
-                 (cons 'progression (progression->sexp (save-data-progression data)))
-                 (cons 'landmarks (save-data-landmarks data))
-                 (cons 'comfort (comfort->sexp (save-data-comfort data)))
-                 (cons 'campaign (campaign->entries (save-data-campaign data))))))
+           (append
+            (list 'kaiju-save
+                  (list 'version (save-data-version data))
+                  (list 'seed (save-data-seed data))
+                  (list 'planet (save-data-planet data))
+                  (list 'height (save-data-height data))
+                  (list 'stage (save-data-stage data))
+                  (list 'health (save-data-health data))
+                  (cons 'build (build->alist (save-data-build data)))
+                  (list 'eaten (save-data-eaten data))
+                  (cons 'progression (progression->sexp (save-data-progression data)))
+                  (cons 'landmarks (save-data-landmarks data))
+                  (cons 'comfort (comfort->sexp (save-data-comfort data)))
+                  (cons 'campaign (campaign->entries (save-data-campaign data))))
+            (if (save-data-moment data) (list (cons 'moment (save-data-moment data))) '()))))
 
     (define (sexp->save sexp)
       (and (list? sexp)
@@ -238,10 +244,12 @@
                          (progression (section 'progression sexp->progression))
                          (landmarks (section 'landmarks (lambda (xs) (and (valid-landmarks? xs) xs))))
                          (comfort (section 'comfort sexp->comfort))
-                         (campaign (section 'campaign entries->campaign)))
-                    (and bld clean-eaten progression landmarks comfort campaign
+                         (campaign (section 'campaign entries->campaign))
+                         (moment? (assq 'moment entries))
+                         (moment (section 'moment (lambda (xs) (parse-moment xs parse-build)))))
+                    (and bld clean-eaten progression landmarks comfort campaign (or moment (not moment?))
                          (make-save-data seed planet (inexact height) bld (inexact health) clean-eaten
-                                         progression landmarks comfort campaign)))))))
+                                         progression landmarks comfort campaign moment)))))))
 
     ;; The body in a version 1 or 2 save, or #f if it is some other save or the body is damaged.
     ;; Nothing else in the file is used, so nothing else is checked.
@@ -330,6 +338,41 @@
     ;; The body in an old save, or #f if there is none or a current save has taken its place.
     (define (read-old-build path)
       (and (not (read-save-file path)) (read-either path old-save-build)))
+
+    ;; -- Snapshots ---------------------------------------------------------------------------
+    ;; One file: (kaiju-snapshots ("name" save) ...), each with a moment in its save.
+    ;; ponytail: every snapshot rewrites the whole file. Give each its own once someone keeps hundreds.
+    (define (snapshot-path) (home-path ".kaiju-snapshots.scm"))
+    (define (sexp->snapshots sexp)
+      (and (list? sexp)
+           (pair? sexp)
+           (eq? (car sexp) 'kaiju-snapshots)
+           (let loop ((es (cdr sexp)))
+             (or (null? es)
+                 (and (list? (car es)) (= (length (car es)) 2) (string? (caar es)) (loop (cdr es)))))
+           sexp))
+    ;; ((name save) ...), oldest first, or #f if the file can't be read. The saves are only checked by
+    ;; `sexp->save` once one is used, so a bad one doesn't lose the rest.
+    (define (read-snapshots)
+      (let* ((path (snapshot-path)) (sexp (read-either path sexp->snapshots)))
+        (cond (sexp (cdr sexp))
+              ((and path (not (file-exists? path))) '())
+              (else #f))))
+    ;; Takes the place of any with the same name. Returns #f if that fails, or if it would overwrite a
+    ;; file that can't be read.
+    (define (write-snapshot! name data)
+      (let ((old (read-snapshots)) (sexp (save->sexp data)))
+        (and old
+             sexp
+             (sexp->save sexp)
+             (let ((new (list name sexp)) (out (open-output-string)))
+               (write (cons 'kaiju-snapshots
+                            (if (assoc name old)
+                                (map (lambda (e) (if (string=? (car e) name) new e)) old)
+                                (append old (list new))))
+                      out)
+               (newline out)
+               (write-staged! (snapshot-path) (get-output-string out))))))
 
     ;; -- Compact build sharing codes ("KJ1-XXXX-XXXX-XXXX") ---------------------------------
     ;; Crockford Base32 omits I, L, O, U to avoid visual confusion.
