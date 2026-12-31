@@ -13,7 +13,7 @@
           save-path write-save-file! read-save-file
           flags->runs runs->flags!)
   (import (scheme base) (scheme file) (scheme inexact) (scheme process-context)
-          (scheme read) (scheme write) (ashmoor place) (only (ashmoor moor) moor-entities) (only (komodo world) entity-x entity-y))
+          (scheme read) (scheme write) (ashmoor gear) (ashmoor place) (only (ashmoor moor) moor-entities) (only (komodo world) entity-x entity-y))
   (begin
     (define save-version 7)
     (define save-tag 'ashmoor-save)
@@ -163,7 +163,7 @@
              max-health health max-magicka magicka max-fatigue fatigue gold))
 
     (define character-optional-keys
-      '(skill-xp level-progress increases spells traits factions blessed-at topics dispositions standings arrow stolen bounties found gathered))
+      '(skill-xp level-progress increases spells traits factions blessed-at topics dispositions standings arrow stolen bounties found gathered read))
 
     (define (valid-character? ch)
       (and (alist-keys-valid? ch character-required-keys character-optional-keys)
@@ -206,6 +206,8 @@
                (valid-bounded-int-alist? (alist-ref ch 'standings) -100 100 #f))
            (or (not (alist-has? ch 'found)) ; absent before the moor had places to find
                (all? pos-int? (alist-ref ch 'found)))
+           (or (not (alist-has? ch 'read)) ; absent before books
+               (symbol-list? (alist-ref ch 'read)))
            (or (not (alist-has? ch 'gathered)) ; absent before plants grew
                (all? (lambda (p) (and (pair? p) (pos-int? (car p)) (nonneg-real? (cdr p)))) (alist-ref ch 'gathered)))
            (or (not (alist-ref ch 'arrow)) ; absent before arrows ran out, or #f when none is picked
@@ -223,7 +225,7 @@
                  (and (list? sp) (all? valid-spell? sp))))))
 
     (define inventory-optional-keys
-      '(name kind count weight value slot equipped? armor-class rating charges
+      '(name kind count weight value slot equipped? armor-class rating charges wear enchant
              potency effects side-effects ingredients))
 
     ;; What a brewed potion is made of. v1 saves have none of these; an entry with
@@ -262,8 +264,15 @@
                   (or (not (alist-has? entry 'armor-class)) (symbol? (alist-ref entry 'armor-class)))
                   (or (not (alist-has? entry 'rating)) (nonneg-real? (alist-ref entry 'rating)))
                   (or (not (alist-has? entry 'charges)) (nonneg-int? (alist-ref entry 'charges)))
+                  (valid-gear? entry 'armor armor-durability)
                   (valid-potion-fields? entry)))
             (else #f)))
+
+    ;; Wear and enchantment, which are absent from saves older than both.
+    (define (valid-gear? entry kind durability)
+      (and (or (not (alist-has? entry 'wear))
+               (and (nonneg-int? (alist-ref entry 'wear)) (<= (alist-ref entry 'wear) durability)))
+           (or (not (alist-has? entry 'enchant)) (valid-enchantment? (alist-ref entry 'enchant) kind))))
 
     (define (valid-inventory? inv)
       (and (list? inv) (all? valid-inventory-entry? inv)))
@@ -275,7 +284,7 @@
     (define weapon-required-keys
       '(id name skill chop slash thrust reach speed weight value traits hilt edge catalyst))
 
-    (define weapon-optional-keys '(equipped?))
+    (define weapon-optional-keys '(equipped? wear enchant))
 
     (define (valid-weapon? w)
       (and (alist-keys-valid? w weapon-required-keys weapon-optional-keys)
@@ -293,6 +302,7 @@
            (symbol? (alist-ref w 'hilt))
            (symbol? (alist-ref w 'edge))
            (symbol? (alist-ref w 'catalyst))
+           (valid-gear? w 'weapon weapon-durability)
            (or (not (alist-has? w 'equipped?)) (boolean? (alist-ref w 'equipped?)))))
 
     (define (valid-weapons? ws)

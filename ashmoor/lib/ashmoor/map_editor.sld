@@ -244,7 +244,7 @@
     ;; 0 of something, or none, is as good as leaving it out.
     (define loot
       `((level number 0 0 100) (gold number 0 0 1000) (potion number 0 0 9) (organ choice none ,@all-organs) (armor choice none ,@all-armor)
-        (clutter choice none ,@(ids clutter-catalog))))
+        (clutter choice none ,@(ids loose-catalog))))
 
     (define map-kinds
       `((spawn "Way in" (90 230 120) (name text "Unnamed"))
@@ -262,7 +262,7 @@
         (armor "Armor" (160 170 190) (id choice ,@all-armor))
         (organ "Organ" (200 90 130) (id choice ,@all-organs))
         (arrow "Arrows" (210 190 150) (id choice ,@(ids arrow-catalog)) (amount number 5 1 99))
-        (clutter "Item" (200 200 210) (id choice ,@(ids clutter-catalog)))
+        (clutter "Item" (200 200 210) (id choice ,@(ids loose-catalog)))
         (key "House key" (240 220 90) (id choice ,@(ids house-keys)))
         (crypt-key "Crypt key" (240 220 90))
         (reliquary "Reliquary" (255 150 40))

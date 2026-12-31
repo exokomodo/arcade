@@ -72,7 +72,7 @@
           ((misc)
            (if (arrow? thing)
                (list 'arrow (cons 'id (cdr (assq 'id thing))) (cons 'amount (item-amount it)))
-               (list (cdr (assq 'kind thing)) (cons 'id (cdr (assq 'id thing))))))
+               (list (if (eq? (cdr (assq 'kind thing)) 'key) 'key 'clutter) (cons 'id (cdr (assq 'id thing))))))
           ((reliquary crypt-key) (list (item-kind it)))
           (else (error "a map cannot hold this item" (item-kind it))))))
 

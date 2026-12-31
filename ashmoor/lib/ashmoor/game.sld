@@ -54,7 +54,7 @@
           game-spellmake-preview game-spellmake-price game-craft-spell!
           game-spell-cost game-cast-chance
           game-mark game-location game-vault-time game-vault-z game-airborne? game-detect-time game-veil-time game-murmur-time
-          game-crypt-depth game-crypt-tier game-crypt-tier-name game-place-name game-found-places game-asleep?
+          game-crypt-depth game-crypt-tier game-crypt-tier-name game-place-name game-found-places game-asleep? person-asleep?
           game-tier-hp-scale game-creature-effective-max-hp
           game-locks game-traps game-secrets game-crypt-keys
           lock-entry? lock-entry-lock lock-entry-x lock-entry-y lock-entry-loot game-lock-state
@@ -69,13 +69,15 @@
           item-kind item-x item-y item-amount item-z item-thing projectile-x projectile-y projectile-z projectile-kind
           game-prompt game-prompt-detail game-key! game-click! game-list-top game-set-list-top!
           game-row-item game-worn-item game-compared-item game-item-stats
+          game-reading game-repair-entries game-repair-price game-jar-price
+          game-enchant-row game-enchant-item game-enchant-effect game-enchant-jar game-enchant-price
           game-topics game-transcript game-transcript-top game-set-transcript-top! game-turn! game-set-pitch! game-teleport! game-change-moor! game-visit! say! game-set-creatures! game-update! hours->clock)
   (import (scheme base) (scheme char) (scheme cxr) (scheme inexact)
           (only (komodo world) entity-id entity-kind entity-x entity-y entity-prop) (ashmoor attitudes) (ashmoor rng) (ashmoor world) (ashmoor raycast)
           (ashmoor character) (ashmoor combat) (ashmoor creature) (ashmoor dialogue)
           (ashmoor people) (ashmoor weapons) (ashmoor magic) (ashmoor alchemy) (ashmoor factions)
           (ashmoor dungeon_interact) (ashmoor moor) (ashmoor place) (ashmoor items) (ashmoor game_crypt) (ashmoor game_map) (ashmoor game_state) (ashmoor game_body)
-          (ashmoor game_trade) (ashmoor game_social) (ashmoor game_law) (ashmoor game_theft) (ashmoor game_guard) (ashmoor game_save))
+          (ashmoor game_trade) (ashmoor game_gear) (ashmoor game_social) (ashmoor game_law) (ashmoor game_routine) (ashmoor game_theft) (ashmoor game_guard) (ashmoor game_save))
   (begin
     (define pi (* 4 (atan 1)))
     (define timescale 30) ; game seconds per real second
@@ -267,6 +269,9 @@
         (hush! g)
         (%regen-acc-set! g 0.0)
         (%gathered-set! g '())
+        (%reading-set! g #f)
+        (%read-set! g '())
+        (%routine-at-set! g #f)
         (go-to! g '(cinderfell . 0))
         (%found-set! g (let ((spot (spot-here g))) (if spot (list (entity-id spot)) '()))) ; nobody needs telling
         (say! g "You arrive in Cinderfell as the ash falls.")
@@ -318,7 +323,9 @@
         ((explore) (explore-key! g key))
         ((dialogue) (dialogue-key! g key))
         ((quest-site) (quest-site-key! g key))
-        ((graft) (graft-key! g key))
+        ((graft) ((if (eq? (game-graft-tab g) 'repair) repair-key! graft-key!) g key))
+        ((enchant) (enchant-key! g key))
+        ((book) (when (memq key '(escape return space e i tab)) (set-state! g 'inventory)))
         ((spellmake) (spellmake-key! g key))
         ((inventory) (inventory-key! g key))
         ((journal sheet)
@@ -636,11 +643,15 @@
       (map (lambda (entry)
              (cond ((and refused? (service? (car entry)))
                     (cons (car entry) (string-append (cdr entry) " [refused]")))
+                   ((and (shops-shut? g) (service? (car entry)))
+                    (cons (car entry) (string-append (cdr entry) " [closed]")))
                    ((eq? (car entry) 'buy-potion)
                     (cons 'buy-potion
                           (string-append "Buy Mending Potion ("
                                          (number->string (or (game-offer g) (game-potion-price g)))
                                          " marks)")))
+                   ((eq? (car entry) 'buy-jar)
+                    (cons 'buy-jar (string-append "Buy Soul Jar (" (number->string (game-jar-price g)) " marks)")))
                    (else entry)))
            base-topics))
 
@@ -816,6 +827,8 @@
              (cond
                ((and (or (service? id) (and (pair? id) (eq? (car id) 'train))) (refuses-service? g npc))
                 (%dialogue-text-set! g (shared-line npc 'refusal (feelings g npc))))
+               ((and (or (service? id) (and (pair? id) (eq? (car id) 'train))) (shops-shut? g))
+                (%dialogue-text-set! g "At this hour? I open at six in the morning, and I shut at eight in the evening. Come back then."))
                ((pair? id)
                  (case (car id)
                    ((persuade) (%dialogue-text-set! g (persuade! g npc (cadr id))))
@@ -887,6 +900,9 @@
                       (%graft-catalyst-index-set! g 0)
                       (set-state! g 'graft))
                      ((eq? action 'open-spellmake) (open-spellmake! g))
+                     ((eq? action 'open-enchant) (open-enchant! g))
+                     ((eq? action 'buy-jar)
+                      (unless (game-buy-jar! g) (%dialogue-text-set! g (caar (game-messages g)))))
                      ((eq? action 'open-alchemy)
                       (%inv-tab-set! g 'alchemy)
                       (%inv-index-set! g 0)
@@ -982,6 +998,7 @@
         (%kills-set! g (+ (game-kills g) 1))
         (when p (change-standing! g (person-species (person-id p)) kill-deed))
         (say! g (string-append (the-name g cr "The") " falls."))
+        (unless p (catch-soul! g cr))
         (when (and p (quests-need? g (person-id p)))
           (say! g (string-append "With " (creature-name cr)
                                  " dies a thread of your story. A quest can no longer be finished.")))))
@@ -1217,7 +1234,14 @@
            (callout! g 'stagger "STAGGER!")
            (emit-cue! g 'stagger)
            (say! g (string-append (the-name g target "The") " staggers!"))))
-        (apply-weapon-traits! g (strike-traits w arrow) target damage)))
+        (apply-weapon-traits! g (strike-traits w arrow) target damage)
+        (strike-enchantment! g (use-weapon! g w)
+                             (lambda (n)
+                               (when (creature-alive? target)
+                                 (strike-extra! g target (resist-damage (traits-of g target) n '(magic fire)) "burns")))
+                             (lambda (n)
+                               (when (creature-alive? target)
+                                 (add-dot! g target 4 1.0 (resist-damage (traits-of g target) n '(magic poison)) "rots"))))))
 
     ;; Sends a projectile from the player's eye along their facing, pitch radians
     ;; above level.
@@ -1913,7 +1937,7 @@
       (let ((target (and (eq? (game-state g) 'explore) (activation-target g))))
         (and target
              (case (car target)
-               ((talk) (string-append "E: Talk to " (npc-title (person-id (cdr target)))))
+               ((talk) (string-append (if (person-asleep? g (cdr target)) "E: Wake " "E: Talk to ") (npc-title (person-id (cdr target)))))
                ((pick) (string-append "E: Pick " (npc-title (person-id (cdr target))) "'s Pocket"))
                ((search) (string-append "E: Search " (npc-title (person-id (cdr target)))))
                ((site)
@@ -2268,6 +2292,7 @@
             (let ((creatures (active-creatures g)))
               (update-creatures! g creatures live)
               (space-creatures! g creatures live)
+              (update-routines! g active-radius live)
               (update-guards! g active-radius live)
               (settle-creatures! g active-radius)))
           (unless (alive? c)
@@ -2665,6 +2690,7 @@
              (emit-cue! g 'block)
              (callout! g 'block "BLOCK")
              (when (> reduced 0) (hurt! c reduced))
+             (let ((shield (game-worn-item g 'shield))) (when shield (wear-gear! g shield 1)))
              (exercise-and-tell! g 'block 6)
              (say! g (string-append "You block " (the-name g cr) blocked
                                     "! (" (number->string reduced) " damage)"))
@@ -2677,6 +2703,9 @@
                                   (number->string damage) "."))
            (exercise-and-tell! g 'armor 4)
            (tire-player! g damage)
+           (when (alive? c)
+             (for-each (lambda (fired) (strike-extra! g cr (resist-damage (traits-of g cr) (cadr fired) '(magic fire)) "is burned" #f))
+                       (struck-armor! g cr kinds)))
            #t))))
 
     (define player-down-seconds 1.2)

@@ -26,6 +26,7 @@
           weapons)
 (for-each (lambda (thing) (check-true (list thing 'art) (even-rows? (item-art thing) palette)))
           (append (list brew) organs clutter-catalog arrow-catalog armor-catalog))
+(for-each (lambda (t) (check-true (list (thing-name t) 'art) (even-rows? (item-art t) palette))) (append loose-catalog (list (filled-jar 5))))
 (let ((arts (map item-art (append clutter-catalog organs arrow-catalog))))
   (let loop ((as arts))
     (when (pair? as)

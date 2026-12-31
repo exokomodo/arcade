@@ -25,6 +25,7 @@
 (define (homes)
   (map (lambda (p) (list (creature-x (person-body p)) (creature-y (person-body p)))) (drawn)))
 (define (view-of id) (list-ref (list-ref (townsfolk) (index-of id (map person-id (drawn)))) 11))
+(define (find-asleep) (let ((ps (filter (lambda (p) (person-asleep? game p)) (drawn)))) (and (pair? ps) (person-id (car ps)))))
 (define (index-of x xs) (if (eq? x (car xs)) 0 (+ 1 (index-of x (cdr xs)))))
 
 (km-init)
@@ -60,6 +61,11 @@
 (check-true "windows lit at midnight" (pair? panes))
 (check-true "warm amber" (let ((p (car panes))) (> (car p) (cadr p) (caddr p))))
 (check-true "bright" (> (cadddr (car panes)) 150))
+
+;; Asleep, people lie down, and those with a bed upstairs are not in the street.
+(check-true "sleepers lie down" (let ((p (find-asleep))) (and p (eq? (view-of p) (person-art (person-species p) 'down)))))
+(check-false "Orlo is in his bed" (memq 'orlo (map person-id (drawn))))
+(start-run! game 42 (car classes))
 
 ;; The glow starts at dusk, deepens, and flickers.
 (check-equal "none by day" 0 (window-glow 0.65 0.0 0))

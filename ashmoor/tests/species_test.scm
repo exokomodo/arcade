@@ -65,7 +65,7 @@
   (lambda (r)
     (add-person! `(,(bench-id (race-id r)) (name . "Subject") (species . ,(race-id r)) (guild . #f) (rank . 0)
                    (home (cinderfell . 0) 106.5 106.5 0.0) (services) (lessons) (level . 20)
-                   (disposition . 50) (response . fight) (carries))))
+                   (disposition . 50) (response . fight) (carries) (stays . #t))))
   races)
 
 ;; A player with a species, facing a person of a species gap tiles east, at an hour from 0 to 24.
