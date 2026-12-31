@@ -491,7 +491,8 @@
     (for-each
       (lambda (depth)
         (let ((g (make-game)) (id (key-id-for depth)))
-          (start-run! g seed (find-class "Ashguard"))
+          ;; 0 stands for the maps
+          (start-run! g seed (find-class "Ashguard") default-race default-birthsign (> seed 0))
           (enter-depth! g depth)
           (let* ((w (game-world g)) (keys (floor-keys g)) (door (find-lock-by-kind g 'door)))
             (check-equal "one key per tier" 1 (length keys))
@@ -511,7 +512,7 @@
             (check-true "one press unlocks the door" (lock-opened? (lock-entry-lock door)))
             (check-false "door is walkable" (solid? w (lock-entry-x door) (lock-entry-y door))))))
       '(1 2 3)))
-  '(1 2 3 7 42))
+  '(0 1 2 3 7 42))
 
 ;; Another tier's key does not fit.
 (let ((g (make-game)))

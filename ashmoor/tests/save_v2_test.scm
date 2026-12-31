@@ -198,7 +198,7 @@
                                    e))
                              (cadr f))))
                  (else f)))
-             (without '(crypts) (cdr sexp)))))
+             (without '(crypts shifting?) (cdr sexp)))))
 
 (define (write-sexp! sexp)
   (call-with-output-file save-file (lambda (port) (write sexp port))))
@@ -207,10 +207,10 @@
   (write-sexp! (->v1 now))
   (let ((data (read-save-file save-file)))
     (check-true "v1 reads" (save-data? data))
-    (check-equal "v1 migrates to v3" 3 (save-data-version data))
+    (check-equal "v1 migrates to v4" 4 (save-data-version data))
     (check-equal "v1 has no crypt deltas" '() (save-data-crypts data)))
   (check-true "v1 loads" (game-load! g2 save-file))
-  (start-run! fresh 42 (car classes))
+  (start-run! fresh 42 (car classes) default-race default-birthsign #t)
   (enter-crypt! fresh)
   (let ((loaded (levels-snapshot g2)) (new (levels-snapshot fresh)))
     (check-equal "v1 creatures are pristine" (car new) (car loaded))
@@ -221,7 +221,7 @@
   (check-equal "v1 increases come from skills gained since creation" 5
                (attribute-multiplier (game-character g2) 'strength))
   (check-equal "v1 spellbook is the standard one" 12 (length (game-spells g2)))
-  (check-true "v1 saves back as v3" (game-save! g2 save-file))
+  (check-true "v1 saves back as v4" (game-save! g2 save-file))
 
   ;; ---- 3. Bad deltas are refused, and the running game is untouched ----
   (let* ((swap (lambda (key value)

@@ -1,0 +1,365 @@
+^World {
+  :width 28
+  :height 35
+  :layers {:tiles (
+      "##############m#####m#######"
+      "#####m#########.....###m###m"
+      "####m########m#.#.#.########"
+      "#m##########m##.....########"
+      "###############.#.#.########"
+      "########m######.....########"
+      "###m#####m###mm##.##mmm#m##m"
+      "#############mm##.######m###"
+      "###m##mm.....##.....###...##"
+      "########.#...##.m.m.###....#"
+      "########.#.......m.........#"
+      "#######?.....##.m.m.###....m"
+      "##m######mmm#m#.....+##...##"
+      "######m#####m####.#####m####"
+      "##m##############.####m#####"
+      "########m...m##....#######mm"
+      "#####m#m........m...#######m"
+      "########..m.........<#######"
+      "###m####........#...######m#"
+      "########m...m#m....###m##m#m"
+      "#####m##m########.##########"
+      "#m#?#############.#######m##"
+      "mm...m#m.mmm.m##...#m#m...mm"
+      "m.........m.....m.m........m"
+      "#..........................m"
+      "m.........m.....m.m........m"
+      "mm...m##.mmm.###...###m...m#"
+      "##>##m##m########.##########"
+      "###m#############.##m#m#####"
+      "m#######m######.....########"
+      "###########m###.###.#m######"
+      "#m######m##m###.#...########"
+      "m########m#####.###.m#######"
+      "###############..m..###mm###"
+      "#########m################m#"
+    )}
+  :entities (
+    {
+      :id 1
+      :kind spawn
+      :x 19.5
+      :y 17.5
+      :z 0.0
+      :angle 180.0
+      :props {:name "Whispering Catacombs"}
+    }
+    {
+      :id 2
+      :kind stairs-down
+      :x 2.5
+      :y 27.5
+      :z 0.0
+      :angle -90.0
+    }
+    {
+      :id 3
+      :kind anchor
+      :x 3.5
+      :y 24.5
+      :z 0.0
+      :angle 0.0
+      :props {:name boss-room}
+    }
+    {
+      :id 4
+      :kind anchor
+      :x 16.5
+      :y 33.5
+      :z 0.0
+      :angle 0.0
+      :props {:name shrine-1}
+    }
+    {
+      :id 5
+      :kind anchor
+      :x 15.5
+      :y 15.5
+      :z 0.0
+      :angle 0.0
+      :props {:name shrine-2}
+    }
+    {
+      :id 6
+      :kind skeleton
+      :x 17.5
+      :y 8.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 7
+      :kind skeleton
+      :x 16.5
+      :y 12.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 8
+      :kind pale-choirist
+      :x 15.5
+      :y 24.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 9
+      :kind pale-choirist
+      :x 13.5
+      :y 24.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 10
+      :kind lantern-maw
+      :x 9.5
+      :y 17.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 11
+      :kind pale-choirist
+      :x 22.5
+      :y 10.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 12
+      :kind pale-choirist
+      :x 24.5
+      :y 12.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 13
+      :kind lantern-maw
+      :x 19.5
+      :y 3.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 14
+      :kind pale-choirist
+      :x 19.5
+      :y 1.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 15
+      :kind skeleton
+      :x 11.5
+      :y 8.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 16
+      :kind lantern-maw
+      :x 26.5
+      :y 23.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 17
+      :kind skeleton
+      :x 25.5
+      :y 26.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 18
+      :kind chitin-stalker
+      :x 19.5
+      :y 33.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 19
+      :kind chitin-stalker
+      :x 12.5
+      :y 23.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 20
+      :kind pale-choirist
+      :x 4.5
+      :y 24.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 21
+      :kind potion
+      :x 16.5
+      :y 26.5
+      :z 0.0
+      :angle 0.0
+      :props {:amount 1}
+    }
+    {
+      :id 22
+      :kind potion
+      :x 25.5
+      :y 10.5
+      :z 0.0
+      :angle 0.0
+      :props {:amount 1}
+    }
+    {
+      :id 23
+      :kind gold
+      :x 19.5
+      :y 1.5
+      :z 0.0
+      :angle 0.0
+      :props {:amount 32}
+    }
+    {
+      :id 24
+      :kind potion
+      :x 8.5
+      :y 10.5
+      :z 0.0
+      :angle 0.0
+      :props {:amount 1}
+    }
+    {
+      :id 25
+      :kind gold
+      :x 10.5
+      :y 10.5
+      :z 0.0
+      :angle 0.0
+      :props {:amount 15}
+    }
+    {
+      :id 26
+      :kind gold
+      :x 19.5
+      :y 29.5
+      :z 0.0
+      :angle 0.0
+      :props {:amount 9}
+    }
+    {
+      :id 27
+      :kind crypt-key
+      :x 17.5
+      :y 6.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 28
+      :kind locked-door
+      :x 20.5
+      :y 12.5
+      :z 0.0
+      :angle 0.0
+      :props {
+        :level 35
+        :armor ash-scale-shield
+        :gold 62
+        :organ vitreous-eye
+      }
+    }
+    {
+      :id 29
+      :kind chest
+      :x 23.5
+      :y 22.5
+      :z 0.0
+      :angle 0.0
+      :props {
+        :level 32
+        :potion 1
+        :gold 64
+        :organ serrated-mandible
+      }
+    }
+    {
+      :id 30
+      :kind chest
+      :x 12.5
+      :y 11.5
+      :z 0.0
+      :angle 0.0
+      :props {
+        :level 33
+        :armor ash-scale-greaves
+        :gold 58
+        :organ serrated-mandible
+      }
+    }
+    {
+      :id 31
+      :kind maw-snare
+      :x 18.5
+      :y 26.5
+      :z 0.0
+      :angle 0.0
+      :props {:level 47}
+    }
+    {
+      :id 32
+      :kind ichor-vent
+      :x 15.5
+      :y 30.5
+      :z 0.0
+      :angle 0.0
+      :props {:level 50}
+    }
+    {
+      :id 33
+      :kind whisper-eye
+      :x 19.5
+      :y 10.5
+      :z 0.0
+      :angle 0.0
+      :props {:level 44}
+    }
+    {
+      :id 34
+      :kind maw-snare
+      :x 2.5
+      :y 23.5
+      :z 0.0
+      :angle 0.0
+      :props {:level 45}
+    }
+    {
+      :id 35
+      :kind secret
+      :x 3.5
+      :y 21.5
+      :z 0.0
+      :angle 0.0
+      :props {:hint "The mortar shimmers like oil on swamp water, and a cold draft whispers through."}
+    }
+    {
+      :id 36
+      :kind secret
+      :x 7.5
+      :y 11.5
+      :z 0.0
+      :angle 0.0
+      :props {:hint "Scratch marks circle a loose keystone; faint humming leaks from the gap behind."}
+    }
+  )
+}

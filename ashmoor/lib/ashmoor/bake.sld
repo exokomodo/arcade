@@ -1,0 +1,60 @@
+;; The bake command: writes one generated dungeon level to a map file for people to edit.
+(define-library (ashmoor bake)
+  (export run-bake)
+  (import (scheme base) (scheme file) (prefix (komodo world) km:)
+          (ashmoor place) (ashmoor game_crypt) (ashmoor game_map))
+  (begin
+    (define (dungeons) (filter (lambda (p) (eq? (place-kind p) 'dungeon)) places))
+
+    (define (usage)
+      (apply string-append
+             "Usage: bazel run //ashmoor:bake -- <dungeon> <seed> <depth> [--force]\n"
+             "Writes one generated level to ashmoor/maps/<dungeon>-<depth>.dron.\n"
+             "--force replaces a map that is already there, with any edits made to it.\n"
+             "Dungeons:\n"
+             (map (lambda (p)
+                    (string-append "  " (symbol->string (place-id p)) "  " (place-name p) ", depth 1 to "
+                                   (number->string (place-depth-count p)) "\n"))
+                  (dungeons))))
+
+    (define (find-dungeon name)
+      (let loop ((ps (dungeons)))
+        (cond ((null? ps) #f)
+              ((string=? (symbol->string (place-id (car ps))) name) (car ps))
+              (else (loop (cdr ps))))))
+
+    (define (whole-number s)
+      (let ((n (string->number s))) (and (exact-integer? n) (>= n 0) n)))
+
+    ;; Returns an exit code and what to tell the user.
+    (define (run-bake args dir)
+      (let ((force? (and (member "--force" args) #t))
+            (args (filter (lambda (a) (not (string=? a "--force"))) args)))
+        (cond ((or (member "-h" args) (member "--help" args)) (values 0 (usage)))
+              ((not (= (length args) 3)) (values 1 (usage)))
+              (else
+               (let ((dungeon (find-dungeon (car args)))
+                     (seed (whole-number (cadr args)))
+                     (depth (whole-number (list-ref args 2))))
+                 (cond
+                   ((not dungeon)
+                    (values 1 (string-append "There is no dungeon called " (car args) ".\n" (usage))))
+                   ((not seed)
+                    (values 1 (string-append "The seed must be a whole number, such as 42, not " (cadr args) ".\n")))
+                   ((not (and depth (<= 1 depth (place-depth-count dungeon))))
+                    (values 1 (string-append "The depth of " (place-name dungeon) " goes from 1 to "
+                                             (number->string (place-depth-count dungeon)) ", not "
+                                             (list-ref args 2) ".\n")))
+                   (else (write-map (cons (place-id dungeon) depth) seed dir force?))))))))
+
+    (define (write-map location seed dir force?)
+      (let ((path (map-path dir location)))
+        (if (and (file-exists? path) (not force?))
+            (values 1 (string-append path " already exists and may have been edited by hand.\n"
+                                     "Add --force to replace it.\n"))
+            (let ((baked (level->world (build-crypt-level seed location))))
+              (guard (e ((error-object? e)
+                         (values 1 (string-append "Could not write " path ": " (error-object-message e)
+                                                  "\nCheck that its folder exists and can be written to.\n"))))
+                (km:world-save baked path)
+                (values 0 (string-append "Wrote " path "\n")))))))))
