@@ -123,6 +123,7 @@
         (for-each
           (lambda (pitch)
             (face-off! weapon 'hollow-choir 1.0)
+            (set! look-pitch pitch)
             (set! horizon (+ base-horizon pitch))
             (game-update! game 1/60 (car move) (cdr move) 0)
             (game-swing! game 0.0)
@@ -130,7 +131,7 @@
             (check-near "halfway" 0.5 (game-swing-progress game))
             (let ((at (tip (weapon-pose))))
               (check-near "tip x" (/ screen-w 2) (car at))
-              (check-near "tip y" horizon (cdr at))))
+              (check-near "tip y" base-horizon (cdr at))))
           '(0 -80 80)))
       '((0 . 0) (1 . 0) (0 . 1))))
   (list longsword dirk mace))
