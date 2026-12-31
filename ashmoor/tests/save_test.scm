@@ -69,7 +69,7 @@
 (define (sample-save)
   (make-save-data
     1337
-    'vel-aruun-barrow
+    '(vel-aruun . 1)
     14.25
     27.75
     -1.5707963267948966
@@ -83,14 +83,14 @@
        (slot . #f) (charges . 0)))
     '((gaping-maw . 2) (serrated-mandible . 1) (vitreous-eye . 3) (ichor-sac . 1))
     (sample-weapons)
-    '((location . vel-aruun-barrow) (x . 9.5) (y . 12.5) (angle . 0.75) (depth . 2))
+    '((location . (vel-aruun . 2)) (x . 9.5) (y . 12.5) (angle . 0.75))
     20
     '((31.2 . "Orlo said, \"Bring me a jaw that still bites.\"")
       (12.0 . "Descended past the mossy arch into Vel Aruun."))
     11
     4
     #t
-    '((2 (slain (0 9.5 4.5 #t) (3 7.25 8.5 #f))
+    '(((vel-aruun . 2) (slain (0 9.5 4.5 #t) (3 7.25 8.5 #f))
          (opened (4 6))
          (traps (5 5 #t #f #t))
          (secrets (8 2))
@@ -132,7 +132,7 @@
          (string=? (substring str (- slen xlen) slen) suffix))))
 
 ;; Version & save-path
-(check-equal "save-version is 2" 2 save-version)
+(check-equal "save-version is 3" 3 save-version)
 (let ((p (save-path)))
   (check-true "save-path is a string under TEST_TMPDIR HOME" (string? p))
   (check-true "save-path ends with /.ashmoor-save.scm" (ends-with? p "/.ashmoor-save.scm")))
@@ -146,9 +146,9 @@
   (check-true "save->sexp produces list" (list? sexp))
   (check-equal "envelope tag" 'ashmoor-save (car sexp))
   (check-true "sexp->save succeeds" (save-data? decoded))
-  (check-equal "version" 2 (save-data-version decoded))
+  (check-equal "version" 3 (save-data-version decoded))
   (check-equal "seed" 1337 (save-data-seed decoded))
-  (check-equal "location" 'vel-aruun-barrow (save-data-location decoded))
+  (check-equal "location" '(vel-aruun . 1) (save-data-location decoded))
   (check-near "x" 14.25 (save-data-x decoded))
   (check-near "y" 27.75 (save-data-y decoded))
   (check-near "angle" -1.5707963267948966 (save-data-angle decoded))
@@ -166,7 +166,7 @@
   (check-equal "crypts round-trip" (save-data-crypts orig) (save-data-crypts decoded))
   (check-equal "re-serialized sexp identical" sexp (save->sexp decoded)))
 
-;; Minimal round-trip: custom class alist, #f mark, empty collections, string location
+;; Minimal round-trip: custom class alist, #f mark, empty collections, town location
 (let* ((custom-char
          '((race . spore-folk)
            (birthsign . the-leap-frog)
@@ -186,12 +186,12 @@
            (max-fatigue . 160)
            (fatigue . 160)
            (gold . 25)))
-       (orig (make-save-data 0 "Cinderfell" 11.5 13.5 0.0 9.0
+       (orig (make-save-data 0 '(cinderfell . 0) 11.5 13.5 0.0 9.0
                              custom-char '() '() '() #f 0 '() 0 1 #f '()))
        (sexp (save->sexp orig))
        (decoded (sexp->save sexp)))
   (check-true "minimal custom-class save round-trips" (save-data? decoded))
-  (check-equal "string location preserved" "Cinderfell" (save-data-location decoded))
+  (check-equal "town location preserved" '(cinderfell . 0) (save-data-location decoded))
   (check-equal "false mark preserved" #f (save-data-mark decoded))
   (check-equal "empty organs preserved" '() (save-data-organs decoded))
   (check-equal "empty weapons preserved" '() (save-data-weapons decoded))
@@ -202,10 +202,10 @@
 ;; save->sexp rejects invalid values instead of raising
 (check-false "save->sexp rejects non-record" (save->sexp '(ashmoor-save)))
 (check-false "save->sexp rejects non-boolean reliquary?"
-             (save->sexp (make-save-data 1 "Cinderfell" 1 1 0 9 (sample-character)
+             (save->sexp (make-save-data 1 '(cinderfell . 0) 1 1 0 9 (sample-character)
                                          '() '() '() #f 0 '() 0 0 'yes '())))
 (check-false "save->sexp rejects negative seed"
-             (save->sexp (make-save-data -5 "Cinderfell" 1 1 0 9 (sample-character)
+             (save->sexp (make-save-data -5 '(cinderfell . 0) 1 1 0 9 (sample-character)
                                          '() '() '() #f 0 '() 0 0 #f '())))
 
 ;; File I/O in TEST_TMPDIR
@@ -235,7 +235,7 @@
     (check-equal "file journal" (save-data-journal s1) (save-data-journal loaded))))
 
 ;; Overwrite existing save cleanly
-(let ((s2 (make-save-data 9001 "Cinderfell" 3.5 4.5 1.25 48.0
+(let ((s2 (make-save-data 9001 '(cinderfell . 0) 3.5 4.5 1.25 48.0
                           (sample-character) '((bandage . 2)) '((hollow-bell . 1))
                           '() #f 30 '((48.0 . "Returned the reliquary.")) 19 0 #f '())))
   (check-true "overwrite succeeds" (write-save-file! test-path s2))
@@ -286,7 +286,7 @@
   (lambda (bad-ver)
     (check-false "bad version rejected"
                  (sexp->save (replace-field valid-sexp 'version bad-ver))))
-  '(0 -1 3 99 "1" 1.5 #f))
+  '(0 -1 1 2 4 99 "1" 1.5 #f))
 
 (check-false "missing required key" (sexp->save (remove-field valid-sexp 'mark)))
 (check-false "duplicate key" (sexp->save (append valid-sexp '((kills 1)))))
@@ -349,7 +349,7 @@
     (cons "weapon negative weight"
           (replace-field valid-sexp 'weapons (list (replace-alist-key bad-weapon 'weight -0.5))))
     (cons "mark missing angle"
-          (replace-field valid-sexp 'mark '((location . vel-aruun-barrow) (x . 1.0) (y . 2.0))))
+          (replace-field valid-sexp 'mark '((location . (vel-aruun . 1)) (x . 1.0) (y . 2.0))))
     (cons "negative quest-stage" (replace-field valid-sexp 'quest-stage -10))
     (cons "journal empty text" (replace-field valid-sexp 'journal '((1.0 . ""))))
     (cons "journal negative hour" (replace-field valid-sexp 'journal '((-1.0 . "Oops"))))

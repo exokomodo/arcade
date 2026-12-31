@@ -12,14 +12,13 @@
   (list (map (lambda (e) (list (lock-entry-x e) (lock-entry-y e) (lock-entry-loot e)))
              (crypt:level-locks level))
         (map (lambda (e) (list (trap-entry-x e) (trap-entry-y e))) (crypt:level-traps level))
-        (map (lambda (s) (list (quest-site-quest s) (quest-site-x s) (quest-site-y s)))
-             (crypt:level-sites level))
+        (crypt:level-anchors level)
         (crypt:level-down-spot level)))
 
 (for-each
   (lambda (depth)
-    (let ((level (crypt:build-crypt-level 42 depth)))
-      (check-equal "same seed, same level" (spots level) (spots (crypt:build-crypt-level 42 depth)))
+    (let ((level (crypt:build-crypt-level 42 (cons 'vel-aruun depth))))
+      (check-equal "same seed, same level" (spots level) (spots (crypt:build-crypt-level 42 (cons 'vel-aruun depth))))
       (check-equal "a door and two chests" 3 (length (crypt:level-locks level)))
       (check-equal "traps grow with depth" (+ 2 depth) (length (crypt:level-traps level)))
       (check-equal "stairs down above the last tier" (< depth 3)
@@ -89,6 +88,6 @@
   (check-equal (list "no Choir on level 1" seed) 0 (count 'hollow-choir (game-creatures g)))
   (check-equal (list "Aruun on level 1" seed) 1 (count 'wight (game-creatures g))))
 (check-true "the Choir guards level 3"
-            (> (count 'hollow-choir (crypt:level-creatures (crypt:build-crypt-level 42 3))) 0))
+            (> (count 'hollow-choir (crypt:level-creatures (crypt:build-crypt-level 42 '(vel-aruun . 3)))) 0))
 
 (check-done)

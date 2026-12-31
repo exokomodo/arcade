@@ -8,8 +8,7 @@
           %seed-input-set! game-class-index %class-index-set! game-race-index
           %race-index-set! game-birthsign-index %birthsign-index-set! game-chargen-column
           %chargen-column-set! game-seed %seed-set! %rng %rng-set! game-character
-          %character-set! game-town %town-set! game-dungeon %dungeon-set! game-world
-          %town-items-set! %dungeon-items-set! %creatures-set! game-projectiles
+          %character-set! game-town game-dungeon game-world game-projectiles
           %projectiles-set! game-px %px-set! game-py %py-set! game-angle %angle-set!
           game-quest-stage %stage-set! game-journal %journal-set! game-messages
           %messages-set! game-callouts %callouts-set! game-hours %hours-set! game-potions
@@ -41,8 +40,8 @@
           game-shield-bonus %shield-bonus-set! game-fortify-time %fortify-time-set!
           game-fortify-bonus %fortify-bonus-set! game-side-effect-time
           %side-effect-time-set! game-active-side-effect %active-side-effect-set! %regen-acc
-          %regen-acc-set! game-crypt-depth %crypt-depth-set! %crypt-levels
-          %crypt-levels-set! game-beckon-time %beckon-time-set! game-feather-time
+          %regen-acc-set! game-location %location-set! game-crypt-depth %levels
+          %levels-set! game-beckon-time %beckon-time-set! game-feather-time
           %feather-time-set! game-trap-status %trap-status-set! game-trap-status-time
           %trap-status-time-set! %trap-scan-cd %trap-scan-cd-set! %step-acc %step-acc-set!
           %audio-cues %audio-cues-set! %custom-spells %custom-spells-set! game-swift-time
@@ -54,7 +53,7 @@
           game-topics %topics-set! game-transcript %transcript-set!
           game-transcript-top %transcript-top-set! make-starter-inventory
           make-game emit-cue! game-drain-audio-cues! game-organs game-brewed-potions
-          game-spells game-active-spell game-select-spell! in-dungeon? current-crypt-level
+          game-spells game-active-spell game-select-spell! in-dungeon? current-level
           game-crypt-tier game-crypt-tier-name game-tier-hp-scale
           game-creature-effective-max-hp game-creatures game-items set-items! game-locks
           game-traps game-secrets game-quest-sites set-state! say! callout-duration
@@ -98,7 +97,7 @@
                   shield-time shield-bonus fortify-time fortify-bonus
                   side-effect-time active-side-effect
                   regen-acc
-                  crypt-depth crypt-levels
+                  location levels
                   beckon-time feather-time
                   trap-status trap-status-time trap-scan-cd
                   step-acc audio-cues
@@ -114,12 +113,7 @@
       (seed game-seed %seed-set!)
       (rng %rng %rng-set!)
       (character game-character %character-set!)
-      (town game-town %town-set!)
-      (dungeon game-dungeon %dungeon-set!)
       (world game-world %world-set!)
-      (town-items %town-items %town-items-set!)
-      (dungeon-items %dungeon-items %dungeon-items-set!)
-      (creatures %creatures %creatures-set!)
       (projectiles game-projectiles %projectiles-set!)
       (px game-px %px-set!)
       (py game-py %py-set!)
@@ -166,7 +160,7 @@
       (veil-time game-veil-time %veil-time-set!)
       (murmur-time game-murmur-time %murmur-time-set!)
       (spell-index game-spell-index %spell-index-set!)
-      (mark game-mark %mark-set!)
+      (mark game-mark %mark-set!) ; #(location x y angle), or #f
       (inventory game-inventory %inventory-set!)
       (factions game-factions %factions-set!)
       (weapon game-weapon %weapon-set!)
@@ -195,8 +189,8 @@
       (side-effect-time game-side-effect-time %side-effect-time-set!)
       (active-side-effect game-active-side-effect %active-side-effect-set!)
       (regen-acc %regen-acc %regen-acc-set!)
-      (crypt-depth game-crypt-depth %crypt-depth-set!)
-      (crypt-levels %crypt-levels %crypt-levels-set!)
+      (location game-location %location-set!) ; (place-id . depth), see (ashmoor place)
+      (levels %levels %levels-set!) ; built so far: ((location . level) ...)
       (beckon-time game-beckon-time %beckon-time-set!)
       (feather-time game-feather-time %feather-time-set!)
       (trap-status game-trap-status %trap-status-set!)
@@ -242,7 +236,7 @@
                   0.0 0 0.0 0
                   0.0 #f
                   0.0
-                  0 '()
+                  '(cinderfell . 0) '()
                   0.0 0.0
                   #f 0.0 0.0
                   0.0 '()
@@ -269,11 +263,19 @@
         (when (and (>= idx 0) (< idx n))
           (%spell-index-set! g idx))))
 
+    (define (game-crypt-depth g) (cdr (game-location g)))
     (define (in-dungeon? g) (> (game-crypt-depth g) 0))
 
-    (define (current-crypt-level g)
-      (let ((entry (assv (game-crypt-depth g) (%crypt-levels g))))
+    (define (current-level g)
+      (let ((entry (assoc (game-location g) (%levels g))))
         (and entry (cdr entry))))
+
+    (define (world-of g location)
+      (let ((entry (assoc location (%levels g))))
+        (and entry (level-world (cdr entry)))))
+
+    (define (game-town g) (world-of g '(cinderfell . 0)))
+    (define (game-dungeon g) (world-of g '(vel-aruun . 1)))
 
     (define (game-crypt-tier g)
       (and (> (game-crypt-depth g) 0)
@@ -291,44 +293,39 @@
       (exact (round (* (creature-max-hp cr) (game-tier-hp-scale g)))))
 
     (define (game-creatures g)
-      (let ((lvl (current-crypt-level g)))
+      (let ((lvl (current-level g)))
         (if lvl (level-creatures lvl) '())))
 
     (define (game-items g)
-      (let ((lvl (current-crypt-level g)))
-        (if lvl (level-items lvl) (%town-items g))))
+      (let ((lvl (current-level g)))
+        (if lvl (level-items lvl) '())))
 
     (define (set-items! g items)
-      (let ((lvl (current-crypt-level g)))
-        (if lvl
-            (begin
-              (%level-items-set! lvl items)
-              (when (= (game-crypt-depth g) 1)
-                (%dungeon-items-set! g items)))
-            (%town-items-set! g items))))
+      (%level-items-set! (current-level g) items))
 
     (define (game-locks g)
-      (let ((lvl (current-crypt-level g)))
+      (let ((lvl (current-level g)))
         (if lvl (level-locks lvl) '())))
 
     (define (game-traps g)
-      (let ((lvl (current-crypt-level g)))
+      (let ((lvl (current-level g)))
         (if lvl (level-traps lvl) '())))
 
     (define (game-secrets g)
-      (let ((lvl (current-crypt-level g)))
+      (let ((lvl (current-level g)))
         (if lvl (level-secrets lvl) '())))
 
     ;; Sites on the current level whose quest is accepted but not yet decided.
     (define (game-quest-sites g)
-      (let ((lvl (current-crypt-level g)) (fst (game-factions g)))
-        (if lvl
-            (filter (lambda (s)
-                      (let ((qid (quest-site-quest s)))
-                        (and (eq? (quest-state fst qid) 'active)
-                             (not (quest-choice fst qid)))))
-                    (level-sites lvl))
-            '())))
+      (let ((loc (game-location g)) (lvl (current-level g)) (fst (game-factions g)))
+        (map (lambda (q)
+               (let ((spot (cdr (assq (faction-quest-anchor q) (level-anchors lvl)))))
+                 (make-quest-site (faction-quest-id q) (car spot) (cadr spot))))
+             (filter (lambda (q)
+                       (and (equal? (faction-quest-location q) loc)
+                            (eq? (quest-state fst q) 'active)
+                            (not (quest-choice fst q))))
+                     faction-quests))))
 
     (define (clear-combat-holds! g)
       (%charging-set! g #f)
