@@ -134,7 +134,7 @@
 (let ((g (make-game)) (g2 (make-game)))
   (check-true "an older save loads" (game-load! g save-file))
   (check-equal "with only what it lists" '(cup) (map thing-id (loose g)))
-  (check-equal "and everyone in town" 4 (length (game-people g)))
+  (check-equal "and everyone in town" (length (people-ids)) (length (game-people g)))
   (check-true "saves again" (game-save! g save-file))
   (check-true "loads again" (game-load! g2 save-file))
   (check-equal "still only that" '(cup) (map thing-id (loose g2))))

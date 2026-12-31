@@ -1,18 +1,19 @@
 ;; Every exterior, town, and dungeon by ID. A location is (place-id . depth): depth 0 is a
 ;; place in the open, and a dungeon's levels count from 1.
 (define-library (ashmoor place)
-  (export places find-place place-id place-kind place-name place-depth-count place-entrances
+  (export places find-place place-id place-kind place-name place-region region-name place-depth-count place-entrances
           entrance-location entrance-door-x entrance-door-y entrance-x entrance-y entrance-angle
           location? dungeon-at)
   (import (scheme base) (scheme inexact) (ashmoor moor)
           (only (komodo world) entity-x entity-y entity-angle entity-prop))
   (begin
     (define-record-type <place>
-      (make-place id kind name depth-count)
+      (make-place id kind name region depth-count)
       place?
       (id place-id)
       (kind place-kind) ; exterior, town, or dungeon
       (name place-name)
+      (region place-region)
       (depth-count place-depth-count)) ; levels of a dungeon, else 0
 
     ;; A door into a dungeon's first level: its location and cell, and where one stands on leaving.
@@ -26,9 +27,16 @@
       (y entrance-y)
       (angle entrance-angle))
 
+    ;; (id . name)
+    (define regions '((ashmoor . "Ashmoor")))
+
+    ;; #f for an unknown region.
+    (define (region-name id)
+      (let ((r (assq id regions))) (and r (cdr r))))
+
     (define places
-      (list (make-place 'cinderfell 'town "Cinderfell" 0)
-            (make-place 'vel-aruun 'dungeon "Vel Aruun Barrow" 3)))
+      (list (make-place 'cinderfell 'town "Cinderfell" 'ashmoor 0)
+            (make-place 'vel-aruun 'dungeon "Vel Aruun Barrow" 'ashmoor 3)))
 
     ;; The doors into a place, which the world file has. One leaves a step ahead of the door.
     (define (place-entrances p)

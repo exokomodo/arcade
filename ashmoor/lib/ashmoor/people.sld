@@ -11,6 +11,8 @@
           (ashmoor items) (ashmoor moor) (ashmoor place)
           (only (komodo world) entity-x entity-y entity-angle entity-prop))
   (begin
+    (define south (* 2 (atan 1)))
+
     ;; (id title action); (ashmoor game) carries out the action.
     (define services
       '((graft-bench "Graft & Weapon Shop" open-graft)
