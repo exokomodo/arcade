@@ -682,6 +682,8 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 | `(kaiju progression)` | Live | Skill mastery, molt perks, world quests, and planet affinity |
 | `(kaiju save)` | Live | Atomic saves and share codes |
 | `(kaiju solar)` | Live | Five-body catalog, orbits, and routes |
+| `(kaiju tuning)` | Live | Numbers tuned by feel, which the dev menu and console change |
+| `(kaiju yard)` | Live | Test yard layout and movement readouts |
 
 ### Performance Budgets (`#38`)
 

@@ -13,7 +13,7 @@
 (set! km/ui-slider (lambda (id label at low high) (widget id at value)))
 (set! km/ui-text-input (lambda (id text) (widget id text value)))
 (define tab #f)
-(set! km/ui-tabs (lambda (id labels at) (or tab at)))
+(set! km/ui-tabs (lambda (id labels at) (or (and (equal? id "dev-tabs") tab) at)))
 (define (use! id . opt-value)
   (set! press id)
   (set! value (and (pair? opt-value) (car opt-value)))

@@ -4,8 +4,8 @@
 (define cam #f) ; what the frame is drawn with, for putting HUD markers over the world
 (define eye-radius 0.0)
 
-(define (ed-text-cx str cx y scale r g b)
-  (km/text str (- cx (* 3.0 scale (string-length str))) y scale r g b))
+(define (ed-text-cx str cx y scale r g b . opt-alpha)
+  (km/text str (- cx (* 3.0 scale (string-length str))) y scale r g b (if (pair? opt-alpha) (car opt-alpha) 255)))
 
 ;; -- Light, sky, and haze --------------------------------------------------------------------------
 
@@ -98,7 +98,8 @@
 
 ;; Something in this cell changed, so whatever shows it has to be made again.
 (define (thing-changed! node)
-  (for-each (lambda (n) (when (node-view n) (vector-set! (node-view n) 6 #f))) (node-path world node)))
+  (unless yard ; which draws its things afresh each frame
+    (for-each (lambda (n) (when (node-view n) (vector-set! (node-view n) 6 #f))) (node-path world node))))
 
 ;; Copies on their way to the views, by mesh.
 (define (put-copy! piles mesh copy)

@@ -4,19 +4,19 @@
   (export degrees-a-pixel lowest-look highest-look start-look look-step follow-length
           hull ball inside? lift-out first-hit rest-eye
           sky-darkness haze-end)
-  (import (scheme base) (scheme cxr) (scheme inexact) (kaiju sphere))
+  (import (scheme base) (scheme cxr) (scheme inexact) (kaiju sphere) (kaiju tuning))
   (begin
     ;; Degrees the camera sits above the kaiju, seen from it: from near the ground to almost overhead.
     (define lowest-look 3.0)
     (define highest-look 84.0)
     (define start-look 17.0)
     ;; Mouse movement in pixels to degrees. Moving the mouse down looks down, unless inverted.
-    (define degrees-a-pixel 0.12)
+    (define (degrees-a-pixel) (tuned 'camera-mouse))
     (define (look-step look pixels speed invert?)
-      (max lowest-look (min highest-look (+ look (* (if invert? -1.0 1.0) degrees-a-pixel speed pixels)))))
+      (max lowest-look (min highest-look (+ look (* (if invert? -1.0 1.0) (degrees-a-pixel) speed pixels)))))
 
     ;; Meters from a kaiju of `height` to its camera. `hurry` is 0 standing still and 1 sprinting.
-    (define (follow-length height hurry) (* height (+ 3.8 (* 1.4 hurry))))
+    (define (follow-length height hurry) (* height (+ (tuned 'camera-back) (* (tuned 'camera-run-back) hurry))))
 
     ;; -- What blocks the view ------------------------------------------------------------------
     ;; A hull is a list of (outward unit normal . distance from the planet's center), its roof first.
