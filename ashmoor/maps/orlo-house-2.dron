@@ -132,5 +132,14 @@
       :angle 0.0
       :props {:level 50 :gold 60 :organ rib-spine}
     }
+    {
+      :id 15
+      :kind clutter
+      :x 6.41
+      :y 1.25
+      :z 0.45
+      :angle 0.0
+      :props {:id seams-and-sinew}
+    }
   )
 }

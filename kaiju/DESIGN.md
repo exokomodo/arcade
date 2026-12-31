@@ -89,7 +89,7 @@ Each pillar exists to rule features in or out.
 | Glide | Air dash if unused, slam, wall run, landing |
 | Slam or long fall | Roll into a sprint, charged jump |
 
-The moves on the ground and in the air are built ([#217](https://github.com/exokomodo/arcade/issues/217)): sprint, vault, charged jump, air dash, slam, and roll. Their rules are in `lib/kaiju/moves.sld` and their numbers in the tuning panel. So are wall runs, climbing, and gliding for every body ([#221](https://github.com/exokomodo/arcade/issues/221)), with the rules for walls in `lib/kaiju/walls.sld`. Anything that can list its faces can be climbed, which is how cliffs and larger creatures will join in. Grabbing is still to come.
+The moves on the ground and in the air are built ([#217](https://github.com/exokomodo/arcade/issues/217)): sprint, vault, charged jump, air dash, slam, and roll. Their rules are in `lib/kaiju/moves.sld` and their numbers in the tuning panel. So are wall runs, climbing, and gliding for every body ([#221](https://github.com/exokomodo/arcade/issues/221)), with the rules for walls in `lib/kaiju/walls.sld`. Anything that can list its faces can be climbed, which is how cliffs and larger creatures will join in. Grabbing, carrying, and throwing are built too ([#222](https://github.com/exokomodo/arcade/issues/222)), with their rules in `lib/kaiju/grab.sld`.
 
 ### What to Change
 
@@ -407,7 +407,8 @@ Orientation is never stored as latitude/longitude. Instead, a **frame** is an or
 - **Damage grid (`(kaiju wreck)`):** A building is a grid of cells, 3 m wide and deep and a floor high. A cell breaks whole once it has taken `wall-strength = 1.8` in all. What is left is walked on, bumped into, and drawn as a few boxes. An unbroken cell is solid, so buildings have no rooms until something breaks one open.
 - **Force:** An attack hits with its power times the kaiju's height in meters, and running with `ram-force = 0.06` times that at full sprint, even from a standstill. So a man-sized kaiju needs several claws to open a wall, and from 30 m running is enough. That only goes for buildings up to `ram-tallest = 2` times its height, because it runs up taller ones. A sprint up a wall carries over holes about a body and a half high, and a climb without one goes into them.
 - **Collapse:** A floor gives way when it has less than 40% as many cells as the fullest floor above it, or when the weight above is more than 18% of the building's width off the middle of what holds it. Everything above turns as one toward the gap, or away from the blow if there is no gap to speak of. It breaks the buildings, props, units, rival, and kaiju it lands on, which can set off the next one. What is too squat to fall over crumbles in place, as does anything that no longer touches the ground.
-- **Rubble (`(kaiju rubble)`):** At most 48 pieces and 6 falling towers at a time. A piece can be lifted up to 1.5 times the kaiju's height. Thrown, it hits with a tenth of its width times its speed.
+- **Rubble (`(kaiju rubble)`):** At most 48 pieces and 6 falling towers at a time. Everything the kaiju picks up becomes one, so it all flies, lands, and lies around the same way.
+- **Doors and slabs:** Two in five ground floor cells that break leave a door behind, and about one in three blows that break four or more cells leave a flat slab.
 - **Rebuilding:** Each building is whole again `rebuild-seconds = 1800` after its last hit, going up floor by floor in about ten steps, and only changes out of sight. Street furniture, trees, and animals keep `regrow-seconds = 60`. A kaiju that has outgrown its planet gets everything back after a minute, or it would starve.
 - **Saves:** Damage is kept as runs of broken cells with the seconds since the last hit, for at most 4,096 buildings and 32,768 numbers. The most recent damage is kept. Rubble and falls under way aren't saved.
 - **No gore:** Towns read through stylized architecture, rubble puffs, and vehicle defense waves.
@@ -489,6 +490,17 @@ The editor (`C` / `Tab`) runs on an interactive turntable preview with unlimited
 - **Breath attack** (Right click or `E`): cone of length `2.4 h` (`in-flames-scaled?`), scaled by the build's breath length and width, as are the flames drawn. Gauge burns for `2.5 s`, pauses `0.5 s` after release, refills in `5.0 s`, and requires `0.2` level ("spark") to reignite.
 - **Health & recovery:** `100` HP baseline. Staying unhurt for `calm-seconds = 6.0` heals `+3.0 HP/s`; eating also heals.
 - **Defeat (`height-after-defeat`):** Loses 3% of the stage, never going below where the stage began — **never drops a stage**. Ground defeat wakes at the egg; space defeat wakes on the departure planet with full planet state preserved.
+
+### Grabbing, Carrying & Throwing (`(kaiju grab)`, `#222`)
+
+- **One size rule:** Anything whose longest side is at most `grab-length = 1.5` body heights can be lifted, from a person to a moon. `T` reaches `grab-reach = 1.1` body heights, further than the jaws, and keeps trying for 0.25 s after a press. Of two things within reach it takes the longer one if that isn't much further off. What an enemy threw goes before anything else.
+- **Carrying** works at a run, in the air, and on walls. Being knocked out or leaving for space drops it. Nothing can be picked up during a flight yet, though the rules already work without gravity.
+- **Throwing:** Speed is that of a jump `throw-bodies = 10` body heights high, times 1.35 for something tiny and down to 0.65 for something as big as the kaiju, plus half its running speed. The camera sets the angle, from 25° down to 45° up. The arc comes from the same steps the flight takes. The longest throws are sped up to land within about 4 s, and what goes higher than the flight limit is gone.
+- **Force:** A tenth of its size (the cube root of its volume) times its speed, against walls, units, traffic, and rivals. One throw takes at most as much from a rival as a blow of power 1. A thrown tank that survives the landing drives on. People vanish in a puff.
+- **Uses** go by what it is, or else by shape: clubs (long), fists (a car torn in two), shields (flat), boards (a bus, tram, or train, ridden at `board-speed = 1.35`), and plain things to bash with. A shield stops 80% of what comes from the front.
+- **Wear:** A club lasts about 15 hits, fists 20, and anything thrown 4 throws, except plain rubble. A shield wears by the damage it is hit with. All of it scales with `wear`.
+- **Enemies throw back:** A fighting rival or a giant mech picks up a loose piece near it, holds it up for 0.9 s with a red ring where it will land, and throws it. It costs up to 30 HP by size and speed, and can be shielded or caught.
+- **Rivals can't be grabbed.** That comes with [#224](https://github.com/exokomodo/arcade/issues/224). Giant mechs follow the size rule like any unit.
 
 ### Army Escalation (`(kaiju army)`, `#25`)
 
@@ -655,6 +667,8 @@ Each system owns exactly one job so progression never collapses into redundant n
 | Jump / Dodge | `Space` (hold to charge) | `Space` (lateral dodge) | — |
 | Primary Attack | Left click / `F` (3-hit combo, air slam) | Left click / `F` (smash / hit) | Live attack preview |
 | Breath Attack | Right click / `E` | Right click / `E` | Live breath preview |
+| Grab / Throw | `T` | — | — |
+| Wear or ride what is held | `H` | — | — |
 | Mute Audio | `M` | `M` | `M` |
 
 Gamepad support follows the same action layout once added to Komodo in `exokomodo/summa`.
@@ -701,6 +715,7 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 | `(kaiju crowd)` | Live | People and traffic on a city plan: walking, driving, lights, and panic |
 | `(kaiju city)` | Live | Plans of the capital and smaller towns: roads, districts, blocks, buildings, and walls |
 | `(kaiju wreck)`, `(kaiju rubble)` | Live | Damage to buildings and what holds them up, loose pieces, and falling towers |
+| `(kaiju grab)` | Live | What can be lifted, throws and their arcs, and clubs, fists, shields, and boards |
 | `(kaiju world)` | Live | Cube-sphere quadtree terrain, climate, towns on the planet, props, wall and roof collision |
 | `(kaiju attack)` | Live | Breath gauge state machine, claw/tail/flame hit volumes, jump charge, ray aim |
 | `(kaiju army)` | Live | Alert scaling, tank/helicopter/jet/destroyer/mech AI, damage fade |

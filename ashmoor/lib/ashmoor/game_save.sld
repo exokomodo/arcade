@@ -67,7 +67,7 @@
 
     (define (weapon->alist w equipped?)
       (list (cons 'id (weapon-id w))
-            (cons 'name (weapon-name w))
+            (cons 'name (weapon-base-name w))
             (cons 'skill (weapon-skill w))
             (cons 'chop (weapon-chop-range w))
             (cons 'slash (weapon-slash-range w))
@@ -80,6 +80,8 @@
             (cons 'hilt (weapon-hilt-part w))
             (cons 'edge (weapon-edge-part w))
             (cons 'catalyst (weapon-catalyst-part w))
+            (cons 'wear (weapon-wear w))
+            (cons 'enchant (weapon-enchant w))
             (cons 'equipped? (and equipped? #t))))
 
     (define (armor->save-entry a equipped?)
@@ -92,7 +94,9 @@
             (cons 'slot (armor-slot a))
             (cons 'equipped? (and equipped? #t))
             (cons 'armor-class (armor-class a))
-            (cons 'rating (armor-base-rating a))))
+            (cons 'rating (armor-base-rating a))
+            (cons 'wear (armor-wear a))
+            (cons 'enchant (armor-enchant a))))
 
     (define (potion->save-entry p)
       (let* ((ings (potion-ingredients p))
@@ -129,6 +133,7 @@
              (wt-p (and (list? it) (assq 'weight it)))
              (kind-p (and (list? it) (assq 'kind it)))
              (value-p (and (list? it) (assq 'value it)))
+             (charges-p (and (list? it) (assq 'charges it))) ; of a soul jar
              (name (if (and name-p (string? (cdr name-p)) (> (string-length (cdr name-p)) 0))
                        (cdr name-p)
                        "Keepsake"))
@@ -140,7 +145,8 @@
                       (cons 'kind kind)
                       (cons 'count 1)
                       (cons 'weight wt))
-                (if value-p (list value-p) '()))))
+                (if value-p (list value-p) '())
+                (if charges-p (list charges-p) '()))))
 
     (define (encode-inventory inv)
       (let* ((eq-armors
@@ -367,12 +373,12 @@
                            (cons 'arrow (%arrow-choice g))
                            (cons 'found (%found g))
                            (cons 'gathered (%gathered g))
+                           (cons 'read (%read g))
                            (cons 'supplies (%supplies g))
                            (cons 'chests (map (lambda (c) (cons (car c) (map encode-item (cdr c)))) (%chests g)))
                            (cons 'stolen (encode-stolen (%stolen g)))
                            (cons 'bounties (%bounties g))))
-                   (cur-wid (weapon-id (game-weapon g)))
-                   (ws (map (lambda (w) (weapon->alist w (eq? (weapon-id w) cur-wid)))
+                   (ws (map (lambda (w) (weapon->alist w (eq? w (game-weapon g))))
                             (game-weapons g)))
                    (m (game-mark g))
                    (mark-alist
@@ -482,9 +488,14 @@
         c))
 
     (define (alist->weapon wa)
-      (apply make-weapon
-             (map (lambda (key) (cdr (assq key wa)))
-                  '(id name skill chop slash thrust reach speed weight value traits hilt edge catalyst))))
+      (weapon-with (apply make-weapon
+                          (map (lambda (key) (cdr (assq key wa)))
+                               '(id name skill chop slash thrust reach speed weight value traits hilt edge catalyst)))
+                   (saved-wear wa) (saved-enchantment wa)))
+
+    ;; A save from before either has none.
+    (define (saved-wear entry) (let ((p (assq 'wear entry))) (if p (cdr p) 0)))
+    (define (saved-enchantment entry) (let ((p (assq 'enchant entry))) (and p (cdr p))))
 
     (define (restore-weapons ws-alist)
       (let ((ws '()) (equipped #f))
@@ -516,9 +527,10 @@
                       (let ((p (assq key entry))) (if p (cdr p) default))))
              (id (field 'id #f))
              (kind (field 'kind #f))
-             (value-p (assq 'value entry)))
+             (value-p (assq 'value entry))
+             (charges-p (assq 'charges entry)))
         (case kind
-          ((armor) (find-armor-maybe id))
+          ((armor) (let ((a (find-armor-maybe id))) (and a (armor-with a (saved-wear entry) (saved-enchantment entry)))))
           ((arrow) (find-arrow id))
           ((brewed-potion) (restore-potion c entry))
           (else
@@ -526,7 +538,8 @@
                          (cons 'name (field 'name (symbol->string id)))
                          (cons 'kind (or kind 'misc))
                          (cons 'weight (field 'weight 0.5)))
-                   (if value-p (list value-p) '()))))))
+                   (if value-p (list value-p) '())
+                   (if charges-p (list charges-p) '()))))))
 
     (define (restore-inventory c inv-list organs-alist weapons eq-weapon)
       (let ((inv (make-inventory)))
@@ -662,6 +675,8 @@
                 (%standings-set! g (let ((p (assq 'standings char-alist))) (if p (cdr p) '())))
                 (%found-set! g (let ((p (assq 'found char-alist))) (if p (cdr p) '())))
                 (%gathered-set! g (let ((p (assq 'gathered char-alist))) (if p (cdr p) '())))
+                (%read-set! g (let ((p (assq 'read char-alist))) (if p (cdr p) '())))
+                (%routine-at-set! g #f)
                 (%supplies-set! g (let ((p (assq 'supplies char-alist))) (if p (cdr p) '())))
                 (%chests-set! g (map (lambda (row) (cons (car row) (filter (lambda (it) it) (map (lambda (it) (decode-item c it)) (cdr row)))))
                                      (let ((p (assq 'chests char-alist))) (if p (cdr p) '()))))

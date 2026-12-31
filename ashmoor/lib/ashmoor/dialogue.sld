@@ -206,6 +206,10 @@
       (case id
         ((open-spellmake)
          "Ah, you want to write in the margins! Name it, knot up to four effects together, and leave the marks on the sill. The sky charges by the syllable.")
+        ((enchant)
+         "Set it on the sill, and the jar beside it. A soul would sooner be a sword than be nothing. I have asked several.")
+        ((buy-jar)
+         "Carry it with you when something dies. Do not shake it. If it knocks from the inside, do not knock back.")
         ((falling-stars)
          "Folk call them embers from the mountain. Nonsense! Stars are brass clockwork buttons shaking loose from the firmament. One landed in the peat and began whispering in three-quarter time. Folk born under them carry the crooked signs.")
         ((beneath-moor)

@@ -1106,5 +1106,23 @@
       :angle 0.0
       :props {:hint "This panel has been counted, and there is one too many."}
     }
+    {
+      :id 125
+      :kind clutter
+      :x 7.5
+      :y 7.62
+      :z 0.35
+      :angle 0.0
+      :props {:id nine-honest-cuts}
+    }
+    {
+      :id 126
+      :kind clutter
+      :x 10.5
+      :y 7.62
+      :z 0.35
+      :angle 0.0
+      :props {:id ash-almanac}
+    }
   )
 }

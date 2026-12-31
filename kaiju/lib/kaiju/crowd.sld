@@ -6,7 +6,7 @@
   (export make-crowd crowd-plan crowd-people crowd-cars crowd-out crowd-fill! crowd-step! crowd-reach crowd-form
           crowd-scare! crowd-grab! crowd-release! crowd-remove! people-near cars-near
           light-open? light-wait
-          person-x person-y person-mood person-panic person-tall person-outfit person-stride person-hx person-hy person-on-road? person-held person-age
+          person? person-x person-y person-mood person-panic person-tall person-outfit person-stride person-hx person-hy person-on-road? person-held person-age
           car-x car-y car-hx car-hy car-kind car-long car-wide car-tall car-full car-speed car-color car-panic car-turning? car-depth car-way-out car-dent! car-age)
   (import (scheme base) (scheme inexact) (kaiju math_util) (kaiju city))
   (begin

@@ -208,6 +208,7 @@
     (define (guild-topics g npc)
       (let ((guild (person-guild npc)) (fst (game-factions g)))
         (define (keep xs) (filter (lambda (x) x) xs))
+        (define closed? (or (refuses-service? g npc) (shops-shut? g)))
         (cond
           ((not guild) '())
           ((eq? (faction-standing fst guild) 'good)
@@ -220,9 +221,9 @@
                             (cons (list 'stock (car row))
                                   (string-append "[Buy] " (stack-name (cadr row) (caddr row)) " ("
                                                  (number->string (stock-price g npc (cadr row) (caddr row))) " marks)")))
-                          (if (refuses-service? g npc) '() (guild-stock guild (welcome-rank fst guild))))
+                          (if closed? '() (guild-stock guild (welcome-rank fst guild))))
                      '())
-                 (if (and (memq 'fence (person-services npc)) (not (refuses-service? g npc))) (bounty-topics g) '()))))
+                 (if (and (memq 'fence (person-services npc)) (not closed?)) (bounty-topics g) '()))))
           ((and (>= (person-rank npc) amends-rank) (> (amends-left fst guild) 0))
            (list (cons (list 'amends guild)
                        (string-append "[Make Amends: " (number->string (amends-fee fst guild)) " marks]"))))

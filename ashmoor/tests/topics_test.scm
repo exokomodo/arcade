@@ -149,7 +149,7 @@
     (let ((new (let find ((ts (game-current-dialogue-topics g)))
                  (cond ((null? ts) #f)
                        ((or (member (caar ts) asked)
-                            (memq (caar ts) '(graft-bench buy-potion brew-alchemy open-spellmake))
+                            (service? (caar ts))
                             (and (pair? (caar ts)) (not (eq? (caaar ts) 'faction-topic))))
                         (find (cdr ts)))
                        (else (caar ts))))))

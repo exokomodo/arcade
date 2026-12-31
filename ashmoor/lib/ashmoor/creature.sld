@@ -5,7 +5,7 @@
           creature-x creature-y creature-hp creature-max-hp creature-attack creature-defense
           creature-min-damage creature-max-damage creature-scale creature-height creature-flash
           creature-alive? creature-aggro? creature-hurt! creature-heal! creature-wake! creature-scare! creature-update! creature-walk! move-with-collision footing
-          creature-drops creature-harvested? creature-harvest! creature-empty! creature-restore! creature-restore-slain!
+          creature-drops creature-harvested? creature-harvest! creature-empty! creature-restore! creature-restore-slain! creature-place!
           creature-arrows creature-lodge! creature-pull-arrows!
           creature-windup creature-windup-duration creature-winding?
           creature-stagger creature-stagger! creature-staggered?
@@ -224,6 +224,11 @@
       (%hp-set! c (min hp (creature-max-hp c)))
       (%aggro-set! c aggro?)
       (when (pair? emptied?) (%harvested-set! c (car emptied?))))
+
+    ;; Puts a creature somewhere, whatever is in between.
+    (define (creature-place! c x y)
+      (%x-set! c x)
+      (%y-set! c y))
 
     (define (creature-lodge! c arrow)
       (%arrows-set! c (cons arrow (creature-arrows c))))

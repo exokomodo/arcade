@@ -21,7 +21,8 @@
              (if (gauge-burning? fire) 1.0 0.0)
              (if (or move (gauge-burning? fire)) 0.0 (max 0.0 (sin (* pi (/ (- bite-until now) 0.2)))))
              (if (and airborne? (not wall)) 1.0 0.0) (build-skin player-build) player-build
-             (if (or gliding? (and flight (stats-glide? player-stats))) 1.0 0.0) bend spot))
+             (if (or gliding? (and flight (stats-glide? player-stats))) 1.0 0.0) bend
+             (if (riding?) (add spot (scale (frame-up fr) (* board-thin (rubble-tall (held-piece))))) spot) (and (not editor-open?) (hands-on))))
 (define (rival-pose)
   (let* ((dead? (eq? (rival-mood rival) 'dead)) (kind (rival-move rival)) (p (if kind (rival-progress rival) 0.0))
          (stride (rival-stride rival)))
@@ -34,7 +35,8 @@
                (cond (dead? dead-skin)
                      ((< (- now (rival-hurt-at rival)) 0.1) hurt-skin)
                      (else (build-skin rival-build)))
-               rival-build 0.0)))
+               rival-build 0.0 no-bend (scale (rival-up rival) rival-feet)
+               (and foe-throw (eq? rival (vector-ref foe-throw 1)) '(#(0.26 0.15 0.98) . #(-0.26 0.15 0.98)))))) ; about to throw something
 
 ;; Draws `b`. `al` is how solid it is, up to 255.
 (define (draw-kaiju! b al)
@@ -102,9 +104,11 @@
 
 (define speck 15.0) ; smallest a unit is drawn, in pixels
 (define (unit-length u) (max (unit-size u) (/ speck (max 1e-6 (px (project cam (unit-point u)))))))
-;; Turns `x` right, `y` ahead, and `z` above a unit, in unit lengths, into a point.
+;; Turns `x` right, `y` ahead, and `z` above a unit, in unit lengths, into a point. One in somebody's hands or in the
+;; air is where `unit-posed` says: #(unit point up ahead).
+(define unit-posed #f)
 (define (unit-space u size)
-  (let* ((up (unit-up u)) (ahead (unit-heading u)) (side (cross ahead up)) (c (unit-point u)))
+  (let*-values (((c up ahead) (if (and unit-posed (eq? u (vector-ref unit-posed 0))) (apply values (cdr (vector->list unit-posed))) (values (unit-point u) (unit-up u) (unit-heading u)))) ((side) (values (cross ahead up))))
     (lambda (x y z) (add c (add (scale up (* z size)) (add (scale side (* x size)) (scale ahead (* y size))))))))
 ;; From a unit to the kaiju, as unit lengths to its right, ahead, and up.
 (define (unit-aim u)

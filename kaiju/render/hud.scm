@@ -55,6 +55,7 @@
                (if ready? (vector-ref mid 0) 120)
                (if ready? (vector-ref mid 1) 104)
                (if ready? (vector-ref mid 2) 104) 255))
+    (let ((p (held-piece))) (when p (draw-held-panel! p)))
     (when gliding?
       (km/rect (- (/ w 2) 58) (- h 98) 116 22 24 64 96 190)
       (km/text "GLIDING" (- (/ w 2) 32) (- h 93) 1.5 190 236 255))
@@ -76,11 +77,22 @@
     (km/rect 0 (- h 30) w 30 8 12 22 170)
     (km/text (if flight
                  "WASD steer  SHIFT boost  SPACE dodge  CLICK attack  R-CLICK breath  K comfort  M mute  ESC pause  ~ console"
-                 (string-append (if yard "B reset  " "") "WASD move  MOUSE look  SPACE jump  " (if wall "X dash  Z let go  " (if (and (pair? rubble) (not (campaign-ref campaign 'won))) "T throw  " "X dash  ")) "CLICK/E attack  C edit  P perks  N stars  G globe  K comfort  O/L save  J slot "
+                 (string-append (if yard "B reset  " "") "WASD move  MOUSE look  SPACE jump  " (cond (wall "X dash  Z let go  ") ((or airborne? yard (campaign-ref campaign 'won)) "X dash  ") (else "T grab  ")) "CLICK/E attack  C edit  P perks  N stars  G globe  K comfort  O/L save  J slot "
                                 (slot-name save-slot) "  M mute  ESC pause  ~ console"))
              16 (- h 21) 1.3 200 208 222)
     (when (and (campaign-ref campaign 'won) (not flight))
       (km/text "V ending" (- w 90) (- h 21) 1.35 255 214 90))))
+
+;; What is in its hands, how much of it is left, and what can be done with it.
+(define (draw-held-panel! p)
+  (let* ((form (rubble-form p)) (use (piece-use p)) (left (- 1.0 (rubble-wear p))) (worn? (< left 0.3))
+         (does (cond ((eq? form 'board) "H take it back") ((eq? form 'fists) "CLICK punch  H drop") ((alive-in-hand? p) (if (small-enough? (rubble-long p)) "CLICK eat" "CLICK shove"))
+                     (else (case use ((club) "CLICK swing") ((fists) "H wear as fists") ((board) "H ride") ((shield) "stops hits") (else "CLICK bash"))))))
+    (km/rect 12 224 372 42 8 12 22 170)
+    (km/text (string-append (if (eq? form 'board) "RIDING: " "HOLDING: ") (string-upcase (symbol->string (case (rubble-kind p) ((beast cow) 'animal) ((half) 'half-a-car) (else (rubble-kind p)))))) 24 231 1.5 255 214 90)
+    (km/rect 252 231 120 12 40 44 58 255)
+    (km/rect 252 231 (* 120.0 left) 12 (if worn? 232 150) (if worn? 90 200) (if worn? 60 150) 255)
+    (km/text (string-append "T throw  " does) 24 250 1.3 200 208 222)))
 
 ;; How far the next molt is: how much of this stage is done, in gold, what is still being digested, in
 ;; pale gold, and what the last bites and rewards gave. Height itself changes too slowly to see.

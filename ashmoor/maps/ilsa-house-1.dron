@@ -178,5 +178,23 @@
       :angle 0.0
       :props {:clutter plate}
     }
+    {
+      :id 20
+      :kind clutter
+      :x 4.41
+      :y 1.25
+      :z 0.45
+      :angle 0.0
+      :props {:id keeping-a-hearth}
+    }
+    {
+      :id 21
+      :kind clutter
+      :x 7.75
+      :y 4.59
+      :z 0.45
+      :angle 0.0
+      :props {:id tomas-letters}
+    }
   )
 }
