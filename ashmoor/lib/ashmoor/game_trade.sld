@@ -14,10 +14,10 @@
           game-graft-preview game-graft-comparison game-add-organ! game-equip-weapon! cycle-weapon! game-graft!
           game-buy-weapon! graft-key! quaff!
           game-row-item game-worn-item game-compared-item game-item-stats select-worn!
-          wear-selected! take-off!)
+          wear-selected! take-off! game-offer haggle! close-deal!)
   (import (scheme base) (ashmoor character) (ashmoor combat) (ashmoor dialogue)
           (ashmoor weapons) (ashmoor magic) (ashmoor alchemy) (ashmoor factions)
-          (ashmoor game_crypt) (ashmoor game_state))
+          (ashmoor game_crypt) (ashmoor game_state) (ashmoor game_social))
   (begin
     (define mundane-parts '(brass-shrine ash-iron none))
     (define game-graft-bases '(longsword dirk mace staff spear bow))
@@ -36,16 +36,25 @@
       (max 10 (exact (round (* (weapon-value w)
                                (- 1.0 (* 0.004 (max 0 (- (character-skill c 'mercantile) 20)))))))))
 
+    ;; What a merchant asks for a thing of this value, and pays for it.
+    (define (buying-price g npc value)
+      (merchant-buy-price value (game-character g) (game-factions g) (npc-faction npc)
+                          (game-liking g npc)))
+    (define (selling-price g npc value)
+      (merchant-sell-price value (game-character g) (game-factions g) (npc-faction npc)
+                           (game-liking g npc)))
+
+    (define potion-value 79/5)
     ;; Base value 79/5 (15.8) gives exact 25 marks for a default Ashguard with Mirella.
     (define (game-potion-price g)
-      (merchant-buy-price 79/5 (game-character g) (game-factions g) (npc-faction 'mirella)))
+      (buying-price g 'mirella potion-value))
 
     (define (game-weapon-price g weapon-or-id)
       (let ((w (cond ((weapon? weapon-or-id) weapon-or-id)
                      ((symbol? weapon-or-id) (find-weapon weapon-or-id))
                      (else #f))))
         (if w
-            (merchant-buy-price (weapon-value w) (game-character g) (game-factions g) (npc-faction 'orlo))
+            (buying-price g 'orlo (weapon-value w))
             0)))
 
     (define (find-armor-maybe ref)
@@ -65,7 +74,7 @@
     (define (game-armor-price g armor-or-id)
       (let ((a (find-armor-maybe armor-or-id)))
         (if a
-            (merchant-buy-price (armor-value a) (game-character g) (game-factions g) (npc-faction 'orlo))
+            (buying-price g 'orlo (armor-value a))
             0)))
 
     (define (organ->alchemical-id id)
@@ -80,17 +89,66 @@
               (else 25))))
 
     (define (game-organ-sell-price g organ-id . opt-npc)
-      (let ((fid (npc-faction (if (pair? opt-npc) (car opt-npc) 'orlo))))
-        (merchant-sell-price (organ-base-value organ-id) (game-character g) (game-factions g) fid)))
+      (selling-price g (if (pair? opt-npc) (car opt-npc) 'orlo) (organ-base-value organ-id)))
 
     (define (game-weapon-sell-price g weapon-or-id . opt-npc)
       (let ((w (cond ((weapon? weapon-or-id) weapon-or-id)
                      ((symbol? weapon-or-id) (find-weapon weapon-or-id))
-                     (else #f)))
-            (fid (npc-faction (if (pair? opt-npc) (car opt-npc) 'orlo))))
+                     (else #f))))
         (if w
-            (merchant-sell-price (weapon-value w) (game-character g) (game-factions g) fid)
+            (selling-price g (if (pair? opt-npc) (car opt-npc) 'orlo) (weapon-value w))
             0)))
+
+    ;; Haggling. The deal is what is selected at a merchant, as
+    ;; (npc buying? worth asking), or #f.
+    (define (open-deal g)
+      (define (buying w value price) (list 'orlo #t (value w) (price g w)))
+      (case (game-state g)
+        ((dialogue)
+         (and (eq? (game-dialogue-npc g) 'mirella)
+              (list 'mirella #t potion-value (game-potion-price g))))
+        ((graft)
+         (case (game-graft-tab g)
+           ((shop) (buying (list-ref shop-weapons (game-shop-index g)) weapon-value game-weapon-price))
+           ((armor) (buying (list-ref armor-catalog (game-armor-shop-index g)) armor-value game-armor-price))
+           ((sell)
+            (let ((entry (item-at (game-sell-entries g) (game-sell-index g))))
+              (cond ((not entry) #f)
+                    ((eq? (car entry) 'organ)
+                     (list 'orlo #f (organ-base-value (cdr entry)) (game-organ-sell-price g (cdr entry))))
+                    (else
+                     (list 'orlo #f (weapon-value (cdr entry)) (game-weapon-sell-price g (cdr entry)))))))
+           (else #f)))
+        (else #f)))
+
+    ;; Marks on the table: the asking price unless the player changed it; #f with no deal.
+    (define (game-offer g)
+      (let ((deal (open-deal g)))
+        (and deal (fit-offer deal (or (%offer g) (list-ref deal 3))))))
+
+    ;; Never worse for the player than the asking price.
+    (define (fit-offer deal offer)
+      (let ((asking (list-ref deal 3)))
+        (if (cadr deal) (clamp offer 1 asking) (clamp offer asking (* 4 asking)))))
+
+    ;; Moves the offer by about a twentieth of the asking price.
+    (define (haggle! g delta)
+      (let ((deal (open-deal g)))
+        (when deal
+          (let* ((asking (list-ref deal 3))
+                 (offer (fit-offer deal (+ (game-offer g) (* delta (max 1 (quotient asking 20)))))))
+            (%offer-set! g (if (= offer asking) #f offer))))))
+
+    ;; Trades at the offer if the merchant takes it. (trade! offer) returns #f, having
+    ;; said why, when it falls through; an offer the player cannot pay goes straight there.
+    (define (close-deal! g trade!)
+      (let* ((deal (open-deal g))
+             (offer (game-offer g))
+             (done (and (or (and (cadr deal) (< (character-gold (game-character g)) offer))
+                            (apply merchant-agrees! g (append deal (list offer))))
+                        (trade! offer))))
+        (when done (%offer-set! g #f))
+        done))
 
     ;; Inventory, Armor & Organ-Brewing Alchemy
 
@@ -221,13 +279,13 @@
               (encumbrance-speed-mult c (game-inventory g) (feather-relief g)))
            (if (> (game-vault-time g) 0.0) (vault-height g (buff-mag g game-vault-time)) 0))))
 
-    (define (game-buy-armor! g armor-or-id)
+    (define (game-buy-armor! g armor-or-id . offer)
       (let* ((a (find-armor-maybe armor-or-id))
              (c (game-character g)))
         (cond
           ((not a) #f)
           (else
-           (let ((price (game-armor-price g a)))
+           (let ((price (if (pair? offer) (car offer) (game-armor-price g a))))
              (if (< (character-gold c) price)
                  (begin
                    (say! g (string-append "You need " (number->string price)
@@ -242,13 +300,13 @@
                                           " for " (number->string price) " marks."))
                    a)))))))
 
-    (define (game-sell-organ! g organ-id)
+    (define (game-sell-organ! g organ-id . offer)
       (let* ((inv (game-inventory g))
              (removed (inv-remove-organ! inv organ-id)))
         (if (not removed)
             #f
             (let ((c (game-character g))
-                  (price (game-organ-sell-price g organ-id)))
+                  (price (if (pair? offer) (car offer) (game-organ-sell-price g organ-id))))
               (character-gold-set! c (+ (character-gold c) price))
               (exercise-and-tell! g 'mercantile 6)
               (say! g (string-append "Sold " (title-words organ-id)
@@ -273,7 +331,7 @@
                   (inv-equipped inv))
         new-inv))
 
-    (define (game-sell-weapon! g weapon-or-id)
+    (define (game-sell-weapon! g weapon-or-id . offer)
       (let* ((target-id (cond ((weapon? weapon-or-id) (weapon-id weapon-or-id))
                               ((symbol? weapon-or-id) weapon-or-id)
                               (else #f)))
@@ -290,7 +348,7 @@
            #f)
           (else
            (let ((c (game-character g))
-                 (price (game-weapon-sell-price g target)))
+                 (price (if (pair? offer) (car offer) (game-weapon-sell-price g target))))
              (when (eq? (weapon-id (game-weapon g)) target-id)
                (let ((other (let loop ((ls ws))
                               (if (eq? (weapon-id (car ls)) target-id)
@@ -466,6 +524,7 @@
 
     (define (select-tab! g tab)
       (%list-top-set! g #f)
+      (%offer-set! g #f)
       (if (eq? (game-state g) 'graft)
           (begin
             (%graft-tab-set! g tab)
@@ -484,6 +543,7 @@
          (%site-picked-set! g #t))
         ((spellmake) (%spellmake-row-set! g i))
         ((graft)
+         (%offer-set! g #f)
          (case (game-graft-tab g)
            ((graft) (%graft-row-set! g i))
            ((shop) (%shop-index-set! g i))
@@ -734,8 +794,7 @@
         (craft-custom-spell (if (string=? name "") "Unnamed" name) (game-spellmake-effects g))))
 
     (define (spell-price g spell)
-      (merchant-buy-price (magic-spell-value spell) (game-character g) (game-factions g)
-                          (npc-faction 'barnaby)))
+      (buying-price g 'barnaby (magic-spell-value spell)))
 
     (define (game-spellmake-price g) (spell-price g (game-spellmake-preview g)))
 
@@ -969,7 +1028,7 @@
              (say! g (string-append "Orlo grafts " (weapon-name w) "."))
              w)))))
 
-    (define (game-buy-weapon! g weapon-or-id)
+    (define (game-buy-weapon! g weapon-or-id . offer)
       (let* ((w (cond ((weapon? weapon-or-id) weapon-or-id)
                       ((symbol? weapon-or-id) (find-weapon weapon-or-id))
                       (else #f)))
@@ -977,7 +1036,7 @@
         (cond
           ((not w) #f)
           (else
-           (let ((price (game-weapon-price g w)))
+           (let ((price (if (pair? offer) (car offer) (game-weapon-price g w))))
              (if (< (character-gold c) price)
                  (begin
                    (say! g (string-append "You need " (number->string price)
@@ -998,6 +1057,11 @@
         ((2) (%graft-edge-index-set! g (cycle (game-graft-edge-index g) delta (length (game-available-organs g 'edge)))))
         (else (%graft-catalyst-index-set! g (cycle (game-graft-catalyst-index g) delta (length (game-available-organs g 'catalyst)))))))
 
+    (define (haggle-key! g key)
+      (case key
+        ((left a) (haggle! g -1))
+        ((right d) (haggle! g 1))))
+
     (define (graft-tab-next tab)
       (case tab
         ((graft) 'shop)
@@ -1006,6 +1070,7 @@
         (else 'graft)))
 
     (define (graft-key! g key)
+      (when (memq key '(up down w s)) (%offer-set! g #f)) ; the next item has its own price
       (case key
         ((escape) (set-state! g 'explore))
         ((tab) (select-tab! g (graft-tab-next (game-graft-tab g))))
@@ -1028,13 +1093,17 @@
               ((up w) (%shop-index-set! g (cycle (game-shop-index g) -1 (length shop-weapons))))
               ((down s) (%shop-index-set! g (cycle (game-shop-index g) 1 (length shop-weapons))))
               ((return space e)
-               (game-buy-weapon! g (list-ref shop-weapons (game-shop-index g))))))
+               (close-deal! g (lambda (offer)
+                                (game-buy-weapon! g (list-ref shop-weapons (game-shop-index g)) offer))))
+              (else (haggle-key! g key))))
            ((armor)
             (case key
               ((up w) (%armor-shop-index-set! g (cycle (game-armor-shop-index g) -1 (length armor-catalog))))
               ((down s) (%armor-shop-index-set! g (cycle (game-armor-shop-index g) 1 (length armor-catalog))))
               ((return space e)
-               (game-buy-armor! g (list-ref armor-catalog (game-armor-shop-index g))))))
+               (close-deal! g (lambda (offer)
+                                (game-buy-armor! g (list-ref armor-catalog (game-armor-shop-index g)) offer))))
+              (else (haggle-key! g key))))
            ((sell)
             (let* ((entries (game-sell-entries g))
                    (n (length entries)))
@@ -1045,11 +1114,12 @@
                   ((return space e)
                    (let* ((idx (modulo (game-sell-index g) n))
                           (entry (list-ref entries idx)))
-                     (if (eq? (car entry) 'organ)
-                         (game-sell-organ! g (cdr entry))
-                         (game-sell-weapon! g (cdr entry)))
+                     (close-deal! g (lambda (offer)
+                                      ((if (eq? (car entry) 'organ) game-sell-organ! game-sell-weapon!)
+                                       g (cdr entry) offer)))
                      (let ((n2 (length (game-sell-entries g))))
-                       (%sell-index-set! g (if (> n2 0) (clamp idx 0 (- n2 1)) 0)))))))))))))
+                       (%sell-index-set! g (if (> n2 0) (clamp idx 0 (- n2 1)) 0)))))
+                  (else (haggle-key! g key))))))))))
 
     (define (quaff! g)
       (if (> (game-potions g) 0)

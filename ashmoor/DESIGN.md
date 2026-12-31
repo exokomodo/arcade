@@ -188,6 +188,24 @@ The walled village beneath the volcano expands beyond a single shrine-keeper int
 
 Dialogue stays keyword-topic based with Personality/reputation-gated lines, and quest stages append dated entries to the journal. A conversation is a scrolling transcript. Hearing a keyword teaches its topic, which is saved and then offered by everyone who knows it; services and quest actions are always listed.
 
+**Persuasion, haggling, and trainers (`(ashmoor game_social)`).** A person's disposition is their faction's view of the player (Mirella has none), Personality, and a personal *liking* from -100 to 100. Saves keep liking as the optional character key `dispositions`.
+
+| Approach | Chance to work | Works | Fails |
+|---|---|---|---|
+| Admire | 30 + Personality/2 + Mercantile/2 - liking | +5 | -5 |
+| Taunt | the same, ignoring liking | -10 | 0 |
+| Bribe 10 / 100 marks | Admire's, +10 / +40 | +8 / +25, and the marks are spent | -5, and the marks are kept |
+
+- **Haggling:** the chance to take an offer is Mercantile + disposition - 4 for each percent it strays from the asking price. Nobody sells for less than an item's base value or pays more than it, so buying and reselling never profits. A refusal costs 3 liking. Orlo's weapons, armor, and purchases and Mirella's potions can be haggled over; Barnaby's spells have fixed prices.
+- **Trainers:** a lesson raises a skill by one and takes two hours. Its base value is four marks per current level, priced like any other purchase.
+
+| Trainer | Teaches, up to level |
+|---|---|
+| Ilsa | Restoration 50, Block 40, Blade 35 |
+| Orlo | Grafting 60, Short Blade 45, Blunt 40 |
+| Mirella | Mercantile 60, Alchemy 55, Illusion 40 |
+| Barnaby | Mysticism 60, Alteration 50, Destruction 45 |
+
 The Hearth Shrine in the square grants **Hearth's Warmth** once every 12 in-game hours: it clears trap statuses and alchemy side effects, refills health and fatigue (and magicka, unless `stunted-magicka`), and raises a ward of +5 armor for 90 seconds, or +12 for 240 seconds once the Ember Reliquary is back. Saves keep the hour of the last blessing as the optional character key `blessed-at`. Windows glow from dusk to dawn, and townsfolk sway in the picture only: the game's positions never change.
 
 Each of the six faction quests has a shrine in Vel Aruun Barrow: *The Cold Brazier* and *The Gilded Maw* at depth 1, *The Unquiet Bell* and *The Salt Lantern* at depth 2, *The Living Hilt* and *The Drowned Choir* at depth 3. A quest names its level and an anchor on it (`shrine-1` or `shrine-2`), never coordinates; every dungeon level also anchors its `boss-room`. The anchor's cell is fixed by the seed; it glows in the world and shows as a cyan and gold diamond on the automap from acceptance until the player burns, spares, or harvests what is there. The choice is final and moves the quest to stage 20; reporting to the faction's townsperson pays the reward and moves it to stage 30. Saves store an unreported choice as quest code 21–23 (burn, spare, harvest), and a finished quest as 31–33.

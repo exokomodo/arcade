@@ -424,21 +424,23 @@
         (vector-set! (%reps st) i next)
         next))
 
-    (define (faction-disposition st char ref)
+    ;; ref is #f for someone outside every faction. liking is what this person in
+    ;; particular adds.
+    (define (faction-disposition st char ref . liking)
       (assert-state st)
       (assert-character char)
-      (let* ((fid (faction-id (find-faction ref)))
-             (rep-term (exact (floor (/ (faction-rep st fid) 2))))
+      (let* ((fid (and ref (faction-id (find-faction ref))))
+             (rep-term (if fid (exact (floor (/ (faction-rep st fid) 2))) 0))
              (pers-term (exact (floor (/ (- (character-attribute char 'personality) 40) 2))))
              (matrix-term
-               (let loop ((ids faction-ids) (sum 0))
+               (let loop ((ids (if fid faction-ids '())) (sum 0))
                  (if (null? ids)
                      sum
                      (let ((gid (car ids)))
                        (loop (cdr ids)
                              (+ sum (* (faction-reaction fid gid)
                                        (faction-rank st gid)))))))))
-        (clamp (+ 50 rep-term matrix-term pers-term) 0 100)))
+        (clamp (apply + 50 rep-term matrix-term pers-term liking) 0 100)))
 
     ;; Morrowind-style rank advancement
 
@@ -486,29 +488,27 @@
 
     ;; Mercantile & Personality trading prices
 
-    (define (barter-score char st faction-ref)
+    (define (barter-score char st faction-ref liking)
       (assert-character char)
       (assert-state st)
       (let* ((pers (character-attribute char 'personality))
              (merc (character-skill char 'mercantile))
-             (disp (if faction-ref
-                       (faction-disposition st char faction-ref)
-                       (clamp (+ 50 (exact (floor (/ (- pers 40) 2)))) 0 100))))
+             (disp (apply faction-disposition st char faction-ref liking)))
         (/ (+ (* 50 merc) (* 25 pers) (* 25 disp)) 10000)))
 
     (define (validate-base-value base-value)
       (when (not (and (real? base-value) (> base-value 0)))
         (error "base item value must be a positive real number" base-value)))
 
-    (define (merchant-buy-price base-value char st faction-ref)
+    (define (merchant-buy-price base-value char st faction-ref . liking)
       (validate-base-value base-value)
-      (let* ((score (barter-score char st faction-ref))
+      (let* ((score (barter-score char st faction-ref liking))
              (buy-mult (- 7/4 (* 7/10 score))))
         (max 1 (exact (ceiling (* base-value buy-mult))))))
 
-    (define (merchant-sell-price base-value char st faction-ref)
+    (define (merchant-sell-price base-value char st faction-ref . liking)
       (validate-base-value base-value)
-      (let* ((score (barter-score char st faction-ref))
+      (let* ((score (barter-score char st faction-ref liking))
              (buy-mult (- 7/4 (* 7/10 score)))
              (sell-mult (+ 1/4 (* 7/10 score)))
              (buy (max 1 (exact (ceiling (* base-value buy-mult))))))
@@ -683,13 +683,13 @@
               ((eq? (%quest-clue-topic-id (car qs)) topic-id) (car qs))
               (else (loop (cdr qs))))))
 
-    (define (faction-topic-response st char ref topic-id)
+    (define (faction-topic-response st char ref topic-id . liking)
       (assert-state st)
       (assert-character char)
       (let* ((f (find-faction ref))
              (fid (faction-id f))
              (rank (faction-rank st fid))
-             (disp (faction-disposition st char fid))
+             (disp (apply faction-disposition st char fid liking))
              (npc (faction-npc-name f)))
         (cond
           ((eq? topic-id fid)
