@@ -174,7 +174,7 @@
                             (cons (list 'stock (car row))
                                   (string-append "[Buy] " (stack-name (cadr row) (caddr row)) " ("
                                                  (number->string (stock-price g npc (cadr row) (caddr row))) " marks)")))
-                          (if (refuses-service? g npc) '() (guild-stock guild (active-rank fst guild))))
+                          (if (or (refuses-service? g npc) (shops-shut? g)) '() (guild-stock guild (active-rank fst guild))))
                      '()))))
           ((and (>= (person-rank npc) amends-rank) (> (amends-left fst guild) 0))
            (list (cons (list 'amends guild)

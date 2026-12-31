@@ -25,7 +25,7 @@
        (list ;; Anyone without a row in (ashmoor people).
             (list 'townsfolk '(name . text) (cons 'species (map race-id races))
                   '(guild none hearth-keepers graft-guild deep-watchers) '(level . #(1 50 5)) '(response flee fight)
-                  '(service none graft-bench buy-potion brew-alchemy open-spellmake travel) ; see (ashmoor people)
+                  '(service none graft-bench buy-potion brew-alchemy open-spellmake enchant buy-jar travel) ; see (ashmoor people)
                   (cons 'lesson (cons 'none skills))) ; which they teach up to ten times their level
             ;; One of each, with a row in (ashmoor people).
             '(person (id ilsa orlo mirella barnaby bosk dolm tansy yarrick pell cinna))
@@ -41,7 +41,7 @@
                        (owner none ilsa orlo mirella barnaby hearth-keepers graft-guild deep-watchers))
             '(shelf)
             '(table)
-            (list 'clutter (cons 'id (map (lambda (c) (cdr (assq 'id c))) clutter-catalog))
+            (list 'clutter (cons 'id (map (lambda (c) (cdr (assq 'id c))) loose-catalog))
                   '(owner none ilsa orlo mirella barnaby hearth-keepers graft-guild deep-watchers))
             '(gold (amount . #(1 100 5)))
             '(potion (amount . #(1 5 1)))

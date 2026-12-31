@@ -71,7 +71,7 @@
              (base (+ lo (* (- hi lo) ch)))
              (str-mult (+ 0.5 (/ (character-attribute c 'strength) 100)))
              (jitter (+ 0.9 (* 0.2 (rng-float! rng)))))
-        (* base str-mult jitter)))
+        (* base str-mult jitter (weapon-condition weapon))))
 
     ;; Damage of an arrow loosed at the given draw in [0.0, 1.0]; arrow-damage is what
     ;; the arrow itself adds. Arrows never roll to hit, so Marksman counts here instead.

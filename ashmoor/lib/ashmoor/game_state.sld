@@ -53,9 +53,11 @@
           game-spellmake-row %spellmake-row-set! game-spellmake-field %spellmake-field-set!
           game-spellmake-note %spellmake-note-set! %class-draft %blessed-at %blessed-at-set!
           game-list-top %list-top-set! game-site-picked? %site-picked-set!
-          game-shifting? %shifting-set! game-topics %topics-set! game-transcript %transcript-set!
+          %levels %levels-set! game-shifting? %shifting-set! game-topics %topics-set! game-transcript %transcript-set!
           game-transcript-top %transcript-top-set! %likings %likings-set! %standings %standings-set! %muttered %muttered-set!
-          %mutter-wait %mutter-wait-set! %found %found-set! %gathered %gathered-set! %supplies %supplies-set! %chests %chests-set! %offer %offer-set! make-starter-inventory
+          %mutter-wait %mutter-wait-set! %found %found-set! game-reading %reading-set! %read %read-set! %routine-at %routine-at-set! forget-places!
+          game-enchant-row %enchant-row-set! %enchant-item %enchant-item-set! %enchant-effect %enchant-effect-set! %enchant-soul %enchant-soul-set!
+          %gathered %gathered-set! %supplies %supplies-set! %chests %chests-set! %offer %offer-set! make-starter-inventory
           make-game emit-cue! game-drain-audio-cues! game-organs game-brewed-potions
           game-spells game-active-spell game-select-spell! indoors? in-dungeon? current-level
           game-crypt-tier game-crypt-tier-name game-tier-hp-scale
@@ -112,7 +114,8 @@
                   custom-spells swift-time buff-mags class-draft blessed-at
                   list-top site-picked topics transcript transcript-top likings offer
                   arrow-choice pitch everyone people-index standings muttered mutter-wait
-                  sneaking stolen leap-held leap bounties assaulted trespassed chaser found gathered supplies chests)
+                  sneaking stolen leap-held leap bounties assaulted trespassed chaser found gathered supplies chests
+                  reading read enchant-row enchant-item enchant-effect enchant-soul routine-at)
       game?
       (state game-state %state-set!)
       (seed-input game-seed-input %seed-input-set!)
@@ -246,7 +249,14 @@
       (bounties %bounties %bounties-set!) ; (settlement entity ID . marks), see (ashmoor game_law)
       (assaulted %assaulted %assaulted-set!) ; IDs of people whose assault in this fight was seen
       (trespassed %trespassed %trespassed-set!) ; (place ID . hours) of the last trespass seen, or #f
-      (chaser %chaser %chaser-set!)) ; ID of the guard coming for the player, or #f
+      (chaser %chaser %chaser-set!) ; ID of the guard coming for the player, or #f
+      (reading game-reading %reading-set!) ; the open book
+      (read %read %read-set!) ; IDs of the books that have taught what they can
+      (enchant-row game-enchant-row %enchant-row-set!) ; of the enchanter's table, 0 to 2
+      (enchant-item %enchant-item %enchant-item-set!) ; what each row is turned to, as a count of steps
+      (enchant-effect %enchant-effect %enchant-effect-set!)
+      (enchant-soul %enchant-soul %enchant-soul-set!)
+      (routine-at %routine-at %routine-at-set!)) ; #(location hours) when people last went about their day, or #f
 
     (define (make-starter-inventory weapon)
       (let ((inv (make-inventory))
@@ -278,7 +288,8 @@
                   (make-class-draft "Oath-Stitcher" 'combat '() '() '() 'name 0) #f
                   #f #f '() '() #f '() #f
                   #f 0.0 '() #f '() '() 0.0
-                  #f '() #f #f '() '() #f #f '() '() '() '()))
+                  #f '() #f #f '() '() #f #f '() '() '() '()
+                  #f '() 0 0 0 0 #f))
 
     (define (emit-cue! g cue)
       (%audio-cues-set! g (cons cue (%audio-cues g))))
@@ -468,6 +479,9 @@
                                     (game-people g))))
               (%people-index-set! g (vector lvl (game-everyone g) grid))
               grid))))
+
+    ;; Call after someone goes to another place.
+    (define (forget-places! g) (%people-index-set! g #f))
 
     ;; As creatures-near and near-creatures.
     (define (people-near g x y radius)

@@ -2,7 +2,7 @@
 ;; as in main.scm, where '.' is clear; each pixel is item-pixel tiles wide.
 (define-library (ashmoor item_art)
   (export item-art furnishing-art item-pixel)
-  (import (scheme base) (ashmoor weapons) (ashmoor alchemy) (ashmoor items))
+  (import (scheme base) (ashmoor books) (ashmoor weapons) (ashmoor alchemy) (ashmoor items))
   (begin
     (define item-pixel 0.025)
 
@@ -12,7 +12,12 @@
         (candle "..o.." "..O.." "..k.." ".www." ".wgw." ".wwg." "YyyyY")
         (bottle "..hh.." "..CC.." "..cC.." ".cCCc." "cCwCCc" "cCwCCc" "cCCCCc" ".cccc.")
         (hammer "mmmm.........." "mMMmbbbbbbbbbb" "mMMmBBBBBBBBBB" "MMMM..........")
-        (tongs "MMMMMM........" "m....MMM...MMM" ".......MMMM..." "m....MMM...MMM" "MMMMMM........")))
+        (tongs "MMMMMM........" "m....MMM...MMM" ".......MMMM..." "m....MMM...MMM" "MMMMMM........")
+        (soul-jar "..hhhh.." "..bBBb.." ".mCCCCm." "mC....Cm" "mC....Cm" "mC....Cm" "mCC..CCm" ".mmmmmm.")
+        (filled-jar "..hhhh.." "..bBBb.." ".mCCCCm." "mCc.G.Cm" "mC.GGcCm" "mCcGwGCm" "mCCGGCCm" ".mmmmmm.")))
+
+    ;; Lying shut. 1 and 2 are its cover, which tells the ones that teach from the rest.
+    (define book '("..11111111." ".1111Y1111w" "11111111ww2" "222222222w2" "wwwwwwwww2." "222222222.."))
 
     (define organ-art
       '((gaping-maw "..RRRRRR.." ".RrrrrrrR." "RrwrwrwrrR" "Rrkkkkkkr." "RrkkkkkkrR" "RrrwrwrwrR" ".RRRRRRRR.")
@@ -156,4 +161,5 @@
            (cond ((arrow? thing)
                   (recolor planted-arrow (map cons '(#\1 #\2 #\3) (cdr (assq id arrow-colors)))))
                  (art (cdr art))
+                 ((book? thing) (recolor book (if (book-skill thing) '((#\1 . #\R) (#\2 . #\r)) '((#\1 . #\b) (#\2 . #\B)))))
                  (else keepsake))))))))

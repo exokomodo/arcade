@@ -9,14 +9,14 @@
           organ-part-reach-mod organ-part-speed-mod organ-part-weight-mod
           organ-part-value organ-part-traits
           find-organ-part organ-parts-by-category
-          make-weapon weapon?
+          make-weapon weapon? weapon-with weapon-wear weapon-enchant weapon-condition weapon-base-name
           weapon-id weapon-name weapon-skill
           weapon-chop-range weapon-slash-range weapon-thrust-range weapon-range
           weapon-reach weapon-speed weapon-weight weapon-value weapon-traits
           weapon-hilt-part weapon-edge-part weapon-catalyst-part
           weapon-has-trait? weapon-staff? weapon-bow? find-weapon
           graft-weapon weapon-sprite-rows)
-  (import (scheme base))
+  (import (scheme base) (ashmoor gear))
   (begin
     (define weapon-skills '(blade short-blade blunt spear marksman))
     (define living-traits '(leech bleed true-sight siphon caustic whisper))
@@ -166,13 +166,13 @@
     ;; Weapons
 
     (define-record-type <weapon>
-      (make-weapon id name skill
-                   chop-range slash-range thrust-range
-                   reach speed weight value traits
-                   hilt-part edge-part catalyst-part)
+      (%make-weapon id name skill
+                    chop-range slash-range thrust-range
+                    reach speed weight value traits
+                    hilt-part edge-part catalyst-part wear enchant)
       weapon?
       (id weapon-id)
-      (name weapon-name)
+      (name weapon-base-name)
       (skill weapon-skill)
       (chop-range weapon-chop-range)
       (slash-range weapon-slash-range)
@@ -184,7 +184,25 @@
       (traits weapon-traits)
       (hilt-part weapon-hilt-part)
       (edge-part weapon-edge-part)
-      (catalyst-part weapon-catalyst-part))
+      (catalyst-part weapon-catalyst-part)
+      (wear weapon-wear)        ; hits since it was whole, up to weapon-durability
+      (enchant weapon-enchant)) ; see (ashmoor gear)
+
+    ;; A new weapon, whole and plain.
+    (define (make-weapon id name skill chop slash thrust reach speed weight value traits hilt edge catalyst)
+      (%make-weapon id name skill chop slash thrust reach speed weight value traits hilt edge catalyst 0 #f))
+
+    ;; The same weapon in another condition. Weapons never change, since the catalogs share them.
+    (define (weapon-with w wear enchant)
+      (%make-weapon (weapon-id w) (weapon-base-name w) (weapon-skill w)
+                    (weapon-chop-range w) (weapon-slash-range w) (weapon-thrust-range w)
+                    (weapon-reach w) (weapon-speed w) (weapon-weight w) (weapon-value w) (weapon-traits w)
+                    (weapon-hilt-part w) (weapon-edge-part w) (weapon-catalyst-part w) wear enchant))
+
+    (define (weapon-name w) (enchanted-name (weapon-base-name w) (weapon-enchant w)))
+
+    ;; What wear leaves of its damage, from 1/2 to 1.
+    (define (weapon-condition w) (wear-factor (weapon-wear w) weapon-durability))
 
     (define (weapon-range w kind)
       (case kind

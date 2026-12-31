@@ -31,7 +31,7 @@
   (lambda (row)
     (add-person! `(,(car row) (name . ,(cadr row)) (species . ,(caddr row)) (guild . #f) (rank . 0)
                    (home (cinderfell . 0) 107.5 105.5 0.0) (services) (lessons) (level . 1)
-                   (disposition . 50) (response . ,(cadddr row)) (carries (gold . 7)) ,@(cddddr row))))
+                   (disposition . 50) (response . ,(cadddr row)) (carries (gold . 7)) (stays . #t) ,@(cddddr row))))
   '((mark "Mark" ashlander flee) (dimity "Dimity" ashlander flee) (ears "Ears" harkener flee) (dusk "Dusk" lantern-child flee)
     (watch "Watch" ashlander fight (duty . guard)) (ward "Ward" ashlander fight (duty . guard))))
 

@@ -4,9 +4,9 @@
   (export game-disposition game-liking game-favor change-liking! persuade-approaches persuade-chance persuade!
           haggle-chance merchant-agrees! lesson-hours lesson-price train! social-topics
           carrier-settlement travel-price travel-hours
-          game-standing change-standing! refuses-service? guild-admits? feelings game-quarter mutter! hush! succeeds?)
+          game-standing change-standing! refuses-service? shops-shut? guild-admits? feelings game-quarter mutter! hush! succeeds?)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor attitudes) (ashmoor character) (ashmoor creature) (ashmoor dialogue) (ashmoor factions)
-          (ashmoor people) (only (ashmoor moor) settlement-at) (only (komodo world) entity-x entity-y entity-prop) (ashmoor rng) (ashmoor game_crypt) (ashmoor game_law) (ashmoor game_state))
+          (ashmoor people) (only (ashmoor moor) settlement-at) (only (komodo world) entity-x entity-y entity-prop) (ashmoor rng) (ashmoor game_crypt) (ashmoor game_law) (ashmoor game_routine) (ashmoor game_state))
   (begin
     ;; What persuasion, bad offers, and attacks have added to a person's disposition, -100 to 100.
     (define (game-liking g npc)
@@ -49,6 +49,9 @@
     ;; How the player stands to someone in their guild; see rank-relation.
     (define (guild-relation g npc) (rank-relation (game-factions g) (person-guild npc) (person-rank npc)))
 
+    ;; Nobody trades or teaches at night, when doors are locked too.
+    (define (shops-shut? g) (not (day-hour? (game-hours g))))
+
     ;; Whether a member of a guild would swear the player in.
     (define (guild-admits? g npc fid)
       (>= (game-disposition g npc) (guild-asks fid (player-species g))))
@@ -80,7 +83,7 @@
         (let ((ps (filter (lambda (p)
                             (let ((dx (- (creature-x (person-body p)) (game-px g)))
                                   (dy (- (creature-y (person-body p)) (game-py g))))
-                              (and (person-alive? p) (not (person-hostile? p))
+                              (and (person-alive? p) (not (person-hostile? p)) (not (person-asleep? g p))
                                    (not (memq (person-id p) (%muttered g)))
                                    (<= (+ (* dx dx) (* dy dy)) (* mutter-range mutter-range)))))
                           (near-people g mutter-range))))
@@ -234,18 +237,21 @@
         (map (lambda (lesson)
                (cons (list 'train (car lesson))
                      (string-append "[Train " (title-words (car lesson)) ": "
-                                    (if (refuses-service? g npc)
-                                        "refused]"
+                                    (cond
+                                      ((refuses-service? g npc) "refused]")
+                                      ((shops-shut? g) "closed]")
+                                      (else
                                         (string-append (number->string (lesson-price g npc (car lesson)))
-                                                       " marks, " (number->string lesson-hours) "h]")))))
+                                                       " marks, " (number->string lesson-hours) "h]"))))))
              (person-lessons npc))
         (if (memq 'travel (person-services npc))
             (map (lambda (to)
                    (cons (list 'travel to)
                          (string-append "[Travel to " (entity-prop (carrier-settlement to) 'name) ": "
-                                        (if (refuses-service? g npc)
-                                            "refused]"
-                                            (string-append (number->string (travel-price g npc to)) " marks, "
-                                                           (number->string (travel-hours npc to)) "h]")))))
+                                        (cond
+                                           ((refuses-service? g npc) "refused]")
+                                           ((shops-shut? g) "closed]")
+                                           (else (string-append (number->string (travel-price g npc to)) " marks, "
+                                                           (number->string (travel-hours npc to)) "h]"))))))
                  (destinations npc))
             '())))))

@@ -4,7 +4,7 @@
   (export
     ;; Armor catalog & formulas
     armor-classes armor-slots equipment-slots armor-catalog
-    armor? find-armor
+    armor? find-armor armor-with armor-wear armor-enchant
     armor-id armor-name armor-class armor-slot
     armor-base-rating armor-weight armor-value armor-block-bonus armor-desc
     armor-set-rating armor-encumbrance equipped-block-bonus
@@ -14,7 +14,7 @@
     inv-add-organ! inv-remove-organ!
     inv-add-weapon! inv-remove-weapon!
     inv-add-potion! inv-remove-potion!
-    inv-add-item! inv-remove-item!
+    inv-add-item! inv-remove-item! inv-replace!
     inv-equip! inv-unequip!
     inv-weight inv-capacity entry-weight
     ;; Organ-brewing alchemy
@@ -22,7 +22,7 @@
     brew-chance brew-organ-potion organ-potion
     make-potion potion? potion-name potion-effects potion-side-effects
     potion-potency potion-value potion-weight potion-ingredients)
-  (import (scheme base) (ashmoor character) (ashmoor rng) (ashmoor weapons))
+  (import (scheme base) (ashmoor character) (ashmoor gear) (ashmoor rng) (ashmoor weapons))
   (begin
     ;; Helpers (avoid (scheme cxr) beyond car/cdr/cadr/cddr/caar/cdar)
 
@@ -82,17 +82,33 @@
     (define equipment-slots '(helm cuirass greaves shield weapon))
 
     (define-record-type <armor>
-      (make-armor id name class slot base-rating weight value block-bonus desc)
+      (%make-armor id name class slot base-rating weight value block-bonus desc wear enchant)
       armor?
       (id armor-id)
-      (name armor-name)
+      (name armor-base-name)
       (class armor-class)
       (slot armor-slot)
       (base-rating armor-base-rating)
       (weight armor-weight)
       (value armor-value)
       (block-bonus armor-block-bonus)
-      (desc armor-desc))
+      (desc armor-desc)
+      (wear armor-wear)        ; blows taken since it was whole, up to armor-durability
+      (enchant armor-enchant)) ; see (ashmoor gear)
+
+    (define (make-armor id name class slot base-rating weight value block-bonus desc)
+      (%make-armor id name class slot base-rating weight value block-bonus desc 0 #f))
+
+    ;; The same armor in another condition. As weapons do, armor never changes.
+    (define (armor-with a wear enchant)
+      (%make-armor (armor-id a) (armor-base-name a) (armor-class a) (armor-slot a) (armor-base-rating a)
+                   (armor-weight a) (armor-value a) (armor-block-bonus a) (armor-desc a) wear enchant))
+
+    (define (armor-name a) (enchanted-name (armor-base-name a) (armor-enchant a)))
+
+    ;; What wear leaves of a rating or block bonus.
+    (define (worn-down stat)
+      (lambda (a) (* (stat a) (wear-factor (armor-wear a) armor-durability))))
 
     (define armor-catalog
       (list
@@ -185,14 +201,14 @@
     ;; Armor rating matches (ashmoor combat): full base rating at Armor skill 30.
     (define (armor-set-rating char equipped)
       (assert-character char)
-      (let ((base (sum-by armor-base-rating (equipped->armors equipped))))
+      (let ((base (sum-by (worn-down armor-base-rating) (equipped->armors equipped))))
         (* base (/ (character-skill char 'armor) 30))))
 
     (define (armor-encumbrance equipped)
       (sum-by armor-weight (equipped->armors equipped)))
 
     (define (equipped-block-bonus equipped)
-      (sum-by armor-block-bonus (equipped->armors equipped)))
+      (sum-by (worn-down armor-block-bonus) (equipped->armors equipped)))
 
     ;; Organ-brewing alchemy data (defined before inv-weight so organs carry weight)
 
@@ -391,6 +407,21 @@
         (when removed
           (%inv-items-set! inv rest))
         removed))
+
+    ;; Puts new where old is, on the body or else in the pack. Only one copy changes.
+    (define (inv-replace! inv old new)
+      (define (swap xs)
+        (cond ((null? xs) '())
+              ((eq? (car xs) old) (cons new (cdr xs)))
+              (else (cons (car xs) (swap (cdr xs))))))
+      (assert-inventory inv)
+      (let ((worn (let loop ((es (%inv-equipped inv)))
+                    (cond ((null? es) #f) ((eq? (cdar es) old) (caar es)) (else (loop (cdr es)))))))
+        (if worn
+            (set-slot! inv worn new)
+            (begin
+              (%inv-items-set! inv (swap (%inv-items inv)))
+              (%inv-weapons-set! inv (swap (%inv-weapons inv)))))))
 
     (define (same-entry? a b)
       (or (eq? a b) (equal? a b)))

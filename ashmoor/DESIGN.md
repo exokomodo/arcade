@@ -118,7 +118,7 @@ An `into-the-crypt`-style modular room assembler makes a dungeon level from a se
 - **Locks:** a front door is never locked, or locked by day (06:00 to 20:00) or by night. It takes the same keys, lockpicking, and *Unlatch* as a dungeon's doors, always opens from inside, and stays unlocked once opened. Orlo locks up by night and Mirella by day; each leaves a spare key with a neighbor.
 - **Plans:** a building made in the editor copies the maps of its plan. `guild-hall` is a plan alone, with three floors. The locks between them name a rank in place of hours, and stand open to anyone who holds it in the guild that owns the building.
 - **Furniture:** things lie on tables, shelves, and beds. Barrels and chests hold things, and only some are locked.
-- **People:** a person's home can be any floor of a building. The four townsfolk still stand outside at all hours, until they keep a schedule (#172).
+- **People:** a person's home can be any floor of a building. The four townsfolk with houses stand outside by day and sleep in their beds.
 
 ### Large Outdoor Maps (`(ashmoor world)`, `(ashmoor grid)`, `(ashmoor raycast)`)
 
@@ -259,6 +259,14 @@ Weapons are assembled from a base chassis (`longsword`, `dirk`, `mace`, `staff`,
 - **Staves:** An equipped staff takes 15% off spell magicka cost (rounded down, minimum 1), which also raises cast chance. The HUD and spellbook show the adjusted numbers.
 - **Shop & starting kit:** Begins with the plain `Ash-Iron Longsword`; eccentric stock includes the `Whaler's Bone Spear`, `Maw-Hilt Dirk`, `Iron-Claw Mace`, `Ocular Ash-Staff`, `Chitin Longblade`, `Gulp-Hilt Mandible Blade`, and `Sinew Shortbow`.
 
+### Wear, Enchanting & Books (`(ashmoor gear)`, `(ashmoor game_gear)`, `(ashmoor books)`)
+
+- **Wear:** a weapon lasts 200 hits and a piece of armor 100. Gear works as new until it is half worn, then falls off evenly to half its damage or rating once broken. It never disappears. A broken thing is worth half, and repair costs what the wear took off its value, so mending things to sell never profits.
+- **Souls:** a creature the player kills leaves its soul in an empty soul jar they carry, or in place of the weakest soul weaker than its own. Its strength is the creature's full health.
+- **Enchanting:** a soul gives a magnitude of 2 + health/12, up to 12, and 10 + health charges, up to 120. The effect of a thing can never be changed; another soul recharges it up to its first charge. Weapons take `ember`, `rot`, or `thirst`, and armor `mending`, `cinders`, or `breath`. Each blow landed or taken spends a charge.
+- **Books:** a book is a misc item whose ID finds its text and, for five of the eight, the skill it raises by a point on the first reading.
+- **Saves:** weapon and armor records have the optional keys `wear` and `enchant`, a filled soul jar keeps its soul as `charges`, and the optional character key `read` lists the books read.
+
 ### Whimsical Magic & Spellmaking (`(ashmoor magic)`)
 
 Five schools (`destruction`, `restoration`, `alteration`, `illusion`, `mysticism`), three ranges (`self`, `touch`, `target`), and 13 composable effects power 12 preset spells:
@@ -382,7 +390,20 @@ The line with the most conditions wins, and one for a person beats any shared on
 | Mirella | Mercantile 60, Alchemy 55, Illusion 40 |
 | Barnaby | Mysticism 60, Alteration 50, Destruction 45 |
 
-The Hearth Shrine in the square grants **Hearth's Warmth** once every 12 in-game hours: it clears trap statuses and alchemy side effects, refills health and fatigue (and magicka, unless `stunted-magicka`), and raises a ward of +5 armor for 90 seconds, or +12 for 240 seconds once the Ember Reliquary is back. Saves keep the hour of the last blessing as the optional character key `blessed-at`. Windows glow from dusk to dawn, and townsfolk sway in the picture only: the game's positions never change.
+**Daily routines (`(ashmoor game_routine)`).** Where someone should be follows from the hour alone, so saves hold nothing about it. A day has three parts, each shifted by up to half an hour from one person to the next:
+
+| Task | Hours | Where |
+|---|---|---|
+| Sleep | about 22:00 to 5:15 | their `bed` in the people table, or their home |
+| Work | until 20:00 with services or lessons to offer, otherwise about 14:00 | their home |
+| Roam | the rest | tiles up to 4 away in plain view of home, another each half hour |
+
+- **Getting there:** people the player can see walk by the shortest way, through doors. The rest are simply there, as everyone is after a rest or a load.
+- **Exceptions:** guards patrol instead. Hostile people drop their routine, and rows with `stays` have none.
+- **Asleep:** a sleeper notices nothing, witnesses nothing, and says nothing until woken by talk or an attack.
+- **Closed:** services, lessons, guild stores, and paid travel are shut from 20:00 to 6:00, whoever offers them.
+
+The Hearth Shrine in the square grants **Hearth's Warmth** once every 12 in-game hours: it clears trap statuses and alchemy side effects, refills health and fatigue (and magicka, unless `stunted-magicka`), and raises a ward of +5 armor for 90 seconds, or +12 for 240 seconds once the Ember Reliquary is back. Saves keep the hour of the last blessing as the optional character key `blessed-at`. Windows glow from dusk to dawn, and townsfolk who stand still sway in the picture only.
 
 Each of the nine faction quests has a shrine. Six are in Vel Aruun Barrow: *The Cold Brazier* and *The Gilded Maw* at depth 1, *The Unquiet Bell* and *The Salt Lantern* at depth 2, *The Living Hilt* and *The Drowned Choir* at depth 3. Three are at depth 2 of dungeons across the moor: *The Unlit Lamp* in The Drowned Lamps, *The Cooling Heart* in Anvil Delve, and *The Long Swallow* in The Gullet. A quest names its level and an anchor on it (`shrine-1` or `shrine-2`), never coordinates; every dungeon level also anchors its `boss-room`. The anchor's cell comes from the level's map, or from the seed when dungeons are generated; it glows in the world, and never shows on the automap, from acceptance until the player burns, spares, or harvests what is there. The choice is final and moves the quest to stage 20; reporting to a member of the faction pays the reward and moves it to stage 30. Saves store an unreported choice as quest code 21–23 (burn, spare, harvest), and a finished quest as 31–33.
 
@@ -475,6 +496,8 @@ Opening a menu or conversation releases the mouse automatically, and closing it 
 | `(ashmoor game_body)` | What species traits do to the player and to people: breath, pace, sight, hearing, reach |
 | `(ashmoor magic)` | 13 spell effects, 12 whimsical Morrowind-style spells, cast odds, and custom spellmaking |
 | `(ashmoor weapons)` | Organ parts, living traits, directional weapon profiles, `graft-weapon`, catalog, and modular 16×24 ASCII weapon sprites |
+| `(ashmoor gear)` | How weapons and armor wear, what mending costs, and enchantments and their charges |
+| `(ashmoor books)` | The books, their text, and what they teach |
 | `(ashmoor combat)` | Directional `chop`/`slash`/`thrust`, charge scaling, hit/damage/armor rolls, Block, and Stagger |
 | `(ashmoor creature)` | Legacy + Lovecraftian bestiary, windup telegraphs, stagger timers, organ harvest tables, and wall-sliding AI |
 | `(ashmoor items)` | Name, weight, and value of anything that can be carried or lie loose, the clutter and arrow catalogs, and furniture heights |
@@ -493,6 +516,8 @@ Opening a menu or conversation releases the mouse automatically, and closing it 
 | `(ashmoor generate)` | The generate command: land, roads, sites, stops, and lairs from a seed and `maps/regions.dron`, laid around what people made |
 | `(ashmoor game_state)` | Mutable session record, its accessors, and helpers shared by the `game` libraries |
 | `(ashmoor game_trade)` | Prices, shops, inventory, organ alchemy, spellmaking, grafting, and their menu keys |
+| `(ashmoor game_gear)` | Wear in a running game, repair, catching souls, enchanting, and their menu keys |
+| `(ashmoor game_routine)` | Where people are at each hour, and how they walk there |
 | `(ashmoor game_law)` | What each crime costs, and the bounty in each settlement |
 | `(ashmoor game_theft)` | Who notices the player, who owns what, crimes and their eyewitnesses, and picking pockets |
 | `(ashmoor game_guild)` | Guild halls and what rank opens in them, stores, duties, and the player's own chest |
@@ -516,7 +541,7 @@ Epic #56 built the systems described above: modular crypts, directional combat, 
 5. **World files and editor:** The console in every game (#242), the outdoor world file (#243, complete), editing the moor in place (#244, complete), and editing its dungeons (#245, complete).
 6. **The open moor:** Large outdoor maps (#162), support for the full-size map (#203), the first region with two dungeons (#163), the full-size map's generator (#204), reasons to wander (#188), and the first pass over all six regions with three settlements (#164) are done. Next comes the full set of settlements and dungeons (#205).
 7. **People, buildings, and crime:** Townsfolk as people (#190, done), species (#191, done) and their attitudes (#193, done), shared dialogue (#192, done), guild halls and rank (#197, done), more guilds (#198), interiors (#194, done), loose items (#195, done), theft (#170, done), and bounties (#196, done).
-8. **Morrowind systems:** Spoken directions and paid travel (#168), and danger by region and fixed unique loot (#169), are done. Next come persuasion and trainers (#171), and books, enchanting, wear, and routines (#172).
+8. **Morrowind systems:** Spoken directions and paid travel (#168), danger by region and fixed unique loot (#169), and books, enchanting, wear, and routines (#172), are done. Next come persuasion and trainers (#171).
 9. **Leaping across the moor:** Seeing over and standing on walls, roofs, and cliffs (#206) and the charged jump (#207) are complete.
 
 ---

@@ -1,6 +1,7 @@
 ;; Draws the real cartridge's menus repeatedly and clicks the button it drew.
 ;; include resolves against the runfiles root, where Bazel runs tests.
 (import (scheme base) (check) (only (ashmoor game_crypt) make-item) (only (ashmoor game_state) %chests-set! %graft-tab-set! %sell-index-set! set-state! %site-quest-set! %site-index-set! %dialogue-npc-set! %dialogue-index-set!)
+        (only (ashmoor game_gear) open-enchant! wear-gear! filled-jar) (only (ashmoor books) book-catalog)
         (only (ashmoor game_law) add-bounty! settlement-here))
 (include "ashmoor/main.scm")
 
@@ -115,7 +116,46 @@
 (check-drawn "Buy")
 (click! "Sell Loot")
 (check-drawn "Sell")
+(click! "Repair")
+(check-drawn "Nothing you own needs mending.")
+(wear-gear! game (game-weapon game) 150)
+(check-drawn "  Condition 25%")
+(check-drawn "W/S item   ENTER repair   TAB next tab   ESC close")
+(game-key! game 'return)
+(check-drawn "Nothing you own needs mending.")
 (game-key! game 'escape)
+
+;; Enchanting, with and without a soul to use.
+(open-enchant! game)
+(check-drawn "None. Carry an empty soul jar when you kill a creature.")
+(game-carry! game (filled-jar 40) 1)
+(check-drawn "Embers: burns whatever it hits")
+(check-drawn "Strength 5, 50 charges, one spent each time it works.")
+(click! "Enchant")
+(check-drawn "Enchantment (cannot be changed)")
+(click! "Leave")
+
+;; A book opens from the pack.
+(for-each
+  (lambda (book)
+    (game-carry! game book 1)
+    (game-key! game 'i)
+    (let loop () (unless (eq? (game-inv-tab game) 'misc) (game-key! game 'tab) (loop)))
+    (let loop () (unless (equal? (car (list-ref (game-misc-stacks game) (game-inv-index game))) book) (game-key! game 'down) (loop)))
+    (click! "Read")
+    (let ((keep text) (p (menu-panel game screen-w screen-h)) (spilled '()))
+      (set! text (lambda (str x y scale . rest)
+                   (when (or (> (+ x (* 6 scale (string-length str))) (+ (car p) (caddr p)))
+                             (> (+ y (* 8 scale)) (+ (cadr p) (cadddr p))))
+                     (set! spilled (cons str spilled)))
+                   (apply keep str x y scale rest)))
+      (draw-book)
+      (set! text keep)
+      (check-equal (list (cdr (assq 'name book)) 'fits) '() spilled))
+    (check-drawn (cdr (assq 'name book)))
+    (click! "Close")
+    (game-key! game 'escape))
+  book-catalog)
 
 (game-key! game 'escape)
 (check-drawn "V: Mute")

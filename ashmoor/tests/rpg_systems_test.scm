@@ -171,7 +171,9 @@
       (check-true "sold organ via UI sell tab" (> (character-gold c) gold0))
       (check-equal "ichor-sac removed after UI sale" '() (game-organs g)))
     (press! g 'tab)
-    (check-equal "tab 4 wraps back to graft" 'graft (game-graft-tab g))
+    (check-equal "tab 4 -> repair" 'repair (game-graft-tab g))
+    (press! g 'tab)
+    (check-equal "tab 5 wraps back to graft" 'graft (game-graft-tab g))
     (press! g 'escape)))
 
 ;; ---- 3. Organ harvest -> chitin-shard mapping -> brew (fizzle & success) -> drink + side effects ----

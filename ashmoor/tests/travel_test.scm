@@ -1,7 +1,7 @@
 ;; Paid travel between settlements, over the whole moor.
 (import (scheme base) (check)
         (only (komodo world) entity-prop)
-        (ashmoor world) (ashmoor moor) (ashmoor character) (ashmoor people) (ashmoor game_social) (ashmoor game))
+        (ashmoor world) (ashmoor moor) (ashmoor character) (ashmoor people) (ashmoor game_social) (only (ashmoor game_state) %hours-set!) (ashmoor game))
 
 (define (keep ok? xs)
   (cond ((null? xs) '()) ((ok? (car xs)) (cons (car xs) (keep ok? (cdr xs)))) (else (keep ok? (cdr xs)))))
@@ -74,6 +74,11 @@
             (and (> (travel-price g far (carrier-in "Brinehook")) (travel-price g far 'yarrick))
                  (> (travel-hours far (carrier-in "Brinehook")) (travel-hours far 'yarrick))))
 (gold! g 1000)
+(let ((hours (game-hours g)) (purse (character-gold (game-character g))))
+  (%hours-set! g 21.0)
+  (ask! g (list 'travel far))
+  (check-equal "nobody leaves at night" (list 21.0 purse) (list (game-hours g) (character-gold (game-character g))))
+  (%hours-set! g hours))
 (change-standing! g 'marsh-loper -100)
 (check-true "someone who refuses the player" (refuses-service? g 'yarrick))
 (check-true "says so" (contains? (cdr (car (trips g))) "refused"))
