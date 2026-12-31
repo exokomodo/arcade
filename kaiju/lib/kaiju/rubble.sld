@@ -51,7 +51,7 @@
       (and (rubble-flying? p)
            (let* ((was (rubble-point p)) (from (sqrt (dot was was))) (up (scale was (/ 1.0 from))) (t (* dt (rubble-rate p)))
                   (v (add (rubble-velocity p) (scale up (- (* t (tuned 'gravity)))))) (to (add was (scale v t))) (r (sqrt (dot to to))) (up (scale to (/ 1.0 r)))
-                  (floor (floor-at up from)))
+                  (floor (if (> (dot v up) 0.0) 0.0 (floor-at up from)))) ; nothing is landed on on the way up
              (if (<= r floor)
                  (begin (rubble-point-set! p (scale up floor)) (let-go! p 'resting nowhere) (thrown-set! p #f) #t)
                  (begin (rubble-point-set! p to) (velocity-set! p v) #f)))))

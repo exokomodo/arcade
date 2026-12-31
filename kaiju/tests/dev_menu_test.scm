@@ -114,6 +114,7 @@
      (else
       (for-each (lambda (b)
                   (check-true (string-append name " " (car b) " is shown") (member (string-append id (car b)) seen))
+                  (when (eq? (entry-name e) 'topple!) (put-down! 0 (lambda () (world-start world)))) ; where there are buildings
                   (unless (eq? (entry-name e) 'load-dev!)
                     (use! (string-append id (car b)))
                     (check-equal (string-append name " " (car b)) "" dev-note)

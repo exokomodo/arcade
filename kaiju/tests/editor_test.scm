@@ -51,6 +51,7 @@
 (check-near "claw reach stat updated" 1.25 (stats-claw-reach player-stats))
 
 ;; Stage 2 part (wings, row 2, col 3) is blocked at Stage 1.
+(grow-to! 5.0)
 (click-rect! (ed-part-rect lay 2 3))
 (check-equal "wings blocked at stage 1" 'plates (build-back player-build))
 
@@ -152,6 +153,7 @@
 (check-equal "editing clears old feedback" "" preset-note)
 
 ;; A code for a later stage is trimmed, and says so.
+(grow-to! 5.0)
 (clear-import!)
 (type! (encode-build fancy))
 (tap-key! 13)

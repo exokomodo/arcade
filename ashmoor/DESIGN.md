@@ -8,7 +8,7 @@ A first-person, whimsical Lovecraftian RPG set on a volcanic moor. You are an ou
 
 Ashmoor is strange, tactile, and slightly dry-humored rather than grimdark. It keeps the systems that made old-school first-person RPGs feel like lived-in places, and swaps sterile loot tables for wet anatomy you can bolt onto a hilt.
 
-Ashmoor should feel and play like *Morrowind*. Today it is one town, the 256×256-tile region around it, and two dungeons. The rest of the [open moor](#the-open-moor) and anything else marked *planned* are not built yet, and the [roadmap](#roadmap) lists the issues that add them.
+Ashmoor should feel and play like *Morrowind*. Today it is one town, the 256×256-tile region around it, and nine dungeons. The rest of the [open moor](#the-open-moor) and anything else marked *planned* are not built yet, and the [roadmap](#roadmap) lists the issues that add them.
 
 ---
 
@@ -33,7 +33,7 @@ Ashmoor should feel and play like *Morrowind*. Today it is one town, the 256×25
 
 ### The Open Moor
 
-The first region is built: a 256×256 map holding Cinderfell, a road, seven landmarks, and the doors to Vel Aruun and Skarn Kiln. It was laid out by hand and is all one location, `(cinderfell . 0)`.
+The first region is built: a 256×256 map holding Cinderfell, a road, seven landmarks, and the doors to nine dungeons. It was laid out by hand and is all one location, `(cinderfell . 0)`.
 
 - **Landmarks:** each differs from the others in height and stone, and shows from the road at least 12 tiles off. The screen names the settlement or landmark one stands at, and otherwise the region.
 - **Signposts:** they stand by the road, and `E` reads the places they name and the direction of each. Nothing is added to the map.
@@ -54,10 +54,26 @@ The rest is planned:
 
 The crypt generator below is an authoring tool as well as a runtime system.
 
-- **Baked dungeons:** in the standard game, each dungeon is generated once from a chosen seed, written to a map file, and edited by hand. It is then the same for every player, and unique items have fixed locations. All three levels of Vel Aruun and both of Skarn Kiln are baked. A dungeon's keys fit only its own doors. Next come 8–10 carefully made dungeons and about 90 smaller ones (planned).
+- **Baked dungeons:** in the standard game, each dungeon is generated once from a chosen seed, written to a map file, and edited by hand. It is then the same for every player, and unique items have fixed locations. All [nine dungeons](#the-nine-dungeons), 19 levels in total, are baked and then reworked by hand. A dungeon's keys fit only its own doors. Next come about 90 smaller ones (planned).
 - **Map files:** `bazel run //ashmoor:bake -- <dungeon> <seed> <depth>` writes one level to `ashmoor/maps/<dungeon>-<depth>.dron`, a `(komodo world)` file. Its `tiles` layer is drawn in characters, and its entities are the spawn, stairs down, anchors, creatures, items, furniture, locks, traps, and secrets. `(ashmoor game_map)` lists the characters and entity kinds, and refuses a map with an unknown one, or with a door, secret, or stairs whose tile and entity disagree.
 - **Shifting Barrows:** a New Game option, chosen on the title screen, that generates every dungeon interior from the run's seed instead. The moor, the entrances, and the quests stay the same. The save stores the choice, and older saves keep their generated barrow.
 - **Named anchors:** quests refer to places such as `boss-room` or `shrine`, never to coordinates, so every quest can be finished in either mode.
+
+#### The nine dungeons
+
+Each has a size, a theme, and creatures of its own, and keeps one thing found nowhere else. The treasures other than the Ember Reliquary are `relics` in `(ashmoor weapons)`: Orlo never sells them, and only the standard world has them.
+
+| Dungeon | Door | Levels | What lives there | What to remember it by |
+|---|---|---|---|---|
+| **Vel Aruun Barrow** | south side of Cinderfell | 3 | every kind of horror, and Aruun | the Ember Reliquary on its pedestal |
+| **Skarn Kiln** | the kiln in the northeast | 2 | most kinds of horror, but no sentinels or choir | *Skarn's Ember*, a blade |
+| **Anvil Delve** | under Anvil Crag | 2 | chitin-stalkers, rats, and the bones of miners | a mine; its lift lies smashed at the bottom of a cavern, with *The Last Shift*, a mace, inside |
+| **Mossback Den** | under Mossback | 1 | gulp-hounds and rats | six hounds asleep around a small bed, and *Runt's Tooth*, a dagger, tucked into it |
+| **Nobody's Tollhouse** | in a pillar of Nobody's Gate | 1 | skeletons and pale choirists | a table laid for twenty, with fourteen guests around it, and *Exact Change*, a dagger |
+| **The Gullet** | in the skull at the east end of the Ribs | 3 | sunken thralls, shoggoths, and a hollow choir | a swallowed cottage, still furnished, in the second stomach; *The Fishbone*, a spear, at the end |
+| **The Fourth Sister** | under a fallen slab by the Three Sisters | 1 | three skeletons | three rooms alike, one skeleton in each, and a fourth with nobody in it but *The Fourth Sister's Staff* |
+| **The Marrow Stair** | in the foot of the Broken Finger | 4 | ocular sentinels and skeletons | three levels, each smaller than the last, then a round library of bottles and *Long Marrow*, a bow |
+| **The Drowned Lamps** | a pump house far to the southeast | 2 | lantern-maws, thralls, and rats | a flooded hall of pillars, a broken causeway, and *Wick*, a blade, among sixteen candles |
 
 ### Modular Tiled Crypts (`(ashmoor crypt)`, `(ashmoor world)`)
 
@@ -136,6 +152,25 @@ An `into-the-crypt`-style modular room assembler makes a dungeon level from a se
 - **Air control:** The player keeps their takeoff velocity, so a sprinting jump goes farther, and sprinting costs nothing in the air; input nudges it by 1.5 tiles/s². Barrow ceilings stop the rise at 0.4 tiles.
 - **Cost & practice:** 8 fatigue and a little Acrobatics practice per jump.
 - **Falls:** Each tile fallen past `1.5 + 0.025 × Acrobatics` costs 12 health. `fragile-landing` costs 3 more on every landing.
+
+### Leaping (`(ashmoor game)`)
+
+Holding `Space` outdoors for more than 0.2 s charges a leap. Letting go launches it at 45 degrees, the way the player faces; where they look up or down does not matter. Under a roof `Space` only jumps.
+
+| Acrobatics | Full charge | Farthest leap |
+|---|---|---|
+| 0 | 0.25 s | 4 tiles |
+| 25 | 0.5 s | 6 tiles |
+| 50 | 3 s | 40 tiles |
+| 75 | 8 s | 250 tiles |
+| 100 | 20 s | 1,280 tiles |
+
+- **Between rows** (`leap-table`) both columns grow by the same factor for each point. Distance is proportional to charge, so letting go early gives a shorter leap. Race, birthsign, and load change neither column.
+- **Fortify Jump** adds four tiles for each tile that it lifts the player, whatever the charge.
+- **Cost & practice:** 8 fatigue plus 0.1 a tile. A player without enough of it leaps only as far as it lasts, and the meter says so. Practice is a quarter of the fatigue spent, the same rate as a jump.
+- **Steering** nudges a leap by 0.5 tiles/s², which moves the landing by up to about a sixth of its length.
+- **Landing** stops the player where they come down. The height that skill took them to is safe; height from Fortify Jump, or from starting on something tall, counts as a fall. On the way up, a wall only holds the player back until they clear its top.
+- **Passing over** a place neither names it nor puts it on the automap.
 
 ### Directional & Charged Combat (`(ashmoor combat)`)
 
@@ -252,7 +287,7 @@ Dialogue stays keyword-topic based with Personality/reputation-gated lines, and 
 | `attitude` | sees the player's species between these two values, whatever the player has done |
 | `bounty` | knows the player to owe at least this much (always 0 until bounties exist, #196) |
 
-The line with the most conditions wins, and one for a person beats any shared one. When counts tie, conditions rank in this order: bounty, disposition, player, attitude, settlement, rank, guild, species, region. Text can fill in the speaker's name, rank, settlement, and region, the player's species where a condition is about it, the name of any place in `(ashmoor place)`, and directions worked out from the speaker's home to each dungeon door there. A line naming an unknown place, species, or guild stops the game at startup. Every topic everyone can be asked needs one line with no conditions.
+The line with the most conditions wins, and one for a person beats any shared one. When counts tie, conditions rank in this order: bounty, disposition, player, attitude, settlement, rank, guild, species, region. Text can fill in the speaker's name, rank, settlement, and region, the player's species where a condition is about it, the name of any place in `(ashmoor place)`, and directions worked out from the speaker's home to the three nearest dungeon doors there. A line naming an unknown place, species, or guild stops the game at startup. Every topic everyone can be asked needs one line with no conditions.
 
 **Species attitudes (`(ashmoor attitudes)`).** What the species make of one another is in [`maps/species.dron`](maps/species.dron), checked at startup. The grudges and history there are placeholders until the story is settled, and changing them takes no code.
 
@@ -342,7 +377,7 @@ Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versi
 | `W` `S` / `↑` `↓` | Walk forward / back (also picks **thrust**) |
 | `A` `D` | Strafe (also picks **slash**) |
 | Mouse / `←` `→` | Look (once mouse is captured) / turn |
-| `Space` | Jump |
+| `Space` | Jump when tapped; outdoors, hold to charge a leap |
 | Left click | Capture mouse; tap or hold-to-charge directional strike (`chop` / `slash` / `thrust`); hold to draw a bow, release to loose |
 | Left click *(in menus)* | Choose rows, tabs, arrows, and buttons, or a colored keyword in a reply |
 | Hover / double-click / drag *(in inventory)* | Compare an item with what is worn / equip, unequip, or drink it / move it onto or off the paper doll |
@@ -411,12 +446,12 @@ Epic #56 built the systems described above: modular crypts, directional combat, 
 1. **Mouse and conversation (complete):** Mouse support in every menu (#152, #153), scrolling conversations (#154), and the paper doll inventory (#155).
 2. **Combat feel (complete):** Swing phases (#156), movement weight (#157), trained starting weapons and visible dodges (#158), knockback and knockdowns (#159), and creature frames (#160).
 3. **Movement and bows:** Jump (#199), sprint (#200), Skyrim-style bows (#201), and arrows as items (#202) are complete.
-4. **Places and dungeons:** Place IDs (#161), the baked Vel Aruun (#165), and Shifting Barrows (#166) are done. Next come the remaining dungeons (#167).
+4. **Places and dungeons:** Place IDs (#161), the baked Vel Aruun (#165), Shifting Barrows (#166), and nine dungeons in all (#167) are done.
 5. **World files and editor:** The console in every game (#242), the outdoor world file (#243, complete), editing the moor in place (#244, complete), and editing its dungeons (#245).
 6. **The open moor:** Large outdoor maps (#162), support for the full-size map (#203), and the first region with two dungeons (#163) are done. Next come reasons to wander (#188). Then the full-size map's generator (#204), the remaining regions (#164), and the full set of settlements and dungeons (#205).
 7. **People, buildings, and crime:** Townsfolk as people (#190, done), species (#191, done) and their attitudes (#193, done), shared dialogue (#192, done), guilds (#197, #198), interiors (#194, done), loose items (#195, done), theft (#170, done), and bounties (#196).
 8. **Morrowind systems:** Spoken directions and paid travel (#168), danger by region and fixed unique loot (#169), persuasion and trainers (#171), and books, enchanting, wear, and routines (#172).
-9. **Leaping across the moor:** Seeing over and standing on walls, roofs, and cliffs (#206, complete), then the charged jump (#207).
+9. **Leaping across the moor:** Seeing over and standing on walls, roofs, and cliffs (#206) and the charged jump (#207) are complete.
 
 ---
 

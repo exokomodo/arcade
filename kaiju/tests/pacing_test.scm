@@ -1,6 +1,6 @@
 ;; The pacing tool, against a small made-up campaign whose hours are known, and the real one.
 (import (scheme base) (scheme inexact) (check)
-        (kaiju campaign) (kaiju growth) (kaiju pacing) (kaiju solar) (kaiju sphere) (kaiju world))
+        (kaiju campaign) (kaiju pacing) (kaiju solar) (kaiju sphere) (kaiju stages) (kaiju tuning) (kaiju world))
 
 (define (within-1%? expected actual) (< (abs (- actual expected)) (* 0.01 expected)))
 (define (has? text part)
@@ -10,6 +10,7 @@
 ;; -- The made-up campaign -------------------------------------------------------------------------
 ;; Each meal is 1% growth and there are 6 a minute, so eating doubles height every ln 2 / 0.001 = 693
 ;; seconds. A mission doubles it at once, after 5 minutes on the way, eating, and 10 that aren't.
+(tune! 'digestion 1000.0) ; as fast as it is eaten
 (define table
   '((meals-a-minute 6.0 6.0 12.0)
     (food-height 0.3 0.3 0.3)
@@ -51,9 +52,11 @@
   (check-equal "stuck" '(#f #f) (map cdr (cdr stuck)))
   (check-false "so there is no total" (total-seconds stuck)))
 
-;; Digestion limits a feast, by the game's own rule: 1.1% a second.
+;; Digestion limits a feast: a stage takes at least its hours, over the game's own top speed.
+(reset-tuning!)
 (check-true "nobody grows faster than they digest"
-            (within-1%? (/ (log 2.0) 0.011) (car (seconds (list (make-stage 'street 3.6 0 1e9 (lambda (h v b) 1.0) '())) 'story))))
+            (within-1%? (/ (* 3600.0 (stage-hours 'street) (log 2.0)) (tuned 'digestion) (stage-span 1.8))
+                        (car (seconds (list (make-stage 'street 3.6 0 1e9 (lambda (h v b) 1.0) '())) 'story))))
 ;; Food is no taller than the tallest thing around.
 (let ((seen 0.0))
   (seconds (list (make-stage 'street 3.6 0 0.5 (lambda (h v b) (set! seen (max seen v)) 0.01) '())) 'story)
@@ -73,6 +76,12 @@
                          players))
              (stage-activities s)))
  game-stages)
+;; #226: 30 hours or more for a typical player, with every stage within a quarter of its target.
+(let ((times (game-estimate 'typical)))
+  (check-true "at least 30 hours" (>= (total-seconds times) (* 30.0 3600.0)))
+  (for-each (lambda (t) (check-true (string-append (symbol->string (car t)) " takes about as long as it should")
+                                    (<= 0.75 (/ (cdr t) (* 3600.0 (stage-hours (car t)))) 1.25)))
+            times))
 (define radius (planet-radius))
 (for-each (lambda (player)
             (let ((total (total-seconds (game-estimate player))))
@@ -81,7 +90,7 @@
 (check-equal "it leaves the current world alone" radius (planet-radius))
 (let ((report (pacing-report)))
   (for-each (lambda (part) (check-true part (has? report part)))
-            '("STAGE" "STORY" "TYPICAL" "EVERYTHING" "STREET" "SPACE" "TOTAL")))
+            '("STAGE" "STORY" "TYPICAL" "EVERYTHING" "STREET" "SPACE" "TOTAL" "TARGET")))
 
 ;; The tallest food each stage counts on stands in its world, in cells of level 5 or larger.
 (for-each
@@ -93,13 +102,7 @@
                   (lambda (n) #f)
                   (lambda (n) (set! tallest (max tallest (thing-full-height (node-thing n))))))
      (check-true (string-append (symbol->string name) " has food that tall") (<= (stage-food s) tallest (* 1.6 (stage-food s))))))
- '(street pelagia ember frost))
-
-;; -- The rules it shares with the game ----------------------------------------------------------------
-(check-near "a meal at 8 m" (/ (* 0.4 100.0) (* 3.0 512.0)) (meal-growth 8.0 100.0 1.0))
-(check-near "worth more with a bonus" (* 2.0 (meal-growth 50.0 100.0 1.0)) (meal-growth 50.0 100.0 2.0))
-(check-near "bonuses only stretch the growth" 1.5 (devour-growth 1.25 2.0))
-(check-equal "growth stops at the top" max-height (grow max-height 2.0))
+ '(street pelagia ember frost sleeper))
 
 ;; -- The command --------------------------------------------------------------------------------------
 (define (run args) (call-with-values (lambda () (run-pacing args)) list))

@@ -1,0 +1,403 @@
+^World {
+  :width 31
+  :height 26
+  :layers {:tiles (
+      "###############<###############"
+      "#####m...................m#####"
+      "###..........................##"
+      "##..~~~~~~~~~.....~~~~~~~~~..##"
+      "#..~~~~~~~~~~.....~~~~~~~~~~..#"
+      "#.~~~#~~~~#~~~...~~~#~~~~#~~~.#"
+      "#.~~~~~~~~~~~~...~~~~~~~~~~~~.#"
+      "#.~~~~~~~~~~~~...~~~~~~~~~~~~.#"
+      "#.~~~#~~~~#~~~...~~~#~~~~#~~~.#"
+      "#.~~~~~~~~~~~~...~~~~~~~~~~~~.#"
+      "#.~~~~~~~~~~~~...~~~~~~~~~~~~.#"
+      "#.~~~#~~~~#~~~...~~~#~~~~#~~~.#"
+      "#.~~~~~~~~~~~~~.~~~~~~~~~~~~~.#"
+      "#.~~~~~~~~~~~~~~~~~~~~~~~~~~~.#"
+      "#.~~~#~~~~#~~~~~~~~~#~~~~#~~~.#"
+      "#.~~~~~~~~~~~~...~~~~~~~~~~~~.#"
+      "#.~~~~~~~~~~~.....~~~~~~~~~~~.#"
+      "#.~~~#~~~~~~~.....~~~~~~~#~~~.#"
+      "#.~~~~~~~~~~~.....~~~~~~~~~~~.#"
+      "#.~~~~~~~~~~~~...~~~~~~~~~~~~.#"
+      "#.~~~#~~~~#~~~~~~~~~#~~~~#~~~.#"
+      "#..~~~~~~~~~~~~~~~~~~~~~~~~~..#"
+      "##..~~~~~~~~~~~~~~~~~~~~~~~..##"
+      "###..........................##"
+      "####+#...................#?####"
+      "###############################"
+    )}
+  :entities (
+    {
+      :id 1
+      :kind spawn
+      :x 15.5
+      :y 1.5
+      :z 0.0
+      :angle 90.0
+      :props {:name "Lamp Room"}
+    }
+    {
+      :id 2
+      :kind anchor
+      :x 15.5
+      :y 19.5
+      :z 0.0
+      :angle 0.0
+      :props {:name boss-room}
+    }
+    {
+      :id 3
+      :kind anchor
+      :x 1.5
+      :y 10.5
+      :z 0.0
+      :angle 0.0
+      :props {:name shrine-1}
+    }
+    {
+      :id 4
+      :kind anchor
+      :x 29.5
+      :y 10.5
+      :z 0.0
+      :angle 0.0
+      :props {:name shrine-2}
+    }
+    {
+      :id 5
+      :kind lantern-maw
+      :x 7.5
+      :y 7.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 6
+      :kind lantern-maw
+      :x 23.5
+      :y 7.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 7
+      :kind lantern-maw
+      :x 7.5
+      :y 17.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 8
+      :kind lantern-maw
+      :x 23.5
+      :y 17.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 9
+      :kind lantern-maw
+      :x 15.5
+      :y 21.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 10
+      :kind sunken-thrall
+      :x 8.5
+      :y 12.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 11
+      :kind sunken-thrall
+      :x 23.5
+      :y 12.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 12
+      :kind potion
+      :x 13.5
+      :y 24.5
+      :z 0.0
+      :angle 0.0
+      :props {:amount 1}
+    }
+    {
+      :id 13
+      :kind crypt-key
+      :x 25.5
+      :y 23.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 14
+      :kind armor
+      :x 17.5
+      :y 24.5
+      :z 0.0
+      :angle 0.0
+      :props {:id ash-scale-cuirass}
+    }
+    {
+      :id 15
+      :kind table
+      :x 15.5
+      :y 16.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 16
+      :kind clutter
+      :x 15.3
+      :y 16.4
+      :z 0.35
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 17
+      :kind clutter
+      :x 15.7
+      :y 16.42
+      :z 0.35
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 18
+      :kind clutter
+      :x 15.5
+      :y 16.62
+      :z 0.35
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 19
+      :kind clutter
+      :x 15.72
+      :y 16.64
+      :z 0.35
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 20
+      :kind table
+      :x 14.5
+      :y 17.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 21
+      :kind clutter
+      :x 14.3
+      :y 17.4
+      :z 0.35
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 22
+      :kind clutter
+      :x 14.7
+      :y 17.42
+      :z 0.35
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 23
+      :kind clutter
+      :x 14.5
+      :y 17.62
+      :z 0.35
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 24
+      :kind clutter
+      :x 14.72
+      :y 17.64
+      :z 0.35
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 25
+      :kind table
+      :x 16.5
+      :y 17.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 26
+      :kind clutter
+      :x 16.3
+      :y 17.4
+      :z 0.35
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 27
+      :kind clutter
+      :x 16.7
+      :y 17.42
+      :z 0.35
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 28
+      :kind clutter
+      :x 16.5
+      :y 17.62
+      :z 0.35
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 29
+      :kind clutter
+      :x 16.72
+      :y 17.64
+      :z 0.35
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 30
+      :kind table
+      :x 15.5
+      :y 18.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 31
+      :kind clutter
+      :x 15.3
+      :y 18.4
+      :z 0.35
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 32
+      :kind clutter
+      :x 15.7
+      :y 18.42
+      :z 0.35
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 33
+      :kind clutter
+      :x 15.5
+      :y 18.62
+      :z 0.35
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 34
+      :kind clutter
+      :x 15.72
+      :y 18.64
+      :z 0.35
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 35
+      :kind table
+      :x 15.5
+      :y 17.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 36
+      :kind weapon
+      :x 15.5
+      :y 17.5
+      :z 0.35
+      :angle 0.0
+      :props {:id wick}
+    }
+    {
+      :id 37
+      :kind locked-door
+      :x 4.5
+      :y 24.5
+      :z 0.0
+      :angle 0.0
+      :props {
+        :level 50
+        :gold 80
+        :armor ash-scale-greaves
+      }
+    }
+    {
+      :id 38
+      :kind chest
+      :x 7.5
+      :y 24.5
+      :z 0.0
+      :angle 0.0
+      :props {
+        :level 48
+        :gold 64
+        :organ gaping-maw
+        :potion 1
+      }
+    }
+    {
+      :id 39
+      :kind chest
+      :x 22.5
+      :y 24.5
+      :z 0.0
+      :angle 0.0
+      :props {
+        :level 51
+        :gold 72
+        :armor pale-chitin-greaves
+      }
+    }
+    {
+      :id 40
+      :kind whisper-eye
+      :x 15.5
+      :y 3.5
+      :z 0.0
+      :angle 0.0
+      :props {:level 30}
+    }
+    {
+      :id 41
+      :kind secret
+      :x 26.5
+      :y 24.5
+      :z 0.0
+      :angle 0.0
+      :props {:hint "A lamp hook, polished by use, with no lamp and no reach to it."}
+    }
+  )
+}

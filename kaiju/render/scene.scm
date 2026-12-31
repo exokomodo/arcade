@@ -62,7 +62,7 @@
 (define near-depth 2)       ; levels of things in a chunk that are always there
 (define grow-steps 10)
 (define grow-frames 30)
-(define far-chunk 300.0)    ; things in chunks wider than this many meters are drawn plainly
+(define (far-chunk) (* 300.0 (natural-size))) ; things in chunks wider than this many meters are drawn plainly
 (define views '())          ; nodes that have one
 (define viewed-world #f)    ; and the world they are in
 (define view-count 0)
@@ -111,7 +111,7 @@
         (set-cdr! piles (cons (list mesh copy) (cdr piles))))))
 
 (define (furnish! node view)
-  (let* ((size (cell-size (node-level node))) (far? (> size far-chunk))
+  (let* ((size (cell-size (node-level node))) (far? (> size (far-chunk)))
          (up (node-center node)) (cleared (cleared-near up size)) (near (list 'near)) (own (list 'own)) (small '()))
     (chunk-things world node (+ near-depth 1)
                   (lambda (n down)
@@ -136,7 +136,7 @@
     (vector-set! view 4 step)
     (let ((grown (/ (inexact step) grow-steps)) (piles (list 'small)))
       (when (> step 0)
-        (for-each (lambda (n) (if (node-plot n) (copy-detail! piles n (* grown (vector-ref view 10))) (copy-thing! piles n grown (> (cell-size (node-level node)) far-chunk))))
+        (for-each (lambda (n) (if (node-plot n) (copy-detail! piles n (* grown (vector-ref view 10))) (copy-thing! piles n grown (> (cell-size (node-level node)) (far-chunk)))))
                   (vector-ref view 2))
         (when (= (node-level node) (deepest-chunk)) (copy-clutter! piles node view (* grown (clutter-size)))))
       (vector-set! view 3 (cdr piles)))))
@@ -171,12 +171,15 @@
           ((antenna) (box! mast-mesh))
           ((spire) (box! spire-mesh))
           ((crystal) (box! crystal-mesh))
+          ((ruin) (box! ruin-mesh))
+          ((hair) (box! hair-mesh))
           ((rock) (box! rock-mesh))
           ((tree)
            (let ((leaves (if far? far-leaves-mesh leaves-mesh)) (tall (* grown full)))
              (round! trunk-mesh p (* 0.12 w) (* 0.6 tall) '#(104 80 58) light)
              (round! leaves (add p (scale up (* 0.55 tall))) w (* 0.34 tall) color (* 0.92 light))
              (round! leaves (add p (scale up (* 0.84 tall))) (* 0.7 w) (* 0.22 tall) color (* 1.1 light))))
+          ((beast) (round! beast-mesh p (* 1.1 w) (* grown full) color light))
           (else (round! cow-mesh p (* 0.9 w) (* grown full) color light)))))))
 
 ;; -- In towns
@@ -234,7 +237,7 @@
 
 ;; Grass and stones to stand next to. A kaiju 12 m tall has outgrown them.
 (define clutter-patches 34)
-(define (clutter-size) (clamp (/ (- 12.0 camera-h) 6.0) 0.0 1.0))
+(define (clutter-size) (clamp (/ (- 12.0 (/ camera-h (natural-size))) 6.0) 0.0 1.0))
 (define (copy-clutter! piles node view grown)
   (when (> grown 0.0)
     (unless (vector-ref view 8) (vector-set! view 8 (clutter-in node)))
@@ -267,11 +270,11 @@
 (define (cleared-near up size)
   (let loop ((lms (current-landmarks)) (out '()))
     (cond ((null? lms) out)
-          ((< (meters-from up (landmark-up (car lms))) (+ size monument-height)) (loop (cdr lms) (cons (landmark-up (car lms)) out)))
+          ((< (meters-from up (landmark-up (car lms))) (+ size (monument-height))) (loop (cdr lms) (cons (landmark-up (car lms)) out)))
           (else (loop (cdr lms) out)))))
 (define (overgrown? node cleared)
   (and (pair? cleared)
-       (or (touching? node (car cleared) (* 0.5 monument-height)) (overgrown? node (cdr cleared)))))
+       (or (touching? node (car cleared) (* 0.5 (monument-height))) (overgrown? node (cdr cleared)))))
 
 ;; Could anything within `radius` of a point be on screen? The planes at the edges of the screen are
 ;; worked out once per camera, as (inward normal . distance), because this is asked a lot.
@@ -292,7 +295,7 @@
     (or (null? es) (and (> (- (dot (caar es) p) (cdar es)) (- radius)) (loop (cdr es))))))
 (define (chunk-point node) (scale (node-center node) (node-radius node)))
 (define (chunk-seen? node)
-  (let ((size (cell-size (node-level node)))) (on-screen? (chunk-point node) (+ (* 0.8 size) (min 180.0 (* 2.5 size))))))
+  (let ((size (cell-size (node-level node)))) (on-screen? (chunk-point node) (+ (* 0.8 size) (min (* 180.0 (natural-size)) (* 2.5 size))))))
 
 (define (draw-planet!)
   (define later '())
@@ -411,7 +414,7 @@
 (define (monuments-in-view)
   (filter-list (lambda (lm)
                  (let ((p (landmark-point lm)))
-                   (and (above-horizon? (camera-eye cam) (landmark-up lm) (- (sea-radius) 40.0))
+                   (and (above-horizon? (camera-eye cam) (landmark-up lm) (- (sea-radius) (* 40.0 (natural-size))))
                         (or (not haze-reach) (< (length-of (minus p (camera-eye cam))) haze-reach))
                         (on-screen? p (* 2.5 (monument-size-at p))))))
                (current-landmarks)))
@@ -472,7 +475,7 @@
 
 ;; What the camera must stay out of: the big parts, as solids for (kaiju camera).
 (define (monument-solids lm)
-  (let ((at (monument-space lm monument-height)))
+  (let ((at (monument-space lm (monument-height))))
     (let loop ((parts (monument-parts (landmark-kind lm))) (out '()))
       (if (null? parts)
           out
@@ -487,5 +490,5 @@
                                          (plane (way 1.0 0.0 0.0) (at (+ x w) y z0)) (plane (way -1.0 0.0 0.0) (at (- x w) y z0))
                                          (plane (way 0.0 1.0 0.0) (at x (+ y d) z0)) (plane (way 0.0 -1.0 0.0) (at x (- y d) z0))))
                              out)))
-                    ((ball) (cons (ball (at (list-ref p 1) (list-ref p 2) (list-ref p 3)) (* monument-height (list-ref p 4))) out))
+                    ((ball) (cons (ball (at (list-ref p 1) (list-ref p 2) (list-ref p 3)) (* (monument-height) (list-ref p 4))) out))
                     (else out))))))))

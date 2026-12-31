@@ -5,7 +5,7 @@
           above-horizon? wake-reach wake-seconds)
   (import (scheme base) (scheme inexact) (kaiju sphere))
   (begin
-    (define monument-height 45.0) ; meters
+    (define (monument-height) (* 45.0 (natural-size))) ; meters
     (define wake-seconds 2.2)     ; how long the ring takes to spread when one wakes
 
     (define dark #(66 62 88))
@@ -112,7 +112,7 @@
     ;; stops short of a low camera, and is kept from vanishing under a giant's feet.
     (define (monument-size scale headroom kaiju-height)
       (min headroom
-           (max monument-height
+           (max (monument-height)
                 (min (/ 26.0 scale) (* 0.5 kaiju-height)))))
 
     ;; Can the ground in direction `up` be seen from `eye`, or is it round the back?
@@ -121,4 +121,4 @@
 
     ;; Meters from which a kaiju wakes one, by coming close or by attacking.
     (define (wake-reach kaiju-height striking?)
-      (+ 12.0 (* (if striking? 4.0 2.0) kaiju-height)))))
+      (+ (* 12.0 (natural-size)) (* (if striking? 4.0 2.0) kaiju-height)))))

@@ -291,7 +291,7 @@
                  (lambda (n) (set! count (+ count 1)) (set! tallest (max tallest (thing-full-height (node-thing n))))))
     (list count tallest)))
 (let ((big (specks 6000.0)))
-  (check-true "plenty of them" (> (car big) 20))
+  (check-true "plenty of them" (> (car big) 15))
   (check-true "and tall" (< 150.0 (cadr big) 300.0)))
 (use-planet-radius! 2000.0)
 

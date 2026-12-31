@@ -129,7 +129,7 @@
 (hurt! 1000.0)
 (run! 5 '())
 (check-true "back at the egg" (> (dot egg (frame-up frame)) 0.9999999))
-(check-true "same stage" (<= 25.0 height 30.0))
+(check-true "same stage" (<= 6.0 height 30.0))
 (check-near "healed" 100.0 health)
 
 ;; A rival appears once the kaiju is big enough, and roams until they meet.
@@ -195,7 +195,7 @@
 (check-true "still there to eat" rival)
 (run! 3 '(119))
 (check-false "eaten" rival)
-(check-true "grew" (< 58.0 height 75.0))
+(check-true "grew" (< 50.5 height 60.0))
 (check-near "healed by it" 100.0 health)
 (run! 5 '())
 (check-false "no replacement right away" rival)

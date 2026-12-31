@@ -6,7 +6,7 @@
          (home (* (planet-radius) (acos (clamp (dot egg (frame-up frame)) -1.0 1.0)))))
     (km/rect 12 12 372 86 8 12 22 170)
     (unless (or flight yard)
-      (let ((tgt (planet (destination) 0)))
+      (let ((tgt (planet-name (destination))))
         (km/rect 396 12 224 30 8 12 22 170)
         (km/rect-lines 396 12 224 30 1.2 90 148 214 210)
         (km/text (string-append "TARGET: " tgt) 408 21 1.5 255 214 90)))
@@ -14,30 +14,32 @@
     (km/text (string-append "STAGE " (whole stage)) 280 26 2.0 226 150 90)
     (unless (or flight yard)
       (let* ((eff-leave (/ (height-to-leave) (effective-jump-mult)))
-             (ready? (>= height eff-leave)))
-        (km/text (string-append "LEAVE AT " (meters-text eff-leave)) 240 44 1.5
+             (ready? (>= height eff-leave))
+             (text (string-append "LEAVE " (meters-text eff-leave))))
+        (km/text text (- 372 (* 9 (string-length text))) 44 1.5
                  (if ready? 255 160) (if ready? 214 176) (if ready? 90 196))))
     (km/text (if (>= height (planet-radius)) "taller than the planet's radius" (compare-size height)) 24 60 1.5 220 226 236)
     (km/text (cond (flight (string-append "in space, " (meters-text (* body-unit (max 0.0 (- (flight-length flight) (flight-y flight))))) " from "
-                                          (planet (destination) 0)))
+                                          (planet-name (destination))))
                    (yard (string-append "in the test yard, " (meters-text home) " from its start"))
                    ((= here 0) (string-append (meters-text home) " from the egg"))
-                   (else (string-append "on " (planet here 0) ", " (meters-text home) " from its biggest town")))
+                   (else (string-append "on " (planet-name here) ", " (meters-text home) " from town")))
              24 78 1.5 160 176 196)
+    (draw-growth!)
     (when flight
-      (km/rect 12 164 372 26 8 12 22 170)
-      (km/text "TRIP" 24 171 1.5 255 214 90)
-      (km/rect 84 171 288 12 40 44 58 255)
-      (km/rect 84 171 (* 288.0 (min 1.0 (/ (flight-y flight) (flight-length flight)))) 12 232 190 80 255))
+      (km/rect 12 194 372 26 8 12 22 170)
+      (km/text "TRIP" 24 201 1.5 255 214 90)
+      (km/rect 84 201 288 12 40 44 58 255)
+      (km/rect 84 201 (* 288.0 (min 1.0 (/ (flight-y flight) (flight-length flight)))) 12 232 190 80 255))
     (km/rect 12 134 372 26 8 12 22 170)
     (km/text "HEALTH" 24 141 1.5 255 150 150)
     (km/rect 108 141 264 12 40 44 58 255)
     (km/rect 108 141 (* 2.64 health) 12 (if (< (- now hurt-at) 0.15) 255 214) (if (< (- now hurt-at) 0.15) 220 64) 72 255)
     (when (>= alert 0.5)
-      (km/rect 12 164 372 26 8 12 22 170)
-      (km/text "ALERT" 24 171 1.5 255 120 90)
+      (km/rect 12 194 372 26 8 12 22 170)
+      (km/text "ALERT" 24 201 1.5 255 120 90)
       (do ((i 0 (+ i 1))) ((= i 5))
-        (km/rect (+ 108 (* i 30)) 171 24 12 (if (>= alert (+ i 0.5)) 232 40) (if (>= alert (+ i 0.5)) 60 44) (if (>= alert (+ i 0.5)) 48 58) 255)))
+        (km/rect (+ 108 (* i 30)) 201 24 12 (if (>= alert (+ i 0.5)) 232 40) (if (>= alert (+ i 0.5)) 60 44) (if (>= alert (+ i 0.5)) 48 58) 255)))
     (let* ((bk (build-breath player-build))
            (bc (breath-colors bk))
            (blbl (case bk ((frost) "FROST") ((plasma) "PLASMA") ((acid) "ACID") (else "FIRE")))
@@ -74,11 +76,27 @@
     (km/rect 0 (- h 30) w 30 8 12 22 170)
     (km/text (if flight
                  "WASD steer  SHIFT boost  SPACE dodge  CLICK attack  R-CLICK breath  K comfort  M mute  ESC pause  ~ console"
-                 (string-append (if yard "B reset yard  " "") "WASD move  MOUSE look  SPACE jump  CLICK/E attack  C edit  P perks  N stars  G globe  K comfort  O/L save  J slot "
+                 (string-append (if yard "B reset yard  " "") "WASD move  MOUSE look  SPACE jump  CLICK/E attack  " (if (and (pair? rubble) (not (campaign-ref campaign 'won))) "T throw  " "") "C edit  P perks  N stars  G globe  K comfort  O/L save  J slot "
                                 (slot-name save-slot) "  M mute  ESC pause  ~ console"))
              16 (- h 21) 1.3 200 208 222)
     (when (and (campaign-ref campaign 'won) (not flight))
       (km/text "V ending" (- w 90) (- h 21) 1.35 255 214 90))))
+
+;; How far the next molt is: how much of this stage is done, in gold, what is still being digested, in
+;; pale gold, and what the last bites and rewards gave. Height itself changes too slowly to see.
+(define (percent-text share)
+  (let* ((hundredths (exact (round (* 10000.0 share)))) (part (modulo hundredths 100)))
+    (string-append (whole (quotient hundredths 100)) (if (< part 10) ".0" ".") (whole part) "%")))
+(define (draw-growth!)
+  (let* ((last? (= (stage-of height) stage-count)) (done (stage-progress height)) (wide 116.0)
+         (coming (min (- 1.0 done) (growth->share meal height))))
+    (km/rect 12 164 372 26 8 12 22 170)
+    (km/text (if last? "GROWTH" "MOLT") 24 171 1.5 255 214 90)
+    (km/rect 108 171 wide 12 40 44 58 255)
+    (km/rect 108 171 (* wide done) 12 232 190 80 255)
+    (km/rect (+ 108 (* wide done)) 171 (* wide coming) 12 255 236 170 170)
+    (km/text (percent-text done) 232 171 1.5 255 236 190)
+    (when (gain-shown?) (km/text (string-append "+" (percent-text gained)) 304 171 1.5 150 236 150))))
 
 ;; -- Orthographic globe minimap -----------------------------------------------------------------
 
@@ -176,12 +194,12 @@
            (rx (+ (- cx (* 4.0 fx)) (* 4.5 fy))) (ry (+ (- cy (* 4.0 fy)) (* -4.5 fx))))
       (km/triangle tip-x tip-y lx ly rx ry 255 246 214 255))
     ;; Current biome & nearest landmark captions.
-    (ed-text-cx (string-append (planet here 0) " - " (biome-display-name center-biome))
+    (ed-text-cx (string-append (planet-name here) " - " (biome-display-name center-biome))
                 cx (+ cy mr 12.0) 1.0 220 230 244)
     (when near
       (let ((dist (surface-distance (frame-up frame) (landmark-up near) (planet-radius))))
         (ed-text-cx (string-append (if (landmark-discovered? near) "" "? ")
-                                   (landmark-name near) " " (whole dist) "m")
+                                   (landmark-name near) " " (meters-text dist))
                     cx (+ cy mr 26.0) 0.95
                     (if (landmark-discovered? near) 255 170)
                     (if (landmark-discovered? near) 216 206)
