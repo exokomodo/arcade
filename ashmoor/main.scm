@@ -72,7 +72,7 @@
 
 ;; Note: 'b' (98) and mouse button 2 handle hold-to-block in explore mode;
 ;; 'space' (32) held charges a leap in explore mode, tapped it jumps, and in menus it confirms.
-;; 'm' (109) toggles automap; 't' (116) readies the next arrow; 'v' (118) toggles audio mute; 'o' saves; 'l' loads.
+;; 'z' (122) sneaks or stands; 'm' (109) toggles automap; 't' (116) readies the next arrow; 'v' (118) toggles audio mute; 'o' saves; 'l' loads.
 ;; '-' (45) and '=' (61) zoom the open automap.
 (define key-codes
   (append
@@ -81,7 +81,7 @@
       (91 . prev-spell) (93 . next-spell) (118 . toggle-mute)
       (45 . zoom-out) (61 . zoom-in))
     (map (lambda (c) (cons (char->integer c) (string->symbol (string c))))
-         (string->list "wasdefhqrjcmxiolt"))
+         (string->list "wasdefhqrjcmxioltz"))
     (map (lambda (c) (cons (char->integer c) c)) (string->list "0123456789"))))
 
 ;; While a class or spell name has focus, letters type instead of acting as hotkeys.
@@ -251,7 +251,7 @@
     (clamp (min (/ (- player-down-seconds left) 0.15) (/ left 0.35)) 0 1)))
 
 ;; Height of the eyes above where they are when standing.
-(define (eye-z) (- (game-vault-z game) (* 0.32 (fall-amount))))
+(define (eye-z) (- (game-vault-z game) (* 0.32 (fall-amount)) (if (game-sneaking? game) 0.1 0)))
 
 (define (publish-state!)
   (km/set-state! "screen" (game-state game))
@@ -1011,10 +1011,12 @@
     (define (y-of height dist) (- horizon (* (- height eye) (/ focal (max dist 0.05)))))
     ;; How far away the highest part of a hit is, on the screen, and where.
     (define (end-of h) (vector-ref h (if (= (vector-ref h 2) 2) 3 0)))
-    (define (top-of h) (if outside? (y-of (vector-ref h 4) (end-of h)) -1e30))
+    ;; Walls indoors reach the ceiling.
+    (define (top-of h) (if (or outside? (= (vector-ref h 2) 2)) (y-of (vector-ref h 4) (end-of h)) -1e30))
     ;; The (r g b a) of something flat, dist away, with shade of its color's light.
     (define (flat-color tile shade dist)
-      (let ((color (land-color tile)) (haze (* 0.85 (haze-at dist range))) (n (* light shade)))
+      (let ((color (land-color tile)) (haze (if outside? (* 0.85 (haze-at dist range)) 0))
+            (n (if outside? (* light shade) (/ (* shade flicker) (+ 1 (* falloff dist dist))))))
         (list (int (lerp (* n (car color)) (car fog) haze))
               (int (lerp (* n (cadr color)) (cadr fog) haze))
               (int (lerp (* n (caddr color)) (caddr fog) haze))
@@ -1095,7 +1097,7 @@
     (vector-fill! flat-colors #f)
     (let loop ((c 0) (fog-rects '()))
       (if (= c columns)
-          (when outside? (km/draw-rects-instanced fog-rects))
+          (km/draw-rects-instanced fog-rects) ; in a dungeon, only its water and mud
           (let* ((x (* c col-w))
                  (cam (- (/ (* 2 (+ x (/ col-w 2.0))) screen-w) 1))
                  (rdx (+ dx (* plx cam))) (rdy (+ dy (* ply cam))))
@@ -1599,6 +1601,11 @@
          (x (* 14 s))
          (y (* 124 s))
          (step (* 15 s)))
+    (when (game-sneaking? game)
+      (if (game-seen? game)
+          (text "Sneaking: seen" x y (* 1.2 s) 255 150 110 235)
+          (text "Sneaking: hidden" x y (* 1.2 s) 170 200 190 235))
+      (set! y (+ y step)))
     (when (> (game-vault-time game) 0.0)
       (text (string-append "Vault " (number->string (int (ceiling (game-vault-time game)))) "s")
             x y (* 1.2 s) 180 230 255 235)
@@ -1933,7 +1940,7 @@
 
 (define (draw-key-hints)
   (let ((s (ui-scale)))
-    (text-center "WASD move  SHIFT sprint  SPACE jump/leap  CLICK attack  B block  T arrow  1-9/0/[] spell  F cast  E use  I inv  M map  J journal  C self  O save  L load  V mute  ~ console"
+    (text-center "WASD move  SHIFT sprint  Z sneak  SPACE jump/leap  CLICK attack  B block  T arrow  1-9/0/[] spell  F cast  E use  I inv  M map  J journal  C self  O save  L load  V mute  ~ console"
                  (- screen-h (* 14 s)) (* 0.85 s) 180 160 130 200)))
 
 ;; The world view
@@ -2344,12 +2351,15 @@
                                     (case (thing-kind thing)
                                       ((organ) "[Organ] ") ((weapon) "[Weapon] ")
                                       ((armor) "[Armor] ") (else "[Misc] "))
-                                    (stack-name thing (if (arrow? thing) (game-arrow-count game thing) 1))))
+                                    (stack-name thing (if (arrow? thing) (game-arrow-count game thing) 1))
+                                    (game-stolen-note game thing)))
                            (price (game-item-sell-price game thing)))
                       (draw-row-box r sel?)
                       (text label (+ px (* 26 s)) (+ y (* 11 s)) (* 1.2 s)
                             (if sel? 255 225) (if sel? 225 200) 155 255)
-                      (text (string-append "+" (number->string price) " marks")
+                      (text (if (string=? (game-stolen-note game thing) " (stolen)")
+                                "refused"
+                                (string-append "+" (number->string price) " marks"))
                             (+ px pw (* -140 s)) (+ y (* 11 s)) (* 1.2 s) 170 235 170 255))
                     (loop (+ i 1)))))))))
     (draw-row-scrollbar)
@@ -2478,7 +2488,7 @@
          (y (max 0 (min (+ (km/mouse-y) (* 16 s)) (- screen-h h)))))
     (km/rect x y w h 20 15 12 250)
     (km/rect-lines x y w h 1 245 210 135 255)
-    (text (clip-str (thing-name item) 40) (+ x (* 10 s)) (+ y (* 8 s)) (* 1.2 s) 255 225 160 255)
+    (text (clip-str (string-append (thing-name item) (game-stolen-note game item)) 40) (+ x (* 10 s)) (+ y (* 8 s)) (* 1.2 s) 255 225 160 255)
     (when note
       (text (clip-str note 48) (+ x (* 10 s)) (+ y (* 23 s)) (* 1.0 s) 170 150 120 255))
     (let loop ((rows rows) (y (+ y (* s (if note 40 24)))))
@@ -2627,7 +2637,7 @@
                         (cond ((not (arrow? thing)) "")
                               ((eq? thing (car (game-arrow game))) "[E] ")
                               (else "[ ] "))
-                        (stack-name thing n))
+                        (stack-name thing n) (game-stolen-note game thing))
                       (+ px (* 26 s)) (+ y (* 5 s)) (* 1.2 s)
                       (if sel? 255 225) (if sel? 225 200) 155 255)
                 (text (string-append (if (symbol? thing) "Organ" (title-case (cdr (assq 'kind thing))))
@@ -2766,8 +2776,8 @@
         (text (number->string (character-attribute c (car as)))
               (+ px (* 148 s)) y (* 1.2 s) 255 255 255 255)
         (loop (cdr as) (+ y (* 16 s)))))
-    ;; All 17 skills split across 2 compact columns
-    (text "SKILLS (17)" (+ px (* 220 s)) (+ py (* 32 s)) (* 1.25 s) 240 200 120 255)
+    ;; All 18 skills split across 2 compact columns
+    (text "SKILLS (18)" (+ px (* 220 s)) (+ py (* 32 s)) (* 1.25 s) 240 200 120 255)
     (let loop ((ss skills) (i 0))
       (when (pair? ss)
         (let* ((sk (car ss))

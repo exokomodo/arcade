@@ -8,10 +8,10 @@
   (import (scheme base) (scheme char) (scheme inexact)
           (kaiju growth) (only (kaiju map) landmark-kinds landmark-quest-kind) (kaiju progression)
           (only (kaiju tuning) tuned)
-          (only (kaiju sphere) min-height max-height stage-of)
+          (only (kaiju sphere) min-height max-height stage-of natural-size-on)
           (only (kaiju rival) apex-for prime-progenitor apex-scale reward)
           (only (kaiju encounter) make-encounter encounter-reward)
-          (only (kaiju solar) solar-body-ref body-nutrition planet->solar-idx))
+          (only (kaiju solar) solar-body-ref body-nutrition body-radius planet->solar-idx))
   (begin
     ;; -- Assumptions ---------------------------------------------------------------------------
     ;; Guesses, to be corrected from real play. The dev menu shows real time next to the estimate.
@@ -57,14 +57,16 @@
       (kind activity-kind) (count activity-count) (growth activity-growth) (quest activity-quest))
 
     ;; -- The game's campaign ---------------------------------------------------------------------
-    ;; There are no missions yet, and nothing past Frost, so The Sleeper's stage is played there.
+    ;; There are no missions yet.
     (define home 0)
     (define ember 1)
     (define frost 2)
     (define pelagia 4)
+    (define sleeper 5)
     (define (planet-meal planet)
-      (let ((nutrition (body-nutrition (solar-body-ref (planet->solar-idx planet)))))
-        (lambda (height volume bonus) (meal-growth height volume (* nutrition bonus)))))
+      (let ((nutrition (body-nutrition (solar-body-ref (planet->solar-idx planet)))) (size (size-of planet)))
+        (lambda (height volume bonus) (meal-growth (/ height size) (/ volume (expt size 3)) (* nutrition bonus)))))
+    (define (size-of planet) (natural-size-on (body-radius (solar-body-ref (planet->solar-idx planet)))))
     (define (asteroid-meal height volume bonus) (* rock-growth bonus))
 
     (define (nothing height bonuses) 1.0)
@@ -90,7 +92,9 @@
            (slice (landmark-kinds planet) from to)))
     (define (slice xs from to) (vector->list (list->vector xs) from to))
     (define (world-activities planet)
-      (append (list trip (space-kaiju 1) (rivals 2) (mechs 2)) (landmarks planet 0 6) (list (ruler planet))))
+      (append (list trip (space-kaiju 1) (rivals 2)) (landmarks planet 0 6) (if (apex-for planet) (list (ruler planet)) '())))
+    ;; About as tall as things get on worlds past Home.
+    (define (world-food planet) (* 120.0 (size-of planet)))
 
     ;; `food` is how tall the largest rocks on that planet get.
     (define game-stages
@@ -98,12 +102,12 @@
             (make-stage 'rooftops 40.0 home 180.0 (planet-meal home) (landmarks home 1 3))
             (make-stage 'skyline 250.0 home 180.0 (planet-meal home) (cons (rivals 2) (landmarks home 3 5)))
             (make-stage 'giant 1250.0 home 180.0 (planet-meal home) (append (list (rivals 2) (mechs 2)) (landmarks home 5 6) (list (ruler home))))
-            (make-stage 'pelagia 12500.0 pelagia 140.0 (planet-meal pelagia) (world-activities pelagia))
-            (make-stage 'ember 125000.0 ember 140.0 (planet-meal ember) (world-activities ember))
-            (make-stage 'frost 1250000.0 frost 200.0 (planet-meal frost) (world-activities frost))
-            (make-stage 'sleeper 12500000.0 frost 200.0 (planet-meal frost)
-                        (list (rivals 2) (mechs 2) (devour 'ruler 1 (apex-scale prime-progenitor))))
-            (make-stage 'space max-height frost 0.0 asteroid-meal (list trip (space-kaiju 3)))))
+            (make-stage 'pelagia 12500.0 pelagia (world-food pelagia) (planet-meal pelagia) (cons (mechs 2) (world-activities pelagia)))
+            (make-stage 'ember 125000.0 ember (world-food ember) (planet-meal ember) (world-activities ember))
+            (make-stage 'frost 1250000.0 frost (world-food frost) (planet-meal frost)
+                        (append (world-activities frost) (list (devour 'ruler 1 (apex-scale prime-progenitor)))))
+            (make-stage 'sleeper 12500000.0 sleeper (world-food sleeper) (planet-meal sleeper) (world-activities sleeper))
+            (make-stage 'space max-height sleeper 0.0 asteroid-meal (list trip (space-kaiju 3)))))
 
     ;; -- The estimate ----------------------------------------------------------------------------
     ;; The perks that speed up growth, by when they can be picked.

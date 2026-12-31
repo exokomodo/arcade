@@ -1,0 +1,100 @@
+^World {
+  :width 15
+  :height 15
+  :layers {:tiles (
+      "###############"
+      "#####.....#####"
+      "###.........###"
+      "##..#.###.#..##"
+      "##.##.###.##.##"
+      "#.............#"
+      "#.###.....###.#"
+      "<.....#m#.....>"
+      "#.###.....###.#"
+      "#.............#"
+      "##.##.###.##.##"
+      "##..#.###.#..##"
+      "###.........###"
+      "#####.....#####"
+      "###############"
+    )}
+  :entities (
+    {
+      :id 1
+      :kind spawn
+      :x 1.5
+      :y 7.5
+      :z 0.0
+      :angle 0.0
+      :props {:name "First Knuckle"}
+    }
+    {
+      :id 2
+      :kind stairs-down
+      :x 14.5
+      :y 7.5
+      :z 0.0
+      :angle 180.0
+    }
+    {
+      :id 3
+      :kind anchor
+      :x 13.5
+      :y 7.5
+      :z 0.0
+      :angle 0.0
+      :props {:name boss-room}
+    }
+    {
+      :id 4
+      :kind anchor
+      :x 7.5
+      :y 1.5
+      :z 0.0
+      :angle 0.0
+      :props {:name shrine-1}
+    }
+    {
+      :id 5
+      :kind anchor
+      :x 7.5
+      :y 13.5
+      :z 0.0
+      :angle 0.0
+      :props {:name shrine-2}
+    }
+    {
+      :id 6
+      :kind skeleton
+      :x 12.5
+      :y 5.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 7
+      :kind skeleton
+      :x 12.5
+      :y 9.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 8
+      :kind ocular-sentinel
+      :x 7.5
+      :y 12.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 9
+      :kind gold
+      :x 2.5
+      :y 9.5
+      :z 0.0
+      :angle 0.0
+      :props {:amount 19}
+    }
+  )
+}

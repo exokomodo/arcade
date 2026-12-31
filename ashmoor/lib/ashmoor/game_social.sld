@@ -3,7 +3,7 @@
 (define-library (ashmoor game_social)
   (export game-disposition game-liking game-favor change-liking! persuade-approaches persuade-chance persuade!
           haggle-chance merchant-agrees! lesson-hours lesson-price train! social-topics
-          game-standing change-standing! refuses-service? guild-admits? feelings game-quarter mutter! hush!)
+          game-standing change-standing! refuses-service? guild-admits? feelings game-quarter mutter! hush! succeeds?)
   (import (scheme base) (ashmoor attitudes) (ashmoor character) (ashmoor creature) (ashmoor dialogue) (ashmoor factions)
           (ashmoor people) (ashmoor rng) (ashmoor game_crypt) (ashmoor game_state))
   (begin

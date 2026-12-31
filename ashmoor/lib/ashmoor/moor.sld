@@ -25,10 +25,12 @@
             ;; One of each, with a row in (ashmoor people).
             '(person (id ilsa orlo mirella barnaby bosk dolm tansy yarrick pell cinna))
             '(house-door (id ilsa-door orlo-door mirella-door barnaby-door barnaby-back-door)) ; one of each
-            '(dungeon-entrance (to vel-aruun skarn-kiln)) ; stands on the door, facing the way out
+            '(dungeon-entrance (to vel-aruun skarn-kiln anvil-delve mossback-den tollhouse gullet fourth-sister
+                                    marrow-stair drowned-lamps)) ; stands on the door, facing the way out
             '(shelf)
             '(table)
-            (list 'clutter (cons 'id (map (lambda (c) (cdr (assq 'id c))) clutter-catalog)))
+            (list 'clutter (cons 'id (map (lambda (c) (cdr (assq 'id c))) clutter-catalog))
+                  '(owner none ilsa orlo mirella barnaby hearth-keepers graft-guild deep-watchers))
             '(signpost (text . text)) ; "Skarn Kiln east, Cinderfell west"
             '(landmark (name . text) (radius . #(1 64))) ; the screen names it this near, in tiles
             '(settlement (name . text) (radius . #(1 64))) ; the same

@@ -163,7 +163,7 @@
              max-health health max-magicka magicka max-fatigue fatigue gold))
 
     (define character-optional-keys
-      '(skill-xp level-progress increases spells traits factions blessed-at topics dispositions standings arrow))
+      '(skill-xp level-progress increases spells traits factions blessed-at topics dispositions standings arrow stolen))
 
     (define (valid-character? ch)
       (and (alist-keys-valid? ch character-required-keys character-optional-keys)
@@ -206,6 +206,9 @@
                (valid-bounded-int-alist? (alist-ref ch 'standings) -100 100 #f))
            (or (not (alist-ref ch 'arrow)) ; absent before arrows ran out, or #f when none is picked
                (symbol? (alist-ref ch 'arrow)))
+           (or (not (alist-has? ch 'stolen)) ; absent before theft
+               (let ((marks (alist-ref ch 'stolen)))
+                 (and (list? marks) (all? valid-stolen? marks))))
            (or (not (alist-has? ch 'spells))
                (let ((sp (alist-ref ch 'spells)))
                  (and (list? sp) (all? valid-spell? sp))))))
@@ -312,7 +315,8 @@
     ;;   items    everything lying there but what `taken` covers: (kind x y amount) on the floor, or
     ;;            (kind x y amount z thing) with its height and, for what is not gold,
     ;;            a mending potion, the reliquary, or a generated key, the thing as saved
-    ;;            in the inventory or weapons, or an organ's symbol
+    ;;            in the inventory or weapons, or an organ's symbol. What belongs to someone
+    ;;            has the ID of that person or guild after it
     ;;   taken    IDs of world file entities that are gone. Those still in place are in no
     ;;            list, so they follow the file. Saves from before the file lack this field.
     ;;   explored alternating run lengths over the row-major automap, unexplored first
@@ -339,12 +343,18 @@
     (define valid-trap? (row-of? nonneg-int? nonneg-int? boolean? boolean? boolean?))
     (define (plain-kind? k) (memq k '(gold potion reliquary crypt-key)))
     (define valid-plain-item? (row-of? plain-kind? nonneg-real? nonneg-real? nonneg-int?))
-    (define valid-placed-item?
-      (row-of? symbol? nonneg-real? nonneg-real? pos-int? nonneg-real? (lambda (thing) #t)))
+    (define (anything? x) #t)
+    (define valid-placed-item? (row-of? symbol? nonneg-real? nonneg-real? pos-int? nonneg-real? anything?))
+    (define valid-owned-item? (row-of? symbol? nonneg-real? nonneg-real? pos-int? nonneg-real? anything? symbol?))
+
+    ;; A stolen thing carried: (kind thing owner), with the thing as items have it.
+    (define (valid-stolen? row)
+      (and ((row-of? symbol? anything? symbol?) row)
+           (valid-thing? (car row) (cadr row))))
 
     (define (valid-item? row)
       (or (valid-plain-item? row)
-          (and (valid-placed-item? row)
+          (and (or (valid-placed-item? row) (valid-owned-item? row))
                (valid-thing? (car row) (list-ref row 5)))))
 
     (define (valid-thing? kind thing)

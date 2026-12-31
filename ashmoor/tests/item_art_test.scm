@@ -76,5 +76,9 @@
 (km-draw)
 (check-true "names the stacks" (member "Pewter Plate (3)" drawn))
 (check-true "and offers to drop them" (member "X: Drop" drawn))
+(game-carry! game (find-clutter 'plate) 1 'ilsa)
+(set! drawn '())
+(km-draw)
+(check-true "and says which are stolen" (member "Pewter Plate (4) (1 stolen)" drawn))
 
 (check-done)

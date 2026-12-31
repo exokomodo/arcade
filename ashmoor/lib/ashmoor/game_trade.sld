@@ -15,7 +15,7 @@
           game-buy-weapon! graft-key! quaff!
           shop-stock arrow-bundle game-stock-price game-buy-arrows!
           quiver-size fill-quiver! game-arrow-count game-arrow game-ready-arrow! cycle-arrow!
-          game-carry! game-drop-item! game-misc-stacks game-sell-item! game-item-sell-price
+          game-carry! collect-loot! join-strings game-drop-item! settle-stolen! game-stolen-count game-stolen-note refuse-stolen! game-misc-stacks game-sell-item! game-item-sell-price
           stack-name hundredths
           game-row-item game-worn-item game-compared-item game-item-stats select-worn!
           wear-selected! take-off! game-offer haggle! close-deal!)
@@ -307,7 +307,7 @@
 
     (define (game-sell-organ! g organ-id . offer)
       (let* ((inv (game-inventory g))
-             (removed (inv-remove-organ! inv organ-id)))
+             (removed (and (not (refuse-stolen! g organ-id)) (inv-remove-organ! inv organ-id))))
         (if (not removed)
             #f
             (let ((c (game-character g))
@@ -342,7 +342,7 @@
                               (else #f)))
              (target (and target-id (find-by-id g target-id))))
         (cond
-          ((not target) #f)
+          ((or (not target) (refuse-stolen! g target)) #f)
           ((<= (length (game-weapons g)) 1)
            (say! g "You cannot sell your last weapon.")
            #f)
@@ -378,6 +378,7 @@
     ;; Sells armor or clutter from the pack. Returns the price, or #f.
     (define (game-sell-item! g thing . offer)
       (and (> (thing-value thing) 0)
+           (not (refuse-stolen! g thing))
            (inv-remove-item! (game-inventory g) thing)
            (let ((c (game-character g))
                  (price (if (pair? offer) (car offer) (game-item-sell-price g thing))))
@@ -388,8 +389,11 @@
 
     ;; Carrying and dropping things (see (ashmoor items))
 
-    (define (game-carry! g thing count)
+    ;; owner is whom it was stolen from, if it was.
+    (define (game-carry! g thing count . owner)
       (let ((inv (game-inventory g)))
+        (when (and (pair? owner) (car owner))
+          (%stolen-set! g (append (%stolen g) (make-list count (cons thing (car owner))))))
         (do ((i 0 (+ i 1))) ((= i count))
           (case (thing-kind thing)
             ((weapon)
@@ -399,6 +403,66 @@
             ((potion) (%potions-set! g (+ (game-potions g) 1)))
             ((organ) (inv-add-organ! inv thing))
             (else (inv-add-item! inv thing))))))
+
+    ;; Gives the player (kind . what) entries, stolen from owner unless that is #f, and lists
+    ;; them in words. Marks look alike, so stolen ones are not told apart.
+    (define (collect-loot! g loot owner)
+      (map (lambda (entry)
+             (let ((what (cdr entry)))
+               (define (carry! thing n)
+                 (game-carry! g thing n owner)
+                 (thing-name thing))
+               (case (car entry)
+                 ((gold)
+                  (let ((c (game-character g)))
+                    (character-gold-set! c (+ (character-gold c) what))
+                    (string-append (number->string what) " marks")))
+                 ((organ) (carry! what 1) (title-words what))
+                 ((potion) (carry! 'mending what) "a mending potion")
+                 ((armor) (carry! (find-armor what) 1))
+                 ((clutter) (carry! (find-clutter what) 1))
+                 ((key) (carry! (find-key what) 1))
+                 (else (error "unknown loot" entry)))))
+           loot))
+
+    (define (join-strings strs)
+      (cond ((null? strs) "")
+            ((null? (cdr strs)) (car strs))
+            (else (string-append (car strs) ", " (join-strings (cdr strs))))))
+
+    ;; Stolen goods
+
+    (define (marks-on g thing) (filter (lambda (s) (same-thing? (car s) thing)) (%stolen g)))
+
+    ;; How many of a thing carried are stolen. The honest ones are used up first.
+    (define (game-stolen-count g thing) (min (length (marks-on g thing)) (carried-count g thing)))
+
+    ;; " (stolen)", " (2 stolen)" for part of a stack, or "".
+    (define (game-stolen-note g thing)
+      (let ((n (game-stolen-count g thing)))
+        (cond ((= n 0) "")
+              ((= n (carried-count g thing)) " (stolen)")
+              (else (string-append " (" (number->string n) " stolen)")))))
+
+    ;; Forgets the marks of what has been drunk, brewed, grafted, or shot. Runs before each
+    ;; key, so that what the player gets next is not taken for it.
+    ;; ponytail: a stolen arrow that is shot and picked up again is honest
+    (define (settle-stolen! g)
+      (let loop ((old (%stolen g)) (kept '()))
+        (cond ((null? old) (%stolen-set! g (reverse kept)))
+              ((< (length (filter (lambda (s) (same-thing? (car s) (caar old))) kept))
+                  (carried-count g (caar old)))
+               (loop (cdr old) (cons (car old) kept)))
+              (else (loop (cdr old) kept)))))
+
+    ;; Whether a shop turns a thing down, which it does aloud, because all of them are stolen.
+    (define (refuse-stolen! g thing)
+      (let ((n (game-stolen-count g thing)))
+        (and (> n 0)
+             (= n (carried-count g thing))
+             (begin
+               (say! g (string-append (npc-title (service-provider g 'graft-bench)) " will not buy stolen goods."))
+               #t))))
 
     ;; Arrows
 
@@ -491,19 +555,33 @@
               ((pair? open) (car open))
               (else (cons x y)))))
 
-    ;; Drops one of a thing, or up to count of them as a stack. Returns how many fell.
+    ;; Drops one of a thing, or up to count of them as a stack. Stolen ones go first, in a
+    ;; stack for each owner, and still belong to them. Returns how many fell.
     (define (game-drop-item! g thing . opt-count)
       (let* ((have (carried-count g thing))
              (spare (if (weapon? thing) (min have (- (length (game-weapons g)) 1)) have))
              (n (min spare (if (pair? opt-count) (car opt-count) 1))))
         (cond
           ((> n 0)
-           (do ((i 0 (+ i 1))) ((= i n)) (remove-carried! g thing))
-           (let* ((spot (drop-spot g)) (x (car spot)) (y (cdr spot)))
-             (add-items! g (list (make-item (thing-kind thing) x y n
-                                            (+ (exact (ground-height (game-world g) x y))
-                                               (surface-height (game-furniture g) x y))
-                                            (and (not (eq? thing 'mending)) thing)))))
+           (let drop! ((left n))
+             (when (> left 0)
+               (let* ((marks (marks-on g thing))
+                      (owner (and (pair? marks) (cdar marks)))
+                      (lot (if owner
+                               (min left (length (filter (lambda (s) (eq? (cdr s) owner)) marks)))
+                               left)))
+                 (do ((i 0 (+ i 1))) ((= i lot))
+                   (remove-carried! g thing)
+                   (when owner
+                     (%stolen-set! g (remove-eq (car (filter (lambda (s) (eq? (cdr s) owner)) (marks-on g thing)))
+                                                (%stolen g)))))
+                 (let* ((spot (drop-spot g)) (x (car spot)) (y (cdr spot)))
+                   (add-items! g (list (make-item (thing-kind thing) x y lot
+                                                  (+ (exact (ground-height (game-world g) x y))
+                                                     (surface-height (game-furniture g) x y))
+                                                  (and (not (eq? thing 'mending)) thing)
+                                                  #f owner))))
+                 (drop! (- left lot)))))
            (say! g (string-append "You drop " (stack-name thing n) ".")))
           ((> have 0) (say! g "You will not walk the moor empty-handed.")))
         n))
@@ -1317,12 +1395,13 @@
                   ((return space e)
                    (let* ((idx (modulo (game-sell-index g) n))
                           (entry (list-ref entries idx)))
-                     (close-deal! g (lambda (offer)
-                                      ((case (car entry)
-                                         ((organ) game-sell-organ!)
-                                         ((weapon) game-sell-weapon!)
-                                         (else game-sell-item!))
-                                       g (cdr entry) offer)))
+                     (unless (refuse-stolen! g (cdr entry)) ; before any haggling
+                       (close-deal! g (lambda (offer)
+                                        ((case (car entry)
+                                           ((organ) game-sell-organ!)
+                                           ((weapon) game-sell-weapon!)
+                                           (else game-sell-item!))
+                                         g (cdr entry) offer))))
                      (let ((n2 (length (game-sell-entries g))))
                        (%sell-index-set! g (if (> n2 0) (clamp idx 0 (- n2 1)) 0)))))
                   (else (haggle-key! g key))))))))))

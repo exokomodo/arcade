@@ -29,7 +29,8 @@
     (define tile-chars
       (list (cons #\. tile:floor) (cons #\# tile:stone) (cons #\m tile:moss) (cons #\< tile:stairs)
             (cons #\> tile:stairs-down) (cons #\+ tile:locked-door) (cons #\? tile:secret)
-            (cons #\h tile:house) (cons #\D tile:house-door)))
+            (cons #\h tile:house) (cons #\D tile:house-door) (cons #\^ tile:cliff)
+            (cons #\~ tile:water) (cons #\, tile:marsh)))
 
     ;; The kinds whose tile and entity go together.
     (define (paired-tiles w)
@@ -156,6 +157,7 @@
     (define (world->level location m)
       (let* ((depth (cdr location))
              (kind (place-kind (find-place (car location))))
+             (owner (place-owner (find-place (car location))))
              (entities (vector->list (km:world-entities m)))
              (of-kind (lambda (kinds) (filter (lambda (e) (memq (km:entity-kind e) kinds)) entities)))
              (need (lambda (e key)
@@ -182,12 +184,12 @@
                    (let ((kind (km:entity-kind e)) (x (km:entity-x e)) (y (km:entity-y e))
                          (z (if (= (km:entity-z e) 0) 0 (km:entity-z e)))) ; the floor is an exact 0
                      (case kind
-                       ((gold potion) (make-item kind x y (need e 'amount) z #f))
+                       ((gold potion) (make-item kind x y (need e 'amount) z #f #f owner))
                        ((crypt-key) (make-item kind x y depth z #f))
                        ((reliquary) (make-item kind x y 1 z #f))
                        (else
                         (let ((thing (find-thing kind (need e 'id))))
-                          (make-item (thing-kind thing) x y (if (eq? kind 'arrow) (need e 'amount) 1) z thing))))))
+                          (make-item (thing-kind thing) x y (if (eq? kind 'arrow) (need e 'amount) 1) z thing #f owner))))))
                  (of-kind item-kinds))
             (map (lambda (e) (make-creature (km:entity-kind e) (km:entity-x e) (km:entity-y e)))
                  (of-kind (map car creature-kinds)))
