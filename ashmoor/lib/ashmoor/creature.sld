@@ -4,7 +4,7 @@
   (export creature-kinds roam make-creature make-body creature? creature-kind creature-name creature-id
           creature-x creature-y creature-hp creature-max-hp creature-attack creature-defense
           creature-min-damage creature-max-damage creature-scale creature-height creature-flash
-          creature-alive? creature-aggro? creature-hurt! creature-heal! creature-wake! creature-scare! creature-update! move-with-collision footing
+          creature-alive? creature-aggro? creature-hurt! creature-heal! creature-wake! creature-scare! creature-update! creature-walk! move-with-collision footing
           creature-drops creature-harvested? creature-harvest! creature-empty! creature-restore! creature-restore-slain!
           creature-arrows creature-lodge! creature-pull-arrows!
           creature-windup creature-windup-duration creature-winding?
@@ -334,6 +334,8 @@
                (moved (sqrt (+ (* mx mx) (* my my)))))
           (%walked-set! c (+ (%walked c) moved))
           (>= moved (* 0.5 (sqrt (+ (* dx dx) (* dy dy))))))))
+
+    (define creature-walk! stride!) ; for the guards' beat
 
     ;; A shove starts fast and dies away.
     (define (glide! c dt w)

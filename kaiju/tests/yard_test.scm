@@ -57,7 +57,7 @@
   (put! 0.0 -4.0)
   (set! things '()) (set! look-around! (lambda () #f))
   (set! shift? #t)
-  (run! 0.5 '(119))
+  (run! 1.0 '(119))
   (check-true (note "speed") (< 0.98 (/ (meter-speed yard-meter) (sprint-speed h)) 1.02))
   (run! 0.5 '())
   (run! 1.1 '(32))

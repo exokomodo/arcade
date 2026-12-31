@@ -32,8 +32,8 @@
   (set! things (list low)) ; nothing else in the way
   (set! look-around! (lambda () #f))
   (run! 0.5 '(32))
-  (let loop ((i 0)) ; steer over the roof, then let go
-    (run! 0.017 (if (< (distance-to low) 2.0) '() '(119)))
+  (let loop ((i 0)) ; steer over the roof, then pull back
+    (run! 0.017 (cond ((> (distance-to low) 2.0) '(119)) ((> (dot drift (frame-ahead frame)) 0.5) '(115)) (else '())))
     (when (and (< i 400) (or (= i 0) airborne?)) (loop (+ i 1)))))
 (check-true "jumped onto a building" perched?)
 

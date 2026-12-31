@@ -533,6 +533,7 @@
   (rival-strike! 'fire dt))
 (define (walked)
   (let ((from (frame-up frame)))
+    (stop-moving!)
     (set! held '(119))
     (walk! dt)
     (set! held '())
