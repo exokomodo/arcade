@@ -5,7 +5,7 @@
           haggle-chance merchant-agrees! lesson-hours lesson-price train! social-topics
           game-standing change-standing! refuses-service? guild-admits? feelings game-quarter mutter! hush! succeeds?)
   (import (scheme base) (ashmoor attitudes) (ashmoor character) (ashmoor creature) (ashmoor dialogue) (ashmoor factions)
-          (ashmoor people) (ashmoor rng) (ashmoor game_crypt) (ashmoor game_state))
+          (ashmoor people) (ashmoor rng) (ashmoor game_crypt) (ashmoor game_law) (ashmoor game_state))
   (begin
     ;; What persuasion, bad offers, and attacks have added to a person's disposition, -100 to 100.
     (define (game-liking g npc)
@@ -48,8 +48,10 @@
     (define (guild-admits? g npc fid)
       (>= (game-disposition g npc) (guild-asks fid (player-species g))))
 
-    ;; How someone feels about the player, for (ashmoor dialogue). There are no bounties until #196.
-    (define (feelings g npc) (list (game-disposition g npc) 0 (player-species g)))
+    ;; How someone feels about the player, for (ashmoor dialogue).
+    ;; They have heard of a bounty in the settlement they live in.
+    (define (feelings g npc)
+      (list (game-disposition g npc) (game-bounty g (home-settlement npc)) (player-species g)))
 
     ;; The name of the quarter the player is in, or #f.
     (define (game-quarter g)

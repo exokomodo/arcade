@@ -31,6 +31,7 @@
             (game-teleport! g x y (caddar sides)))))))
 ;; Swings at someone until done? holds.
 (define (attack-until! g id done?)
+  (for-each (lambda (p) (when (person-guard? (person-id p)) (creature-hurt! (person-body p) 9999))) (game-people g)) ; who would step in
   (let loop ((n 0))
     (cond ((done?) #t)
           ((= n 300) (error (string-append "still standing: " (symbol->string id))))
@@ -45,7 +46,7 @@
 (define (refused? row) (guard (e (#t #t)) (add-person! row) #f))
 
 ;; ---- The table ----
-(check-equal "the townsfolk" '(ilsa orlo mirella barnaby bosk dolm tansy yarrick pell cinna) (people-ids))
+(check-equal "the townsfolk" '(ilsa orlo mirella barnaby bosk dolm tansy yarrick pell cinna guard-527 guard-528) (people-ids))
 (for-each
   (lambda (id guild)
     (check-equal (list id 'guild) guild (npc-faction id))
@@ -53,7 +54,7 @@
     (check-true (list id 'rank) (if guild (<= 1 (person-rank id) 5) (= 0 (person-rank id))))
     (check-equal (list id 'home) '(cinderfell . 0) (car (person-home id)))
     (check-true (list id 'level) (>= (person-level id) 1)))
-  (people-ids) '(hearth-keepers graft-guild #f deep-watchers #f #f #f #f #f #f))
+  (people-ids) '(hearth-keepers graft-guild #f deep-watchers #f #f #f #f #f #f #f #f))
 
 (define tam
   '(tam (name . "Tam Reed") (species . tide-born) (guild . graft-guild) (rank . 2)
@@ -71,6 +72,7 @@
         (cons "unknown skill" (with 'lessons '((juggling . 10))))
         (cons "no level" (with 'level 0))
         (cons "disposition out of range" (with 'disposition 101))
+        (cons "unknown duty" (cons 'other (append (cdr tam) '((duty . nap)))))
         (cons "unknown response" (with 'response 'dance))
         (cons "carries nonsense" (with 'carries '((moon . 1))))
         (cons "missing field" (list 'other '(name . "Nobody")))))
@@ -84,7 +86,7 @@
                     (disposition . 50) (response . flee) (carries)))
 
 (define g (new-run))
-(check-equal "in town" 12 (length (game-people g)))
+(check-equal "in town" 14 (length (game-people g)))
 (check-equal "disposition" (+ 40 (person-attitude 'tam 'ashlander)) (game-disposition g 'tam))
 (check-equal "faces as the row says" 0.0 (person-angle (game-person g 'tam)))
 (approach! g 'tam)
@@ -257,7 +259,7 @@
 (let ((g (load! (save->sexp old-save))))
   (check-false "someone added since the save is there" (dead? g 'tam)))
 (let ((g (load! (swap 'people (list (row-with 0 'nobody) row)))))
-  (check-equal "someone since removed is skipped" 12 (length (game-people g))))
+  (check-equal "someone since removed is skipped" 14 (length (game-people g))))
 
 (when (file-exists? save-file) (delete-file save-file))
 (check-done)

@@ -1,6 +1,7 @@
 ;; Draws the real cartridge's menus repeatedly and clicks the button it drew.
 ;; include resolves against the runfiles root, where Bazel runs tests.
-(import (scheme base) (check) (only (ashmoor game_state) set-state! %site-quest-set! %site-index-set!))
+(import (scheme base) (check) (only (ashmoor game_state) set-state! %site-quest-set! %site-index-set! %dialogue-npc-set! %dialogue-index-set!)
+        (only (ashmoor game_law) add-bounty! settlement-here))
 (include "ashmoor/main.scm")
 
 (define drawn '())
@@ -315,6 +316,15 @@
 (game-key! game 'down)
 (check-drawn "Decide: Spare")
 (click! "Leave It Be")
+(add-bounty! game (settlement-here game) 12345)
+(%dialogue-npc-set! game 'guard-527)
+(%dialogue-index-set! game 0)
+(set-state! game 'arrest)
+(for-each (lambda (choice) (check-drawn (arrest-title game choice))) arrest-choices)
+(click! "Decide")
+(check-equal "too much to pay" 'arrest (game-state game))
+(set-state! game 'sheet)
+(check-drawn "BOUNTY Cinderfell 12345")
 (set-state! game 'dead)
 (check-drawn "ENTER: Return to Title")
 (click! "ENTER: Return to Title")

@@ -37,7 +37,7 @@
 
     (define marker-colors
       (append
-       '((spawn 90 230 120) (person 235 190 120) (townsfolk 220 160 160) (house-door 170 110 60) (dungeon-entrance 190 80 220)
+       '((spawn 90 230 120) (person 235 190 120) (townsfolk 220 160 160) (guard 120 150 230) (house-door 170 110 60) (dungeon-entrance 190 80 220)
          (dungeon 190 80 220) (building 170 110 60)
          (shelf 140 100 70) (table 160 120 80) (clutter 200 200 210) (signpost 240 220 90) (landmark 120 190 240)
          (settlement 120 230 220) (site 250 250 120))
@@ -45,7 +45,7 @@
 
     (define labels
       (append
-       '((spawn . "Game start") (person . "Person") (townsfolk . "Townsfolk") (house-door . "House door")
+       '((spawn . "Game start") (person . "Person") (townsfolk . "Townsfolk") (guard . "Guard") (house-door . "House door")
          (dungeon-entrance . "Named dungeon") (dungeon . "Dungeon") (building . "Building") (shelf . "Shelf") (table . "Table") (clutter . "Item")
          (signpost . "Signpost") (landmark . "Landmark") (settlement . "Settlement")
          (site . "Empty site"))

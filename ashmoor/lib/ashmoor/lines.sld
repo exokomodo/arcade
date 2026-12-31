@@ -32,7 +32,7 @@
     ;; What a line can require of its speaker, each with how much it narrows things down.
     ;; More conditions always beat fewer, and a person beats everything.
     (define weights
-      '((person . 100000) (bounty . 1256) (disposition . 1128) (player . 1064) (attitude . 1032) (settlement . 1016)
+      '((person . 100000) (duty . 1512) (bounty . 1256) (disposition . 1128) (player . 1064) (attitude . 1032) (settlement . 1016)
         (rank . 1008) (guild . 1004) (species . 1002) (region . 1001)))
 
     (define (weight conditions)
@@ -44,6 +44,7 @@
       (let ((v (cdr c)))
         (case (car c)
           ((person) (memq v (people-ids)))
+          ((duty) (eq? v 'guard))
           ((species player) (find-race v))
           ((attitude) (and (list? v) (= (length v) 2) (<= (car v) (cadr v))))
           ((guild) (find-faction v))
@@ -94,6 +95,7 @@
           (let ((v (cdr (car conditions))))
             (and (case (car (car conditions))
                    ((person) (eq? id v))
+                   ((duty) (person-guard? id))
                    ((species) (eq? (person-species id) v))
                    ((guild) (eq? (person-guild id) v))
                    ((rank) (>= (person-rank id) v))
@@ -189,6 +191,13 @@
       '((greeting () "Ash on your boots, outlander. What do you want?")
         (greeting ((disposition 0 25)) "You again. Say it quickly, and from over there.")
         (greeting ((disposition 75 100)) "There you are, friend. Sit, if you can find a dry stone.")
+        (greeting ((duty . guard)) "Move along, outlander, or do not. But keep your hands where I can see them.")
+        (greeting ((duty . guard) (bounty . 1)) "You have a nerve, talking to me. There is a price on you in " settlement ".")
+        (greeting ((bounty . 1000)) "They say you killed somebody. I have a family, and a loud voice. Keep your distance.")
+        (aside ((person . ilsa) (bounty . 1)) "There is a price on you in " settlement ". The shrine does not ask, but the guards will.")
+        (aside ((person . orlo) (bounty . 1)) "The guards are asking after you, and they do not knock. Be quick.")
+        (aside ((person . mirella) (bounty . 1)) "Somebody has put a price on you, dearie. I only wish I had thought of it.")
+        (aside ((person . barnaby) (bounty . 1)) "The guards have your likeness, friend. It is not a kind one.")
         (greeting ((bounty . 1)) "I know what your head is worth. Talk fast, before I do the sums.")
         (greeting ((species . ashlander)) "Mind the step, it is mostly ash. What brings you to my door?")
         (greeting ((species . tide-born)) "Dry day. They are all dry days, up here. What is it, outlander?")
@@ -226,6 +235,7 @@
         (my-name ((person . barnaby)) "Brother Barnaby. Brother to whom, the stars have not said.")
 
         (trade () "Whatever needs doing. I haul, I mend, and I sweep the ash off " settlement " so that it can fall again.")
+        (trade ((duty . guard)) "I walk " settlement ", end to end, and I look at people. If I see the one I am looking for, I stop walking.")
         (trade ((species . ashlander)) "I cut peat and bank fires. In " settlement " that is a trade, a duty, and most of the conversation.")
         (trade ((species . tide-born)) "I smoke eels and mend nets. Yes, up here. The eels come by cart, and so did I.")
         (trade ((species . hollow-kin)) "I tune things. Pipes, bells, kettles. Whatever rings, I can hear what is wrong with it.")
@@ -269,6 +279,8 @@
         (nearby ((guild . deep-watchers)) directions " It was there this morning, at least. We check.")
 
         (latest-rumor () "They say somebody heard hammering under " (place vel-aruun) ", from the inside.")
+        (latest-rumor ((duty . guard) (bounty . 1)) "I hear there is a price on you in " settlement ". I heard it from me.")
+        (latest-rumor ((bounty . 1000)) "They say there is a killer loose in " settlement ". They say it, and then they look at you.")
         (latest-rumor ((bounty . 1)) "They say there is a price on somebody in " settlement ". They say the boots match yours.")
         (latest-rumor ((settlement . cinderfell)) "Somebody leaves a lamp at the door of " (place vel-aruun) " every evening. By morning it is empty, and it has been cleaned.")
         (latest-rumor ((settlement . cinderfell) (species . tide-born)) "The water in the bottom of " (place vel-aruun) " is salt. The sea is nowhere near it. Nobody else finds that rude.")

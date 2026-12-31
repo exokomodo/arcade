@@ -8644,5 +8644,31 @@
         :name "The Salt Strand place 50"
       }
     }
+    {
+      :id 527
+      :kind guard
+      :x 1200.5
+      :y 1319.5
+      :z 0.0
+      :angle 0.0
+      :props {
+        :name "Guard Harrow"
+        :species ashlander
+        :level 14
+      }
+    }
+    {
+      :id 528
+      :kind guard
+      :x 1190.5
+      :y 1326.5
+      :z 0.0
+      :angle 90.0
+      :props {
+        :name "Guard Slate"
+        :species quarry-kin
+        :level 14
+      }
+    }
   )
 }
