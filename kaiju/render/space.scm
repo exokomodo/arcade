@@ -93,3 +93,58 @@
          (ed-text-cx (meters-text (max 0.0 (- (distance-to-world i) radius))) (sx p) (+ (sy p) r 30.0) 1.0 190 204 224))
        (when goal? (draw-warning! 'destination spot 15 #f 255 214 90)))))
   (when (dive-target) (ed-text-cx "X DIVE" (* 0.5 (km/width)) (* 0.2 (km/height)) 1.8 255 214 90)))
+
+;; -- Vast horrors ------------------------------------------------------------------------------------
+
+;; #(dark pale glow) for each.
+(define (horror-colors kind)
+  (case kind
+    ((passerby) '#(#(46 62 78) #(116 150 152) #(170 255 214)))
+    ((attention) '#(#(74 60 66) #(158 130 118) #(255 176 84)))
+    ((hush-reef) '#(#(96 72 104) #(206 196 176) #(120 255 226)))
+    ((moonlimb) '#(#(70 54 88) #(188 182 170) #(255 232 130)))
+    ((likeness) '#(#(66 74 108) #(150 160 206) #(236 246 255)))
+    (else '#(#(110 54 66) #(196 140 126) #(255 120 110)))))
+(define (draw-horror!)
+  (let* ((colors (horror-colors (horror-kind horror))) (fade (horror-fade horror)) (dead? (eq? 'dead (horror-mood horror)))
+         (hurt? (< (- now horror-hurt-at) 0.12)) (solid (exact (round (* 255 fade)))) (throb (if (reduced-motion-on?) 1.0 (+ 1.0 (* 0.25 (sin (* 14.0 now))))))
+         (color (lambda (tone)
+                  (cond ((eq? tone 'void) '#(6 4 10)) ((eq? tone 'food) '#(236 196 96)) ((eq? tone 'warn) (if dead? '#(96 88 100) '#(255 112 78))) ((eq? tone 'gaze) '#(255 150 90)) ((eq? tone 'shock) '#(255 170 160))
+                        (dead? (if (eq? tone 'dark) '#(74 68 80) '#(116 108 120))) (hurt? '#(255 232 236))
+                        (else (vector-ref colors (case tone ((dark) 0) ((pale) 1) (else 2)))))))
+         (light (lambda (tone) (case tone ((glow) 1.25) ((warn) (* 1.1 throb)) (else 1.0))))
+         (al (lambda (tone) (case tone ((gaze) (exact (round (* fade (+ 20 (* 90 (horror-stare horror))))))) ((shock) (exact (round (* 70 fade)))) (else solid)))))
+    (for-each
+     (lambda (s)
+       (let* ((tone (list-ref s (- (length s) 1))) (p (lambda (i) (from-home (list-ref s i)))))
+         (case (car s)
+           ((ball) (when (ball-in-view? cam (p 1) (list-ref s 2)) (ball! (p 1) (list-ref s 2) (color tone) (light tone) (al tone))))
+           ((beam) (beam! (p 1) (p 2) (list-ref s 3) (color tone) (light tone) (al tone)))
+           (else (tri! (p 1) (p 2) (p 3) (color tone) (light tone) (al tone))))))
+     (sort-shapes (if (eq? 'likeness (horror-kind horror)) (horror-shapes horror (my-likeness)) (horror-shapes horror))))
+    (when dead?
+      (let ((r (* (horror-unit-of horror) 1.8))) (hoop! (from-home (horror-at horror)) (scale (frame-right frame) r) (scale (frame-up frame) r) (* 0.05 r) '#(255 214 90) 1.2 230)))))
+;; What can be seen through comes last.
+(define (sort-shapes shapes)
+  (define (clear? s) (memq (list-ref s (- (length s) 1)) '(gaze shock)))
+  (append (filter-list (lambda (s) (not (clear? s))) shapes) (filter-list clear? shapes)))
+;; The kaiju's own body, as it moves right now, but turned to face it: ((offset . radius) ...) in body heights.
+(define (my-likeness)
+  (let* ((fr (frame-toward (horror-look horror) (frame-up frame))) (up (frame-up fr)) (ahead (frame-ahead fr)) (c (cos swim-lean)) (s (sin swim-lean))
+         (body (cons (add (scale up c) (scale ahead s)) (minus (scale ahead c) (scale up s)))))
+    (let loop ((ps (kaiju-parts (pose-in body look (scale (frame-up body) (* -0.45 body-h))) now)) (out '()))
+      (cond ((null? ps) out)
+            ((= 3 (vector-length (car ps))) (loop (cdr ps) (cons (cons (scale (vector-ref (car ps) 0) (/ 1.0 body-h)) (vector-ref (car ps) 1)) out)))
+            (else (loop (cdr ps) out))))))
+
+;; Its name, what it is doing, how much of it is left, and what to do about that.
+(define (draw-horror-hud!)
+  (let* ((x (max 580.0 (* 0.5 (km/width)))) (dead? (eq? 'dead (horror-mood horror))) (al (exact (round (* 255 (horror-fade horror)))))
+         (large? (and (horror-giant? (horror-kind horror)) (= 1 (horror-phase horror)))))
+    (when (> al 8)
+      (km/rect (- x 176.0) 40 352 66 8 12 22 (exact (round (* 0.67 al))))
+      (ed-text-cx (string-append (horror-name (horror-kind horror)) (if dead? "" (string-append " - " (horror-phase-name horror)))) x 48 1.5 246 210 255)
+      (km/rect (- x 160.0) 68 320 10 40 44 58 al)
+      (km/rect (- x 160.0) 68 (* 320.0 (if large? 1.0 (horror-health horror))) 10 (if large? 110 218) (if large? 110 86) (if large? 130 226) al)
+      (ed-text-cx (cond (dead? "SWIM INTO IT TO DEVOUR IT") (large? "TOO LARGE TO HURT") (else (string-append (whole (* 100.0 (horror-health horror))) "%"))) x 86 1.2 220 226 236))
+    (draw-warning! (if dead? 'devour 'space) (from-home (horror-at horror)) 16 #f (if dead? 255 224) (if dead? 214 100) (if dead? 90 255))))

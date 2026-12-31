@@ -401,6 +401,7 @@
   (for-each draw-rock! rocks)
   (when held-rock (draw-rock! held-rock))
   (when space-enc (draw-space-encounter-body!))
+  (when horror (draw-horror!))
   (let ((i (dive-target))) (when i (draw-dive-spot! i (dive-spot i)))))
 ;; Where a dive comes down: a ring on the ground, and a beam over it.
 (define dive-color '#(255 214 90))

@@ -1,0 +1,193 @@
+;; What the vast horrors look like: plain shapes built from code, that sway by `wobble` in (kaiju horror) and so never repeat.
+;;   (ball point radius tone)  (beam from to width tone)  (tri a b c tone)
+;; Lengths are in meters. The tones are dark, pale, void, glow, warn (about to strike), food (come off), gaze, and shock.
+(define-library (kaiju horror_body)
+  (export horror-shapes horror-spots)
+  (import (scheme base) (scheme inexact) (kaiju sphere) (kaiju horror) (only (kaiju math_util) hash clamp))
+  (begin
+    (define (minus a b) (add a (scale b -1.0)))
+    (define (far v) (sqrt (dot v v)))
+    (define (direction v) (let ((n (far v))) (if (> n 1e-9) (scale v (/ 1.0 n)) #(0.0 1.0 0.0))))
+    (define (aside way) (direction (cross way (if (< (abs (vector-ref way 1)) 0.9) #(0.0 1.0 0.0) #(1.0 0.0 0.0)))))
+    (define (around a b angle) (add (scale a (cos angle)) (scale b (sin angle)))) ; a and b at right angles
+    (define (scattered i n)
+      (let* ((z (- 1.0 (/ (+ (* 2.0 i) 1.0) n))) (a (* 2.399963 i)) (flat (sqrt (- 1.0 (* z z))))) (vector (* flat (cos a)) z (* flat (sin a)))))
+
+    ;; Every shape. `form`, for the Likeness, is the kaiju's own body: ((offset . radius) ...) in body heights, facing the kaiju. It
+    ;; is a loose cloud without one.
+    (define (horror-shapes h . form) (shapes h (horror-age h) (and (pair? form) (car form))))
+    ;; Where all of them are at time `t`, with the horror itself held still.
+    (define (horror-spots h t) (map cadr (shapes h t #f)))
+
+    (define (shapes h t form)
+      (define seed (horror-seed h))
+      (define unit (horror-unit-of h))
+      (define parts (horror-parts h))
+      (define dead? (eq? 'dead (horror-mood h)))
+      (define out '())
+      (define (put! . shape) (set! out (cons shape out)))
+      (define (ball! p r tone) (put! 'ball p r tone))
+      (define (beam! a b w tone) (put! 'beam a b w tone))
+      (define (tri! a b c tone) (put! 'tri a b c tone))
+      (define (w i pace) (wobble seed i (* pace t)))
+      (define (shake i pace) (sway seed i (* pace t)))
+      (define (shown? p) (not (eq? 'gone (part-state p))))
+      (define (tone-of p usual) (case (part-state p) ((loose) 'food) ((wind lunge) 'warn) (else usual)))
+      (define (each-part f) (do ((i 0 (+ i 1))) ((= i (vector-length parts))) (f i (vector-ref parts i))))
+      ;; A limb of `n` joints from `from` along `way`, that bends more toward its tip.
+      (define (limb! from way long wide n id pace tone)
+        (let loop ((k 0) (from from) (way way))
+          (when (< k n)
+            (let* ((way (direction (add way (scale (shake (+ id k) pace) 0.45)))) (to (add from (scale way (/ long n)))))
+              (beam! from to (* wide (- 1.0 (* 0.7 (/ k n)))) tone)
+              (loop (+ k 1) to way)))))
+
+      (define (passerby!)
+        (each-part
+         (lambda (i p)
+           (when (shown? p)
+             (let* ((at (part-at p)) (r (* unit (part-radius p) (+ 1.0 (* 0.05 (w (+ 200 i) 1.3)))))
+                    (way (if (= i 0) (horror-look h) (direction (minus (part-at (vector-ref parts (- i 1))) at)))) (a (aside way)) (b (cross way a)) (loose? (eq? 'loose (part-state p))))
+               (ball! at r (if loose? 'food (tone-of p 'dark)))
+               (ball! (add at (scale way (* 0.62 r))) (* 0.8 r) (if loose? 'food 'pale))
+               ;; Fins that row, and pores that open and shut.
+               (for-each
+                (lambda (k)
+                  (let* ((angle (+ (* 2.0944 k) (* 0.5 (w (+ 220 i) 0.4)))) (side (around a b angle)) (back (scale way (* r (- (* 0.6 (w (+ 240 (* 3 i) k) 1.1)) 0.9)))))
+                    (tri! (add at (add (scale side (* 0.8 r)) (scale way (* 0.5 r)))) (add at (add (scale side (* 0.8 r)) (scale way (* -0.5 r))))
+                          (add at (add (scale side (* r (+ 1.9 (* 0.3 (w (+ 300 (* 3 i) k) 0.9))))) back)) (if loose? 'food 'pale))
+                    (ball! (add at (scale (around a b (+ angle 1.05)) (* 0.93 r))) (* r (+ 0.12 (* 0.07 (w (+ 340 (* 3 i) k) 0.8)))) (if loose? 'food 'glow))))
+                '(0 1 2))
+               (when (= i 0) ; the mouth is a ring of petals, wide open before it strikes
+                 (let ((wide (cond ((memq (part-state p) '(wind lunge)) 1.25) (else (+ 0.45 (* 0.15 (w 380 0.7)))))))
+                   (do ((k 0 (+ k 1))) ((= k 7))
+                     (let* ((angle (* k 0.8976)) (root (around a b angle)) (next (around a b (+ angle 0.8976))))
+                       (tri! (add at (add (scale way (* 0.8 r)) (scale root (* 0.6 r)))) (add at (add (scale way (* 0.8 r)) (scale next (* 0.6 r))))
+                             (add at (add (scale way (* r (+ 1.7 (* 0.2 (w (+ 390 k) 1.4))))) (scale (around a b (+ angle 0.45)) (* wide r)))) (tone-of p 'pale))))
+                   (ball! (add at (scale way (* 0.9 r))) (* 0.5 r) (tone-of p 'glow)))))))))
+
+      (define (attention!)
+        (let* ((at (horror-at h)) (r (* unit 1.6)) (look (horror-look h)) (a (aside look)) (b (cross look a)) (stare (horror-stare h)) (shut? (horror-shut? h)))
+          (ball! at r 'void)
+          ;; The iris, each spoke on its own, turned the way it looks.
+          (do ((k 0 (+ k 1))) ((= k 26))
+            (let* ((angle (+ (* k (/ 6.28318 26.0)) (* 0.25 (w 400 0.3)))) (side (around a b angle)) (front (scale look (* r 0.55))))
+              (beam! (add at (add front (scale side (* r (+ 0.86 (* 0.1 (w (+ 410 k) 0.8))))))) (add at (add (scale look (* r 0.15)) (scale side (* r (+ 1.42 (* 0.22 (w (+ 440 k) 0.6)))))))
+                     (* 0.07 r) (cond (dead? 'dark) ((> stare 0.4) 'warn) (else 'glow)))))
+          ;; Lids of rock, drawn together when it blinks.
+          (for-each
+           (lambda (way)
+             (do ((k 0 (+ k 1))) ((= k 6))
+               (let* ((side (lambda (k) (* r 1.12 (- (/ k 3.0) 1.0)))) (lift (lambda (k) (* way r (if shut? 0.06 (* 0.98 (sqrt (max 0.05 (- 1.0 (square (- (/ k 3.0) 1.0)))))))))) (deep (scale look (* r (if shut? 1.02 0.72))))
+                      (edge (lambda (k) (add at (add deep (add (scale a (side k)) (scale b (lift k))))))) (root (lambda (k) (add at (add (scale look (* 0.1 r)) (add (scale a (* 1.1 (side k))) (scale b (* way r (+ 1.3 (* 0.12 (w (+ 470 k) 0.5)))))))))))
+                 (tri! (root k) (root (+ k 1)) (edge k) 'dark) (tri! (root (+ k 1)) (edge (+ k 1)) (edge k) 'pale))))
+           '(1.0 -1.0))
+          ;; What it has caught goes around it.
+          (do ((k 0 (+ k 1))) ((= k 16))
+            (let* ((pole (direction (add look (scale (shake (+ 480 k) 0.2) 0.5)))) (x (aside pole)) (y (cross pole x)) (turn (+ k (* t (+ 0.7 (* 0.09 (sqrt (+ k 1.0)))))))
+                   (p (lambda (turn) (add at (scale (around x y turn) (* r (+ 1.7 (* 0.09 k))))))))
+              (beam! (p turn) (p (- turn 0.35)) (* r 0.05) 'pale)))
+          (when (> stare 0.02) (beam! (add at (scale look r)) (add at (scale look (* unit 24.0))) (* unit (+ 0.2 (* 1.2 stare))) 'gaze))))
+
+      (define (reef!)
+        (each-part
+         (lambda (i p)
+           (when (shown? p)
+             (let* ((at (part-at p)) (r (* unit (part-radius p))) (awake? (not (memq (part-state p) '(asleep loose)))) (tone (tone-of p 'pale)) (dark (tone-of p 'dark)) (pace (if awake? 1.6 0.25))
+                    (face (direction (add (scattered i 7) (scale (shake (+ 500 i) (* 0.4 pace)) 0.8)))) (a (aside face)) (b (cross face a))
+                    (spot (lambda (x y z) (add at (scale (add (scale a x) (add (scale b y) (scale face z))) r)))))
+               (case (modulo i 3)
+                 ((0) ; a skull as large as a moon
+                  (ball! at (* 0.95 r) tone)
+                  (for-each (lambda (x) (ball! (spot x 0.2 0.72) (* 0.3 r) 'void) (when awake? (ball! (spot x 0.2 (+ 0.9 (* 0.04 (w (+ 510 i) 2.0)))) (* 0.12 r) 'glow))) '(0.36 -0.36))
+                  (let ((drop (- -0.95 (* (if awake? 0.35 0.05) (+ 1.0 (w (+ 520 i) pace))))))
+                    (for-each (lambda (x) (beam! (spot (* 0.7 x) -0.35 0.35) (spot (* 0.4 x) drop 0.95) (* 0.16 r) dark)) '(1.0 -1.0))
+                    (beam! (spot 0.4 drop 0.95) (spot -0.4 drop 0.95) (* 0.16 r) dark)))
+                 ((1) ; an open hand
+                  (ball! at (* 0.62 r) tone)
+                  (limb! at (scale face -1.0) (* 1.5 r) (* 0.36 r) 3 (+ 530 (* 5 i)) (* 0.3 pace) dark)
+                  (do ((k 0 (+ k 1))) ((= k 5))
+                    (limb! (spot (* 0.28 (- k 2)) 0.0 0.4) (direction (add face (scale a (* 0.35 (- k 2))))) (* 1.5 r) (* 0.18 r) 4 (+ 540 (* 10 i) (* 5 k)) pace tone)))
+                 (else ; ribs on a spine
+                  (do ((k -3 (+ k 1))) ((= k 4))
+                    (let ((z (* 0.32 k)) (wide (+ 0.75 (* 0.12 (w (+ 620 k (* 7 i)) pace)))))
+                      (ball! (spot 0.0 0.5 z) (* 0.2 r) dark)
+                      (for-each (lambda (x) (beam! (spot 0.0 0.5 z) (spot (* x wide) 0.1 z) (* 0.12 r) tone) (beam! (spot (* x wide) 0.1 z) (spot (* x 0.35) -0.75 z) (* 0.09 r) tone)) '(1.0 -1.0))))
+                  (when awake? (ball! (spot 0.0 -0.1 0.0) (* r (+ 0.3 (* 0.06 (w (+ 660 i) 2.0)))) 'glow))))
+               ;; It is overgrown.
+               (do ((k 0 (+ k 1))) ((= k 4))
+                 (let* ((way (scattered (+ k (* 4 i)) 28)) (root (add at (scale way (* 0.7 r)))))
+                   (limb! root way (* 0.8 r) (* 0.07 r) 2 (+ 670 (* 8 i) (* 2 k)) 0.5 dark)))))))
+        ;; Threads between the pieces while they sleep.
+        (when (= 1 (horror-phase h))
+          (each-part (lambda (i p) (let ((q (vector-ref parts (modulo (+ i 2) 7)))) (beam! (part-at p) (add (scale (add (part-at p) (part-at q)) 0.5) (scale (shake (+ 740 i) 0.3) (* 0.8 unit))) (* 0.06 unit) 'dark)
+                                     (beam! (add (scale (add (part-at p) (part-at q)) 0.5) (scale (shake (+ 740 i) 0.3) (* 0.8 unit))) (part-at q) (* 0.06 unit) 'dark))))))
+
+      (define (moonlimb!)
+        (let* ((core (vector-ref parts 0)) (at (part-at core)) (r (* unit (part-radius core))) (look (horror-look h)))
+          (ball! at (* r (+ 0.86 (* 0.03 (w 800 1.0)))) (tone-of core 'dark))
+          (do ((k 0 (+ k 1))) ((= k 9))
+            (let ((way (direction (add (scattered k 9) (scale (shake (+ 801 k) 0.25) 0.5)))))
+              (ball! (add at (scale way (* 0.62 r))) (* r (+ 0.42 (* 0.08 (w (+ 815 k) 0.7)))) 'dark)
+              ;; Eyes that open one at a time.
+              (ball! (add at (scale way (* 1.0 r))) (* r (max 0.03 (* 0.16 (w (+ 830 k) 0.6)))) (if dead? 'dark 'glow))))
+          (each-part
+           (lambda (i p)
+             (when (and (> i 0) (shown? p))
+               (let* ((end (part-at p)) (mid (add (scale (add at end) 0.5) (scale (shake (+ 840 i) 0.9) (* 0.7 unit)))) (moon-r (* unit (part-radius p))))
+                 (beam! at mid (* 0.22 unit) 'dark) (beam! mid end (* 0.13 unit) 'dark) (ball! mid (* 0.16 unit) 'dark)
+                 (ball! end moon-r (tone-of p 'pale))
+                 (do ((k 0 (+ k 1))) ((= k 3)) (ball! (add end (scale (scattered (+ k (* 3 i)) 21) (* 0.85 moon-r))) (* 0.24 moon-r) 'void))))))
+          (when (= 3 (horror-phase h))
+            (do ((k 0 (+ k 1))) ((= k 6)) (limb! at (direction (add (scattered k 6) (scale look -0.6))) (* 2.6 unit) (* 0.2 unit) 4 (+ 850 (* 4 k)) 0.9 'dark)))))
+
+      (define (likeness!)
+        (define (swarm! p id)
+          (let* ((at (part-at p)) (solid? (memq (part-state p) '(wind lunge back))) (loose-by (if solid? 0.05 0.16)) (tone (tone-of p (if solid? 'pale 'dark))))
+            (if (and form (> (horror-phase h) 1) (not dead?))
+                (let loop ((ms form) (k 0))
+                  (when (pair? ms)
+                    (let ((middle (add at (scale (caar ms) unit))))
+                      (do ((j 0 (+ j 1))) ((= j 2))
+                        (ball! (add middle (scale (shake (+ id (* 2 k) j) 2.2) (* unit (+ loose-by (* 0.6 (cdar ms)))))) (* unit (+ 0.02 (* 0.42 (cdar ms)))) (if (and (= j 0) (= 0 (modulo k 5))) (if solid? 'warn 'glow) tone))))
+                    (loop (cdr ms) (+ k 1))))
+                (do ((k 0 (+ k 1))) ((= k 60))
+                  (ball! (add at (scale (add (scale (scattered k 60) 0.6) (shake (+ id k) 1.1)) (* 0.9 unit))) (* unit (+ 0.05 (* 0.07 (hash 23 k)))) (if (= 0 (modulo k 9)) 'glow tone))))))
+        (swarm! (vector-ref parts 0) 1000)
+        (when (standing? (vector-ref parts 1)) (swarm! (vector-ref parts 1) 1300))
+        (each-part (lambda (i p)
+                     (when (and (> i 1) (shown? p))
+                       (do ((k 0 (+ k 1))) ((= k 7)) (ball! (add (part-at p) (scale (shake (+ 1600 (* 10 i) k) 1.8) (* 0.3 unit))) (* 0.09 unit) 'food))))))
+
+      (define (room!)
+        (let* ((at (horror-at h)) (r (horror-shell h)) (n 90) (mouths (horror-mouths h)) (beat (horror-beat h)) (falling? (and (= 3 (horror-phase h)) (not dead?)))
+               (open? (lambda (way) (let loop ((ms mouths)) (and (pair? ms) (or (and (cdar ms) (> (dot way (caar ms)) 0.9)) (loop (cdr ms)))))))
+               (spot (lambda (i) (add at (scale (scattered i n) (* r (+ 1.0 (* 0.05 (w (+ 900 i) (if falling? 3.0 0.6))))))))))
+          ;; The shell is a mesh of ribs, with windows between them.
+          (do ((i 0 (+ i 1))) ((= i n))
+            (unless (and (not dead?) (open? (scattered i n)))
+              (for-each (lambda (step) (let ((j (+ i step))) (when (and (< j n) (or dead? (not (open? (scattered j n))))) (beam! (spot i) (spot j) (* unit 0.13) (if (= step 8) 'dark 'pale))))) '(8 13))
+              (ball! (spot i) (* 0.26 unit) (if falling? 'warn 'dark))))
+          (unless dead?
+            (for-each (lambda (m)
+                        (let* ((way (car m)) (a (aside way)) (b (cross way a)))
+                          (do ((k 0 (+ k 1))) ((= k 10))
+                            (let ((p (lambda (k) (add at (scale (direction (add way (scale (around a b (* k 0.62832)) (if (cdr m) 0.47 (+ 0.12 (* 0.04 (w (+ 1000 k) 0.8))))))) r))))) (beam! (p k) (p (+ k 1)) (* 0.16 unit) (if (cdr m) 'glow 'dark))))))
+                      mouths))
+          (let* ((heart (vector-ref parts 0)) (gather (if (and beat (< beat 0.0)) (+ 1.0 beat) 0.0)) (hr (* unit (part-radius heart) (+ 0.85 (* 0.08 (w 1020 1.5)) (* 0.25 gather)))))
+            (unless dead?
+              (ball! at hr (if (> gather 0.0) 'warn 'glow))
+              (do ((k 0 (+ k 1))) ((= k 6)) (ball! (add at (scale (direction (add (scattered k 6) (scale (shake (+ 1030 k) 0.5) 0.4))) (* 0.6 hr))) (* 0.55 hr) 'dark)))
+            (when (and beat (> beat 0.0) (< beat r)) (ball! at beat 'shock)))
+          (each-part
+           (lambda (i p)
+             (when (and (> i 0) (shown? p))
+               (if (standing? p)
+                   (let* ((way (direction (minus (part-at p) at))) (mid (add (part-at p) (scale (shake (+ 1040 i) 0.9) (* 0.35 unit)))))
+                     (beam! at mid (* 0.2 unit) 'pale) (beam! mid (add at (scale way r)) (* 0.2 unit) 'pale)
+                     (ball! mid (* unit (part-radius p) (+ 0.8 (* 0.1 (w (+ 1050 i) 1.2)))) 'pale) (ball! mid (* 0.5 unit) 'glow))
+                   (limb! (part-at p) (scattered i 5) (* 2.2 unit) (* 0.3 unit) 4 (+ 1060 (* 4 i)) 0.8 'food)))))))
+
+      (case (horror-kind h)
+        ((passerby) (passerby!)) ((attention) (attention!)) ((hush-reef) (reef!)) ((moonlimb) (moonlimb!)) ((likeness) (likeness!)) (else (room!)))
+      out)))
