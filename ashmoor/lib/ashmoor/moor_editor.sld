@@ -2,7 +2,7 @@
 ;; wrong with it, and where to save it. main.scm draws it.
 (define-library (ashmoor moor_editor)
   (export moor-draft adopt-draft! ground-byte? editor-layers editor-kinds marker-colors moor-check placement-problems walkable-byte? flood! save-moor! moor-source how-to-save)
-  (import (scheme base) (scheme file) (scheme inexact) (scheme process-context) (ashmoor world) (ashmoor moor) (only (ashmoor creature) creature-kinds)
+  (import (scheme base) (scheme file) (scheme inexact) (scheme process-context) (ashmoor world) (ashmoor moor) (only (ashmoor creature) creature-kinds) (only (ashmoor place) on-step?)
           (only (komodo world) make-world world-assign! world-save world-width world-height world-layer world-cell
                 world-entities entity-id entity-kind entity-x entity-y entity-angle))
   (begin
@@ -37,7 +37,7 @@
 
     (define marker-colors
       (append
-       '((spawn 90 230 120) (person 235 190 120) (townsfolk 220 160 160) (guard 120 150 230) (house-door 170 110 60) (dungeon-entrance 190 80 220)
+       '((spawn 90 230 120) (person 235 190 120) (townsfolk 220 160 160) (resident 240 190 190) (guard 120 150 230) (house-door 170 110 60) (dungeon-entrance 190 80 220)
          (dungeon 190 80 220) (building 170 110 60)
          (shelf 140 100 70) (table 160 120 80) (clutter 200 200 210) (gold 240 200 60) (potion 210 60 90) (signpost 240 220 90) (landmark 120 190 240)
          (settlement 120 230 220) (wayside 150 210 150) (inscription 190 190 180) (campfire 255 140 40) (plant 130 190 80)
@@ -46,7 +46,7 @@
 
     (define labels
       (append
-       '((spawn . "Game start") (person . "Person") (townsfolk . "Townsfolk") (guard . "Guard") (house-door . "House door")
+       '((spawn . "Game start") (person . "Person") (townsfolk . "Townsfolk") (resident . "Resident") (guard . "Guard") (house-door . "House door")
          (dungeon-entrance . "Named dungeon") (dungeon . "Dungeon") (building . "Building") (shelf . "Shelf") (table . "Table") (clutter . "Item") (gold . "Marks") (potion . "Potion")
          (signpost . "Signpost") (landmark . "Landmark") (settlement . "Settlement") (wayside . "Small place")
          (inscription . "Inscription") (campfire . "Campfire") (plant . "Plant") (chest . "Chest")
@@ -111,6 +111,9 @@
                            ((not (reached? x1 y1)) (list (problem e " cannot be reached")))
                            (else '()))))
                   ((not (open? x y)) (list (problem e " is inside a wall or lava")))
+                  ((and (eq? (entity-kind e) 'resident)
+                        (not (memv #t (map (lambda (b) (and (eq? (entity-kind b) 'building) (on-step? e b))) all))))
+                   (list (problem e " lives nowhere: it is not on the doorstep of a building")))
                   ((not (reached? x y)) (list (problem e " cannot be reached")))
                   (else '()))))
         (for-each flood-from! all)

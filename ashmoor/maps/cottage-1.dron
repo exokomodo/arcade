@@ -1,0 +1,146 @@
+^World {
+  :width 7
+  :height 6
+  :layers {:tiles (
+      "hhhhhhh"
+      "h.....h"
+      "h.....h"
+      "h.....h"
+      "h.....h"
+      "hhhDhhh"
+    )}
+  :entities (
+    {
+      :id 1
+      :kind spawn
+      :x 3.5
+      :y 4.5
+      :z 0.0
+      :angle -90.0
+      :props {:name "Cottage"}
+    }
+    {
+      :id 2
+      :kind bed
+      :x 1.6
+      :y 1.4
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 3
+      :kind clutter
+      :x 1.4000000000000001
+      :y 1.2999999999999998
+      :z 0.225
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 4
+      :kind shelf
+      :x 3.5
+      :y 1.15
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 5
+      :kind clutter
+      :x 3.23
+      :y 1.25
+      :z 0.45
+      :angle 0.0
+      :props {:id plate}
+    }
+    {
+      :id 6
+      :kind clutter
+      :x 3.41
+      :y 1.25
+      :z 0.2
+      :angle 0.0
+      :props {:id cup}
+    }
+    {
+      :id 7
+      :kind clutter
+      :x 3.59
+      :y 1.25
+      :z 0.45
+      :angle 0.0
+      :props {:id bottle}
+    }
+    {
+      :id 8
+      :kind clutter
+      :x 3.77
+      :y 1.25
+      :z 0.2
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 9
+      :kind table
+      :x 4.5
+      :y 2.6
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 10
+      :kind clutter
+      :x 4.3
+      :y 2.5
+      :z 0.35
+      :angle 0.0
+      :props {:id plate}
+    }
+    {
+      :id 11
+      :kind clutter
+      :x 4.7
+      :y 2.52
+      :z 0.35
+      :angle 0.0
+      :props {:id cup}
+    }
+    {
+      :id 12
+      :kind clutter
+      :x 4.5
+      :y 2.72
+      :z 0.35
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 13
+      :kind chest
+      :x 5.5
+      :y 1.5
+      :z 0.0
+      :angle 0.0
+      :props {:gold 8}
+    }
+    {
+      :id 14
+      :kind barrel
+      :x 1.5
+      :y 4.5
+      :z 0.0
+      :angle 0.0
+      :props {:clutter bottle}
+    }
+    {
+      :id 15
+      :kind gold
+      :x 4.4
+      :y 2.8
+      :z 0.35
+      :angle 0.0
+      :props {:amount 3}
+    }
+  )
+}

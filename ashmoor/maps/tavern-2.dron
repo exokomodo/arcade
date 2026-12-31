@@ -1,0 +1,145 @@
+^World {
+  :width 13
+  :height 7
+  :layers {:tiles (
+      "hhhhhhhhhhhhh"
+      "h...h...h...h"
+      "h...h...h...<"
+      "h.hhh.hhh.h.h"
+      "h...........h"
+      "h...........h"
+      "hhhhhhhhhhhhh"
+    )}
+  :entities (
+    {
+      :id 1
+      :kind spawn
+      :x 11.5
+      :y 2.5
+      :z 0.0
+      :angle 180.0
+      :props {:name "Upper Floor"}
+    }
+    {
+      :id 2
+      :kind bed
+      :x 1.6
+      :y 1.4
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 3
+      :kind clutter
+      :x 1.4000000000000001
+      :y 1.2999999999999998
+      :z 0.225
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 4
+      :kind bed
+      :x 5.6
+      :y 1.4
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 5
+      :kind clutter
+      :x 5.3999999999999995
+      :y 1.2999999999999998
+      :z 0.225
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 6
+      :kind bed
+      :x 9.6
+      :y 1.4
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 7
+      :kind table
+      :x 3.4
+      :y 2.4
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 8
+      :kind clutter
+      :x 3.2
+      :y 2.3
+      :z 0.35
+      :angle 0.0
+      :props {:id cup}
+    }
+    {
+      :id 9
+      :kind clutter
+      :x 3.6
+      :y 2.32
+      :z 0.35
+      :angle 0.0
+      :props {:id plate}
+    }
+    {
+      :id 10
+      :kind table
+      :x 7.4
+      :y 2.4
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 11
+      :kind clutter
+      :x 7.2
+      :y 2.3
+      :z 0.35
+      :angle 0.0
+      :props {:id bottle}
+    }
+    {
+      :id 12
+      :kind clutter
+      :x 7.6
+      :y 2.32
+      :z 0.35
+      :angle 0.0
+      :props {:id cup}
+    }
+    {
+      :id 13
+      :kind chest
+      :x 3.5
+      :y 1.5
+      :z 0.0
+      :angle 0.0
+      :props {:gold 12}
+    }
+    {
+      :id 14
+      :kind chest
+      :x 7.5
+      :y 1.5
+      :z 0.0
+      :angle 0.0
+      :props {:level 30 :gold 30 :potion 1}
+    }
+    {
+      :id 15
+      :kind gold
+      :x 9.5
+      :y 2.6
+      :z 0.0
+      :angle 0.0
+      :props {:amount 5}
+    }
+  )
+}
