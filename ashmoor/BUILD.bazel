@@ -33,6 +33,7 @@ WHOLE_MOOR_TESTS = [
     "tests/filled_moor_test.scm",
     "tests/generate_test.scm",
     "tests/guild_halls_test.scm",
+    "tests/guild_quests_test.scm",
     "tests/save_v3_test.scm",
     "tests/travel_test.scm",
     "tests/whole_moor_test.scm",
@@ -79,6 +80,7 @@ LONG_TESTS = [
         srcs = [
             "main.scm",
             "tests/check.sld",
+            "tests/guild_common.scm",
             "tests/leap_common.scm",
             ":lib",
         ],

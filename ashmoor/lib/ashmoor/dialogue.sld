@@ -107,7 +107,12 @@
         (hollow-choir "hollow" "choir")
         (hearth-keepers "hearth-keepers")
         (graft-guild "graft-guild")
-        (deep-watchers "deep-watchers")))
+        (deep-watchers "deep-watchers")
+        (iron-oath "iron" "oath")
+        (glass-college "glass" "college")
+        (quiet-hands "quiet" "hands")
+        (salt-company "salt" "company")
+        (last-courtesy "last" "courtesy")))
 
     ;; The learnable name of a topic id: factions wrap theirs as (faction-topic faction name).
     ;; Services and quest actions have none that can be learned.

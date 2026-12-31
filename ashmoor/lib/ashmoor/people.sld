@@ -19,7 +19,8 @@
         (open-spellmake "Craft Custom Spell" open-spellmake)
         (enchant "Enchant Weapons & Armor" open-enchant)
         (buy-jar "Buy Soul Jar" buy-jar)
-        (guild-stores "Guild Stores" guild-stores) ; for members; see (ashmoor game_guild)
+        (guild-stores "Guild Stores" guild-stores) ; this and the next are for members; see (ashmoor game_guild)
+        (fence "Sell Stolen Goods" open-fence)
         ;; Each settlement they go to is listed instead of this; see destinations in (ashmoor game_social).
         (travel "Travel" #f)))
     (define (service? id) (and (assq id services) #t))
@@ -214,7 +215,47 @@
         (deep-watchers hushwick
          (hark "Hark Nine-Bells" harkener 4 () ((mysticism . 65) (spear . 60)) 15 fight)
          (mim "Mim" spore-folk 2 (guild-stores) ((illusion . 40)) 5 flee)
-         (perrin "Perrin Low" thornback 1 () () 5 fight))))
+         (perrin "Perrin Low" thornback 1 () () 5 fight))
+        (iron-oath cinderfell
+         (harl "Captain Harl Dunmar" thornback 4 () ((blade . 75) (block . 70)) 18 fight)
+         (gritta "Gritta Hobnail" quarry-kin 2 (guild-stores) ((blunt . 45)) 9 fight)
+         (rusk "Rusk" kiln-born 1 () () 6 fight))
+        (iron-oath brinehook
+         (thessaly "Sergeant Thessaly" ashlander 4 () ((armor . 75) (spear . 65)) 18 fight)
+         (mudge "Mudge" marsh-loper 2 (guild-stores) ((athletics . 40)) 8 fight)
+         (corin "Corin Dent" tide-born 1 () () 5 fight))
+        (glass-college cinderfell
+         (ysolde "Provost Ysolde" lantern-child 4 () ((destruction . 80) (alteration . 70)) 15 fight)
+         (quill "Quillon Ash" spore-folk 2 (guild-stores open-spellmake) ((alchemy . 40)) 6 flee)
+         (pim "Pim Halfword" harkener 1 () () 4 flee))
+        (glass-college hushwick
+         (aldous "Reader Aldous" hollow-kin 4 () ((destruction . 65) (alteration . 65)) 14 flee)
+         (sedge "Sedge" tide-born 2 (guild-stores open-spellmake) ((illusion . 40)) 6 flee)
+         (lark "Lark Unlettered" ashlander 1 () () 4 flee))
+        (quiet-hands cinderfell
+         (may "Mother Maybe" marsh-loper 4 () ((short-blade . 65) (illusion . 60)) 14 fight)
+         (figs "Figs" spore-folk 2 (guild-stores fence) ((mercantile . 45)) 6 flee)
+         (nobody-much "Nobody Much" harkener 1 () () 5 flee))
+        (quiet-hands brinehook
+         (slip "Uncle Slip" tide-born 4 () ((sneak . 75) (acrobatics . 65)) 14 flee)
+         (button "Button" lantern-child 2 (guild-stores fence) ((sneak . 40)) 6 flee)
+         (dregs "Dregs" thornback 1 () () 6 fight))
+        (salt-company cinderfell
+         (ottoline "Factor Ottoline" ashlander 4 () ((mercantile . 80) (restoration . 55)) 13 flee)
+         (tally "Tally Brine" tide-born 2 (guild-stores buy-potion) ((alchemy . 35)) 6 flee)
+         (hod "Hod" quarry-kin 1 () () 7 fight))
+        (salt-company brinehook
+         (brisk "Factor Brisk" marsh-loper 4 () ((mercantile . 75) (athletics . 60)) 13 flee)
+         (penny "Penny Scales" kiln-born 2 (guild-stores buy-potion) ((spear . 35)) 7 fight)
+         (oakum "Oakum Reeve" hollow-kin 1 () () 5 flee))
+        (last-courtesy cinderfell
+         (amiable "Host Amiable" hollow-kin 4 () ((short-blade . 80) (alchemy . 65)) 18 fight)
+         (lint "Lint" harkener 2 (guild-stores) ((illusion . 45)) 9 fight)
+         (gentle "Gentle Bo" quarry-kin 1 () () 9 fight))
+        (last-courtesy hushwick
+         (solace "Hostess Solace" lantern-child 4 () ((sneak . 80) (marksman . 70)) 18 fight)
+         (crumb "Crumb" spore-folk 2 (guild-stores) ((sneak . 45)) 8 fight)
+         (tidy "Tidy Marsh" marsh-loper 1 () () 6 fight))))
 
     ;; Where the three stand, as (floor x y angle).
     (define hall-spots '((1 2.5 3.6 1.57) (1 7.5 2.5 1.57) (2 8.5 5.0 0.0)))
