@@ -8,7 +8,7 @@ A first-person, whimsical Lovecraftian RPG set on a volcanic moor. You are an ou
 
 Ashmoor is strange, tactile, and slightly dry-humored rather than grimdark. It keeps the systems that made old-school first-person RPGs feel like lived-in places, and swaps sterile loot tables for wet anatomy you can bolt onto a hilt.
 
-Ashmoor should feel and play like *Morrowind*. Today it is 26 settlements, 110 dungeons, and more than 500 people in ten regions as far as the sea. Anything marked *planned* is not built yet, and the [roadmap](#roadmap) lists the issues that add it.
+Ashmoor should feel and play like *Morrowind*. It has 26 settlements, 110 dungeons, and more than 500 people in ten regions as far as the sea. The [roadmap](#roadmap) lists the issues that built it.
 
 ---
 
@@ -16,7 +16,7 @@ Ashmoor should feel and play like *Morrowind*. Today it is 26 settlements, 110 d
 
 | Pillar | Inspiration | In Ashmoor |
 |---|---|---|
-| **An open moor to wander** *(first pass built)* | Morrowind | One continuous outdoor map at least the size of Morrowind's island, with settlements, landmarks, and many dungeons. No quest, level, or key gates it. |
+| **An open moor to wander** | Morrowind | One continuous outdoor map at least the size of Morrowind's island, with settlements, landmarks, and many dungeons. No quest, level, or key gates it. |
 | **You get better at what you do** | Daggerfall / Morrowind | Eighteen skills rise by use across Combat, Magic, and Stealth. Ten major or minor skill increases earn a level, taken by resting; attributes gain ×1–×5 multipliers from their governed skills. |
 | **Modular tiled crypts** | `into-the-crypt` / Daggerfall | Seeded dungeons are assembled from authored 7×7 room templates with typed N/E/S/W connector sockets (`arch`, `narrow`, `sanctum`, `none`), 90° rotations, neighbor-shape rules, BFS expansion, loop links, clean boundary sealing, and a boss sanctum at max depth — guaranteeing 100% flood-fill reachability. |
 | **Directional & charged combat** | Morrowind | Movement selects your strike (`chop`, `slash`, `thrust`); holding to charge scales damage across the weapon's directional range and raises fatigue cost. Weapon skill classes, Block, and heavy-hit Stagger reward positioning and timing while odds still run through skill and fatigue rolls. |
@@ -97,9 +97,9 @@ The moor is one continuous map of 2,560×2,560 tiles at 2 m each, about 26 squar
 | The Bone Orchard, in the Salt Strand | Skeletons, sunken thralls | 3 | 2 |
 | The Lantern Fen, in Loper's Mire | Lantern-maws, pale choirists | 2 | 2 |
 
-The rest is planned:
+Two things hold everywhere on the moor:
 
-- **Performance:** only creatures near the player update, and a frame stays under 8 ms of script time in an optimized build on an M2 Pro, anywhere on the map.
+- **Performance:** only creatures near the player update. In `moor_test`'s crowded full-size map, a frame takes about 5 to 9 ms of script time in an optimized build on an M2 Pro, and longest from a couple of tiles up.
 - **Flat ground:** see [Limits and Non-Goals](#limits-and-non-goals).
 
 ### Baked Dungeons and Shifting Barrows
@@ -237,7 +237,7 @@ Melee follows Morrowind: the player's skill decides whether a blow lands. Animat
 - **Bows, like Skyrim's:** holding attack draws the bow, for as long as the player likes, and releasing looses the arrow. Blocking lowers it instead. An early release gives a slower, weaker arrow (6–18 tiles/s). Marksman raises damage (`bow-damage`) and draw speed (`draw-rate`); heavier bows hit harder and draw slower. Drawing slows walking, and holding a full draw costs fatigue.
 - **Arrow flight:** arrows leave the eye toward the crosshair, up and down included, and drop with distance, so far shots need aiming high. They pass over low targets and stay where they land. Any arrow that touches its target hits, with no roll, then staggers and applies living traits like a melee strike. Spells still fly level and strike whatever stands in their way.
 - **Arrows are things (`arrow-catalog` in `(ashmoor items)`):** each shot spends one, and a bow with none does not draw. A kind's damage is added to the bow's before the draw and Marksman scale both, and its traits work beside the bow's, each trait once. A miss becomes a loose item. Of those that hit, 60% stay whole in the target, to be taken when its corpse is harvested, and the rest break. Only an arrow shot over the edge of the map is lost. Orlo sells bundles of ten and buys singles; each barrow level has one bunch lying about. Starting with a bow, or loading a save from before arrows ran out that has one, gives 20 iron arrows.
-- **Unseen shots *(planned)*:** an arrow from a sneaking player nobody has noticed will do extra damage.
+- **Unseen shots:** an arrow does double damage if the player was sneaking and nobody, person or creature, had noticed them when it was loosed. That is when the HUD says *hidden*.
 - **Hold-to-charge windup:** Charging interpolates between the minimum and maximum of the chosen directional range (`weapon-damage`), scales fatigue spent (`charge-fatigue`), and combines with Strength and a small jitter roll. Bows use the thrust range, scaled down further by a short draw.
 - **Skill classes & odds:** Hit chance (`weapon-hit-chance`) rolls against the equipped melee weapon's governing skill (`blade`, `short-blade`, `blunt`, or `spear`), Agility, Luck, fatigue fraction, and living weapon traits like `true-sight` (+8%). Armor absorbs damage as d² / (d + rating).
 - **Block & Stagger:** `block-chance` deflects incoming blows using Block (falling back to Armor where needed), Agility, Luck, shield bonus, and fatigue. Heavy hits dealing at least 25% of a target's max HP trigger **Stagger** (`stagger-hit?`), interrupting enemy windup telegraphs.
@@ -569,17 +569,19 @@ Opening a menu or conversation releases the mouse automatically, and closing it 
 
 ## Roadmap
 
-Epic #56 built the systems described above: modular crypts, directional combat, the bestiary, organ-forged weapons, character builds, spellmaking, alchemy, factions, saves, audio, and the responsive layout. Epic #151 turns them into an open, Morrowind-like moor.
+Epic #56 built the systems described above: modular crypts, directional combat, the bestiary, organ-forged weapons, character builds, spellmaking, alchemy, factions, saves, audio, and the responsive layout. Epic #151 turned them into an open, Morrowind-like moor.
 
 1. **Mouse and conversation (complete):** Mouse support in every menu (#152, #153), scrolling conversations (#154), and the paper doll inventory (#155).
 2. **Combat feel (complete):** Swing phases (#156), movement weight (#157), trained starting weapons and visible dodges (#158), knockback and knockdowns (#159), and creature frames (#160).
-3. **Movement and bows:** Jump (#199), sprint (#200), Skyrim-style bows (#201), and arrows as items (#202) are complete.
-4. **Places and dungeons:** Place IDs (#161), the baked Vel Aruun (#165), Shifting Barrows (#166), and nine dungeons in all (#167) are done.
-5. **World files and editor:** The console in every game (#242), the outdoor world file (#243, complete), editing the moor in place (#244, complete), and editing its dungeons (#245, complete).
-6. **The open moor:** Large outdoor maps (#162), support for the full-size map (#203), the first region with two dungeons (#163), the full-size map's generator (#204), reasons to wander (#188), the first pass over all six regions with three settlements (#164), and the full set of settlements and dungeons (#205) are done.
-7. **People, buildings, and crime:** Townsfolk as people (#190, done), species (#191, done) and their attitudes (#193, done), shared dialogue (#192, done), guild halls and rank (#197, done), more guilds (#198, done), interiors (#194, done), loose items (#195, done), theft (#170, done), and bounties (#196, done).
-8. **Morrowind systems:** Spoken directions and paid travel (#168), danger by region and fixed unique loot (#169), and books, enchanting, wear, and routines (#172), are done. Next come persuasion and trainers (#171).
-9. **Leaping across the moor:** Seeing over and standing on walls, roofs, and cliffs (#206) and the charged jump (#207) are complete.
+3. **Movement and bows (complete):** Jump (#199), sprint (#200), Skyrim-style bows (#201), and arrows as items (#202).
+4. **Places and dungeons (complete):** Place IDs (#161), the baked Vel Aruun (#165), Shifting Barrows (#166), and nine dungeons made with the most care (#167).
+5. **World files and editor (complete):** The console in every game (#242), the outdoor world file (#243), editing the moor in place (#244), and editing its dungeons (#245).
+6. **The open moor (complete):** Large outdoor maps (#162), support for the full-size map (#203), the first region with two dungeons (#163), the full-size map's generator (#204), reasons to wander (#188), the first pass over all six regions with three settlements (#164), and the full set of settlements and dungeons (#205).
+7. **People, buildings, and crime (complete):** Townsfolk as people (#190), species (#191) and their attitudes (#193), shared dialogue (#192), guild halls and rank (#197), more guilds (#198), interiors (#194), loose items (#195), theft (#170), and bounties (#196).
+8. **Morrowind systems (complete):** Spoken directions and paid travel (#168), danger by region and fixed unique loot (#169), persuasion and trainers (#171), and books, enchanting, wear, and routines (#172).
+9. **Leaping across the moor (complete):** Seeing over and standing on walls, roofs, and cliffs (#206) and the charged jump (#207).
+
+The story comes next. Until it is settled, names, history, and quest plots are placeholders.
 
 ---
 
