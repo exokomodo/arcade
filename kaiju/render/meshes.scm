@@ -329,11 +329,12 @@
 (define bin-mesh (make-things-mesh (lambda (s) (box! s 0.0 0.0 0.86 0.86 -0.02 0.88 1.0 white 0.0 0.0) (box! s 0.0 0.0 1.0 1.0 0.86 1.0 0.9 '#(170 170 170) 0.0 0.0))))
 (define (flat! s x0 z0 x1 z1) (face! s #(0.0 -1.0 0.0) white 0.0 0.0 (vector x0 0.0 z0) (vector x1 0.0 z0) (vector x1 0.0 z1) (vector x0 0.0 z1)))
 (define crossing-mesh (make-things-mesh (lambda (s) (do ((i 0 (+ i 1))) ((= i 5)) (let ((z (- (* 0.4 i) 0.95))) (flat! s -1.0 z 1.0 (+ z 0.22)))))))
+(define manhole-mesh (make-things-mesh (lambda (s) (flat! s -0.75 -0.75 0.75 0.75) (flat! s -0.42 -1.0 0.42 1.0) (flat! s -1.0 -0.42 1.0 0.42)))) ; nearly round
 (define dash-mesh (make-things-mesh (lambda (s) (flat! s -1.0 -1.0 1.0 1.0))))
 (define (detail-mesh kind)
   (case kind
     ((car) street-car-mesh) ((tank) roof-tank-mesh) ((vent) vent-mesh) ((shed) roof-shed-mesh) ((antenna) aerial-mesh) ((bin) bin-mesh)
-    ((crossing) crossing-mesh) ((dash) dash-mesh) (else cube-mesh)))
+    ((crossing) crossing-mesh) ((dash) dash-mesh) ((manhole) manhole-mesh) (else cube-mesh)))
 
 ;; Boxes that narrow toward the top, made as they are asked for.
 (define taper-meshes '())

@@ -213,7 +213,7 @@
       (case kind
         ((tree) (copy-thing! piles node grown #f))
         ((lamp) (copy-box! piles node (vector-ref lamp-meshes (lot-style (plot-lot node))) #f grown color 1.0))
-        (else (copy-box! piles node (detail-mesh kind) (memq kind '(car crossing dash)) grown color (if (memq kind '(crossing dash)) 1.0 (light-of node))))))))
+        (else (copy-box! piles node (detail-mesh kind) (memq kind '(car crossing dash)) grown color (if (memq kind '(crossing dash manhole)) 1.0 (light-of node))))))))
 ;; Slabs small enough to follow the curve of the planet.
 (define (copy-pavement! piles node plain?)
   (define town (vector-ref (node-plot node) 0))

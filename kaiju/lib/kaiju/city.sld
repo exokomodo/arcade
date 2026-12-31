@@ -9,7 +9,8 @@
           block-kind block-box block-seed block-streets block-lots block-details block-marks block-alleys block-filled? block-lawn block-mass block-tall?
           block-view block-view-set!
           lot-kind lot-box lot-base lot-height lot-color lot-style lot-owner lot-view lot-view-set! lot-wreck lot-wreck-set! lot-east-west?
-          box-x0 box-y0 box-x1 box-y1 box-gap nearest-wall)
+          box-x0 box-y0 box-x1 box-y1 box-gap nearest-wall
+          plan-posts post-id post-kind post-title post-x post-y post-blocks post-of-block plan-sight? plan-manholes sewer-at?)
   (import (scheme base) (scheme inexact) (kaiju math_util))
   (begin
     ;; -- Boxes ---------------------------------------------------------------------------------------
@@ -31,7 +32,7 @@
 
     ;; -- Records -------------------------------------------------------------------------------------
     (define-record-type <plan>
-      (%make-plan kind seed half roads districts blocks landmarks start middle cells across)
+      (%make-plan kind seed half roads districts blocks landmarks posts start middle cells across)
       plan?
       (kind plan-kind)               ; capital or town
       (seed plan-seed)
@@ -40,6 +41,7 @@
       (districts plan-districts)
       (blocks plan-blocks)
       (landmarks plan-landmarks %plan-landmarks-set!)
+      (posts plan-posts %plan-posts-set!)    ; police stations and bases
       (start plan-start %plan-start-set!)    ; #(x y east north): a spot in an alley, and the way it runs
       (middle plan-middle)           ; #(x y): the busiest crossing
       (cells plan-cells)             ; blocks by where they are
@@ -150,8 +152,39 @@
                    (%block-kind-set! b (car l))
                    (cons b (cadr l))))
                capital-landmarks))
+        (add-posts! plan capital-posts)
         (start-in-alley! plan -300.0 -190.0 'old-town)
         plan))
+
+    ;; -- Where the hunters come from -------------------------------------------------------------------
+    ;; #(id kind title x y blocks), where kind is police or base. Each takes over the block at its spot, or is
+    ;; the district of that name.
+    (define capital-posts
+      '((old-town-station police "Old Town Station" -560.0 60.0) (downtown-station police "Downtown Station" 420.0 -320.0)
+        (linden-station police "Linden Station" -400.0 480.0) (eastgate-station police "Eastgate Station" 1100.0 60.0)
+        (saltmarsh-station police "Saltmarsh Station" -1120.0 -480.0)
+        (shore-barracks base "Shore Barracks" -760.0 -935.0) (fort-halden base "Fort Halden" 880.0 970.0)))
+    (define (post-id p) (vector-ref p 0))
+    (define (post-kind p) (vector-ref p 1))
+    (define (post-title p) (vector-ref p 2))
+    (define (post-x p) (vector-ref p 3))
+    (define (post-y p) (vector-ref p 4))
+    (define (post-blocks p) (vector-ref p 5))
+    (define (add-posts! plan posts)
+      (%plan-posts-set! plan
+        (map (lambda (p)
+               (let* ((x (list-ref p 3)) (y (list-ref p 4)) (home (find-district plan (car p)))
+                      (blocks (if home (filter-blocks plan (lambda (b) (= 0.0 (box-gap (district-box home) (block-box b)))))
+                                  (list (nearest-block plan x y (lambda (b) (not (assq b (plan-landmarks plan)))))))))
+                 (unless home (%block-kind-set! (car blocks) (cadr p)))
+                 (vector (car p) (cadr p) (list-ref p 2) (if home x (box-x (block-box (car blocks)))) (if home y (box-y (block-box (car blocks)))) blocks)))
+             posts)))
+    (define (find-district plan id) (let loop ((ds (plan-districts plan))) (and (pair? ds) (if (eq? id (district-id (car ds))) (car ds) (loop (cdr ds))))))
+    (define (filter-blocks plan ok?) (let loop ((bs (plan-blocks plan)) (out '())) (cond ((null? bs) out) ((ok? (car bs)) (loop (cdr bs) (cons (car bs) out))) (else (loop (cdr bs) out)))))
+    ;; The post a block belongs to, or #f.
+    (define (post-of-block plan block)
+      (and (memq (block-kind block) '(police base))
+           (let loop ((ps (plan-posts plan))) (and (pair? ps) (if (memq block (post-blocks (car ps))) (car ps) (loop (cdr ps)))))))
 
     ;; -- Smaller towns -------------------------------------------------------------------------------
     ;; Two main streets cross in the middle, with shops around the crossing and houses further out.
@@ -185,6 +218,7 @@
              (church (nearest-block plan (* 0.5 shops) (* 0.5 shops) (lambda (b) #t))))
         (%block-kind-set! church 'church)
         (%plan-landmarks-set! plan (list (cons church "Church")))
+        (add-posts! plan (list (list 'police-station 'police "the police station" (* -0.5 shops) (* -0.5 shops))))
         (%plan-start-set! plan (vector 0.0 (- (+ half 40.0)) 0.0 1.0))
         plan))
     (define (town-half radius) (* 0.8 radius))
@@ -200,7 +234,7 @@
                           (lambda (b) (set! blocks (cons b blocks)))
                           (lambda (r) (set! streets (cons r streets))))
             (loop (cdr ds) (+ n 1))))
-        (let ((plan (%make-plan kind seed half (append roads (reverse streets)) districts (reverse blocks) '() #f middle cells across)))
+        (let ((plan (%make-plan kind seed half (append roads (reverse streets)) districts (reverse blocks) '() '() #f middle cells across)))
           (for-each (lambda (b)
                       (cells-of plan (box-x0 (block-box b)) (box-y0 (block-box b)) (box-x1 (block-box b)) (box-y1 (block-box b))
                                 (lambda (k) (vector-set! cells k (cons b (vector-ref cells k))))))
@@ -322,6 +356,50 @@
          (plan-blocks-near plan x y x y (+ reach 130.0))) ; piers and ships reach out of their blocks
         best))
 
+    ;; Can one spot be seen from another? Heights are above the pavement. `solids-of` gives what is left of a
+    ;; lot, as a list of (box low . high).
+    (define (plan-sight? plan x0 y0 z0 x1 y1 z1 . opt)
+      (define solids-of (if (pair? opt) (car opt) (lambda (l) (list (cons (lot-box l) (cons 0.0 (lot-height l)))))))
+      ;; Is any of the line inside the box?
+      (define (crosses? box low high)
+        (let loop ((sides (list (list x0 x1 (box-x0 box) (box-x1 box)) (list y0 y1 (box-y0 box) (box-y1 box)) (list z0 z1 low high))) (from 0.0) (to 1.0))
+          (cond ((> from to) #f)
+                ((null? sides) #t)
+                (else
+                 (let* ((side (car sides)) (a (car side)) (d (- (cadr side) a)) (lo (list-ref side 2)) (hi (list-ref side 3)))
+                   (if (< (abs d) 1e-9)
+                       (and (<= lo a hi) (loop (cdr sides) from to))
+                       (let ((s (/ (- lo a) d)) (t (/ (- hi a) d))) (loop (cdr sides) (max from (min s t)) (min to (max s t))))))))))
+      (define west (min x0 x1)) (define east (max x0 x1)) (define south (min y0 y1)) (define north (max y0 y1))
+      (define (between? b) (and (<= (box-x0 b) east) (>= (box-x1 b) west) (<= (box-y0 b) north) (>= (box-y1 b) south)))
+      (let blocks ((bs (plan-blocks-near plan x0 y0 x1 y1 0.0)))
+        (or (null? bs)
+            (let lots ((ls (block-lots (car bs))))
+              (cond ((null? ls) (blocks (cdr bs)))
+                    ((not (between? (lot-box (car ls)))) (lots (cdr ls)))
+                    (else (let parts ((ps (solids-of (car ls))))
+                            (cond ((null? ps) (lots (cdr ls)))
+                                  ((crosses? (caar ps) (car (cdar ps)) (cdr (cdar ps))) #f)
+                                  (else (parts (cdr ps)))))))))))
+
+    ;; -- Sewers --------------------------------------------------------------------------------------
+    ;; They run under every road and alley.
+    (define (sewer-at? plan x y)
+      (and (= 0.0 (plan-outside plan x y))
+           (let ((b (plan-block-at plan x y)))
+             (if b (let loop ((as (block-alleys b))) (and (pair? as) (or (in-box? (road-box (car as)) x y) (loop (cdr as)))))
+                 (not (and (eq? 'capital (plan-kind plan)) (> (capital-water x y) 0.3)))))))
+    ;; The manholes within `reach` meters, as (x . y).
+    (define (plan-manholes plan x y reach)
+      (let blocks ((bs (plan-blocks-near plan x y x y (+ reach 15.0))) (out '()))
+        (if (null? bs) out
+            (let marks ((ms (block-marks (car bs))) (out out))
+              (cond ((null? ms) (blocks (cdr bs) out))
+                    ((and (eq? 'manhole (lot-kind (car ms))) (< (square (- (box-x (lot-box (car ms))) x)) (square reach))
+                          (< (+ (square (- (box-x (lot-box (car ms))) x)) (square (- (box-y (lot-box (car ms))) y))) (square reach)))
+                     (marks (cdr ms) (cons (cons (box-x (lot-box (car ms))) (box-y (lot-box (car ms)))) out)))
+                    (else (marks (cdr ms) out)))))))
+
     ;; -- Filling a block -----------------------------------------------------------------------------
     (define brick '#(#(176 104 82) #(196 150 112) #(204 184 150) #(158 120 104) #(186 166 146) #(150 92 78)))
     (define plaster '#(#(206 200 188) #(190 176 156) #(172 180 186) #(212 188 160) #(160 150 146) #(196 160 138)))
@@ -342,6 +420,7 @@
         ((downtown tower city-hall) (cons 19.0 '#(160 164 170)))
         ((factory gas-holder) (cons 9.0 '#(146 142 138)))
         ((harbor) (cons 8.0 '#(150 140 132)))
+        ((police) (cons 9.0 '#(150 164 186)))
         ((suburb mast) (cons 3.0 '#(186 170 146)))
         ((base) (cons 4.0 '#(120 122 100)))
         (else #f)))
@@ -525,6 +604,8 @@
               ((gas-holder)
                (for-each (lambda (dx dy) (add! 'tank (at (+ x dx) (+ y dy) 38.0 38.0) 28.0 '#(150 168 160) #f)) '(-24.0 24.0) '(-22.0 22.0))
                (building! (at (+ x 26.0) (- y 26.0) 24.0 20.0) 9.9 (pick brick) 'brick))
+              ((police)
+               (building! (at x y (min 58.0 (* 0.72 w)) (min 58.0 (* 0.72 d))) 9.9 '#(142 160 188) 'plaster))
               ((lighthouse)
                (add! 'chimney (at x y 7.0 7.0) 40.0 '#(236 232 224) #f))
               ((mast)
@@ -566,5 +647,9 @@
           ((base) (fill-base!))
           ((park) (fill-park!))
           (else (fill-landmark! (block-kind b))))
+        ;; A way into the sewer in every alley, and in the road to the south.
+        (let ((manhole! (lambda (x y) (mark! 'manhole (at x y 1.3 1.3)))))
+          (for-each (lambda (a) (manhole! (box-x (road-box a)) (box-y (road-box a)))) alleys)
+          (when (> (vector-ref (block-streets b) 1) 0.0) (manhole! (box-x box) (- y0 (* 0.3 (vector-ref (block-streets b) 1))))))
         (furnish-side! 0 #f) (furnish-side! 1 #t) (furnish-side! 2 #f) (furnish-side! 3 #t)
         (vector (reverse lots) details marks alleys)))))
