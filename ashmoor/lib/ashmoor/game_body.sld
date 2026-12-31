@@ -3,7 +3,7 @@
 (define-library (ashmoor game_body)
   (export body-owner species-traits traits-of trait? daytime? breath-mult pace-mult blow-mult dazzle
           slick-chance absorb-chance quill-damage ember-damage knit-rate
-          arm-reach game-notice-range plain-notice-range stealth-range wake-range game-hearing game-asleep? dozing?)
+          arm-reach game-notice-range plain-notice-range witness-range stealth-range wake-range game-hearing game-asleep? dozing?)
   (import (scheme base) (ashmoor character) (ashmoor creature) (ashmoor people) (ashmoor game_state))
   (begin
     (define slick-chance 20)  ; percent of blows that slide off slick-skin
@@ -89,11 +89,19 @@
 
     ;; The same for a player who does not hide.
     (define (plain-notice-range g id)
+      (max (eyesight g id) (if (memq 'keen-ears (species-traits id)) 9 0)))
+
+    (define (eyesight g id)
       (let ((traits (species-traits id)))
-        (max (cond ((in-sunlight? g) (if (memq 'day-blind traits) 7 14))
-                   ((memq 'dark-sight traits) 14)
-                   (else 5))
-             (if (memq 'keen-ears traits) 9 0))))
+        (cond ((in-sunlight? g) (if (memq 'day-blind traits) 7 14))
+              ((memq 'dark-sight traits) 14)
+              (else 5))))
+
+    ;; How far off, in tiles, a person's eyes alone can tell who the player is. A bright aura
+    ;; gives away even a player who does not hide; stealth-range has it for one who does.
+    (define (witness-range g id)
+      (* (if (and (character-has-trait? (game-character g) 'bright-aura) (not (game-sneaking? g))) 1.25 1)
+         (stealth-range g (eyesight g id))))
 
     ;; How far off, in tiles, the player hears creatures through walls; 0 for most.
     (define (game-hearing g) (if (trait? g (game-character g) 'keen-ears) 9 0))))

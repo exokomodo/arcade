@@ -135,6 +135,7 @@
 (define save-file (string-append tmp "/attitudes.scm"))
 (let ((g (new-run 'ashlander)) (g2 (make-game)))
   (define far (game-disposition g 'far-cousin))
+  (for-each (lambda (p) (when (person-guard? (person-id p)) (creature-hurt! (person-body p) 9999))) (game-people g)) ; who would step in
   (define (strike! id until?)
     (let ((b (person-body (game-person g id))))
       (let loop ((n 0))

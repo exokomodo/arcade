@@ -20,7 +20,7 @@
           character-gold character-gold-set!
           character-level-progress level-ready? attribute-multiplier
           character-increase character-restore-growth!
-          exercise! level-up! restore-all! hurt! heal! healing alive?)
+          exercise! forget! forgettable? level-up! restore-all! hurt! heal! healing alive?)
   (import (scheme base))
   (begin
     (define attributes
@@ -442,6 +442,15 @@
               (vector-set! (%increases c) gov (+ (vector-ref (%increases c) gov) 1))
               #t)
             (begin (vector-set! (%xp c) i xp) #f))))
+
+    ;; Takes a point off a skill, unless it is already as low as skills go.
+    (define skill-floor 5)
+    (define (forgettable? c s) (> (character-skill c s) skill-floor))
+    (define (forget! c s)
+      (when (forgettable? c s)
+        (let ((i (index-of s skills)))
+          (vector-set! (%skills c) i (- (vector-ref (%skills c) i) 1))
+          (vector-set! (%xp c) i 0))))
 
     ;; Skill rises since the last level-up among the skills an attribute governs.
     (define (character-increase c a) (vector-ref (%increases c) (index-of a attributes)))

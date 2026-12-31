@@ -2,7 +2,7 @@
 ;; scaling by tier, and seeded placement of stairs, secrets, locks, traps, and anchors.
 (define-library (ashmoor game_crypt)
   (export make-lock-entry lock-entry? lock-entry-lock lock-entry-x lock-entry-y lock-entry-loot
-          lock-entry-hours lock-entry-state passage-locks make-trap-entry trap-entry?
+          lock-entry-hours lock-entry-state shut-at? passage-locks make-trap-entry trap-entry?
           trap-entry-trap trap-entry-x trap-entry-y make-quest-site quest-site-quest quest-site-x
           quest-site-y game-site-choices make-level level-depth level-world
           level-items %level-items-set! level-item-grid level-creatures %level-creatures-set!
@@ -31,11 +31,14 @@
     ;; locked, closed when it takes no more than a hand to open, or open. hours is the
     ;; game's clock.
     (define (lock-entry-state le hours)
-      (let ((day? (day-hour? hours)))
-        (cond ((lock-opened? (lock-entry-lock le)) 'open)
-              ((eq? (lock-entry-hours le) 'never) 'closed)
-              ((eq? (lock-entry-hours le) (if day? 'night 'day)) 'open)
-              (else 'locked))))
+      (cond ((lock-opened? (lock-entry-lock le)) 'open)
+            ((eq? (lock-entry-hours le) 'never) 'closed)
+            ((shut-at? (lock-entry-hours le) hours) 'locked)
+            (else 'open)))
+
+    ;; Whether a lock that holds always, by day, or by night holds at this hour.
+    (define (shut-at? when hours)
+      (not (eq? when (if (day-hour? hours) 'night 'day))))
 
     ;; The locks on the passages whose outer end is at a location.
     (define (passage-locks location)

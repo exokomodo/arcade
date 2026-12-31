@@ -17,6 +17,7 @@
           game-swing-time %swing-set! %swing-length %swing-length-set! %strike %strike-set!
           %queued-attack %queued-attack-set! %vx %vx-set! %vy %vy-set! halt! %hit-pause %hit-pause-set!
           %sprint %sprint-set! game-sneaking? %sneaking-set! %stolen %stolen-set!
+          %bounties %bounties-set! %assaulted %assaulted-set! %trespassed %trespassed-set! %chaser %chaser-set!
           game-down-time %down-set! game-down? %cooldown %cooldown-set! game-hurt-time %hurt-set!
           game-shake-time %shake-set! %bile-ticks %bile-ticks-set! %bile-timer
           %bile-timer-set! %walked %walked-set! game-show-map? %show-map-set!
@@ -111,7 +112,7 @@
                   custom-spells swift-time buff-mags class-draft blessed-at
                   list-top site-picked topics transcript transcript-top likings offer
                   arrow-choice pitch everyone people-index standings muttered mutter-wait
-                  sneaking stolen found gathered leap-held leap)
+                  sneaking stolen leap-held leap bounties assaulted trespassed chaser found gathered)
       game?
       (state game-state %state-set!)
       (seed-input game-seed-input %seed-input-set!)
@@ -239,7 +240,11 @@
       (sneaking game-sneaking? %sneaking-set!)
       (stolen %stolen %stolen-set!) ; a (thing . owner) for each stolen thing carried
       (found %found %found-set!) ; entity IDs of the places outdoors the player has been to
-      (gathered %gathered %gathered-set!)) ; plants yet to grow back, as (entity ID . hours when taken)
+      (gathered %gathered %gathered-set!) ; plants yet to grow back, as (entity ID . hours when taken)
+      (bounties %bounties %bounties-set!) ; (settlement entity ID . marks), see (ashmoor game_law)
+      (assaulted %assaulted %assaulted-set!) ; IDs of people whose assault in this fight was seen
+      (trespassed %trespassed %trespassed-set!) ; (place ID . hours) of the last trespass seen, or #f
+      (chaser %chaser %chaser-set!)) ; ID of the guard coming for the player, or #f
 
     (define (make-starter-inventory weapon)
       (let ((inv (make-inventory))
@@ -271,7 +276,7 @@
                   (make-class-draft "Oath-Stitcher" 'combat '() '() '() 'name 0) #f
                   #f #f '() '() #f '() #f
                   #f 0.0 '() #f '() '() 0.0
-                  #f '() '() '() #f #f))
+                  #f '() #f #f '() '() #f #f '() '()))
 
     (define (emit-cue! g cue)
       (%audio-cues-set! g (cons cue (%audio-cues g))))

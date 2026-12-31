@@ -31,6 +31,7 @@
             (game-teleport! g x y (caddar sides)))))))
 ;; Swings at someone until done? holds.
 (define (attack-until! g id done?)
+  (for-each (lambda (p) (when (person-guard? (person-id p)) (creature-hurt! (person-body p) 9999))) (game-people g)) ; who would step in
   (let loop ((n 0))
     (cond ((done?) #t)
           ((= n 300) (error (string-append "still standing: " (symbol->string id))))
@@ -50,7 +51,7 @@
     (cond ((null? ids) '())
           ((contains? (symbol->string (car ids)) "townsfolk-") (loop (cdr ids)))
           (else (cons (car ids) (loop (cdr ids)))))))
-(check-equal "the townsfolk" '(ilsa orlo mirella barnaby bosk dolm tansy yarrick pell cinna) table-folk)
+(check-equal "the townsfolk" '(ilsa orlo mirella barnaby bosk dolm tansy yarrick pell cinna guard-527 guard-528) table-folk)
 (for-each
   (lambda (id guild)
     (check-equal (list id 'guild) guild (npc-faction id))
@@ -58,7 +59,7 @@
     (check-true (list id 'rank) (if guild (<= 1 (person-rank id) 5) (= 0 (person-rank id))))
     (check-equal (list id 'home) '(cinderfell . 0) (car (person-home id)))
     (check-true (list id 'level) (>= (person-level id) 1)))
-  table-folk '(hearth-keepers graft-guild #f deep-watchers #f #f #f #f #f #f))
+  table-folk '(hearth-keepers graft-guild #f deep-watchers #f #f #f #f #f #f #f #f))
 
 (define tam
   '(tam (name . "Tam Reed") (species . tide-born) (guild . graft-guild) (rank . 2)
@@ -76,6 +77,7 @@
         (cons "unknown skill" (with 'lessons '((juggling . 10))))
         (cons "no level" (with 'level 0))
         (cons "disposition out of range" (with 'disposition 101))
+        (cons "unknown duty" (cons 'other (append (cdr tam) '((duty . nap)))))
         (cons "unknown response" (with 'response 'dance))
         (cons "carries nonsense" (with 'carries '((moon . 1))))
         (cons "missing field" (list 'other '(name . "Nobody")))))

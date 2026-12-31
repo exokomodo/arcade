@@ -1,10 +1,12 @@
 ;; Crime for (ashmoor game): who notices the player, what belongs to whom, being seen to steal,
-;; and picking pockets. There are no bounties until #196.
+;; and picking pockets. Eyewitnesses to these and to violence add to a bounty; see (ashmoor game_law).
 (define-library (ashmoor game_theft)
-  (export game-seen? creeping? owner-now container-owner commit-theft! pick-chance pick-pocket!)
+  (export game-seen? creeping? owner-now container-owner commit-theft! pick-chance pick-pocket!
+          eyewitness? face-player! calm-again! commit-violence! trespass! check-trespass!)
   (import (scheme base) (scheme inexact) (ashmoor raycast) (ashmoor character) (ashmoor creature) (ashmoor factions)
           (ashmoor people) (ashmoor place) (ashmoor dungeon_interact)
-          (ashmoor game_crypt) (ashmoor game_state) (ashmoor game_body) (ashmoor game_social) (ashmoor game_trade))
+          (only (komodo world) entity-prop)
+          (ashmoor game_crypt) (ashmoor game_law) (ashmoor game_state) (ashmoor game_body) (ashmoor game_social) (ashmoor game_trade))
   (begin
     (define theft-offense -20) ; to an owner's liking, or a guild's reputation, which counts half
     (define sight-limit 14)    ; tiles; nobody notices the player from farther
@@ -19,11 +21,12 @@
              (<= (+ (* dx dx) (* dy dy)) (* range range))
              (line-of-sight? (game-world g) x y (game-px g) (game-py g) 0.5 (+ 0.5 (game-vault-z g))))))
 
-    (define (facing-player? g p)
+    (define (facing? p x y)
       (let ((b (person-body p)))
-        (> (+ (* (cos (person-angle p)) (- (game-px g) (creature-x b)))
-              (* (sin (person-angle p)) (- (game-py g) (creature-y b))))
+        (> (+ (* (cos (person-angle p)) (- x (creature-x b)))
+              (* (sin (person-angle p)) (- y (creature-y b))))
            0)))
+    (define (facing-player? g p) (facing? p (game-px g) (game-py g)))
 
     ;; Whether someone notices the player now. Footsteps give away what goes on behind them,
     ;; unless the player sneaks and their ears are no better than most.
@@ -66,14 +69,69 @@
       (and (not (eq? (lock-kind (lock-entry-lock le)) 'door))
            (owner-now g (place-owner (find-place (car (game-location g)))))))
 
-    ;; Call once something of an owner's is in the player's hands. If anyone saw, the owner hears.
+    ;; Crimes
+
+    ;; Whether someone alive sees the player for who they are. Unlike notices?, ears do not count.
+    (define (eyewitness? g p)
+      (and (within? g (person-body p) (witness-range g (person-id p))) (facing-player? g p)))
+
+    ;; Adds to the bounty here if there is an eyewitness, who must see the victim too if there
+    ;; is one. deed follows "sees you". #t if there was.
+    (define (commit-crime! g crime deed . victim)
+      (define (sees-victim? p)
+        (or (null? victim)
+            (eq? p (car victim))
+            (let ((from (person-body p)) (to (person-body (car victim))))
+              (and (facing? p (creature-x to) (creature-y to))
+                   (line-of-sight? (game-world g) (creature-x from) (creature-y from) (creature-x to) (creature-y to))))))
+      (let ((town (settlement-here g))
+            (seen-by (if (or (null? victim) (equal? (person-location (car victim)) (game-location g)))
+                         (filter (lambda (p) (and (eyewitness? g p) (sees-victim? p))) (near-people g (* 1.25 sight-limit)))
+                         '())))
+        (and town (pair? seen-by)
+             (begin
+               (add-bounty! g town (crime-fine crime))
+               (say! g (string-append (person-name (person-id (car seen-by))) " sees you " deed "!"))
+               (say! g (string-append "Your bounty in " (entity-prop town 'name) " rises by "
+                                      (number->string (crime-fine crime)) " marks, to "
+                                      (number->string (game-bounty g town)) "."))
+               #t))))
+
+    ;; Violence. An assault counts once for as long as its victim stays angry, from the first
+    ;; blow that anyone sees.
+    (define (calm-again! g p) (%assaulted-set! g (filter (lambda (id) (not (eq? id (person-id p)))) (%assaulted g))))
+
+    ;; Call after the player strikes, or strikes at, a person.
+    (define (commit-violence! g p)
+      (let ((id (person-id p)))
+        (cond ((not (person-alive? p)) (commit-crime! g 'murder (string-append "kill " (person-name id)) p))
+              ((memq id (%assaulted g)) #f)
+              ((commit-crime! g 'assault (string-append "attack " (person-name id)) p)
+               (%assaulted-set! g (cons id (%assaulted g)))))))
+
+    ;; Trespass: forcing the door of someone's house, or being in it when the door should be locked.
+    (define trespass-interval 12) ; hours before the same house can count again
+
+    (define (trespass! g place)
+      (let ((last (%trespassed g)))
+        (when (and (owner-now g (place-owner place))
+                   (not (and last (eq? (car last) (place-id place)) (< (- (game-hours g) (cdr last)) trespass-interval)))
+                   (commit-crime! g 'trespass "trespass"))
+          (%trespassed-set! g (cons (place-id place) (game-hours g))))))
+
+    (define (check-trespass! g)
+      (let* ((place (find-place (car (game-location g)))) (locked (filter passage-lock (place-passages place))))
+        (when (and (pair? locked) (shut-at? (car (passage-lock (car locked))) (game-hours g)))
+          (trespass! g place))))
+
+    ;; Call once something of an owner's is in the player's hands. If anyone saw or heard, the owner knows.
     (define (commit-theft! g owner)
-      (let ((seen-by (witnesses g)))
-        (when (pair? seen-by)
+      (let* ((heard-by (witnesses g)) (seen? (commit-crime! g 'theft "steal")))
+        (when (or seen? (pair? heard-by))
           (if (memq owner faction-ids)
               (adjust-rep! (game-factions g) owner theft-offense)
               (change-liking! g owner theft-offense))
-          (say! g (string-append (person-name (person-id (car seen-by))) " sees you steal!")))))
+          (unless seen? (say! g (string-append (person-name (person-id (car heard-by))) " hears you steal!"))))))
 
     (define (face-player! g p)
       (let ((b (person-body p)))
@@ -95,7 +153,8 @@
           ((or (notices? g p) (not (succeeds? g (pick-chance g id))))
            (change-liking! g id theft-offense)
            (face-player! g p)
-           (say! g (string-append name " catches you with a hand in their pocket!")))
+           (say! g (string-append name " catches you with a hand in their pocket!"))
+           (commit-crime! g 'theft "steal"))
           (else
            (let ((loot (collect-loot! g (creature-empty! b) id)))
              (cond
