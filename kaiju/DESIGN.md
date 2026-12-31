@@ -602,11 +602,10 @@ Each system owns exactly one job so progression never collapses into redundant n
 
 ### Atomic Versioned Save Format (`#37`, `#67`)
 
-> **Current game.** Replaced by [#212](https://github.com/exokomodo/arcade/issues/212), which keeps atomic writes and the three slots.
-
-- **Location & slots:** Three slots stored under `$HOME` with autosave at nests, molts, and planetary landings.
+- **Location & slots:** Three slots stored under `$HOME` with autosave at mission checkpoints, molts, and landings.
 - **Atomic writes:** Always write to a temporary file and rename into place so a crash never corrupts the prior save.
-- **Schema & recovery:** Every file starts with an explicit format version number. Older versions migrate or fall back cleanly; damaged files report safely without crashing the cartridge.
+- **Schema & recovery:** Every file starts with an explicit format version number. This is version 3 ([#212](https://github.com/exokomodo/arcade/issues/212)). Versions 1 and 2 cannot continue, but offer their body for a new run, and only a manual save replaces them. Damaged files are refused and leave the current game as it was.
+- **Campaign:** Height with its stage, play time per stage, finished missions, the last checkpoint, learned moves, city damage, and eaten planets. IDs are checked only for shape until their tickets add catalogs.
 - **Compact planet deltas:** Each planet stores only its `seed` plus a bounded delta log (destroyed landmarks/buildings, craters, defeated rivals, quest flags). Oldest small changes drop first if a size limit is hit. Away planets advance in one coarse catch-up step upon return rather than simulating off-screen.
 
 ### Creature Build Sharing Codes (`#21`, `#67`)
