@@ -71,6 +71,8 @@
 (check-equal "starting weapon id" 'ash-iron-longsword (weapon-id starting-weapon))
 (check-true "shop weapons non-empty" (>= (length shop-weapons) 6))
 (check-true "all shop weapons valid" (all? valid-weapon? shop-weapons))
+(check-true "all relics valid" (all? valid-weapon? relics))
+(check-true "all relics drawn" (all? (lambda (w) (rows-valid? (weapon-sprite-rows w))) relics))
 (check-true "find-weapon finds spear" (weapon? (find-weapon 'whalers-bone-spear)))
 (check-false "find-weapon unknown returns #f" (find-weapon 'missing-blade))
 

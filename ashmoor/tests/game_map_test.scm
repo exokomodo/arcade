@@ -148,7 +148,7 @@
                  (tile-at w (- (world-spawn-x w) (cos (world-spawn-angle w)))
                           (- (world-spawn-y w) (sin (world-spawn-angle w)))))
     (do ((i 0 (+ i 1))) ((= i (vector-length dist)))
-      (when (= (bytevector-u8-ref (world-tiles w) i) tile:floor)
+      (when (ground-tile? (bytevector-u8-ref (world-tiles w) i))
         (check-true (list location "floor cut off at" i) (>= (vector-ref dist i) 0))))
     (every-open "item" (level-items level) item-x item-y)
     (every-open "furniture" (level-furniture level) furnishing-x furnishing-y)
