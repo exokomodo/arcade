@@ -1,0 +1,115 @@
+;; What comes off buildings: loose pieces that fly, lie about, and can be thrown, and towers on their way down.
+(define-library (kaiju rubble)
+  (export max-pieces make-rubble rubble? rubble-point rubble-velocity rubble-wide rubble-tall rubble-color rubble-turn rubble-born rubble-around rubble-node rubble-node-set!
+          rubble-move! rubble-resting? rubble-held? rubble-flying? rubble-thrown? rubble-step! rubble-lift! rubble-throw! rubble-drop! rubble-force liftable? add-pieces
+          max-falls make-fall fall-wreck fall-x fall-y fall-z fall-east fall-north fall-tall fall-half fall-deep fall-born fall-seconds
+          fall-angle fall-over? fall-covers? fall-meets-at fall-strikes)
+  (import (scheme base) (scheme inexact) (kaiju sphere) (kaiju tuning) (kaiju wreck))
+  (begin
+    ;; -- Pieces --------------------------------------------------------------------------------------
+    (define max-pieces 48)
+    (define-record-type <rubble>
+      (%make-rubble point velocity wide tall color turn around rate born state thrown? node)
+      rubble?
+      (point rubble-point rubble-point-set!) ; of its foot
+      (velocity rubble-velocity velocity-set!)
+      (wide rubble-wide)
+      (tall rubble-tall)
+      (color rubble-color)
+      (turn rubble-turn)            ; radians around the way up
+      (around rubble-around around-set!) ; the buildings it could land on
+      (rate rubble-rate)            ; off a big building it falls faster than real time, like big debris
+      (born rubble-born)
+      (state rubble-state state-set!) ; flying, resting, or held
+      (thrown? rubble-thrown? thrown-set!) ; by the kaiju, and hasn't hit anything yet
+      (node rubble-node rubble-node-set!)) ; what it is stood on and bumped into as, while it rests
+    (define (make-rubble point velocity wide tall color turn around rate now)
+      (%make-rubble point velocity wide tall color turn around rate now 'flying #f #f))
+    (define (rubble-flying? p) (eq? 'flying (rubble-state p)))
+    (define (rubble-resting? p) (eq? 'resting (rubble-state p)))
+    (define (rubble-held? p) (eq? 'held (rubble-state p)))
+    (define (rubble-move! p point) (rubble-point-set! p point))
+    (define (let-go! p state velocity)
+      (state-set! p state)
+      (velocity-set! p velocity)
+      (rubble-node-set! p #f))
+    (define nowhere #(0.0 0.0 0.0))
+    (define (rubble-lift! p) (thrown-set! p #f) (let-go! p 'held nowhere))
+    (define (rubble-throw! p velocity around)
+      (thrown-set! p #t)
+      (around-set! p around)
+      (let-go! p 'flying velocity))
+    (define (rubble-drop! p) (thrown-set! p #f) (let-go! p 'flying nowhere))
+    ;; How hard it hits, in the same terms as a claw: body heights of a claw's power, in meters.
+    (define (rubble-force p) (let ((v (rubble-velocity p))) (* 0.1 (rubble-wide p) (sqrt (dot v v)))))
+    ;; #222 has the same rule for everything else.
+    (define (liftable? p height) (<= (max (rubble-wide p) (rubble-tall p)) (* 1.5 height)))
+
+    ;; Moves a flying piece. (floor-at up from) gives how far from the planet's center it would come to rest,
+    ;; falling from `from`. Returns whether it just did.
+    (define (rubble-step! p dt floor-at)
+      (and (rubble-flying? p)
+           (let* ((was (rubble-point p)) (from (sqrt (dot was was))) (up (scale was (/ 1.0 from))) (t (* dt (rubble-rate p)))
+                  (v (add (rubble-velocity p) (scale up (- (* t (tuned 'gravity)))))) (to (add was (scale v t))) (r (sqrt (dot to to))) (up (scale to (/ 1.0 r)))
+                  (floor (floor-at up from)))
+             (if (<= r floor)
+                 (begin (rubble-point-set! p (scale up floor)) (let-go! p 'resting nowhere) (thrown-set! p #f) #t)
+                 (begin (rubble-point-set! p to) (velocity-set! p v) #f)))))
+
+    ;; Newest first. The oldest make room, but never the one in the kaiju's hands.
+    (define (add-pieces pool new)
+      (let loop ((ps (append new pool)) (left max-pieces) (out '()))
+        (cond ((null? ps) (reverse out))
+              ((rubble-held? (car ps)) (loop (cdr ps) left (cons (car ps) out)))
+              ((> left (if (held-in? (cdr ps)) 1 0)) (loop (cdr ps) (- left 1) (cons (car ps) out)))
+              (else (loop (cdr ps) left out)))))
+    (define (held-in? ps) (and (pair? ps) (or (rubble-held? (car ps)) (held-in? (cdr ps)))))
+
+    ;; -- Towers coming down ------------------------------------------------------------------------------
+    ;; The part above the break turns as one about the edge it falls over, until it lies flat. Like in a
+    ;; `wreck`, x and y are on the town's plan and z is above the building's foot.
+    (define max-falls 6)
+    (define-record-type <fall>
+      (%make-fall wreck x y z east north tall half deep born seconds)
+      fall?
+      (wreck fall-wreck)             ; only what is falling
+      (x fall-x) (y fall-y) (z fall-z) ; the middle of the edge
+      (east fall-east) (north fall-north) ; the way it falls, a unit vector
+      (tall fall-tall) (half fall-half) (deep fall-deep) ; its height, half its width across, and its thickness
+      (born fall-born)
+      (seconds fall-seconds))
+    (define (make-fall wreck east north now)
+      (let* ((parts (wreck-parts wreck)) (boxes (map (lambda (p) (part-box wreck p)) parts))
+             (least (lambda (k) (apply min (map (lambda (b) (vector-ref b k)) boxes)))) (most (lambda (k) (apply max (map (lambda (b) (vector-ref b k)) boxes))))
+             (x0 (least 0)) (y0 (least 1)) (x1 (most 2)) (y1 (most 3)) (w (* 0.5 (- x1 x0))) (d (* 0.5 (- y1 y0)))
+             (along (+ (* (abs east) w) (* (abs north) d))) (z (apply min (map (lambda (p) (part-low wreck p)) parts))) (tall (- (wreck-top wreck) z)))
+        (%make-fall wreck (+ (* 0.5 (+ x0 x1)) (* east along)) (+ (* 0.5 (+ y0 y1)) (* north along)) z east north
+                    tall (+ (* (abs north) w) (* (abs east) d)) (* 2.0 along) now (min 5.5 (+ 1.0 (* 0.28 (sqrt tall)))))))
+    ;; Radians from upright: slow at first.
+    (define haste 2.5)
+    (define (fall-angle f now) (* 0.5 pi (expt (max 0.0 (min 1.0 (/ (- now (fall-born f)) (fall-seconds f)))) haste)))
+    (define (fall-over? f now) (> (- now (fall-born f)) (fall-seconds f)))
+    ;; How far (x y) is along the way it falls, and to the side.
+    (define (along f x y) (+ (* (fall-east f) (- x (fall-x f))) (* (fall-north f) (- y (fall-y f)))))
+    (define (aside f x y) (abs (- (* (fall-east f) (- y (fall-y f))) (* (fall-north f) (- x (fall-x f))))))
+    ;; Will it lie on (x y), or within `margin` meters?
+    (define (fall-covers? f x y margin)
+      (and (< (- margin) (along f x y) (+ (fall-tall f) margin)) (< (aside f x y) (+ (fall-half f) margin))))
+    ;; How high above the break it can touch something `s` meters off.
+    (define (sweep f s) (sqrt (max 0.0 (- (square (fall-tall f)) (square s)))))
+    ;; When it meets something there that is `top` meters tall.
+    (define (fall-meets-at f x y top)
+      (let* ((s (max 0.01 (along f x y))) (h (max 0.0 (min (- top (fall-z f)) (sweep f s)))))
+        (+ (fall-born f) (* (fall-seconds f) (expt (/ (atan s h) (* 0.5 pi)) (/ 1.0 haste))))))
+    ;; The cells of another building that it breaks: as deep down as it is thick, more or less, from the
+    ;; roof or from as high as it reaches.
+    (define (fall-strikes f w)
+      (let ((depth (* 0.6 (fall-deep f))) (top (wreck-top w)))
+        (let loop ((ns (wreck-cells w (lambda (i j k) #t))) (out '()))
+          (if (null? ns) out
+              (let* ((n (car ns)) (x (cell-x w n)) (y (cell-y w n)))
+                (loop (cdr ns)
+                      (if (fall-covers? f x y 1.0)
+                          (let ((reach (min top (+ (fall-z f) (sweep f (max 0.0 (along f x y)))))))
+                            (if (and (< (cell-low w n) reach) (> (cell-high w n) (- reach depth))) (cons n out) out))
+                          out)))))))))

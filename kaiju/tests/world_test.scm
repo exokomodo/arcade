@@ -1,4 +1,4 @@
-(import (scheme base) (scheme inexact) (check) (kaiju sphere) (kaiju world) (kaiju city))
+(import (scheme base) (scheme inexact) (check) (kaiju sphere) (kaiju world) (kaiju city) (kaiju wreck))
 (define (count-if ok? xs) (let loop ((xs xs) (n 0)) (if (null? xs) n (loop (cdr xs) (if (ok? (car xs)) (+ n 1) n)))))
 (define (building? n) (eq? 'building (thing-kind (node-thing n))))
 (define (all t) #t)
@@ -220,6 +220,53 @@
     (for-each (lambda (c) (change-thing! fresh c)) '((town 299 0 0 1.0 #f) (town 0 9999 0 1.0 #f) (town 0 0 9999 1.0 #f))) ; and nonsense does nothing
     (check-near "still eaten" 9.0 (thing-eaten? (same eaten)))
     (check-near "still cut down" 2.5 (thing-height (same cut)))))
+
+;; Holes: they can be walked into, stood in, and seen through.
+(define (fresh-tower w)
+  (let loop ((ns (filter-lots (town-things w (at 220.0 -110.0) (at 220.0 -110.0) 80.0 #t #f))) (best #f))
+    (cond ((null? ns) best) ((or (not best) (> (thing-height (node-thing (car ns))) (thing-height (node-thing best)))) (loop (cdr ns) (car ns))) (else (loop (cdr ns) best)))))
+(define (break! n ok? now) (let ((w (node-wreck! n))) (wreck-break! w (wreck-cells w ok?)) (node-broke! n now)))
+(define ruined (make-world 7 home-look))
+(let* ((n (fresh-tower ruined)) (b (lot-box (plot-lot n))) (y (+ (box-y0 b) (* 0.5 (/ (- (box-y1 b) (box-y0 b)) (wreck-rows (node-wreck! n))))))
+       (inside (at (+ (box-x0 b) 1.5) y)) (foot (node-radius n)) (floor-at (lambda (limit) (- (floor-radius ruined (list n) inside (+ foot limit) 0.0 all) foot))))
+  (check-true "breakable" (node-breakable? n))
+  (check-equal "one box while whole" (list n) (node-parts n))
+  (break! n (lambda (i j k) (and (= i 0) (= j 0) (< 1 k 4))) 100.0)
+  (check-near "as tall as before" (thing-full-height (node-thing n)) (thing-height (node-thing n)))
+  (check-near "a floor in the hole" (* 2.0 (/ 250.0 76)) (floor-at 8.0))
+  (check-near "the street under it" 0.0 (floor-at 1.0))
+  (check-near "the roof over it" 250.0 (floor-at 251.0))
+  (let ((wall (lambda (z) (vector-ref (wall-near ruined (at (- (box-x0 b) 0.5) y) 4.0 (+ foot z)) 0))) (cell (/ (- (box-x1 b) (box-x0 b)) (wreck-columns (node-wreck n)))))
+    (check-near "the wall is close at the street" 0.5 (wall 1.0))
+    (check-near "and a room deep at the hole" (min (+ 0.5 cell) (sqrt (+ 0.25 (square (* 0.5 cell))))) (wall 8.0)))
+  (check-true "whatever is on the roof stays" (let loop ((ps (node-props n))) (or (null? ps) (and (node-standing? (car ps)) (loop (cdr ps)))))))
+
+;; It can be written down, and done again to the same planet made afresh.
+(define (other w) (cadr (filter-lots (town-things w (at -300.0 -60.0) (at -300.0 -60.0) 80.0 #f #f))))
+(define (whole-block w) (block-node w (vector-ref (node-plot (other w)) 0) (plan-block-at (town-plan (vector-ref (node-plot (other w)) 0)) 0.0 100.0)))
+(break! (other ruined) (lambda (i j k) (>= k 2)) 160.0)
+(node-eat! (whole-block ruined) 190.0)
+(let ((damage (world-damage ruined 200.0)) (again (make-world 7 home-look)))
+  (check-equal "three places, by how long ago" '(10 40 100) (let ((ages (map cadddr damage))) (map (lambda (a) (car (memv a ages))) '(10 40 100))))
+  (damage-world! again (append '((0 9999 0 5) (0 0 9999 5) (9999 0 0 5) (0.5 0 0 5) (0 0 0 5 0 99999)) damage) 1000.0) ; and nonsense does nothing
+  (check-equal "the same holes" damage (world-damage again 1000.0))
+  (check-equal "and nothing else is hurt" 3 (length (world-damage again 1000.0)))
+  (check-near "just as low" (thing-height (node-thing (other ruined))) (thing-height (node-thing (other again)))))
+
+;; -- Rebuilding: over half an hour, and only where nobody sees it
+(define (rebuild-until! w from to hidden?) ; returns how often something changed
+  (let ((changes 0))
+    (do ((now from (+ now 10.0))) ((> now to) changes) (rebuild-some! w now 50 (lambda (n) hidden?) (lambda (n) (set! changes (+ changes 1)))))))
+(let* ((n (other ruined)) (w (node-wreck n)) (broken (wreck-broken w)))
+  (check-equal "never in view" 0 (rebuild-until! ruined 200.0 1000.0 #f))
+  (check-true "bit by bit out of it" (> (rebuild-until! ruined 1000.0 1100.0 #t) 0))
+  (check-true "about half by half time" (< (* 0.3 broken) (wreck-broken w) (* 0.7 broken)))
+  (check-true "what is gone waits" (thing-eaten? (node-thing (whole-block ruined))))
+  (rebuild-until! ruined 1100.0 1955.0 #t)
+  (check-true "almost done" (< 0 (wreck-broken w) (* 0.2 broken)))
+  (rebuild-until! ruined 1955.0 2000.0 #t)
+  (check-equal "whole in the end" '(#f ()) (list (node-wreck n) (world-damage ruined 2000.0)))
+  (check-near "and as tall as ever" (thing-full-height (node-thing n)) (thing-height (node-thing n))))
 
 ;; Every building is drawn by one cell, and nothing is drawn twice, however far away.
 (for-each

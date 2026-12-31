@@ -8,7 +8,7 @@
           district-id district-kind district-box road-box road-kind landmark-block landmark-title
           block-kind block-box block-seed block-lots block-details block-marks block-alleys block-filled? block-lawn block-mass block-tall?
           block-view block-view-set!
-          lot-kind lot-box lot-base lot-height lot-color lot-style lot-owner lot-view lot-view-set! lot-east-west?
+          lot-kind lot-box lot-base lot-height lot-color lot-style lot-owner lot-view lot-view-set! lot-wreck lot-wreck-set! lot-east-west?
           box-x0 box-y0 box-x1 box-y1 box-gap nearest-wall)
   (import (scheme base) (scheme inexact) (kaiju math_util))
   (begin
@@ -77,7 +77,7 @@
 
     ;; Something that stands in a block. `base` is how far its foot is above the pavement.
     (define (lot kind box base height color style . owner)
-      (vector kind box base height color style (and (pair? owner) (car owner)) #f))
+      (vector kind box base height color style (and (pair? owner) (car owner)) #f #f))
     (define (lot-kind l) (vector-ref l 0))
     (define (lot-box l) (vector-ref l 1))
     (define (lot-base l) (vector-ref l 2))
@@ -87,6 +87,8 @@
     (define (lot-owner l) (vector-ref l 6)) ; the building it stands on, or #f
     (define (lot-view l) (vector-ref l 7))
     (define (lot-view-set! l v) (vector-set! l 7 v))
+    (define (lot-wreck l) (vector-ref l 8)) ; a (kaiju wreck) once it has been hit, or #f
+    (define (lot-wreck-set! l w) (vector-set! l 8 w))
     (define (lot-east-west? l) (> (box-wide (lot-box l)) (box-deep (lot-box l))))
 
     ;; -- The capital ---------------------------------------------------------------------------------
@@ -292,22 +294,30 @@
 
     ;; The nearest wall within `reach` meters of (x y): #(distance east north roof lot), where (east north)
     ;; is the way the wall faces and `roof` how high it stands above the pavement. The distance is negative
-    ;; inside. Returns #f if there is none. `height-of` gives how high a lot stands now, or #f if it is gone.
+    ;; inside. Returns #f if there is none. `height-of` gives how high a lot stands now, or #f if it is gone,
+    ;; or for one with holes, a list of (box . height).
     (define (nearest-wall plan x y reach . opt)
       (let ((height-of (if (pair? opt) (car opt) lot-height)) (best #f))
         (for-each
          (lambda (b)
            (for-each
             (lambda (l)
-              (let* ((box (lot-box l)) (w (- (box-x0 box) x)) (e (- x (box-x1 box))) (s (- (box-y0 box) y)) (n (- y (box-y1 box)))
-                     (dx (max w e)) (dy (max s n)) (gx (max 0.0 dx)) (gy (max 0.0 dy))
-                     (d (if (and (< dx 0.0) (< dy 0.0)) (max dx dy) (sqrt (+ (* gx gx) (* gy gy))))))
-                (when (and (<= d reach) (or (not best) (< d (vector-ref best 0))))
-                  (let ((tall (height-of l)))
-                    (when tall
-                      (set! best (if (> dx dy)
-                                     (vector d (if (> e w) 1.0 -1.0) 0.0 (+ (lot-base l) tall) l)
-                                     (vector d 0.0 (if (> n s) 1.0 -1.0) (+ (lot-base l) tall) l))))))))
+              (define (look! box tall-of)
+                (let* ((w (- (box-x0 box) x)) (e (- x (box-x1 box))) (s (- (box-y0 box) y)) (n (- y (box-y1 box)))
+                       (dx (max w e)) (dy (max s n)) (gx (max 0.0 dx)) (gy (max 0.0 dy))
+                       (d (if (and (< dx 0.0) (< dy 0.0)) (max dx dy) (sqrt (+ (* gx gx) (* gy gy))))))
+                  (when (and (<= d reach) (or (not best) (< d (vector-ref best 0))))
+                    (let ((tall (tall-of)))
+                      (when tall
+                        (set! best (if (> dx dy)
+                                       (vector d (if (> e w) 1.0 -1.0) 0.0 (+ (lot-base l) tall) l)
+                                       (vector d 0.0 (if (> n s) 1.0 -1.0) (+ (lot-base l) tall) l))))))))
+              (look! (lot-box l)
+                     (lambda ()
+                       (let ((tall (height-of l)))
+                         (if (or (pair? tall) (null? tall))
+                             (begin (for-each (lambda (part) (look! (car part) (lambda () (cdr part)))) tall) #f)
+                             tall)))))
             (block-lots b)))
          (plan-blocks-near plan x y x y (+ reach 130.0))) ; piers and ships reach out of their blocks
         best))

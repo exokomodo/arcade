@@ -699,7 +699,7 @@
 (km-draw)
 
 ;; Destroyers fire arcing salvoes that land where the kaiju stands.
-(define (face! kind bodies)
+(define (stand-off! kind bodies)
   (let ((u (make-unit kind (ahead (* bodies height)) height 0.5)))
     (set! units (list u))
     (set! shells '())
@@ -717,7 +717,7 @@
                   (if (null? ss) top
                       (high (cdr ss) (max top (- (sqrt (dot (vector-ref (car ss) 0) (vector-ref (car ss) 0))) feet))))))))))
 (raise-army! 4 60.0 0)
-(shoot! (face! 'destroyer 3.0))
+(shoot! (stand-off! 'destroyer 3.0))
 (check-equal "three shells to a salvo" 3 (length shells))
 (km-draw)
 (check-true "they arc" (> (shells-fly! 2.0) (* 0.75 height)))
@@ -726,7 +726,7 @@
 ;; Every attack works on both.
 (for-each
  (lambda (attack!)
-   (face! 'destroyer 0.7)
+   (stand-off! 'destroyer 0.7)
    (attack!)
    (check-equal "sinks a destroyer" '() units))
  (list claw! tail-spin! (lambda () (set! facing 0.0) (do ((i 0 (+ i 1))) ((= i 40)) (breathe! dt)))
@@ -734,7 +734,7 @@
 (for-each
  (lambda (attack!)
    (reset-sandbox!) (set-foot-on! 0) (grow-to! 300.0)
-   (let ((mech (face! 'mech 0.8)))
+   (let ((mech (stand-off! 'mech 0.8)))
      (attack!)
      (check-equal "a mech survives the first hit" (list mech) units)
      (check-true "but is wounded" (< 0.0 (unit-hp mech) (unit-max-hp mech)))
@@ -751,7 +751,7 @@
 ;; Walking into a mech doesn't trample it. Its stomp is announced, and jumping clears it.
 (define (stomp-damage! lift)
   (reset-sandbox!) (set-foot-on! 0) (grow-to! 300.0)
-  (let ((mech (face! 'mech 0.4)))
+  (let ((mech (stand-off! 'mech 0.4)))
     (let loop ((i 0) (warned? #f))
       (if (and (< i 600) (not (and warned? (not (unit-windup mech)))))
           (begin
@@ -771,7 +771,7 @@
 
 ;; Salvoes come from both shoulders.
 (reset-sandbox!) (set-foot-on! 0) (grow-to! 300.0)
-(shoot! (face! 'mech 2.0))
+(shoot! (stand-off! 'mech 2.0))
 (check-equal "both cannons" 2 (length shells))
 (shells-fly! 2.0)
 (check-true "a mech's salvo hurts" (< health 95.0))
@@ -1098,31 +1098,32 @@
 (run! 13 '())
 (check-equal "decals expire" '() decals)
 
-;; Hitting a tall building throws bits of it, and bringing it down to size makes it collapse.
+;; Hitting a tall building throws bits of it, and knocking out its walls brings it down.
 (reset-juice!)
 (go-to! town)
 (set! split-budget 100000)
 (look-around!)
 (let* ((node (find (lambda (n) (and (building? n) (> (thing-height (node-thing n)) (* 1.2 height))))))
        (t (node-thing node))
-       (hit-node! (lambda (power) (set! shards '()) (set! puffs '()) (hit! (node-center node) 0.1 power))))
+       (hit-node! (lambda (power) (set! shards '()) (set! puffs '()) (hit! (node-center node) (* 2.0 (collision-radius node)) power))))
   (set! things (list node))
   (hit-node! 0.01)
   (let ((chips (length shards)))
     (check-equal "debris takes the building's color" (thing-color t) (shard-color (car shards)))
     (check-false "a light hit leaves it standing" (food? t))
     (hit-node! 100.0)
-    (check-true "a heavy one makes it food" (food? t))
+    (check-true "a heavy one brings it down" (or (thing-eaten? t) (< (thing-height t) (* 0.7 (thing-full-height t)))))
     (check-true "and a collapse throws more" (> (length shards) chips))
     (check-true "with dust all the way up" (> (length puffs) 1))
     (km-draw))
-  (thing-revive! t)
+  (node-revive! node)
+  (clear-rubble!)
   (set! things (list node))
   (set! shards '())
   (set! rival (make-rival frame 60.0))
   (topple-if! (lambda (n) #t) 5.0)
   (check-true "a toppled building collapses too" (pair? shards))
-  (thing-revive! t)
+  (node-revive! node)
   (set! rival #f))
 
 ;; In space, rocks shatter and a beaten space kaiju freezes time.

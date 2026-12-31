@@ -589,6 +589,13 @@
 (let ((bldg (find building?)))
   (check-true "found a building to eat" (and bldg #t))
   (swallow! bldg 0.0))
+(define saved-damage-list (world-damage world now))
+(check-true "it counts as damage" (pair? saved-damage-list))
+(grow-to! 8.0)
+(let ((small (find (lambda (n) (not (node-large? n))))))
+  (check-true "found something small to eat" small)
+  (swallow! small 0.0))
+(grow-to! 120.0)
 (check-true "eaten-log recorded entry" (pair? eaten-log))
 (define saved-eaten-count (length eaten-log))
 (check-true "save-state! writes file" (save-state! cart-save-path))
@@ -608,6 +615,7 @@
 (check-near "restored health" 64.5 health)
 (check-true "restored build" (build-equal? alt-build player-build))
 (check-equal "restored eaten-log length" saved-eaten-count (length eaten-log))
+(check-equal "restored damage" (map (lambda (e) (take-n e 3)) saved-damage-list) (map (lambda (e) (take-n e 3)) (world-damage world now)))
 
 ;; Manual save/load hotkeys O (111) and L (108) round-trip through (save-path).
 (let ((default-path (save-path)))

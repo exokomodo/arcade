@@ -37,6 +37,9 @@
     (when (and (< i 400) (or (= i 0) airborne?)) (loop (+ i 1)))))
 (check-true "jumped onto a building" perched?)
 
+;; A plain block of a building where that one stands, which gets shorter with each hit and doesn't break.
+(set! low (let ((fr (make-frame (node-center low) (frame-ahead frame))))
+            (stand-thing world (lambda (x y) (frame-up (frame-walk fr x y (/ 1.0 (planet-radius))))) 0.0 0.0 14.0 14.0 (make-thing-of 'building 12.0 #(200 190 180)))))
 ;; Attacks reach the same distance in body heights at every size.
 (define (place! h kind-height bodies)
   (let* ((node low) (t (node-thing node)) (c (node-center node)))

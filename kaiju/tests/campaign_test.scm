@@ -56,9 +56,18 @@
        (with 'eaten-planets 5) (with 'eaten-planets 1 1)
        (with 'damage '(9 1.0)) (with 'damage '()) (with 'damage 3) (with 'damage '(0 +inf.0)) (with 'damage '(0 hole))
        (map (lambda (e) (if (eq? (car e) 'damage) '(damage . 7) e)) (campaign->entries c1))
-       (cons (cons 'damage (vector->list (make-vector (+ max-damage 1) '(0 1.0)))) (campaign->entries c1))
+       (cons (cons 'damage (vector->list (make-vector (+ max-damage 1) '(0 0 0 0 1.0)))) (campaign->entries c1))
+       (with 'damage '(0 1 2 3)) (with 'damage (vector->list (make-vector (+ max-damage-numbers 1) 0)))
        (with 'stage-times '(attic 1.0)) (with 'stage-times '(street -1.0)) (with 'stage-times '(street +nan.0))
        (with 'stage-times '(street)) (with 'stage-times '(street 1.0) '(street 2.0))))
+
+;; Damage is kept within what a save has room for, newest first.
+(let* ((hits (lambda (count runs) (let loop ((i 0) (out '())) (if (= i count) out (loop (+ i 1) (cons (append (list 0 0 i 3 i) runs) out))))))
+       (many (fit-damage (hits (+ max-damage 100) '(0 1)))) (long (fit-damage (hits 300 (vector->list (make-vector 400 1))))))
+  (check-equal "only so many buildings" (list max-damage 0) (list (length many) (list-ref (car many) 4)))
+  (check-true "or so many numbers" (< 50 (length long) 100))
+  (check-equal "and either loads" (list many long)
+               (map (lambda (damage) (campaign-ref (entries->campaign (campaign->entries (campaign-damage c1 damage))) 'damage)) (list many long))))
 
 ;; Each New Game+ gets another solar system.
 (let loop ((i 0) (seed 7) (seen '()))
