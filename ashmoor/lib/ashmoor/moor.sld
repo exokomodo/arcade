@@ -1,10 +1,10 @@
 ;; The outdoor world file: what the ground is made of, and everything that stands on it. It
 ;; is a (komodo world), so the world editor can change it. Angles are in degrees, as there.
 (define-library (ashmoor moor)
-  (export maps-dir moor-file moor load-moor moor-entities make-town degrees->radians
+  (export maps-dir moor-file moor load-moor moor-entities wild-creatures make-town degrees->radians
           entity-kinds moor-problems)
   (import (scheme base) (scheme file) (scheme inexact) (scheme process-context) (ashmoor world) (ashmoor items)
-          (only (ashmoor character) races race-id) (only (ashmoor creature) creature-kinds)
+          (only (ashmoor character) races race-id) (only (ashmoor creature) creature-kinds make-creature)
           (only (komodo world) world-load world-width world-height world-layer world-entities world-revision
                 entity-id entity-kind entity-x entity-y entity-angle entity-prop entity-props))
   (begin
@@ -18,20 +18,23 @@
     ;; entity keeps its ID for good, because saves refer to it. Dungeon maps use the same names;
     ;; see (ashmoor game_map).
     (define entity-kinds
-      (list ;; Anyone without a row in (ashmoor people).
+      (append
+       (list ;; Anyone without a row in (ashmoor people).
             (list 'townsfolk '(name . text) (cons 'species (map race-id races))
                   '(guild none hearth-keepers graft-guild deep-watchers) '(level . #(1 50)) '(response flee fight))
             ;; One of each, with a row in (ashmoor people).
             '(person (id ilsa orlo mirella barnaby bosk dolm tansy yarrick pell cinna))
             '(house-door (id ilsa-door orlo-door mirella-door barnaby-door barnaby-back-door)) ; one of each
-            '(dungeon-entrance (to vel-aruun)) ; stands on the door, facing the way out
+            '(dungeon-entrance (to vel-aruun skarn-kiln)) ; stands on the door, facing the way out
             '(shelf)
             '(table)
             (list 'clutter (cons 'id (map (lambda (c) (cdr (assq 'id c))) clutter-catalog)))
-            (list 'creature-area (cons 'creature (map car creature-kinds)) '(count . #(1 20)) '(radius . #(1 40)))
-            '(sign (says . text))
-            '(landmark (name . text))
-            '(spawn (name . text)))) ; where a new game starts
+            '(signpost (text . text)) ; "Skarn Kiln east, Cinderfell west"
+            '(landmark (name . text) (radius . #(1 64))) ; the screen names it this near, in tiles
+            '(settlement (name . text) (radius . #(1 64))) ; the same
+            '(spawn (name . text))) ; where a new game starts
+       ;; A creature lives where it is put; see roam in (ashmoor creature).
+       (map (lambda (k) (list (car k))) creature-kinds)))
 
     (define (text x)
       (cond ((string? x) x)
@@ -82,23 +85,29 @@
 
     (define (cons* a b c d) (cons a (cons b (cons c d))))
 
-    ;; The game's tile for each byte of the file, or 255.
-    (define tile-of
+    ;; What each byte of a map's tiles layer stands for, with 255 for nothing.
+    (define (byte-table f)
       (let ((table (make-bytevector 256 255)))
         (do ((i 0 (+ i 1))) ((= i 256) table)
-          (let ((tile (char->tile (integer->char i))))
-            (when tile (bytevector-u8-set! table i tile))))))
+          (bytevector-u8-set! table i (or (f (integer->char i)) 255)))))
+    (define tile-table (byte-table char->tile))
+    (define height-table (byte-table char->height))
+
+    ;; Where a byte that means nothing is, or n. A loop of its own, as the runtime runs those fast.
+    ;; ponytail: this and draw-town visit each tile, which takes seconds on a full-size map (#204)
+    (define (find-unknown cells table i n)
+      (if (and (< i n) (< (bytevector-u8-ref table (bytevector-u8-ref cells i)) 255))
+          (find-unknown cells table (+ i 1) n)
+          i))
 
     ;; The first tile the game does not know.
-    ;; ponytail: this and make-town visit each tile, half a second each on a full-size map (#204)
     (define (tile-problems w)
-      (let* ((cells (world-layer w 'tiles)) (width (world-width w)) (n (bytevector-length cells)))
-        (let loop ((i 0))
-          (cond ((= i n) '())
-                ((= 255 (bytevector-u8-ref tile-of (bytevector-u8-ref cells i)))
-                 (let ((x (modulo i width)) (y (quotient i width)))
-                   (list (cons* (string-append "unknown tile at " (text x) ", " (text y)) (+ x 0.5) (+ y 0.5) #f))))
-                (else (loop (+ i 1)))))))
+      (let* ((cells (world-layer w 'tiles)) (width (world-width w)) (n (bytevector-length cells))
+             (i (find-unknown cells tile-table 0 n)))
+        (if (= i n)
+            '()
+            (let ((x (modulo i width)) (y (quotient i width)))
+              (list (cons* (string-append "unknown tile at " (text x) ", " (text y)) (+ x 0.5) (+ y 0.5) #f))))))
 
     (define (entity-problems w e)
       (let ((kind (assq (entity-kind e) entity-kinds)) (x (entity-x e)) (y (entity-y e)))
@@ -149,14 +158,38 @@
                  (set! found (cons entry found))
                  entry))))
 
+    ;; New bodies for all that live in the open.
+    (define (wild-creatures)
+      (map (lambda (e) (make-creature (entity-kind e) (entity-x e) (entity-y e) (entity-id e)))
+           (apply moor-entities (map car creature-kinds))))
+
     (define (degrees->radians a) (* (/ a 180) (* 4 (atan 1))))
 
-    (define (make-town)
-      (let* ((cells (world-layer moor 'tiles))
-             (n (bytevector-length cells))
-             (tiles (make-bytevector n))
+    (define (translate! cells table to i n)
+      (when (< i n)
+        (bytevector-u8-set! to i (bytevector-u8-ref table (bytevector-u8-ref cells i)))
+        (translate! cells table to (+ i 1) n)))
+
+    (define (set-heights! w heights width i n)
+      (when (< i n)
+        (let ((height (bytevector-u8-ref heights i)))
+          (unless (= height 2) (height-set! w (modulo i width) (quotient i width) height))
+          (set-heights! w heights width (+ i 1) n))))
+
+    (define (draw-town)
+      (let* ((cells (world-layer moor 'tiles)) (n (bytevector-length cells))
+             (tiles (make-bytevector n)) (heights (make-bytevector n))
              (start (car (moor-entities 'spawn))))
-        (do ((i 0 (+ i 1))) ((= i n))
-          (bytevector-u8-set! tiles i (bytevector-u8-ref tile-of (bytevector-u8-ref cells i))))
-        (make-world 'town (entity-prop start 'name) (world-width moor) (world-height moor) tiles
-                    (entity-x start) (entity-y start) (degrees->radians (entity-angle start)) '())))))
+        (translate! cells tile-table tiles 0 n)
+        (translate! cells height-table heights 0 n)
+        (let ((w (make-world 'town (entity-prop start 'name) (world-width moor) (world-height moor) tiles
+                             (entity-x start) (entity-y start) (degrees->radians (entity-angle start)) '())))
+          (set-heights! w heights (world-width moor) 0 n)
+          w)))
+
+    ;; The outdoors, untouched. It is drawn from the world file once for each change to that.
+    (define drawn #f) ; (revision . world)
+    (define (make-town)
+      (unless (and drawn (= (car drawn) (world-revision moor)))
+        (set! drawn (cons (world-revision moor) (draw-town))))
+      (copy-world (cdr drawn)))))

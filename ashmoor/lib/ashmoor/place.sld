@@ -2,6 +2,7 @@
 ;; 0 is a place in the open. A dungeon's levels and an interior's floors count from 1.
 (define-library (ashmoor place)
   (export places find-place place-id place-kind place-name place-region region-name place-depth-count place-entrances
+          level-name dungeon-levels dungeon-index
           entrance-location entrance-door-x entrance-door-y entrance-x entrance-y entrance-angle
           location? dungeon-at
           place-passages passage-outer passage-inner passage-lock passage-from)
@@ -9,14 +10,15 @@
           (only (komodo world) entity-x entity-y entity-angle entity-prop))
   (begin
     (define-record-type <place>
-      (make-place id kind name region depth-count passages)
+      (make-place id kind name region depth-count passages level-names)
       place?
       (id place-id)
       (kind place-kind) ; exterior, town, dungeon, or interior
       (name place-name)
       (region place-region)
       (depth-count place-depth-count) ; levels of a dungeon or floors of an interior, else 0
-      (passages place-passages)) ; the doors and stairs of an interior
+      (passages place-passages) ; the doors and stairs of an interior
+      (level-names place-level-names)) ; of a dungeon, from the top down, else ()
 
     ;; A door into a dungeon's first level, or one end of a passage: its location and cell, and
     ;; where one stands on coming out of it.
@@ -64,7 +66,10 @@
 
     ;; Floor 1 is the one the front door opens on. The others may be above or below it.
     (define (interior id name floors . passages)
-      (make-place id 'interior name 'ashmoor floors passages))
+      (make-place id 'interior name 'ashmoor floors passages '()))
+
+    (define (dungeon id name . level-names)
+      (make-place id 'dungeon name 'ashmoor (length level-names) '() level-names))
 
     (define (entity->entrance e)
       (let ((x (entity-x e)) (y (entity-y e)) (angle (degrees->radians (entity-angle e))))
@@ -78,6 +83,25 @@
     (define (region-name id)
       (let ((r (assq id regions))) (and r (cdr r))))
 
+    ;; What a level of a dungeon is called.
+    (define (level-name location)
+      (list-ref (place-level-names (find-place (car location))) (- (cdr location) 1)))
+
+    ;; The locations of every level of every dungeon, in table order.
+    (define (dungeon-levels)
+      (apply append
+             (map (lambda (p)
+                    (let loop ((depth (length (place-level-names p))) (acc '()))
+                      (if (= depth 0) acc (loop (- depth 1) (cons (cons (place-id p) depth) acc)))))
+                  places)))
+
+    ;; How many dungeons the table lists before this one.
+    (define (dungeon-index id)
+      (let loop ((ps places) (n 0))
+        (cond ((eq? (place-id (car ps)) id) n)
+              ((eq? (place-kind (car ps)) 'dungeon) (loop (cdr ps) (+ n 1)))
+              (else (loop (cdr ps) n)))))
+
     ;; The doors into a place, which the world file has. One leaves a step ahead of the door.
     (define (place-entrances p)
       (let loop ((es (moor-entities 'dungeon-entrance)))
@@ -87,8 +111,9 @@
               (else (loop (cdr es))))))
 
     (define places
-      (list (make-place 'cinderfell 'town "Cinderfell" 'ashmoor 0 '())
-            (make-place 'vel-aruun 'dungeon "Vel Aruun Barrow" 'ashmoor 3 '())
+      (list (make-place 'cinderfell 'town "Cinderfell" 'ashmoor 0 '() '()) ; and all of the moor around it
+            (dungeon 'vel-aruun "Vel Aruun Barrow" "Sunken Ossuary" "Whispering Catacombs" "Abyssal Nave")
+            (dungeon 'skarn-kiln "Skarn Kiln" "Cold Flues" "Drowned Hearth")
             (interior 'ilsa-house "Ilsa's House" 1
                       (make-passage 'ilsa-door (end 'ilsa-house 1 4 6 0 -1) #f))
             (interior 'orlo-house "Orlo's Workshop" 2

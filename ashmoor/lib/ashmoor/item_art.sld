@@ -70,6 +70,16 @@
         (append (list board edge) (make-list 6 open) (list board edge) (make-list 8 open)
                 (list board edge) (make-list 4 open) (list board edge))))
 
+    (define signpost
+      (let ((post "............bB............"))
+        (append (list post
+                      ".bbbbbbbbbbbbbbbbbbbbbbb.." ".bBkBkkBkBBkkBkkBkBkBBBbb." ".bBBBBBBBBBBBBBBBBBBBBBBbb"
+                      ".bBkkBkBkkBkBBkkBkkBBBBbb." ".bbbbbbbbbbbbbbbbbbbbbbb.." post
+                      "..bbbbbbbbbbbbbbbbbbbbbbb." ".bbBBBkBkkBkBkkBBkBkkBkBb." "bbBBBBBBBBBBBBBBBBBBBBBBb."
+                      ".bbBBkkBkBkkBBkBkkBkBkkBb." "..bbbbbbbbbbbbbbbbbbbbbbb.")
+                (make-list 17 post)
+                (list "..........hhbBhh.........."))))
+
     (define bed
       '("bb................................bb" "bB................................bB"
         "bBwwwww...........................bB" "bBwwwwww..........................bB"
@@ -79,25 +89,8 @@
         "bB................................bB" "bB................................bB"
         "hh................................hh"))
 
-    (define sign
-      (let ((edge ".bbbbbbbbbbbbbbbbbbbbbbb.") (post "...........BB............"))
-        (append (list post edge)
-                '(".bwwwwwwwwwwwwwwwwwwwwwb." ".bwkkkwkkwkkkkwkkkwkkwwb." ".bwwwwwwwwwwwwwwwwwwwwwb."
-                  ".bwkkwkkkkwkkwkkkwwwwwwb." ".bwwwwwwwwwwwwwwwwwwwwwb.")
-                (list edge) (make-list 16 post))))
-
-    (define (repeat n rows) (if (= n 0) '() (append rows (repeat (- n 1) rows))))
-
-    ;; A standing stone, twice as tall as a person.
-    (define landmark
-      (append '("..............mmmmmm......" "...........mmmmmmmmmM....." ".........mmmmmmmmmmmMM....")
-              (append (repeat 24 '("........mmmgmmmmmmmMMM...."))
-                      (repeat 26 '("......mmmmmmmgmmmmMmMMMM.."))
-                      (repeat 20 '("....mmmmgmmmmmmmMmmmmMMMM."))
-                      (list "..MMMMMMMMMMMMMMMMMMMMMMMM"))))
-
     (define (furnishing-art kind)
-      (case kind ((table) table) ((bed) bed) ((sign) sign) ((landmark) landmark) (else shelf)))
+      (case kind ((table) table) ((bed) bed) ((signpost) signpost) (else shelf)))
 
     (define (recolor rows changes)
       (map (lambda (row)

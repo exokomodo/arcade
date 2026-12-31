@@ -6,7 +6,7 @@
   (export clutter-catalog find-clutter house-keys find-key arrow-catalog find-arrow arrow? arrow-damage arrow-traits
           thing-kind thing-name thing-weight thing-value same-thing?
           organ->alchemical-id
-          make-furnishing furnishing? furnishing-kind furnishing-x furnishing-y furnishing-text
+          make-furnishing furnishing? furnishing-kind furnishing-x furnishing-y
           furnishing-heights surface-height)
   (import (scheme base) (ashmoor weapons) (ashmoor alchemy))
   (begin
@@ -123,15 +123,11 @@
 
     ;; Furniture is part of a level's layout: it never moves, and is not saved.
     (define-record-type <furnishing>
-      (%make-furnishing kind x y text)
+      (make-furnishing kind x y)
       furnishing?
-      (kind furnishing-kind) ; table, shelf, bed, sign, or landmark
+      (kind furnishing-kind) ; table, shelf, bed, or signpost
       (x furnishing-x)
-      (y furnishing-y)
-      (text furnishing-text)) ; what one reads on it, or #f
-
-    (define (make-furnishing kind x y . text)
-      (%make-furnishing kind x y (and (pair? text) (car text))))
+      (y furnishing-y))
 
     ;; How high, in tiles, each surface is that things can lie on, highest first.
     (define (furnishing-heights kind)
@@ -139,14 +135,15 @@
         ((table) '(0.35))
         ((shelf) '(0.45 0.2))
         ((bed) '(0.225))
-        ((sign landmark) '(0))
+        ((signpost) '())
         (else (error "unknown furniture" kind))))
 
     ;; Height of what a thing set down at (x, y) comes to rest on; 0 is the floor.
     (define (surface-height furniture x y)
       (let loop ((fs furniture))
         (cond ((null? fs) 0)
-              ((< (+ (square (- x (furnishing-x (car fs)))) (square (- y (furnishing-y (car fs)))))
-                  (square 0.32))
+              ((and (pair? (furnishing-heights (furnishing-kind (car fs))))
+                    (< (+ (square (- x (furnishing-x (car fs)))) (square (- y (furnishing-y (car fs)))))
+                       (square 0.32)))
                (car (furnishing-heights (furnishing-kind (car fs)))))
               (else (loop (cdr fs))))))))

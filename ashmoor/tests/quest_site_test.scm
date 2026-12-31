@@ -57,7 +57,7 @@
 (define (enter-depth! g depth)
   (let up () (when (> (game-crypt-depth g) 0) (game-ascend-crypt! g) (up)))
   (when (> depth 0)
-    (game-teleport! g 11.5 14.5 south)
+    (game-teleport! g 111.5 114.5 south)
     (press! g 'e)
     (let down () (when (< (game-crypt-depth g) depth) (game-descend-crypt! g) (down)))))
 
@@ -78,7 +78,7 @@
 
 (define (talk-ilsa! g)
   (enter-depth! g 0)
-  (game-teleport! g 9.5 6.0 north)
+  (game-teleport! g 109.5 106.0 north)
   (press! g 'e))
 
 ;; ---- 1. Two quests per tier, with reachable, unobstructed sites on every seed ----
@@ -215,7 +215,7 @@
 
 ;; To whoever in town speaks for a faction.
 (define (talk-to! g faction)
-  (let ((spot (cdr (assq faction '((hearth-keepers 9.5 6.0) (graft-guild 9.5 11.8) (deep-watchers 14.5 7.8))))))
+  (let ((spot (cdr (assq faction '((hearth-keepers 109.5 106.0) (graft-guild 109.5 111.8) (deep-watchers 114.5 107.8))))))
     (enter-depth! g 0)
     (game-teleport! g (car spot) (cadr spot) north)
     (press! g 'e)))
@@ -238,7 +238,7 @@
     (press! g 'down 'return 'escape)
     (check-equal (list name "reliquary quest taken") 10 (game-quest-stage g))
     (accept-all! g)
-    (game-teleport! g 11.5 14.5 south)
+    (game-teleport! g 111.5 114.5 south)
     (press! g 'e)
     (for-each
       (lambda (depth)

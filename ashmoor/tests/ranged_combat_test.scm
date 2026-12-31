@@ -53,7 +53,7 @@
                  (loop cs (cdr angles))))))))
 
 (define (enter-crypt! g)
-  (game-teleport! g 11.5 14.5 south)
+  (game-teleport! g 111.5 114.5 south)
   (game-key! g 'e))
 
 (define (stand! g shot)
@@ -81,7 +81,7 @@
 ;; Release spawns one arrow, faster with charge, that flies many tiles to a wall.
 (define (arrow-speed charge)
   (let ((g (new-game shortbow)))
-    (game-teleport! g 11.5 12.5 north)
+    (game-teleport! g 111.5 112.5 north)
     (game-swing! g charge)
     (let ((y0 (projectile-y (car (game-projectiles g)))))
       (game-update! g 1/60 0 0 0)
@@ -90,7 +90,7 @@
 (check-near "fully drawn arrow speed" 18.0 (arrow-speed 1.0))
 
 (let ((g (new-game shortbow)))
-  (game-teleport! g 11.5 12.5 north)
+  (game-teleport! g 111.5 112.5 north)
   (game-begin-charge! g)
   (check-equal "drawing is a thrust" 'thrust (game-strike-kind g))
   (game-update! g 1/2 0 1 0)
@@ -233,10 +233,10 @@
 
 (define (walked draw?)
   (let ((g (new-game shortbow)))
-    (game-teleport! g 1.5 12.5 0)
+    (game-teleport! g 101.5 112.5 0)
     (when draw? (game-begin-charge! g))
     (do ((i 0 (+ i 1))) ((= i 60)) (game-update! g 1/60 1 0 0))
-    (- (game-px g) 1.5)))
+    (- (game-px g) 101.5)))
 (check-true "an archer walks slowly while drawing" (< 0.3 (/ (walked #t) (walked #f)) 0.7))
 
 ;; Flight. The street along y = 12.5 is open for twenty tiles.
@@ -244,13 +244,13 @@
 ;; Where an arrow lands: (x y z).
 (define (landing pitch draw dt)
   (let ((g (new-game shortbow)))
-    (game-teleport! g 1.5 12.5 0)
+    (game-teleport! g 101.5 112.5 0)
     (game-set-pitch! g pitch)
     (game-swing! g draw)
     (fly! g dt)
     (check-equal "an arrow comes down" 1 (length (landed g)))
     (car (landed g))))
-(define (reach pitch draw) (- (car (landing pitch draw 1/60)) 1.5))
+(define (reach pitch draw) (- (car (landing pitch draw 1/60)) 101.5))
 
 (check-true "a level arrow drops to the ground" (< 9 (reach 0.0 1.0) 11))
 (check-near "where it lies" 0 (caddr (landing 0.0 1.0 1/60)))
@@ -262,7 +262,7 @@
 ;; The same path at 30 and 60 frames per second.
 (define (path pitch dt every)
   (let ((g (new-game shortbow)))
-    (game-teleport! g 1.5 12.5 0)
+    (game-teleport! g 101.5 112.5 0)
     (game-set-pitch! g pitch)
     (game-swing! g 0.8)
     (let loop ((i 1) (acc '()))
@@ -336,7 +336,7 @@
     (check-near "stuck in the ceiling" 1 (caddr (list-ref found (- (length found) 1))))
     (game-ascend-crypt! g)
     (check-equal "arrows stay behind" '() (landed g))
-    (game-teleport! g 11.5 14.5 south)
+    (game-teleport! g 111.5 114.5 south)
     (game-key! g 'e)
     (check-equal "and are there on the way back" found (landed g))))
 

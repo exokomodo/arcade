@@ -76,7 +76,7 @@
 
 ;; The picture drawn is the frame's, with pixels the size of the standing art's.
 (start-run! game 42 (car classes))
-(game-teleport! game 11.5 14.5 (* 0.5 pi))
+(game-teleport! game 111.5 114.5 (* 0.5 pi))
 (game-key! game 'e)
 (for-each
   (lambda (kind)

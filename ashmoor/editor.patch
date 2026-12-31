@@ -45,11 +45,15 @@
 -              best)))
 +              best))))
  
-@@ -679,2 +693,3 @@
+@@ -664,2 +678,3 @@
+           (set! snap (km/ui-checkbox "km-ed-snap" "Snap to grid" snap))
++          (km/ui-row 22 2)
+           (for-each (lambda (k)
+@@ -679,2 +694,3 @@
            (when (km/ui-button "km-ed-close" "Close") (close!))
 +          (when draw-panel (draw-panel))
            (set! panel-scroll (km/ui-end-scroll))
-@@ -822,2 +837,15 @@
+@@ -822,2 +838,15 @@
  
 +      (define (goto! v at id)
 +        (finish!)
@@ -65,7 +69,7 @@
 +        (set! view v))
 +
        (define (open!)
-@@ -856,2 +884,5 @@
+@@ -856,2 +885,5 @@
            ((tool) tool)
 +          ((goto!) (apply goto! args))
 +          ((spot) (if (eq? view 'map) (list map-x map-y fly-yaw) (list fly-x fly-y fly-yaw)))

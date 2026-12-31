@@ -18,7 +18,7 @@
 (define (crypt! weapon)
   (start-run! game 42 (car classes))
   (game-equip-weapon! game weapon)
-  (game-teleport! game 11.5 14.5 (* 0.5 pi))
+  (game-teleport! game 111.5 114.5 (* 0.5 pi))
   (game-key! game 'e)
   (do ((n 0 (+ n 1))) ((= n 90))
     (for-each (lambda (s) (exercise! (hero) s 1000)) '(blade short-blade blunt)))

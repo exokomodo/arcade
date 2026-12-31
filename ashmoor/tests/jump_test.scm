@@ -6,10 +6,10 @@
 (define dts '(1/60 1/30))
 (define (start! . opts)
   (apply start-run! game 42 (car classes) opts)
-  (game-teleport! game 11.5 12.5 north))
+  (game-teleport! game 111.5 112.5 north))
 (define (start-mage!) ; can afford a strong Vault
   (start-run! game 42 (list-ref classes 1) default-race (find-birthsign 'the-hungry-star))
-  (game-teleport! game 11.5 12.5 north))
+  (game-teleport! game 111.5 112.5 north))
 (define (me) (game-character game))
 (define (train-to! skill n)
   (let loop () (when (< (character-skill (me) skill) n) (exercise! (me) skill 50) (loop))))
@@ -39,7 +39,7 @@
 (define (leap-with dt setup!)
   (start!)
   (setup!)
-  (game-teleport! game 11.5 12.5 north)
+  (game-teleport! game 111.5 112.5 north)
   (leap! dt 0))
 (define (plain) #f)
 
@@ -133,7 +133,7 @@
 ;; In the barrow: jump a floor trap, and bump the ceiling.
 (define (enter-barrow!)
   (start!)
-  (game-teleport! game 11.5 14.5 (* 0.5 pi))
+  (game-teleport! game 111.5 114.5 (* 0.5 pi))
   (game-key! game 'e)
   (game-set-creatures! game '()))
 (define (over-trap! jump?)

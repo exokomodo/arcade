@@ -11,7 +11,7 @@
 (game-equip-weapon! game (find-weapon 'sinew-shortbow))
 (game-carry! game (find-arrow 'iron-arrow) 3)
 (game-carry! game (find-arrow 'bile-arrow) 2)
-(game-teleport! game 1.5 12.5 0)
+(game-teleport! game 101.5 112.5 0)
 
 ;; Looking up lowers the horizon and leaves the crosshair in the middle.
 (set! look-pitch 100)

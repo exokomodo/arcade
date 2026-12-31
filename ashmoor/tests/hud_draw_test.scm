@@ -13,7 +13,7 @@
 
 (define (enter-crypt!)
   (start-run! game 42 (car classes))
-  (game-teleport! game 11.5 14.5 (* 0.5 pi))
+  (game-teleport! game 111.5 114.5 (* 0.5 pi))
   (game-key! game 'e))
 
 ;; Stands a tile from a living creature that is under the crosshair.

@@ -52,8 +52,8 @@
 (check-equal "nothing said" '() (link-lines "" 20))
 
 (define spots
-  (list (list 'orlo 9.5 11.8 north) (list 'barnaby 14.5 7.8 north)
-        (list 'ilsa 9.5 6.0 north) (list 'mirella 16.5 9.8 north)))
+  (list (list 'orlo 109.5 111.8 north) (list 'barnaby 114.5 107.8 north)
+        (list 'ilsa 109.5 106.0 north) (list 'mirella 116.5 109.8 north)))
 
 ;; Topics grow from what is heard; services and quest actions need no hint.
 (define g (new-run))

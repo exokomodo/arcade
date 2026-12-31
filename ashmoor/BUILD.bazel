@@ -167,13 +167,13 @@ komodo_smoke_test(
         "(start-run! game 42 (car classes))",
         "(set! ed-path (string-append (get-environment-variable \"HOME\") \"/moor.dronb\"))",
         "(define draw-frame km-draw)",
-        "(define (sign) (ed-first (lambda (e) (eq? (entity-kind e) 'sign)) (vector->list (world-entities ed-draft))))",
+        "(define (sign) (ed-first (lambda (e) (eq? (entity-kind e) 'signpost)) (reverse (vector->list (world-entities ed-draft)))))",
         """(define (km-draw)
           (draw-frame)
           (when ed
             (km/set-state! "editor-open" (editing?))
             (km/set-state! "editor-loaded" (equal? "Loaded " (string-copy (string-append (editor-message ed) "       ") 0 7)))
-            (km/set-state! "editor-painted" (ed-cell 11 11))
+            (km/set-state! "editor-painted" (ed-cell 111 111))
             (km/set-state! "editor-unsaved" (editor-dirty? ed))
             (when (sign)
               (km/set-state! "editor-sign-x" (entity-x (sign)))
@@ -181,13 +181,13 @@ komodo_smoke_test(
               (km/set-state! "editor-sign-angle" (entity-angle (sign))))
             (when (file-exists? ed-path)
               (km/set-state! "editor-reloaded" (string=? (world->string (world-load ed-path)) (world->string ed-draft))))
-            (km/set-state! "game-wall" (solid? (game-world game) 11 11))))""",
+            (km/set-state! "game-wall" (solid? (game-world game) 111 111))))""",
     ],
     expected_dron_substrings = [
         ":editor-loaded #t",
         ":editor-painted 35",
-        ":editor-sign-x 12.5",
-        ":editor-sign-y 10.5",
+        ":editor-sign-x 112.5",
+        ":editor-sign-y 110.5",
         ":editor-sign-angle 120.0",
         ":editor-reloaded #t",
         ":editor-unsaved #f",

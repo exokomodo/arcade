@@ -100,7 +100,7 @@
     (define (person-disposition id) (person-field id 'disposition))
     (define (person-response id) (person-field id 'response))
 
-    ;; The world file has Cinderfell's folk on floor cells clear of column x=11.5, which
+    ;; The world file has Cinderfell's folk on floor cells clear of column x=111.5, which
     ;; smoke_test walks.
     (for-each add-person!
       `((ilsa (name . "Ilsa Marrow") (species . ashlander) (guild . hearth-keepers) (rank . 3)

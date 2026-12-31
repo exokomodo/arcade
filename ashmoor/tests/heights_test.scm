@@ -116,12 +116,12 @@
 
 ;; Saving on a roof.
 (define path (string-append (or (get-environment-variable "TEST_TMPDIR") "/tmp") "/roof-save.scm"))
-(enter-world! game (game-town game) 5.5 3.5 0.0)
+(enter-world! game (game-town game) 105.5 103.5 0.0)
 (check-equal "on a roof in town" 2.0 (z))
 (check-true "saves" (game-save! game path))
 (start-run! game 7 (car classes))
 (check-true "loads" (game-load! game path))
-(check-equal "still on the roof" '(5.5 3.5 2.0) (list (game-px game) (game-py game) (z)))
+(check-equal "still on the roof" '(105.5 103.5 2.0) (list (game-px game) (game-py game) (z)))
 (game-set-creatures! game '())
 
 ;; Items dropped on a roof lie on it, and can be picked up only from there.

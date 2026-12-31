@@ -82,7 +82,7 @@
 (define g (make-game))
 (do ((seed 1 (+ seed 1))) ((> seed 40))
   (start-run! g seed (car classes) default-race default-birthsign #t)
-  (game-teleport! g 11.5 14.3 (* 2 (atan 1)))
+  (game-teleport! g 111.5 114.3 (* 2 (atan 1)))
   (game-key! g 'e)
   (check-equal (list "in the barrow" seed) 1 (game-crypt-depth g))
   (check-equal (list "no Choir on level 1" seed) 0 (count 'hollow-choir (game-creatures g)))

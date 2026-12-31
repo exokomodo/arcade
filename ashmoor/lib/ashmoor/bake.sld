@@ -52,7 +52,7 @@
         (if (and (file-exists? path) (not force?))
             (values 1 (string-append path " already exists and may have been edited by hand.\n"
                                      "Add --force to replace it.\n"))
-            (let ((baked (level->world (build-crypt-level seed location))))
+            (let ((baked (level->world location (build-crypt-level seed location))))
               (guard (e ((error-object? e)
                          (values 1 (string-append "Could not write " path ": " (error-object-message e)
                                                   "\nCheck that its folder exists and can be written to.\n"))))

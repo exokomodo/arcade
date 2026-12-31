@@ -2,14 +2,14 @@
 
 (define town (make-town))
 
-(check-equal "town size" '(24 18) (list (world-w town) (world-h town)))
-(check-equal "town spawn" '(11.5 13.5) (list (world-spawn-x town) (world-spawn-y town)))
+(check-equal "town size" '(256 256) (list (world-w town) (world-h town)))
+(check-equal "town spawn" '(111.5 113.5) (list (world-spawn-x town) (world-spawn-y town)))
 (check-equal "nothing placed by the map" '() (world-placements town))
-(check-equal "barrow door" tile:door (tile-at town 11 15))
-(check-false "floor before the door" (solid? town 11.5 14.5))
+(check-equal "barrow door" tile:door (tile-at town 111 115))
+(check-false "floor before the door" (solid? town 111.5 114.5))
 (check-true "outside the map is solid" (solid? town -1 3))
-(check-true "door reachable from spawn" (reachable? town 11 13 11 14))
-(check-true "priest reachable from spawn" (reachable? town 11 13 9 4))
+(check-true "door reachable from spawn" (reachable? town 111 113 111 114))
+(check-true "priest reachable from spawn" (reachable? town 111 113 109 104))
 
 (define (count kind placements)
   (let loop ((ps placements) (n 0))
@@ -56,7 +56,7 @@
               (explored? d (cell (world-spawn-x d)) (cell (world-spawn-y d)))))
 
 ;; Walls stand two stories tall outdoors and one underground, unless given a height.
-(check-equal "town wall" 2 (tile-height town 0 0))
+(check-equal "town wall" 2 (tile-height town 100 100))
 (check-equal "crypt wall" 1 (tile-height (generate-dungeon (make-rng 1)) 0 0))
 (check-equal "past the edge" 2 (tile-height town -1 3))
 (let ((moor (parse-world 'exterior "Moor" '("..." ".#." "..."))))

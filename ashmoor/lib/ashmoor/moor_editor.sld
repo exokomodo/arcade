@@ -2,7 +2,7 @@
 ;; wrong with it, and where to save it. main.scm draws it.
 (define-library (ashmoor moor_editor)
   (export moor-draft adopt-draft! ground-byte? editor-layers editor-kinds marker-colors moor-check save-moor! moor-source how-to-save)
-  (import (scheme base) (scheme file) (scheme inexact) (scheme process-context) (ashmoor world) (ashmoor moor)
+  (import (scheme base) (scheme file) (scheme inexact) (scheme process-context) (ashmoor world) (ashmoor moor) (only (ashmoor creature) creature-kinds)
           (only (komodo world) make-world world-assign! world-save world-width world-height world-layer world-cell
                 world-entities entity-id entity-kind entity-x entity-y entity-angle))
   (begin
@@ -16,8 +16,10 @@
 
     ;; See make-editor in the engine's guide for the form of these.
     (define editor-layers
-      '((tiles tiles (#\. "Ground" 98 82 67) (#\# "Cliff" 102 87 72) (#\h "House" 205 192 168) (#\S "Stone" 105 98 90)
-               (#\D "House door" 125 82 48) (#\B "Barrow door" 60 44 34) (#\w "Shrine" 255 150 40)
+      '((tiles tiles (#\. "Ground" 98 82 67) (#\# "Cliff 2" 102 87 72) (#\^ "Cliff 4" 86 72 59) (#\A "Cliff 9" 70 58 47)
+               (#\h "House" 205 192 168) (#\D "House door" 125 82 48) (#\B "Dungeon door" 60 44 34) (#\w "Shrine" 255 150 40)
+               (#\S "Stone 2" 125 118 110) (#\I "Stone 6" 108 101 94) (#\P "Stone 8" 92 86 80) (#\T "Stone 12" 76 71 66)
+               (#\m "Moss 3" 70 100 58) (#\M "Moss 5" 54 80 45)
                (#\= "Road" 160 136 102) (#\~ "Water" 52 80 98) (#\, "Marsh" 68 82 48))))
 
     ;; Is this byte of the tiles layer ground, rather than something that stands on it?
@@ -28,14 +30,18 @@
     (define (ground-byte? byte) (vector-ref ground-bytes byte))
 
     (define marker-colors
-      '((spawn 90 230 120) (person 235 190 120) (townsfolk 220 160 160) (house-door 170 110 60) (dungeon-entrance 190 80 220)
-        (shelf 140 100 70) (table 160 120 80) (clutter 200 200 210) (creature-area 230 70 60) (sign 240 220 90)
-        (landmark 120 190 240)))
+      (append
+       '((spawn 90 230 120) (person 235 190 120) (townsfolk 220 160 160) (house-door 170 110 60) (dungeon-entrance 190 80 220)
+         (shelf 140 100 70) (table 160 120 80) (clutter 200 200 210) (signpost 240 220 90) (landmark 120 190 240)
+         (settlement 120 230 220))
+       (map (lambda (k) (list (car k) 230 70 60)) creature-kinds)))
 
     (define labels
-      '((spawn . "New game start") (person . "Person") (townsfolk . "Townsfolk") (house-door . "House door")
-        (dungeon-entrance . "Dungeon entrance") (shelf . "Shelf") (table . "Table") (clutter . "Item")
-        (creature-area . "Creature area") (sign . "Sign") (landmark . "Landmark")))
+      (append
+       '((spawn . "Game start") (person . "Person") (townsfolk . "Townsfolk") (house-door . "House door")
+         (dungeon-entrance . "Dungeon") (shelf . "Shelf") (table . "Table") (clutter . "Item")
+         (signpost . "Signpost") (landmark . "Landmark") (settlement . "Settlement"))
+       (map (lambda (k) (cons (car k) (cadr k))) creature-kinds)))
 
     (define editor-kinds
       (map (lambda (kind)

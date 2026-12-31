@@ -104,7 +104,10 @@
 
 ;; ── Projection ──
 
-(define ed-story-height 2) ; of a wall outdoors; the world file has no other
+(define ed-heights ; in stories of a tile, for each byte
+  (let ((v (make-vector 256 0)))
+    (do ((i 0 (+ i 1))) ((= i 256) v)
+      (unless (ground-byte? i) (vector-set! v i (char->height (integer->char i)))))))
 
 (define (ed-cell x y)
   (let ((w (world-width ed-draft)))
@@ -144,7 +147,7 @@
                (ty (* ddy (if (< dy 0) (- y (int y)) (- (+ 1 (int y)) y)))))
       (let* ((next (min tx ty)) (c (ed-cell mx my)) (z0 (+ z (* t dz))) (z1 (+ z (* next dz))))
         (cond ((> t end) #f)
-              ((and c (not (ground-byte? c)) (not first?) (< (min z0 z1) ed-story-height) (> (max z0 z1) 0))
+              ((and c (not (ground-byte? c)) (not first?) (< (min z0 z1) (vector-ref ed-heights c)) (> (max z0 z1) 0))
                (list (clamp (+ x (* (+ t 1e-4) dx)) mx (+ mx 0.999)) (clamp (+ y (* (+ t 1e-4) dy)) my (+ my 0.999)) 0.0))
               ((<= ground next) (at ground))
               ((< tx ty) (loop (if (< dx 0) (- mx 1) (+ mx 1)) my next #f (+ tx ddx) ty))
@@ -163,18 +166,25 @@
                (set! ed-meshes (cons entry ed-meshes))
                entry)))))
 
-;; A wall on the tile from (0, 0) to (1, 1). The faces across x are darker, as in the game.
-(define (ed-wall-mesh tex)
-  (define h ed-story-height)
-  (let ((quads `((180 0 ,h 1  1 ,h 1  1 0 1  0 0 1) (180 1 ,h 0  0 ,h 0  0 0 0  1 0 0)
-                 (225 0 ,h 0  0 ,h 1  0 0 1  0 0 0) (225 1 ,h 1  1 ,h 0  1 0 0  1 0 1)
-                 (255 0 ,h 0  1 ,h 0  1 ,h 1  0 ,h 1))))
-    (km/create-mesh (apply append (map cdr quads))
-                    (apply append (map (lambda (q) '(0 1 0  0 1 0  0 1 0  0 1 0)) quads))
-                    (apply append (map (lambda (q) (make-list 12 (car q))) quads))
-                    (apply append (map (lambda (i) (map (lambda (n) (+ n (* 4 i))) '(0 1 2 0 2 3))) '(0 1 2 3 4)))
-                    (apply append (map (lambda (q) '(0 0  1 0  1 1  0 1)) quads))
-                    tex)))
+;; A wall on the tile from (0, 0) to (1, 1), so many stories tall. Two stories show the whole
+;; picture and one its lower half, as in the game, and the faces across x are darker.
+(define (ed-wall-mesh height)
+  (define (sides z)
+    (if (= z height)
+        `((255 0 0 ,z 0  1 ,z 0  1 ,z 1  0 ,z 1))
+        (let* ((h (min height (+ z 2))) (v (- 1 (/ (- h z) 2))))
+          (append `((180 ,v 0 ,h 1  1 ,h 1  1 ,z 1  0 ,z 1) (180 ,v 1 ,h 0  0 ,h 0  0 ,z 0  1 ,z 0)
+                    (225 ,v 0 ,h 0  0 ,h 1  0 ,z 1  0 ,z 0) (225 ,v 1 ,h 1  1 ,h 0  1 ,z 0  1 ,z 1))
+                  (sides h)))))
+  (lambda (tex)
+    (let ((quads (sides 0)))
+      (km/create-mesh (apply append (map cddr quads))
+                      (apply append (map (lambda (q) '(0 1 0  0 1 0  0 1 0  0 1 0)) quads))
+                      (apply append (map (lambda (q) (make-list 12 (car q))) quads))
+                      (let loop ((i (- (length quads) 1)) (acc '()))
+                        (if (< i 0) acc (loop (- i 1) (append (map (lambda (n) (+ n (* 4 i))) '(0 1 2 0 2 3)) acc))))
+                      (apply append (map (lambda (q) (list 0 (cadr q) 1 (cadr q) 1 1 0 1)) quads))
+                      tex))))
 
 ;; Ground of one color on that tile, just over the packed ash.
 (define (ed-tile-mesh color) (flat-mesh 0 0 1 1 0.02 color))
@@ -228,7 +238,7 @@
                   (loop (+ byte 1)
                         (cons (cons (if (ground-tile? tile)
                                         (ed-mesh! 'ground (land-color tile) ed-tile-mesh)
-                                        (ed-mesh! 'wall (vector-ref wall-textures tile) ed-wall-mesh))
+                                        (let ((h (vector-ref ed-heights byte))) (ed-mesh! h (vector-ref wall-textures tile) (ed-wall-mesh h))))
                                     (vector-ref places byte))
                               acc))))
             (else (loop (+ byte 1) acc))))))
@@ -259,14 +269,13 @@
               (toward (atan (- (cadr camera) (entity-y e)) (- (car camera) (entity-x e))))
               (away? (> (abs (wrap-angle (- toward (radians (entity-angle e))))) (/ pi 2))))
          (cons (person-art species (if away? 'back 'front)) (race-height (find-race species)))))
-      ((creature-area)
-       (let ((kind (entity-prop e 'creature)))
-         (cons (creature-art! kind 'walk-1) (list-ref (assq kind creature-kinds) 10))))
       ((clutter) (ed-thing-picture (thing-art! (find-clutter (entity-prop e 'id)))))
-      ((shelf table sign landmark)
+      ((shelf table signpost)
        (ed-thing-picture (item-art! (cons 'furniture (entity-kind e))
                                     (lambda () (art->texture (furnishing-art (entity-kind e)))))))
-      (else #f))))
+      (else
+       (let ((creature (assq (entity-kind e) creature-kinds)))
+         (and creature (cons (creature-art! (car creature) 'walk-1) (list-ref creature 10))))))))
 
 (define (ed-thing-picture art) (cons art (* item-pixel (vector-ref art 2))))
 
@@ -315,16 +324,17 @@
                  ((spawn) "Start")
                  ((person house-door) (entity-prop e 'id))
                  ((dungeon-entrance) (entity-prop e 'to))
-                 ((townsfolk landmark) (entity-prop e 'name))
-                 ((sign) (entity-prop e 'says))
-                 ((creature-area) (entity-prop e 'creature))
+                 ((townsfolk landmark settlement) (entity-prop e 'name))
+                 ((signpost) (entity-prop e 'text))
                  (else #f)))
          (what (if (symbol? what) (symbol->string what) what))
          (p (and (string? what) (ed-project l (entity-x e) (entity-y e) (ed-marker-z e)))))
     (when (and p (> (caddr p) 40)) ; within about 16 tiles
       (km/text what (+ (car p) 18) (- (cadr p) 5) 1.5 255 245 225))
-    (when (and (eq? (entity-kind e) 'creature-area) (real? (entity-prop e 'radius)))
-      (ed-draw-ring l (entity-x e) (entity-y e) (entity-prop e 'radius)))))
+    ;; How far the selected creature goes, or from how far a place is named.
+    (when (eqv? (entity-id e) (editor-selected ed))
+      (let ((radius (if (assq (entity-kind e) creature-kinds) roam (entity-prop e 'radius))))
+        (when (real? radius) (ed-draw-ring l (entity-x e) (entity-y e) radius))))))
 
 (define (ed-draw-ring l x y r)
   (let loop ((i 0) (from #f))
