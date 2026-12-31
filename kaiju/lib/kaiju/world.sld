@@ -4,7 +4,7 @@
 ;; size, everything on them keeps its real size, so bigger planets have more of it. Past that, everything
 ;; is (natural-size) times as big. Lengths in this file are in those units unless they say meters.
 (define-library (kaiju world)
-  (export sea-radius node? hash home-look make-world world-start town-count town-frame terrain-radius town-near? thing-taper thing-round?
+  (export sea-radius node? hash home-look make-world world-start town-count town-frame terrain-radius water-depth town-near? thing-taper thing-round?
           ground-level cell-size max-level visit-world world-roots
           node-level node-center node-corners node-radius node-thing node-full? node-key
           node-children node-children! node-drop-children! node-direction node-grid node-path ground-kind ground-color world-theme
@@ -128,16 +128,18 @@
                         (call-with-values (lambda () (town-spot town d))
                           (lambda (x y) (town-height world town d x y)))
                         (land-height world d)))))))
-    ;; The ground as it is walked on.
-    (define (terrain-radius world d)
+    ;; The ground as it is walked on, and the surface of the sea. And how many meters of water are there.
+    (define (terrain-radius world d) (max (sea-radius) (bed-radius world d)))
+    (define (water-depth world d) (max 0.0 (- (sea-radius) (bed-radius world d))))
+    (define (bed-radius world d)
       (let ((town (town-around world d)))
         (if town
             (call-with-values (lambda () (town-spot town d))
               (lambda (x y)
                 (if (plan-block-at (town-plan! town) x y)
                     (+ (planet-radius) (town-level town) kerb)
-                    (+ (planet-radius) (max sea (town-height world town d x y))))))
-            (+ (planet-radius) (* (natural-size) (max sea (land-height world d)))))))
+                    (+ (planet-radius) (town-height world town d x y)))))
+            (+ (planet-radius) (* (natural-size) (land-height world d))))))
 
     ;; -- Towns ---------------------------------------------------------------------------------------
     ;; Each has a middle and a circle around it. Those that people live in are also laid out by a plan from

@@ -17,7 +17,7 @@ Pass `-- --seed 3` for a different solar system seed. The default build works to
 | `Shift` | Run on the ground, and up walls / stroke hard in space, from Pelagia on |
 | `Q` / `R` | Turn the view (scaled by Comfort turn speed), or bank it in space |
 | `Space` | Jump (tap for a hop, hold up to 1s for higher, even at a run; hold in midair to glide; on a wall, jump off it; roll or kick off a rock in space) |
-| `X` | Dodge on the ground, or dash in midair, once a jump, the way you steer. On a wall, dash sideways along it with `A` or `D`, or else away from it. In space, dive to the spot on a world you look at |
+| `X` | Dodge on the ground, or dash in midair, once a jump, the way you steer. From about 17 m tall, charge along the ground with `Shift` held. On a wall, dash sideways along it with `A` or `D`, or else away from it. In space, dive to the spot on a world you look at |
 | `Z` or middle click | [Lock on](#fighting) to an enemy, or stop. On a wall, `Z` lets go of it |
 | Click or `F` | [Light attack](#fighting) where the camera points |
 | Right click or `Y` | Heavy attack. In the air, slam down. In space, right click breathes |
@@ -113,6 +113,17 @@ Every move leads into the next:
 - **Slam:** a heavy attack in midair dives, from any height.
 - **Land:** no fall hurts. One from more than 12 body heights, or a slam, cracks the ground. Hold a direction as you land, or press one within half a second, to roll out into a run.
 
+### Getting heavy
+
+You have every move at every size, but from about 6 m they start to feel heavier. It takes longer to reach a sprint, stop, and turn, strides get longer, and shorter falls land hard.
+
+- **Footsteps** shake the ground more and more. From about 40 m they also break walls next to your feet.
+- **Dash:** shorter and slower for its size. From about 17 m it is a shoulder charge that goes through buildings instead of up them. On the ground, sprint and press `X`; it needs a second's rest in between. Without `Shift`, `X` still dodges.
+- **Slam:** rolls on as a shockwave, four body heights out from 40 m. It takes the tops off buildings and flattens the rest, which you can still eat.
+- **Wall run:** first houses, then towers, then the mountains of bigger worlds.
+- **Small things:** you step over anything below your knee, and thin masts snap when you walk into them, however tall.
+- **Water:** you wade on the bottom, or swim with your head out where it is deeper. It slows a small kaiju to 60%, and a giant hardly at all.
+
 ## Rulers, the Prime Progenitor & New Game+
 
 The first rival on each planet is its ruler, with its own build, size, and a nameplate while you fight: Gorrak (Home), Cindermaw (Ember), Hoarfang (Frost), Selene (Moon), and Thalassor (Pelagia). A ruler keeps coming back until you beat it. After that, unnamed strays move in. Devouring a ruler gives 15% of the stage, finishing a world quest 8%, and reaching a landmark for the first time 2%.
@@ -187,11 +198,13 @@ The readouts show your speed, the height and length of the last jump, its time i
 
 ### Tuning (`(tune)`)
 
-The Tune tab has a slider for each number that sets how movement, the camera, combat, and growth feel. A change applies at once, everywhere in the game, and marks the run. Lengths are in body heights. At the console, `(tune 'jump-full)` reads a number and `(tune 'jump-full 10)` sets it.
+The Tune tab has a slider for each number that sets how movement, weight, the camera, combat, and growth feel. A change applies at once, everywhere in the game, and marks the run. Lengths are in body heights. At the console, `(tune 'jump-full)` reads a number and `(tune 'jump-full 10)` sets it.
+
+The `WEIGHT` sliders are for what changes with size. Each number has a value at 1.8, 6, 40, and 250 m, and sizes in between get something in between. `(tune 'dash-40 8)` makes the dash of a 40 m kaiju longer.
 
 Changed numbers are kept in `~/.kaiju-tuning.scm`. The game never reads that file by itself: every start uses the numbers in the source until you press `LOAD KEPT`. `RESET ALL` goes back to the source's numbers and leaves the file alone, and so does loading one of your slots.
 
-`PRINT` writes every number as Scheme to the terminal, and `(print-tuning)` writes it to the console. Paste it over `defaults` in [`lib/kaiju/tuning.sld`](lib/kaiju/tuning.sld) to make it the game's own. To add a number, add it to `defaults` and `knobs` there, and read it with `(tuned 'name)`.
+`PRINT` writes every number as Scheme to the terminal, and `(print-tuning)` writes it to the console. Paste it over `defaults` and `table` in [`lib/kaiju/tuning.sld`](lib/kaiju/tuning.sld) to make it the game's own. To add a number, add it to `defaults` and `plain-knobs` there, and read it with `(tuned 'name)`. For one that depends on height, add a row to `table` and `rows`, and read it with `(by-height 'name height)`.
 
 ## Kaiju Editor (`C` / `Tab`)
 
@@ -282,8 +295,8 @@ To make a stage longer or shorter, change its row in [`lib/kaiju/stages.sld`](li
 
 ## Code
 
-- [`lib/kaiju/sphere.sld`](lib/kaiju/sphere.sld): height limits, planet radius and gravity, tangent frames, the sprint speed table, and jumping and time in the air.
-- [`lib/kaiju/moves.sld`](lib/kaiju/moves.sld): speeding up, turning, and stopping, when a jump counts, dashes, hard landings, vaults, and how the body leans.
+- [`lib/kaiju/sphere.sld`](lib/kaiju/sphere.sld): height limits, planet radius and gravity, tangent frames, sprinting speed, and jumping and time in the air.
+- [`lib/kaiju/moves.sld`](lib/kaiju/moves.sld): speeding up, turning, and stopping, when a jump counts, dashes, charges, footsteps, wading, hard landings, vaults, and how the body leans.
 - [`lib/kaiju/walls.sld`](lib/kaiju/walls.sld): taking hold of walls, moving on them, rounding corners, going over the top, and jumping off.
 - [`lib/kaiju/camera.sld`](lib/kaiju/camera.sld): the camera's angle and distance, keeping it out of walls and the ground, and how far the haze lets it see.
 - [`lib/kaiju/view.sld`](lib/kaiju/view.sld): the shapes of the ground, buildings, and props, as triangles for meshes.
@@ -315,7 +328,7 @@ To make a stage longer or shorter, change its row in [`lib/kaiju/stages.sld`](li
 - [`lib/kaiju/dev.sld`](lib/kaiju/dev.sld): what the dev menu's entries accept, and how their sliders scale.
 - [`lib/kaiju/starts.sld`](lib/kaiju/starts.sld): the height, body, perks, and practice that each `(start!)` begins with.
 - [`lib/kaiju/moment.sld`](lib/kaiju/moment.sld): what a snapshot holds beyond an ordinary save, and how it is checked.
-- [`lib/kaiju/tuning.sld`](lib/kaiju/tuning.sld): the numbers tuned by feel, with their ranges.
+- [`lib/kaiju/tuning.sld`](lib/kaiju/tuning.sld): the numbers tuned by feel, with their ranges, and the table of what changes with height.
 - [`lib/kaiju/yard.sld`](lib/kaiju/yard.sld): the test yard's layout, vehicle paths, jump readouts, and damage count.
 - [`lib/kaiju/ui_layout.sld`](lib/kaiju/ui_layout.sld): rects and number formats for the editor, star map, molt, and comfort overlays.
 - [`lib/kaiju/pose.sld`](lib/kaiju/pose.sld): the kaiju's body parts for a pose and build, placed for drawing.

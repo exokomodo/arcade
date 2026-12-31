@@ -104,8 +104,9 @@
 (define foe-throw #f)          ; #(piece who since): an enemy is about to throw this
 (define next-foe-throw 0.0)
 (define falls '())             ; towers on their way down: #(fall node targets), with a target (when . node)
+(define waves '())             ; shockwaves: #(up born most targets from), rolling `from` meters out to `most`, with a target (meters . node)
 (define shaken? #f)            ; something broke, so pieces may have lost what they lay on
-(define (clear-rubble!) (set! rubble '()) (set! falls '()) (set! foe-throw #f))
+(define (clear-rubble!) (set! rubble '()) (set! falls '()) (set! foe-throw #f) (set! waves '()))
 ;; What is broken in towns, as saved: ((planet town block lot age run ...) ...). Planets not visited since
 ;; the last load keep what was read then.
 (define saved-damage '())
@@ -318,17 +319,24 @@
 (define preset-note-ok? #t)
 
 (define (say! text seconds) (set! message text) (set! message-until (+ now seconds)))
-(define (ground-here) (terrain-radius world (frame-up frame)))
+(define (by-size name) (by-height name height)) ; a number from the table in (kaiju tuning)
+;; What a kaiju of height `h` stands on at `up`: the ground, or if that is under water, as deep as it wades.
+(define (footing-at up h) (- (terrain-radius world up) (wade-depth (water-depth world up) h)))
+(define (ground-here) (footing-at (frame-up frame) height))
+;; How deep in water it is, as a share of the deepest it goes.
+(define (wading) (if airborne? 0.0 (/ (wade-depth (water-depth world (frame-up frame)) height) (wade-depth 1e30 height))))
 (define (altitude) (max 0.0 (- feet (ground-here))))
 ;; What the kaiju would stand on here. Roofs up to a small step above `from` count. Food doesn't
 ;; hold it up; it gets crushed.
 (define (floor-below from)
-  (floor-radius world (close-things) (frame-up frame) (+ from (step)) (* 0.15 height)
-                (lambda (t) (not (food? t)))))
+  (let ((floor (floor-radius world (close-things) (frame-up frame) (+ from (step)) (* 0.15 height) (lambda (t) (not (food? t))))))
+    (if (> floor (terrain-radius world (frame-up frame))) floor (ground-here))))
 (define (going) (length-of drift)) ; meters a second
 ;; Meters it steps up without a jump: more at a run, which vaults.
-(define (vaulting?) (and (not airborne?) (fast? (going) height)))
-(define (step) (* height (step-height (vaulting?))))
+(define (vaulting?) (and (not airborne?) (not (charging?)) (fast? (going) height)))
+(define (step) (* height (step-height (vaulting?) height)))
+(define (knee) (* height (by-size 'step-up)))
+(define (charging?) (and (> dash-left 0.0) dashed? (charge-force height) #t)) ; a dash, not a dodge, with enough weight behind it to go through walls
 (define (hang) (max 0.0 (- feet footing)))
 (define (mix a b) (+ a (* spaciness (- b a))))
 ;; How far back the camera wants to be, in meters.
@@ -643,7 +651,7 @@
 (define (tallest-food) (* (if (world-eater?) eater-crush (tuned 'crush-ratio)) height))
 (define (small-enough? tall) (<= tall (tallest-food)))
 ;; Rubble has to be small enough to step on. The rest is for climbing on and throwing.
-(define (food? t) (and (if (eq? 'rubble (thing-kind t)) (<= (thing-height t) (* (tuned 'step-up) height)) (small-enough? (thing-height t))) (not (thing-fixed? t))))
+(define (food? t) (and (if (eq? 'rubble (thing-kind t)) (<= (thing-height t) (knee)) (small-enough? (thing-height t))) (not (thing-fixed? t))))
 (define (swallow-reach) (* 0.28 (stats-eat-reach player-stats) (if (world-eater?) eater-reach 1.0) height))
 
 ;; Something too tall to eat is in the way, unless the kaiju is above it. Returns the unit direction
@@ -671,7 +679,7 @@
              (part-blocks? (cdr parts) up from margin)))))
 (define (overhead? part) (>= (node-radius part) (+ feet (* 0.95 height))))
 (define (rival-blocks? from)
-  (and (rival-standing?) (< (altitude) (* 0.8 (rival-height rival))) (< (rival-lift rival) (+ (altitude) height))
+  (and (rival-standing?) (> (rival-height rival) (knee)) (< (altitude) (* 0.8 (rival-height rival))) (< (rival-lift rival) (+ (altitude) height))
        (< (meters-from (frame-up frame) (rival-up rival)) (* 0.28 (+ height (rival-height rival))))
        (> (dot (rival-up rival) (frame-up frame)) (dot (rival-up rival) from))
        (normalize (add (frame-up frame) (scale (rival-up rival) -1.0)))))
@@ -882,7 +890,7 @@
         (lambda (was-x was-y)
           (let loop ((cs (cars-near crowd x y margin)))
             (cond ((null? cs) #f)
-                  ((and (not (small-enough? (car-tall (car cs)))) (< (+ (altitude) (* (tuned 'step-up) height)) (car-tall (car cs)))
+                  ((and (not (small-enough? (car-tall (car cs)))) (< (+ (altitude) (knee)) (car-tall (car cs)))
                         (> (car-depth (car cs) x y margin) (car-depth (car cs) was-x was-y margin)))
                    (let ((way (car-way-out (car cs) x y)))
                      (add (scale (town-east crowd-town) (car way)) (scale (town-north crowd-town) (cdr way)))))
@@ -914,7 +922,7 @@
         (puff! (thing-point node (thing-height t)) (* 0.8 (collision-radius node)))
         (debris! 6 (thing-point node (thing-height t)) (* 0.07 height) (thing-color t) (node-radius node)))
       (set! hit? #t)))
-  (define (under? node) (<= (roof-radius node) (+ feet (* (tuned 'step-up) height))))
+  (define (under? node) (<= (roof-radius node) (+ feet (knee))))
   (define targets
     (let loop ((ns things) (out '()))
       (cond ((null? ns) out)
@@ -1164,7 +1172,7 @@
         ((or wall (< (meters-from (foe-up target) (frame-up frame)) (* 0.05 height))) #f)
         (else
          (turn-view! (* (target-angle) (- 1.0 (exp (* -8.0 dt)))))
-         (unless (or (> dash-left 0.0) (> roll-left 0.0)) (set! facing (turn-toward facing (target-angle) (tuned 'turn-rate) dt))))))
+         (unless (or (> dash-left 0.0) (> roll-left 0.0)) (set! facing (turn-toward facing (target-angle) (by-size 'turning) dt))))))
 
 ;; Kaiju-relative directions: forward, and to its right.
 (define (forward) (add (scale (frame-ahead frame) (cos facing)) (scale (frame-right frame) (sin facing))))
@@ -1856,20 +1864,28 @@
 ;; With enough weight and speed, the kaiju goes through. Returns whether something gave way.
 (define (ram!)
   ;; Sprinting counts in full from a standstill, or a wall that stopped it once would hold it for good.
-  (let ((force (* (tuned 'ram-force) height (if (sprinting?) 1.0 pace-share))) (any? #f))
-    (when (>= force (tuned 'wall-strength))
-      (for-each (lambda (n)
-                  (when (and (breakable? n) (<= (thing-height (node-thing n)) (* (tuned 'ram-tallest) height)) ; it runs up taller ones
-                             (touching? n (frame-up frame) (* 0.4 height))
-                             (smash! n (frame-up frame) (* 0.4 height) (+ feet (* (tuned 'step-up) height)) (+ feet (* 1.1 height)) force))
-                    (set! any? #t)))
-                things))
+  (let* ((charge (and (charging?) (charge-force height))) (force (or charge (* (tuned 'ram-force) height (if (sprinting?) 1.0 pace-share))))
+         (strong? (>= force (tuned 'wall-strength))) (any? #f))
+    (for-each (lambda (n)
+                (let* ((t (node-thing n)) (tall (thing-height t)) (low? (<= tall (* (tuned 'ram-tallest) height)))) ; it runs up taller ones
+                  (when (and (not (food? t)) (> (roof-radius n) (+ feet (knee))) (touching? n (frame-up frame) (* 0.4 height))
+                             (cond ((breakable? n)
+                                    (and strong? (or low? charge)
+                                         (smash! n (frame-up frame) (* 0.4 height) (+ feet (knee)) (+ feet (* 1.1 height)) force)))
+                                   ((or (slender? n) (and charge low?)) (knock-flat! n))
+                                   (else #f)))
+                    (set! any? #t))))
+              things)
     (when any?
-      (set! shake (max shake 0.15))
+      (set! shake (max shake (if charge 0.35 0.15)))
       (when (>= now next-ram-sound)
         (set! next-ram-sound (+ now 0.25))
         (play-sfx! 'smash smash-sound 0.6 0.8 "[SMASH]")))
     any?))
+;; Masts and the like, however tall, are nothing to a heavy body.
+(define (slender? n) (and (> (by-size 'footfall) 0.0) (< (collision-radius n) (* 0.12 height))))
+;; Down to where it can be eaten. Returns whether it did.
+(define (knock-flat! n) (and (not (thing-fixed? (node-thing n))) (begin (lower! n (* 0.9 (tuned 'crush-ratio) height)) #t)))
 (define next-ram-sound 0.0)
 ;; The lowest ceiling over the kaiju's head, in what is left of a building, as far from the planet's center
 ;; as its feet can go.
@@ -2056,7 +2072,7 @@
     (set! rival (make-rival (frame-walk frame (sin a) (cos a) (min (if (pair? opt-meters) 3.0 2.2) (/ meters (planet-radius))))
                             (* height (if apex (apex-scale apex) (km/rand-range 0.8 1.25)))
                             apex))
-    (set! rival-feet (terrain-radius world (rival-up rival)))
+    (set! rival-feet (footing-at (rival-up rival) (rival-height rival)))
     (play-sfx! 'roar roar-sound 0.65 0.9 "[ROAR]")
     (say! (cond ((rival-boss? rival) "THE PRIME PROGENITOR, source of the eggs, has woken. Follow the purple arrow.")
                 (apex (string-append (apex-name apex) " rules here. Follow the purple arrow."))
@@ -2081,7 +2097,7 @@
            (eff-dt (* dt (if (< now rival-slow-until) 0.55 1.0)))
            (strike (and (not enemies-frozen?) (rival-step! rival (and (not down-until) (not escaping?) (frame-up frame)) height (km/rand) eff-dt (build-claws rival-build))))
            (gap (meters-from (frame-up frame) (rival-up rival))))
-      (set! rival-feet (+ (terrain-radius world (rival-up rival)) (rival-lift rival)))
+      (set! rival-feet (+ (footing-at (rival-up rival) (rival-height rival)) (rival-lift rival)))
       (when (and (eq? before 'roam) (eq? (rival-mood rival) 'fight))
         (play-sfx! 'roar roar-sound 0.75 1.0 "[ROAR]")
         (say! (string-append (rival-title "Your rival") " attacks! Jump over its claws and tail.") 4.0))
@@ -2270,7 +2286,8 @@
     (ease from (- to (* 2.0 pi (round (/ turn (* 2.0 pi))))) rate dt)))
 
 ;; Full speed, in meters a second.
-(define (top-speed) (* (if (riding?) (tuned 'board-speed) 1.0) (sprint-speed height) (stats-walk player-stats) (prog-mult 'walk) (if (< now player-slow-until) 0.8 1.0)))
+(define (top-speed) (* (if (riding?) (tuned 'board-speed) 1.0) (sprint-speed height) (stats-walk player-stats) (prog-mult 'walk) (if (< now player-slow-until) 0.8 1.0)
+                      (- 1.0 (* (wading) (- 1.0 (by-size 'wading))))))
 ;; Where the movement keys point, right and ahead, as a unit vector. Both are 0 with none held.
 (define (steering)
   (let* ((x (key-axis 97 100)) (y (key-axis 115 119)) (len (sqrt (+ (* x x) (* y y)))))
@@ -2291,12 +2308,12 @@
                            (airborne? (max (going) (* (if (sprinting?) 1.0 (tuned 'walk-share)) top)))
                            ((or (sprinting?) (> roll-left 0.0)) top)
                            (else (* (tuned 'walk-share) top)))))
-          (call-with-values (lambda () (run-step (dot drift (frame-right frame)) (dot drift (frame-ahead frame)) (* pace mx) (* pace my) top airborne? steer? dt))
+          (call-with-values (lambda () (run-step (dot drift (frame-right frame)) (dot drift (frame-ahead frame)) (* pace mx) (* pace my) top height airborne? steer? dt))
             (lambda (vx vy) (set! drift (sideways vx vy))))))
       ;; Attacks and fire keep their aim while walking.
       (when (and steer? (not move) (not target) (not (gauge-burning? fire)))
-        (set! facing (turn-toward facing (atan mx my) (tuned 'turn-rate) dt)))))
-  (let ((pace (going)) (hardest (/ (* top dt) (tuned 'stopping))) (change (minus drift was)))
+        (set! facing (turn-toward facing (atan mx my) (by-size 'turning) dt)))))
+  (let ((pace (going)) (hardest (/ (* top dt) (by-size 'stopping))) (change (minus drift was)))
     (set! pace-share (clamp (/ pace (sprint-speed height)) 0.0 1.0))
     (step-along! (min pace top) dt)
     (bend-body! (/ (dot drift fwd) top) (/ (dot change fwd) hardest) (/ (dot change (rightward)) hardest) dt)
@@ -2306,12 +2323,34 @@
     (when (> dash-left 0.0)
       (if (> dash-left dt) (set! dash-left (- dash-left dt)) (end-dash!)))))
 
-;; Moves the legs, with a sound for each foot that comes down.
+;; Moves the legs, with a sound for each foot that comes down. Heavy ones take longer strides.
 (define (step-along! pace dt)
   (define before (floor (/ stride pi)))
-  (set! stride (+ stride (if (riding?) 0.0 (* dt (stride-rate (/ pace height))))))
+  (set! stride (+ stride (if (riding?) 0.0 (/ (* dt (stride-rate (/ pace height))) (by-size 'stride)))))
   (unless (or (and airborne? (not wall)) (= before (floor (/ stride pi))))
-    (play! step-sound (clamp (* 0.1 (expt (/ height min-height) 0.25)) 0.1 0.4))))
+    (play! step-sound (clamp (* 0.1 (expt (/ height min-height) 0.25)) 0.1 0.4))
+    (unless (or wall (riding?))
+      (stamp! (frame-up (frame-walk frame (* (if (even? (exact (floor (/ stride pi)))) 0.17 -0.17) (cos facing)) (* (if (even? (exact (floor (/ stride pi)))) -0.17 0.17) (sin facing)) (/ height (planet-radius)))) 1.0))))
+;; A foot, or a whole body, comes down at `spot`, `weight` times as hard as a footstep. A light one only splashes.
+(define (stamp! spot weight)
+  (define much (* weight (by-size 'footfall)))
+  (define water? (> (water-depth world spot) (* 0.02 height)))
+  (when (or water? (> much 0.0))
+    (puff! (scale spot (if water? (terrain-radius world spot) feet)) (* height (if water? (+ 0.1 (* 0.12 (min 2.0 much))) (* 0.22 (min 2.0 much)))) (if water? foam dust)))
+  (when (> much 0.0)
+    (set! shake (max shake (min 0.6 (* 0.2 much))))
+    (play! land-sound (min 0.8 (* 0.4 much)) 0.75)
+    (unless perched? (tremble! spot (* height (+ 0.2 (* 0.2 (min 2.0 much)))) (footfall-force height weight)))))
+(define foam '#(214 234 240))
+;; Breaks what is too tall to eat within `reach` meters of a foot, near the ground, if it comes down hard enough.
+(define (tremble! spot reach force)
+  (when (>= force (tuned 'wall-strength))
+    (scare! spot (* 4.0 height))
+    (crush-units! spot reach 0.5 (/ (* unit-blow force) height))
+    (for-each (lambda (n)
+                (when (and (breakable? n) (touching? n spot reach) (> (roof-radius n) (+ feet (knee))))
+                  (smash! n spot reach feet (+ feet (* 0.3 height)) force)))
+              (close-things))))
 
 ;; Moves `meters` the way it drifts, in steps short enough not to skip over anything. What is in the
 ;; way takes only the speed that went into it.
@@ -2407,10 +2446,10 @@
     (lambda (side into)
       (define along was-along)
       (when (= dash-left 0.0)
-        (call-with-values (lambda () (run-step was-along rise (* pace side) (* pace into) top #f (and way #t) dt))
+        (call-with-values (lambda () (run-step was-along rise (* pace side) (* pace into) top height #f (and way #t) dt))
           (lambda (a r) (set! along a) (set! rise r))))
       (let* ((speed (sqrt (+ (square along) (square rise)))) (time (if (> dash-left 0.0) (min dt dash-left) dt))
-             (steps (max 1 (min 12 (exact (ceiling (/ (* speed time) (* 0.3 height))))))) (hardest (/ (* top dt) (tuned 'stopping))))
+             (steps (max 1 (min 12 (exact (ceiling (/ (* speed time) (* 0.3 height))))))) (hardest (/ (* top dt) (by-size 'stopping))))
         (set! pace-share (clamp (/ speed (sprint-speed height)) 0.0 1.0))
         (step-along! (min speed top) dt)
         (when (> speed (* 0.05 top))
@@ -2418,7 +2457,7 @@
         (bend-body! (/ speed top) (/ (- speed (sqrt (+ (square was-along) (square was-rise)))) hardest) 0.0 dt)
         (let loop ((i 0) (along along))
           (when (and wall (< i steps))
-            (call-with-values (lambda () (wall-step frame feet wall along rise way (/ time steps) height (* (tuned 'step-up) height) faces-at))
+            (call-with-values (lambda () (wall-step frame feet wall along rise way (/ time steps) height (knee) faces-at))
               (lambda (what fr new-feet out new-along new-rise turn)
                 (set! frame fr)
                 (set! rise new-rise)
@@ -2433,7 +2472,7 @@
   (when wall
     (when (and (> rise 0.0) (> feet most)) (set! feet most) (set! rise 0.0))
     (set! wall-out (toward wall-out wall dt))
-    (set! facing (turn-toward facing (atan (- (dot wall (frame-right frame))) (- (dot wall (frame-ahead frame)))) (tuned 'turn-rate) dt)))
+    (set! facing (turn-toward facing (atan (- (dot wall (frame-right frame))) (- (dot wall (frame-ahead frame)))) (by-size 'turning) dt)))
   (let ((turn (* corner-turn (- 1.0 (exp (* -6.0 dt))))))
     (turn-view! turn)
     (set! corner-turn (- corner-turn turn)))
@@ -2507,8 +2546,8 @@
   (set! squash (ease squash 0.0 (if (> hard-left 0.0) 5.0 14.0) dt))
   (set! lag (ease lag 0.0 24.0 dt))
   (set! bend (ease-bend bend
-                        (body-bend (cond (wall 'run) ((and airborne? (> dash-left 0.0)) 'dash) ((eq? move 'slam) 'slam) (gliding? 'glide) (airborne? 'air) ((> roll-left 0.0) 'roll) (else 'run))
-                                   ahead push aside (/ rise (jump-speed height (tuned 'jump-full))) squash (- 1.0 (/ roll-left (tuned 'roll-seconds))))
+                        (body-bend (cond (wall 'run) ((and (> dash-left 0.0) (or airborne? (charging?))) 'dash) ((eq? move 'slam) 'slam) (gliding? 'glide) (airborne? 'air) ((> roll-left 0.0) 'roll) (else 'run))
+                                   ahead push aside (/ rise (jump-speed height (tuned 'jump-full))) squash (- 1.0 (/ roll-left (by-size 'roll-seconds))))
                         dt))
   (set! hard-left (ease-off hard-left dt))
   (set! roll-left (ease-off roll-left dt)))
@@ -2518,13 +2557,16 @@
   (set! drift (sideways (* mx (max top (going))) (* my (max top (going)))))
   (set! facing (atan mx my))
   (set! hard-left 0.0)
-  (set! roll-left (tuned 'roll-seconds)))
+  (set! roll-left (by-size 'roll-seconds)))
 
 ;; Once a jump, the way the keys point, or else straight ahead. It doesn't fall meanwhile. On a wall it goes
-;; along it as often as it likes, or off it unless the keys point sideways.
+;; along it as often as it likes, or off it unless the keys point sideways. A body heavy enough to charge through
+;; walls can do that from a sprint on the ground too, every so often.
 (define (read-dash-key!)
   (when (and (km/key-pressed? 120) (= dash-left 0.0)) ; X
-    (cond ((not airborne?) (when (>= now next-dodge) (dodge!)))
+    (cond ((not airborne?)
+            (when (>= now next-dodge)
+              (if (and (charge-force height) (sprinting?) (steering-way) (not (riding?))) (dash!) (dodge!))))
           ((or dashed? escaping? (eq? move 'slam)) #f)
           (wall (dash-on-wall!))
           (else (dash!)))))
@@ -2538,7 +2580,7 @@
       (set! drift (if still? (scale (forward) (- speed)) (sideways (* mx speed) (* my speed))))
       (unless still?
         (set! facing (atan mx my))
-        (set! roll-left (tuned 'roll-seconds)))))
+        (set! roll-left (by-size 'roll-seconds)))))
   (when move (carry-on!))
   (set! move #f)
   (set! queued #f)
@@ -2553,7 +2595,7 @@
     (if (> (abs side) 0.4)
         (begin
           (set! drift (scale right (if (> side 0.0) (dash-speed height) (- (dash-speed height)))))
-          (set! dash-left (tuned 'dash-seconds))
+          (set! dash-left (by-size 'dash-seconds))
           (set! rise 0.0)
           (play-sfx! 'whoosh whoosh-sound 0.5 1.2 "[WHOOSH]"))
         (let ((out wall))
@@ -2567,9 +2609,10 @@
       (launch-dash!))))
 (define (launch-dash!)
   (set! drift (scale (forward) (dash-speed height)))
-  (set! dash-left (tuned 'dash-seconds))
+  (set! dash-left (by-size 'dash-seconds))
   (set! dashed? #t)
   (set! safe-until (+ now (tuned 'dodge-safe)))
+  (unless airborne? (set! next-dodge (+ now dash-left (tuned 'charge-rest))))
   (set! left-edge-at #f)
   (set! rise (max 0.0 rise))
   (puff! (body-point) (* 0.35 height))
@@ -2578,6 +2621,7 @@
 (define (end-dash!)
   (when (> dash-left 0.0)
     (set! dash-left 0.0)
+    (unless airborne? (set! dashed? #f))
     (set! drift (scale drift (min 1.0 (/ (top-speed) (max 1e-9 (going))))))))
 
 (define (jump!)
@@ -2621,14 +2665,14 @@
 (define (land! floor)
   (define impact (abs rise))
   (define fell (fall-bodies impact height))
-  (define hard? (or (eq? move 'slam) (hard-fall? fell)))
+  (define hard? (or (eq? move 'slam) (hard-fall? fell height)))
   (end-dash!)
   (set! dashed? #f)
   (set! air-hits 0)
   (set! left-edge-at #f)
-  (set! squash (max squash (if hard? 1.0 (clamp (/ fell (tuned 'hard-fall)) 0.1 0.6))))
+  (set! squash (max squash (if hard? 1.0 (clamp (/ fell (by-size 'hard-fall)) 0.1 0.6))))
   (when hard?
-    (set! hard-left (tuned 'land-seconds))
+    (set! hard-left (by-size 'land-seconds))
     (unless perched? (mark-ground! 'crack (frame-up frame) (* (clamp (* 0.12 fell) 1.5 2.6) height))))
   (set! airborne? #f)
   (set! escaping? #f)
@@ -2650,14 +2694,59 @@
         (debris! 12 (scale (frame-up frame) feet) (* 0.07 height) dirt-color feet)
         (mark-ground! (build-breath player-build) (frame-up frame) (* 0.7 reach))
         (play-sfx! 'land land-sound 0.9 0.8 "[THUD]")
-        (hit! (frame-up frame) reach slam-pow))
+        (hit! (frame-up frame) reach slam-pow)
+        (start-wave! reach))
       ;; Small hops land softly.
       (let ((force (clamp (/ impact (jump-speed height 3.0)) 0.15 1.0)))
         (set! shake (if hard? 0.5 (* 0.35 force)))
         (when hard? (debris! 12 (scale (frame-up frame) feet) (* 0.07 height) dirt-color feet))
         (puff! (scale (frame-up frame) feet) (* (+ 0.25 (* 0.4 force)) height))
         (play-sfx! 'land land-sound (* 0.6 force) 1.0 "[THUD]")
+        (stamp! (frame-up frame) (if hard? 2.0 (* 1.5 force)))
         (eat-within! (frame-up frame) (* (+ 0.25 (* 0.3 force)) height)))))
+
+;; From a heavy body, a slam rolls on over the district as a shockwave. It takes down what it passes by a share
+;; that is less further out, and leaves it there to eat.
+(define wave-seconds 0.8)
+(define (start-wave! from)
+  (define up (frame-up frame))
+  (define most (* height (by-size 'shockwave)))
+  (when (> most from)
+    (let ((near (append (town-things world up up most #f (whole-blocks?)) (filter-list (lambda (n) (not (node-plot n))) things)))
+          (gap (lambda (n) (max 0.0 (- (distance-from up n) (collision-radius n))))))
+      (scare! up most)
+      (set! waves
+            (cons (vector up now most
+                          (let loop ((ns near) (out '()))
+                            (cond ((null? ns) (list-sort (lambda (a b) (< (car a) (car b))) out))
+                                  ((and (node-standing? (car ns)) (not (rubble-node? (car ns))) (<= from (gap (car ns)) most)) (loop (cdr ns) (cons (cons (gap (car ns)) (car ns)) out)))
+                                  (else (loop (cdr ns) out))))
+                          from)
+                  waves)))))
+(define (wave-reached w at) (* (vector-ref w 2) (sqrt (clamp (/ (- at (vector-ref w 1)) wave-seconds) 0.0 1.0)))) ; it slows down
+(define (step-waves! dt)
+  (for-each
+   (lambda (w)
+     (let ((up (vector-ref w 0)) (most (vector-ref w 2)) (was (wave-reached w (- now dt))) (reached (wave-reached w now)))
+       (let loop ((ts (vector-ref w 3)))
+         (if (and (pair? ts) (<= (caar ts) reached))
+             (begin (when (node-standing? (cdar ts)) (shear! (cdar ts) (clamp (/ (caar ts) most) 0.35 1.0))) (loop (cdr ts)))
+             (vector-set! w 3 ts)))
+       (crush-units-if! (* unit-blow 0.5 (- 1.0 (/ was most)))
+                        (lambda (u d) (and (< (unit-top u) (* 1.25 height)) (> (meters-from up (unit-up u)) (vector-ref w 4)) (< was (meters-from up (unit-up u)) (+ reached 1e-6)))) up)
+       (set! shake (max shake (* 0.4 (- 1.0 (/ was most)))))))
+   waves)
+  (set! waves (filter-list (lambda (w) (< (- now (vector-ref w 1)) wave-seconds)) waves)))
+;; Takes the top off, leaving `share` of its height, but no more than the kaiju's own height comes off a mountain.
+(define (shear! n share)
+  (let* ((t (node-thing n)) (to (max (* share (thing-height t)) (- (thing-height t) height))))
+    (cond ((thing-fixed? t) #f)
+          ((node-breakable? n)
+           (when (< to (- (thing-height t) 1.0))
+             (smash! n (node-center n) (* 2.0 (node-size n)) (+ (node-radius n) to) 1e30 (* 2.0 (tuned 'wall-strength)))))
+          (else
+           (lower! n to)
+           (puff! (thing-point n to) (* 0.8 (collision-radius n)))))))
 
 (define (fall-off!)
   (set! airborne? #t)
@@ -2676,7 +2765,7 @@
         (fall-off!)
         (begin
           (set! perched? (> floor (+ (ground-here) 0.01)))
-          (when (> (- floor feet) (* (tuned 'step-up) height)) (set! lag (+ lag (- floor feet)))) ; a vault
+          (when (> (- floor feet) (knee)) (set! lag (+ lag (- floor feet)))) ; a vault
           (set! feet floor)))))
 
 ;; Any body can glide, and wings carry it further. `what` is fall, in jumps of one body height, or speed, in sprints.
@@ -3686,6 +3775,7 @@
                     (ease footing (if airborne? (floor-below feet) feet) 5.0 dt)
                     feet))
   (unless (or flight yard) (update-rubble! dt))
+  (unless flight (step-waves! dt))
   (if flight (set! things '()) (look-around!))
   (unless (or yard down-until) (if flight (when (km/key-pressed? 116) (grab-or-throw-rock!)) (read-grab-keys!))) ; T
   (unless (or airborne? down-until)
@@ -3807,7 +3897,7 @@
   (unless flight (draw-crowd!))
   (draw-units!)
   (for-each draw-shell! shells)
-  (unless flight (draw-kaiju-shadow! (upright-pose) (floor-below feet)))
+  (unless flight (draw-kaiju-shadow! (upright-pose) (max (floor-below feet) (terrain-radius world (frame-up frame)))))
   (when flight (draw-space!))
   (when dive (draw-dive-spot! here dive))
   (draw-kaiju! pose (if (< now safe-until) (quotient body-alpha 2) body-alpha))
@@ -3816,6 +3906,7 @@
   (unless flight (draw-aim!) (draw-foe-throw!))
   (for-each draw-shard! shards)
   (for-each draw-puff! puffs)
+  (for-each draw-wave! waves)
   (for-each draw-flame! flames)
   (draw-slashes! pose)
   ;; From here on it is all flat, over the world.
@@ -3848,7 +3939,7 @@
 ;; The camera with its shake, and its sway while the kaiju walks.
 (define (steady-cam)
   (let ((kick (* 0.022 (apply-shake comfort shake)))
-        (sway (if (or flight free-view airborne? (reduced-motion-on?)) 0.0 (* 0.006 hurry (comfort-sway comfort)))))
+        (sway (if (or flight free-view airborne? (reduced-motion-on?)) 0.0 (* 0.006 hurry (by-size 'sway) (comfort-sway comfort)))))
     (jolt-camera (the-camera)
                  (+ (* kick (sin (* 90.0 now))) (* sway (sin stride)))
                  (+ (* kick (cos (* 73.0 now))) (* 0.7 sway (cos (* 2.0 stride))))

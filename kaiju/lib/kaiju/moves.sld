@@ -1,7 +1,7 @@
 ;; Running, leaping, dashing, and landing. Speeds are in meters a second, times in seconds, and lengths
-;; in body heights. The numbers are in (kaiju tuning).
+;; in body heights. The numbers are in (kaiju tuning), those that depend on height in its table.
 (define-library (kaiju moves)
-  (export run-step jump-step dash-speed fall-bodies hard-fall? fast? step-height ease-off
+  (export run-step jump-step dash-speed charge-force footfall-force wade-depth fall-bodies hard-fall? fast? step-height ease-off
           no-bend body-bend ease-bend bend-lean bend-bank bend-stretch bend-roll)
   (import (scheme base) (scheme inexact) (kaiju sphere) (kaiju tuning) (kaiju math_util))
   (begin
@@ -10,8 +10,9 @@
     ;; -- Running --------------------------------------------------------------------------------
     ;; One step from the velocity (vx vy) toward the wanted (wx wy). `top` is a full sprint, which takes
     ;; run-up seconds to reach and stop seconds to lose. Turning also takes grip, so it swings wide.
-    ;; In the air everything takes longer, and with no keys held (`steer?` is #f) nothing changes.
-    (define (run-step vx vy wx wy top airborne? steer? dt)
+    ;; In the air everything takes longer, and with no keys held (`steer?` is #f) nothing changes. It all takes
+    ;; longer for a heavy body too.
+    (define (run-step vx vy wx wy top height airborne? steer? dt)
       (if (and airborne? (not steer?))
           (values vx vy)
           (let* ((v (length-2d vx vy)) (w (length-2d wx wy)) (slow? (< v (* 1e-6 top)))
@@ -23,8 +24,8 @@
                  (limit (lambda (x most) (clamp x (- most) most)))
                  ;; A turn slows it less the smaller it is. Only easing off or turning back brakes in full.
                  (brake (if (< w (* 0.999 v)) 1.0 (- 0.5 (/ (+ (* wx ax) (* wy ay)) (* 2.0 (max w 1e-9))))))
-                 (a (if (> along 0.0) (min along (most (tuned 'run-up))) (max along (* -1.0 brake (most (tuned 'stopping))))))
-                 (b (limit across (most (tuned 'stopping)))))
+                 (a (if (> along 0.0) (min along (most (by-height 'run-up height))) (max along (* -1.0 brake (most (by-height 'stopping height))))))
+                 (b (limit across (most (by-height 'stopping height)))))
             (values (+ vx (* a ax) (* b (- ay))) (+ vy (* a ay) (* b ax))))))
 
     ;; -- Jumping --------------------------------------------------------------------------------
@@ -49,16 +50,24 @@
         (else (let ((asked (if asked (+ asked dt) 0.0)))
                 (if (<= asked (tuned 'jump-early)) (values charge asked #f) (values 0.0 #f #f))))))
 
-    (define (dash-speed height) (/ (* height (tuned 'dash-length)) (tuned 'dash-seconds)))
+    (define (dash-speed height) (/ (* height (by-height 'dash height)) (by-height 'dash-seconds height)))
+    ;; How hard a dash hits what is in its way, in meters like any blow. A light body's doesn't, and it runs up
+    ;; the wall instead. #f if that isn't enough to break one.
+    (define (charge-force height)
+      (let ((force (* height (by-height 'charge height)))) (and (>= force (tuned 'wall-strength)) force)))
+    ;; The same for a foot that comes down, `weight` times as hard as in a walk. It breaks walls from about 40 m.
+    (define (footfall-force height weight) (* 0.08 weight height (by-height 'footfall height)))
+    ;; How deep it stands in water `depth` meters deep: on the bottom, or up to its chest.
+    (define (wade-depth depth height) (max 0.0 (min depth (* 0.55 height))))
 
     ;; -- Landing and small things ---------------------------------------------------------------
     ;; How many body heights it takes to fall this fast.
     (define (fall-bodies impact height) (square (/ impact (jump-speed height 1.0))))
-    (define (hard-fall? bodies) (>= bodies (tuned 'hard-fall)))
+    (define (hard-fall? bodies height) (>= bodies (by-height 'hard-fall height)))
     ;; Fast enough to vault or smash through what a walk would stop at.
     (define (fast? speed height) (>= speed (* (tuned 'vault-speed) (sprint-speed height))))
     ;; The tallest thing it goes over without a jump.
-    (define (step-height fast?) (if fast? (max (tuned 'step-up) (tuned 'vault-height)) (tuned 'step-up)))
+    (define (step-height fast? height) (if fast? (max (by-height 'step-up height) (tuned 'vault-height)) (by-height 'step-up height)))
     (define (ease-off x seconds) (max 0.0 (- x seconds)))
 
     ;; -- The body -------------------------------------------------------------------------------
