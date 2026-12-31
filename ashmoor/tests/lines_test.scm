@@ -4,11 +4,16 @@
         (ashmoor lines) (ashmoor people) (ashmoor place) (ashmoor game)
         (ashmoor game_state) (only (ashmoor moor) moor-entities) (only (komodo world) entity-prop))
 
+;; Compares bytes, since finding a character in a string means walking up to it.
 (define (contains? text part)
-  (let ((n (string-length part)))
+  (let* ((t (string->utf8 text)) (p (string->utf8 part)) (n (bytevector-length p))
+         (last (- (bytevector-length t) n)))
     (let loop ((i 0))
-      (and (<= (+ i n) (string-length text))
-           (or (string=? (substring text i (+ i n)) part) (loop (+ i 1)))))))
+      (and (<= i last)
+           (or (let same ((j 0))
+                 (or (= j n)
+                     (and (= (bytevector-u8-ref t (+ i j)) (bytevector-u8-ref p j)) (same (+ j 1)))))
+               (loop (+ i 1)))))))
 (define (any? pred xs) (and (pair? xs) (or (pred (car xs)) (any? pred (cdr xs)))))
 (define (filter keep? xs)
   (cond ((null? xs) '())
@@ -32,30 +37,7 @@
 (check-equal "no topic twice" 1
              (length (filter (lambda (t) (eq? (car t) 'cinderfell)) (npc-topics 'ilsa 0))))
 
-;; ---- A crowd: every species in every guild at every rank, and one who lives underground ----
-(define crowd
-  (let ((n 0))
-    (define (settle! species guild rank home)
-      (set! n (+ n 1))
-      (let ((id (string->symbol (string-append "crowd-" (number->string n)))))
-        (add-person! `(,id (name . ,(string-append "Neighbor " (number->string n))) (species . ,species)
-                           (guild . ,guild) (rank . ,rank) (home ,home ,@(if (eq? (car home) 'cinderfell) '(105.5 113.5) '(5.5 13.5)) 0.0) (services) (lessons)
-                           (level . 1) (disposition . 50) (response . flee) (carries)))
-        id))
-    (append
-      (let loop ((rs races) (acc '()))
-        (if (null? rs)
-            acc
-            (loop (cdr rs)
-                  (append acc
-                          (list (settle! (race-id (car rs)) #f 0 '(cinderfell . 0)))
-                          (apply append
-                                 (map (lambda (fid)
-                                        (map (lambda (rank) (settle! (race-id (car rs)) fid rank '(cinderfell . 0)))
-                                             '(1 2 3 4 5)))
-                                      faction-ids))))))
-      (list (settle! 'ashlander #f 0 '(vel-aruun . 1))))))
-(define loner (car crowd)) ; an ashlander in no guild
+(include "ashmoor/tests/lines_common.scm")
 (define hermit (car (reverse crowd)))
 
 (for-each
@@ -125,46 +107,5 @@
     ("unknown word" trade () weather)
     ("a rank without a guild" trade () rank)
     ("nothing to say" trade ())))
-
-;; ---- In a game: ask everyone everything on their list ----
-(define g (make-game))
-(start-run! g 42 (car classes))
-(define (press! g . keys) (for-each (lambda (k) (game-key! g k)) keys))
-(define (offers? g id) (assoc id (game-current-dialogue-topics g)))
-(define (ask-all! npc)
-  (%dialogue-npc-set! g npc)
-  (set-state! g 'dialogue)
-  (let loop ((asked '()))
-    (let find ((ts (game-current-dialogue-topics g)) (i 0))
-      (cond ((null? ts) #t)
-            ((or (member (caar ts) asked) (service? (caar ts))
-                 (and (pair? (caar ts)) (memq (caaar ts) '(persuade train))))
-             (find (cdr ts) (+ i 1)))
-            (else
-             (let ((id (caar ts)))
-               (%dialogue-index-set! g i)
-               (%dialogue-text-set! g "")
-               (press! g 'return)
-               (check-true (list npc 'answers id) (> (string-length (game-dialogue-text g)) 0))
-               (loop (cons id asked)))))))
-  (press! g 'escape))
-(%dialogue-npc-set! g loner)
-(set-state! g 'dialogue)
-(check-true "a stranger can be asked at once" (and (offers? g 'my-name) (offers? g 'cinderfell) #t))
-(check-false "but not about what nobody mentioned" (offers? g 'barrow))
-(let ((i (let loop ((ts (game-current-dialogue-topics g)) (i 0))
-           (if (eq? (caar ts) 'nearby) i (loop (cdr ts) (+ i 1))))))
-  (%dialogue-index-set! g i)
-  (press! g 'return))
-(check-true "a shared line teaches its keywords" (offers? g 'barrow))
-(check-true "and links them" (any? (lambda (line) (any? (lambda (run) (eq? (caddr run) 'barrow)) line))
-                                   (game-transcript g)))
-(for-each ask-all! (people-ids))
-
-;; Someone who opens with the reliquary in hand never hears her say where she lives.
-(start-run! g 42 (car classes))
-(set-stage! g 20)
-(%dialogue-npc-set! g 'ilsa)
-(check-true "and Ilsa can still be asked" (and (offers? g 'cinderfell) #t))
 
 (check-done)
