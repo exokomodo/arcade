@@ -40,6 +40,7 @@
           game-strike-kind game-charge game-charging? game-blocking? game-block-time
           game-begin-charge! game-release-charge! game-swing! game-set-block!
           game-set-sprint! game-sprinting? game-sneaking? game-seen?
+          game-begin-leap! game-release-leap! game-leap-charge game-leap-full-time game-leap-distance game-leap-farthest
           game-add-organ! game-equip-weapon!
           mirella-potion-price weapon-shop-price
           game-graft-tab game-graft-row game-graft-base-index
@@ -108,9 +109,10 @@
 
     ;; Discovery
 
-    ;; The settlement, landmark, or small place outdoors that the player is at, or #f.
+    ;; The settlement, landmark, or small place outdoors that the player is at, or #f. Leaping
+    ;; over one is not finding it.
     (define (spot-here g)
-      (and (not (indoors? g)) (place-at (game-px g) (game-py g) 'settlement 'landmark 'site)))
+      (and (not (indoors? g)) (not (%leap g)) (place-at (game-px g) (game-py g) 'settlement 'landmark 'site)))
 
     ;; Names a place the first time the player comes to it, and marks it on the map for good.
     (define (discover! g)
@@ -1558,8 +1560,10 @@
                    (loop (cdr cs)))))))
 
     (define (rest! g)
-      (if (enemies-near? g)
-          (say! g "You cannot rest with enemies nearby.")
+      (cond
+        ((airborne? g) (say! g "You cannot rest in midair."))
+        ((enemies-near? g) (say! g "You cannot rest with enemies nearby."))
+        (else
           (let ((c (game-character g)))
             (if (and (not (indoors? g))
                      (not (settlement-at (game-px g) (game-py g)))
@@ -1572,7 +1576,7 @@
                   (when (level-ready? c)
                     (%levelup-index-set! g 0)
                     (%levelup-chosen-set! g '())
-                    (set-state! g 'levelup)))))))
+                    (set-state! g 'levelup))))))))
 
     (define interruption-chance 30) ; percent, resting out on the moor
     (define prowl 20) ; tiles from which a creature comes to look at a sleeper
@@ -1862,7 +1866,7 @@
                      (lock-t (cons 'lock lock-t))
                      (trap-t (cons 'trap trap-t))
                      (sign (cons 'read sign))
-                     ((passage-from (game-location g) cx cy)
+                     ((and (not (= t tile:floor)) (passage-from (game-location g) cx cy))
                       => (lambda (end)
                            ;; The lock counts even when seen too far aside to be found above.
                            (let ((le (find-lock-at g cx cy)))
@@ -2200,6 +2204,8 @@
                   (%regen-acc-set! g acc))))
           (game-turn! g (* turn 2.4 dt))
           (walk! g dt (* up forward) (* up strafe))
+          (when (and (%leap-held g) (not (airborne? g)))
+            (%leap-held-set! g (+ (%leap-held g) dt)))
           (update-swing! g dt live)
           (when (indoors? g)
             (when (> (game-detect-time g) 0.0)
@@ -2252,6 +2258,67 @@
            (spend-fatigue! c jump-fatigue)
            (exercise-and-tell! g 'acrobatics 2)))))
 
+    ;; Leaping: Space held charges a jump that goes farther the longer it is held.
+
+    ;; Acrobatics, seconds to a full charge, and tiles that it covers. Between rows both grow
+    ;; by the same factor for each point.
+    (define leap-table '((0 0.25 4) (25 0.5 6) (50 3 40) (75 8 250) (100 20 1280)))
+    (define tap-time 0.2)          ; seconds within which Space let go is only a jump
+    (define leap-tile-fatigue 0.1) ; for each tile, on top of jump-fatigue
+    (define leap-steer 0.5)        ; tiles per second squared
+
+    ;; What a column of leap-table holds for the player's Acrobatics.
+    (define (leap-stat g column)
+      (let ((skill (character-skill (game-character g) 'acrobatics)))
+        (let loop ((rows leap-table))
+          (let ((a (car rows)) (b (cadr rows)))
+            (if (and (> skill (car b)) (pair? (cddr rows)))
+                (loop (cdr rows))
+                (* (column a)
+                   (expt (inexact (/ (column b) (column a)))
+                         (/ (- skill (car a)) (- (car b) (car a))))))))))
+
+    (define (game-leap-full-time g) (leap-stat g cadr))
+
+    ;; How charged the leap is, from 0 to 1. A tap is no charge.
+    (define (game-leap-charge g)
+      (let ((held (or (%leap-held g) 0.0)))
+        (if (< held tap-time) 0.0 (min 1.0 (/ held (game-leap-full-time g))))))
+
+    ;; Tiles that the player would cover, let go at some charge. Fortify Jump adds four tiles
+    ;; for each that it lifts them, as at 45 degrees. Fatigue can fall short.
+    (define (leap-tiles g charge)
+      (min (+ (* charge (leap-stat g caddr)) (* 4 (fortify-height g)))
+           (/ (max 0 (- (character-fatigue (game-character g)) jump-fatigue)) leap-tile-fatigue)))
+    (define (game-leap-distance g) (leap-tiles g (game-leap-charge g)))
+    (define (game-leap-farthest g) (leap-tiles g 1.0))
+
+    ;; Space goes down. Under a roof there is no room for more than a jump.
+    (define (game-begin-leap! g)
+      (if (indoors? g) (jump! g) (%leap-held-set! g 0.0)))
+
+    ;; Space comes up.
+    (define (game-release-leap! g)
+      (when (%leap-held g)
+        (let ((charge (game-leap-charge g)))
+          (%leap-held-set! g #f)
+          (if (and (> charge 0.0) (> (leap-tiles g charge) 1) (not (airborne? g)) (not (game-down? g)))
+              (leap! g charge)
+              (jump! g)))))
+
+    ;; Sends the player off at 45 degrees, the way they face. The skill that took them up brings
+    ;; them down unhurt, but what Fortify Jump adds is theirs to land.
+    (define (leap! g charge)
+      (let* ((tiles (leap-tiles g charge))
+             (speed (sqrt (* 0.5 gravity tiles)))
+             (cost (+ jump-fatigue (* leap-tile-fatigue tiles))))
+        (%leap-set! g (max 0.0 (- (/ tiles 4) (fortify-height g))))
+        (rise! g (/ tiles 4))
+        (%vx-set! g (* speed (cos (game-angle g))))
+        (%vy-set! g (* speed (sin (game-angle g))))
+        (spend-fatigue! (game-character g) cost)
+        (exercise-and-tell! g 'acrobatics (exact (round (/ cost 4))))))
+
     ;; Multiplies the player's velocity, up to their sprinting speed.
     (define (hasten! g factor)
       (let* ((v (sqrt (+ (square (%vx g)) (square (%vy g)))))
@@ -2269,7 +2336,8 @@
            (let ((height (- (+ (game-vault-z g) (/ (square (%vault-vz g)) (* 2 gravity))) under)))
              (%vault-z-set! g under)
              (%vault-vz-set! g 0.0)
-             (land! g height)))
+             (land! g height)
+             (%leap-set! g #f)))
           ((and (indoors? g) (> z ceiling-z))
            (%vault-z-set! g ceiling-z)
            (%vault-vz-set! g (min vz 0.0)))
@@ -2277,10 +2345,11 @@
            (%vault-z-set! g z)
            (%vault-vz-set! g vz)))))
 
-    ;; Ends a fall of height tiles. No one is hurt by a jump of their own.
+    ;; Ends a fall of height tiles. No one is hurt by a jump of their own. A leap is as safe,
+    ;; measured from where it began.
     (define (land! g height)
       (let* ((c (game-character g))
-             (safe (+ 1.5 (* 0.025 (character-skill c 'acrobatics))))
+             (safe (+ 1.5 (* 0.025 (character-skill c 'acrobatics)) (or (%leap g) 0)))
              (damage (exact (round (* 12 (max 0.0 (- height safe)))))))
         (when (character-has-trait? c 'fragile-landing)
           (character-health-set! c (max 1 (- (character-health c) 3)))
@@ -2293,6 +2362,7 @@
 
     (define walk-ramp 0.12)   ; seconds from rest to full speed, and back
     (define stride-tiles 0.85) ; between footfalls
+    (define discover-height 3) ; tiles above the ground past which the player only passes over
 
     (define sprint-speed 1.6)   ; times walking speed
     (define sneak-pace 0.5)     ; the same
@@ -2320,13 +2390,17 @@
                (k (if (= len 0) 0.0 (/ 1 len)))
                (dir-x (* k (- (* f (cos a)) (* strafe (sin a)))))
                (dir-y (* k (+ (* f (sin a)) (* strafe (cos a)))))
-               (steps (max 1 (exact (ceiling (- (* 60 dt) 0.01)))))
+               ;; In a leap, no step is longer than the player is wide.
+               (stride (if (%leap g) (* 2 (sqrt (+ (square (%vx g)) (square (%vy g))))) 0))
+               (steps (max 1 (exact (ceiling (- (* (max 60 stride) dt) 0.01)))))
                (h (/ dt steps))
                (practice 0.0)
                (dist 0.0))
           (do ((i 0 (+ i 1))) ((= i steps))
             (let* ((x (game-px g)) (y (game-py g)) (vx (%vx g)) (vy (%vy g))
                    (air? (airborne? g))
+                   (leap? (%leap g))
+                   (climbing? (and leap? (> (%vault-vz g) 0.0))) ; up a wall, and then over it
                    (keep? (and air? (= len 0)))
                    (fast? (and sprinting? (not air?) (sprint-step! g h)))
                    (top (cond (air? (max walk (sqrt (+ (square vx) (square vy)))))
@@ -2334,7 +2408,7 @@
                               (else walk)))
                    (goal-x (if keep? vx (* top dir-x)))
                    (goal-y (if keep? vy (* top dir-y)))
-                   (gain (* h (if air? air-steer (/ top walk-ramp))))
+                   (gain (* h (cond (leap? leap-steer) (air? air-steer) (else (/ top walk-ramp)))))
                    (off (sqrt (+ (square (- goal-x vx)) (square (- goal-y vy)))))
                    (t (if (<= off gain) 1 (/ gain off)))
                    (nvx (if (= t 1) goal-x (+ vx (* t (- goal-x vx)))))
@@ -2346,12 +2420,16 @@
               (%px-set! g (car p))
               (%py-set! g (cdr p))
               (when air? (fall! g h))
-              (%vx-set! g (if (and (= (car p) x) (not (= dx 0))) 0.0 nvx))
-              (%vy-set! g (if (and (= (cdr p) y) (not (= dy 0))) 0.0 nvy))
+              (let ((landed? (and leap? (not (%leap g)))))
+                (define (keep v moved? step)
+                  (if (or landed? (not (or moved? climbing? (= step 0)))) 0.0 v))
+                (%vx-set! g (keep nvx (not (= (car p) x)) dx))
+                (%vy-set! g (keep nvy (not (= (cdr p) y)) dy)))
               (set! dist (+ dist moved))
               (set! practice (+ practice (if fast? (* sprint-practice moved) moved)))))
-          (explore! (game-world g) (game-px g) (game-py g) 3)
-          (%walked-set! g (+ (%walked g) practice))
+          (unless (or (%leap g) (> (- (game-vault-z g) (floor-z g)) discover-height))
+            (explore! (game-world g) (game-px g) (game-py g) 3))
+          (%walked-set! g (+ (%walked g) (if (%leap g) 0 practice)))
           (unless (airborne? g)
             (let ((next-acc (+ (%step-acc g) dist)))
               (if (>= next-acc stride-tiles)
@@ -2568,6 +2646,7 @@
           (%down-set! g player-down-seconds)
           (%charging-set! g #f)
           (%charge-set! g 0.0)
+          (%leap-held-set! g #f)
           (%strike-set! g #f)
           (%queued-attack-set! g #f)
           (game-set-block! g #f)

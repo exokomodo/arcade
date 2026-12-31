@@ -94,6 +94,14 @@
 (check-equal "without a quest or a dungeon" '(0 (cinderfell . 0)) (list (game-quest-stage g) (game-location g)))
 (check-true "places not yet seen are not marked" (< (length (only-found)) 4))
 
+;; Leaping over a place is not finding it.
+(let ((g (new-run)))
+  (game-teleport! g (entity-x rest-stop) (entity-y rest-stop) 0.0)
+  (%leap-set! g 9.0)
+  (%vault-z-set! g 5.0)
+  (tick! g)
+  (check-false "passed over" (member "Peddler's Rest" (map name (game-found-places g)))))
+
 ;; Leaving and coming back says nothing more.
 (%messages-set! g '())
 (game-teleport! g 111.5 113.5 0.0) (tick! g)

@@ -71,7 +71,7 @@
 ;; Input
 
 ;; Note: 'b' (98) and mouse button 2 handle hold-to-block in explore mode;
-;; 'space' (32) jumps in explore mode and confirms in menus.
+;; 'space' (32) held charges a leap in explore mode, tapped it jumps, and in menus it confirms.
 ;; 'z' (122) sneaks or stands; 'm' (109) toggles automap; 't' (116) readies the next arrow; 'v' (118) toggles audio mute; 'o' saves; 'l' loads.
 ;; '-' (45) and '=' (61) zoom the open automap.
 (define key-codes
@@ -170,6 +170,7 @@
                       ((toggle-mute) (mixer-toggle-mute! audio-mixer))
                       ((zoom-out) (zoom-map! 1))
                       ((zoom-in) (zoom-map! -1))
+                      ((space) (if (eq? (game-state game) 'explore) (game-begin-leap! game) (game-key! game sym)))
                       (else (game-key! game sym))))))
               (if (or (game-custom-naming? game) (game-spellmake-naming? game))
                   name-key-codes
@@ -185,6 +186,7 @@
                 (km/mouse-capture! #t)))
           (unless (and (km/mouse-captured?) (km/mouse-down? 0))
             (game-release-charge! game))
+          (unless (km/key-down? 32) (game-release-leap! game))
           (game-set-block! game (or (km/key-down? 98) (km/mouse-down? 2)))
           (game-set-sprint! game (odd? (km/mods))) ; bit 0 is Shift
           (when (km/mouse-captured?)
@@ -1529,6 +1531,17 @@
               (map (lambda (i) (cons #f (* i 0.25 pi))) '(-3 -1 1 3))))
     (km/pop-clip)))
 
+;; While a leap charges: how far it goes now, and the farthest it can.
+(define (draw-leap-meter)
+  (let ((charge (game-leap-charge game)))
+    (when (> charge 0)
+      (let* ((s (ui-scale)) (w (* 200 s)) (y (+ (crosshair-y) (* 60 s)))
+             (tiles (lambda (n) (number->string (int (round n))))))
+        (bar (/ (- screen-w w) 2) y w (* 8 s) charge 1 130 (if (= charge 1) 235 190) 235)
+        (text-center (string-append "LEAP  " (tiles (game-leap-distance game)) " of "
+                                    (tiles (game-leap-farthest game)) " tiles")
+                     (+ y (* 12 s)) (* 1.3 s) 215 240 250 255)))))
+
 ;; Name, health, and condition of the creature or person under the crosshair.
 (define (draw-nameplate)
   (let ((cr (game-target game)))
@@ -1693,6 +1706,7 @@
       (when detail (text-center detail (+ (crosshair-y) (* 38 s)) (* 1.15 s) 215 205 175 255))))
   (when (game-down? game)
     (text-center "KNOCKED DOWN" (* 0.36 screen-h) (* 3 (ui-scale)) 255 170 60 255))
+  (draw-leap-meter)
   (draw-callouts)
   (draw-messages)
   (draw-nameplate)
@@ -1940,7 +1954,7 @@
 
 (define (draw-key-hints)
   (let ((s (ui-scale)))
-    (text-center "WASD move  SHIFT sprint  Z sneak  SPACE jump  CLICK attack  B block  T arrow  1-9/0/[] spell  F cast  E use  I inv  M map  J journal  C self  O save  L load  V mute  ~ console"
+    (text-center "WASD move  SHIFT sprint  Z sneak  SPACE jump/leap  CLICK attack  B block  T arrow  1-9/0/[] spell  F cast  E use  I inv  M map  J journal  C self  O save  L load  V mute  ~ console"
                  (- screen-h (* 14 s)) (* 0.85 s) 180 160 130 200)))
 
 ;; The world view

@@ -1,0 +1,91 @@
+;; Where a charged jump comes down: on open ground, water, roofs, among creatures, and at the edge
+;; of the map, but never inside a wall.
+;; include resolves against the runfiles root, where Bazel runs tests.
+(import (scheme base) (scheme inexact) (check)
+        (only (ashmoor game_state) enter-world! %leap-held-set!))
+(include "ashmoor/main.scm")
+(include "ashmoor/tests/leap_common.scm")
+
+;; From many points, in many directions, at each skill.
+(for-each
+  (lambda (row)
+    (let ((skill (car row)) (full (cadr row)) (far (caddr row)))
+      (define (named what) (string-append what " at " (number->string skill)))
+      (start! skill)
+      (do ((i 0 (+ i 1))) ((= i 8))
+        (let* ((angle (* i 0.8)) (back (* -0.5 far)))
+          (go! (+ 1280 (* back (cos angle)) (* 7.3 (- i 4))) (+ 1280 (* back (sin angle)) (* 5.1 (- i 4))) angle)
+          (skill! skill)
+          (let* ((x (game-px game)) (y (game-py game)) (there (leap! (+ full 0.1) 1/30)))
+            (check-true (list (named "far enough from anywhere") i there) (about? far there))
+            (check-true (named "the way the player looks")
+                        (< (abs (- (* there (cos angle)) (- (game-px game) x))) 0.01))
+            (check-equal (named "lands on its feet") 0.0 (z))
+            (check-equal (named "and stops there") 0.0 (game-pace game))
+            (check-equal (named "unhurt") (max-health (me)) (character-health (me))))))))
+  skills)
+
+;; Landing places. Each leap is 40 tiles east.
+(define (leap-onto! tile height)
+  (start! 50)
+  (block! 1310 1270 1330 1290 tile height)
+  (leap! 3.1 1/30)
+  (block! 1310 1270 1330 1290 tile:floor 2)
+  (list (z) (character-health (me))))
+(start! 50)
+(define hale (max-health (me)))
+(check-equal "in water" (list 0.0 hale) (leap-onto! tile:water 2))
+(check-equal "on a roof" (list 2.0 hale) (leap-onto! tile:house 2))
+(check-equal "on a cliff" (list 5.0 hale) (leap-onto! tile:cliff 5))
+
+(start! 50)
+(game-set-creatures! game (map (lambda (i) (make-creature 'rat (+ 1318.5 (* 0.7 i)) 1280.5)) '(0 1 2 3 4)))
+(leap! 3.1 1/30)
+(run! 1/2 1/30)
+(check-equal "among creatures" 0.0 (z))
+(check-true "and stays near where it landed" (< (abs (- (game-px game) 1320.5)) 3))
+(game-set-creatures! game '())
+
+;; Whether any part of the player is inside a wall.
+(define (stuck?)
+  (let ((x (game-px game)) (y (game-py game)))
+    (define (in? dx dy) (> (ground-height moor (+ x dx) (+ y dy)) (z)))
+    (or (in? -0.24 -0.24) (in? 0.24 -0.24) (in? -0.24 0.24) (in? 0.24 0.24))))
+(for-each
+  (lambda (spot)
+    (start! 100)
+    (go! (car spot) (cadr spot) (caddr spot))
+    (leap! 20.1 1/30)
+    (check-true (list "stops at the edge of the map" spot)
+                (and (< 0 (game-px game) size) (< 0 (game-py game) size)))
+    (check-equal "on the ground" 0.0 (z))
+    (check-false "and not in the cliff around it" (stuck?))
+    (check-equal "safe" (max-health (me)) (character-health (me))))
+  (list '(2300 1280 0) '(1280 200 -1.5) '(200 200 -2.4) '(2559 2559 0.7)))
+
+;; A field of thin walls and towers: never inside one, all the way, at any speed.
+(define (field! tile)
+  (do ((i 0 (+ i 1))) ((= i 900))
+    (let ((x (+ 1290 (modulo (* i 37) 260))) (y (+ 1180 (modulo (* i 71) 200))))
+      (tile-set! moor x y tile)
+      (height-set! moor x y (+ 1 (modulo i 12))))))
+(field! tile:stone)
+(do ((i 0 (+ i 1))) ((= i 24))
+  (start! (if (even? i) 75 50))
+  (go! 1285.5 (+ 1190.5 (* 8 i)) (* 0.1 (- (modulo i 7) 3)))
+  (charge! (+ 1/2 (* 0.3 i)) 1/30)
+  (game-release-leap! game)
+  (check-false (list "never inside a wall" i)
+               (let loop ((n 0) (bad? #f))
+                 (step! 1/30 0 0)
+                 (let ((bad? (or bad? (stuck?))))
+                   (if (and (game-airborne? game) (< n 3000)) (loop (+ n 1) bad?) bad?)))))
+(field! tile:floor)
+
+;; A leap at the foot of a wall climbs over it.
+(start! 50)
+(block! 1282 1270 1284 1290 tile:house 3)
+(check-true "over the wall ahead" (> (leap! 3.1 1/30) 30))
+(block! 1282 1270 1284 1290 tile:floor 2)
+
+(check-done)
