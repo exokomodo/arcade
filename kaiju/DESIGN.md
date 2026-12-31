@@ -89,6 +89,8 @@ Each pillar exists to rule features in or out.
 | Glide | Air dash if unused, slam, wall run, landing |
 | Slam or long fall | Roll into a sprint, charged jump |
 
+The moves on the ground and in the air are built ([#217](https://github.com/exokomodo/arcade/issues/217)): sprint, vault, charged jump, air dash, slam, and roll. Their rules are in `lib/kaiju/moves.sld` and their numbers in the tuning panel. Wall runs, gliding for every body, and grabbing are still to come.
+
 ### What to Change
 
 - **The camera lost the player.** Reviews of [*Prototype*](http://www.gamingexcellence.com/pc/games/prototype/review) and [*Ultimate Destruction*](https://www.nintendoworldreport.com/review/4396) both say so, during air dashes and in tight spaces. Ours pulls back with speed and never ends up inside a wall ([#214](https://github.com/exokomodo/arcade/issues/214)).

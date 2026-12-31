@@ -190,6 +190,20 @@
            (stack! s 11 '((1.0 0.0)) white (lambda (k y) (- 1.0 (* 0.34 (hash seed k)))))
            (shape->mesh s)))
        '(51 52 53)))
+;; Jagged cracks that run out from the middle and narrow to a point.
+(define crack-mesh
+  (let ((s (new-shape)) (up #(0.0 1.0 0.0)) (rays 9))
+    (define (point! a r) (vertex! s (vector (* r (cos a)) 0.0 (* r (sin a))) up white 0.0 0.0))
+    (do ((k 0 (+ k 1))) ((= k rays) (shape->mesh s))
+      (let* ((a (/ (* 2.0 pi (+ k (* 0.7 (hash 61 k)))) rays)) (far (+ 0.55 (* 0.45 (hash 62 k)))) (bend (* 0.5 (- (hash 63 k) 0.5)))
+             (i (point! (- a 0.3) 0.09)))
+        (point! (+ a 0.3) 0.09)
+        (point! (- (+ a bend) 0.07) (* 0.5 far))
+        (point! (+ a bend 0.07) (* 0.5 far))
+        (point! (+ a (* 0.3 bend)) far)
+        (triangle! s i (+ i 1) (+ i 2))
+        (triangle! s (+ i 1) (+ i 3) (+ i 2))
+        (triangle! s (+ i 2) (+ i 3) (+ i 4))))))
 (define tri-mesh (km/create-mesh '(0 0 0 1 0 0 0 1 0) '(0 0 1 0 0 1 0 0 1) '(255 255 255 255 255 255 255 255 255) '(0 1 2)))
 (define lump-mesh ; an asteroid
   (make-things-mesh (lambda (s) (stack! s 9 '((0.05 -1.0) (0.62 -0.8) (0.98 -0.3) (1.0 0.25) (0.7 0.75) (0.2 1.0)) white

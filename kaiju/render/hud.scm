@@ -56,7 +56,7 @@
     (when gliding?
       (km/rect (- (/ w 2) 58) (- h 98) 116 22 24 64 96 190)
       (km/text "GLIDING" (- (/ w 2) 32) (- h 93) 1.5 190 236 255))
-    (when (> charge 0.0)
+    (when (and (> charge 0.0) (not gliding?))
       (km/rect (- (/ w 2) 80) (- h 70) 160 10 8 12 22 180)
       (km/rect (- (/ w 2) 80) (- h 70) (* 160.0 charge) 10 240 150 70 255))
     (let ((al (hatch-alpha)))
@@ -74,7 +74,7 @@
     (km/rect 0 (- h 30) w 30 8 12 22 170)
     (km/text (if flight
                  "WASD steer  SHIFT boost  SPACE dodge  CLICK attack  R-CLICK breath  K comfort  M mute  ESC pause  ~ console"
-                 (string-append (if yard "B reset yard  " "") "WASD move  MOUSE look  SPACE jump  CLICK/E attack  C edit  P perks  N stars  G globe  K comfort  O/L save  J slot "
+                 (string-append (if yard "B reset  " "") "WASD move  MOUSE look  SPACE jump  X dash  CLICK/E attack  C edit  P perks  N stars  G globe  K comfort  O/L save  J slot "
                                 (slot-name save-slot) "  M mute  ESC pause  ~ console"))
              16 (- h 21) 1.3 200 208 222)
     (when (and (campaign-ref campaign 'won) (not flight))

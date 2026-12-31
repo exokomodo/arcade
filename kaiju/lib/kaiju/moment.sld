@@ -49,18 +49,22 @@
       (append
        ;; Everything that is just a number.
        (map (lambda (name) (cons name number?))
-            '(now rise footing eye-line charge facing stride look move-time combo-until meal hurt-at trouble-at next-unit breath-use-acc
+            '(now dash-left hard-left roll-left squash lag rise footing eye-line charge facing stride look move-time combo-until meal hurt-at trouble-at next-unit breath-use-acc
               hitstop shake bite-until message-until hatched-at
               slide climb space-enc-hurt-at space-hurl-dmg space-recoil-x space-recoil-y off-x off-y star-x star-y
               cam-look hurry pace-share spaciness space-pull
               rival-feet rival-fell next-rival rival-slow-until player-slow-until))
-       (map (lambda (name) (cons name boolean?)) '(airborne? perched? escaping? gliding? landed-hit? queued?))
+       (map (lambda (name) (cons name boolean?)) '(airborne? perched? escaping? gliding? landed-hit? queued? dashed? jump-was-down?))
        (list
         (cons 'body-h height?)
         (cons 'camera-h height?)
         (cons 'feet positive?)
         (cons 'frame frame?)
         (cons 'air-rate positive?)
+        (cons 'drift point?)
+        (cons 'bend (row-vector number? number? positive? number?))
+        (cons 'asked (maybe number?))
+        (cons 'left-edge-at (maybe number?))
         (cons 'boom positive?)
         (cons 'body-unit positive?)
         (cons 'alert (from 0.0 5.0))
