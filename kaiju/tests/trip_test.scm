@@ -1,5 +1,5 @@
 ;; Drives the real cartridge between planets, from a jump to a landing.
-(import (scheme base) (scheme inexact) (scheme load) (check) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju army) (kaiju space) (kaiju rival))
+(import (scheme base) (scheme inexact) (scheme load) (check) (kaiju sphere) (kaiju moves) (kaiju world) (kaiju attack) (kaiju army) (kaiju space) (kaiju rival))
 (load "kaiju/tests/driver.scm")
 
 ;; A full jump from 1,250 m up leaves the planet, and the trip ends on another one.
@@ -77,7 +77,7 @@
 (select-destination! 4)
 (travel! 4 1300.0)
 (check-near "on Pelagia" 100000.0 (planet-radius))
-(check-true "on its ground, or on something there" (< 97900.0 feet 116000.0))
+(check-true "on its ground, wading at most, or on something there" (< (- 97900.0 (wade-depth 1e30 height)) feet 116000.0))
 (run! 1 '())
 (look-around!)
 (check-true "with food in reach" (find (lambda (n) (and (food? (node-thing n)) (touching? n (frame-up frame) (* 5.0 height))))))
