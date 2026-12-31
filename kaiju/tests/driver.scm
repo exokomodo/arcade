@@ -8,6 +8,17 @@
 (define (run! seconds keys)
   (set! held keys)
   (do ((i 0 (+ i 1))) ((>= i (* 60 seconds))) (km-update (/ 1.0 60.0))))
+;; One frame with these keys newly pressed.
+(define (tap! . keys)
+  (let ((was km/key-pressed?))
+    (set! km/key-pressed? (lambda (k) (and (memv k keys) #t)))
+    (km-update (/ 1.0 60.0))
+    (set! km/key-pressed? was)))
+;; The message of the error that `thunk` raises, or #f.
+(define (complaint thunk) (guard (e ((error-object? e) (error-object-message e))) (thunk) #f))
+(define (has? text part)
+  (let loop ((i 0)) (and (<= (+ i (string-length part)) (string-length text))
+                         (or (string=? part (substring text i (+ i (string-length part)))) (loop (+ i 1))))))
 (define (find ok?)
   (let loop ((ns things)) (cond ((null? ns) #f) ((ok? (car ns)) (car ns)) (else (loop (cdr ns))))))
 (define (go-to! up) (set! frame (make-frame up (frame-ahead frame))) (look-around!))

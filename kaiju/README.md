@@ -27,9 +27,8 @@ Pass `-- --seed 3` for a different solar system seed. The default build works to
 | `O` / `L` | Save / load the active slot (also autosaves on molts and landings) |
 | `J` | Switch between save slots 1, 2, and 3 |
 | `Esc` | Pause: menu and scale comparison chart |
-| `-` / `+` | Shrink or grow, for testing. `[` and `]` work too |
 | `M` | Mute / unmute audio |
-| `~` | Open / close the [console](../README.md#console) |
+| `~` | Open / close the [console](../README.md#console). `(editor)` there opens the [dev menu](#dev-menu-editor) |
 
 You hatch at 1.8 m, and can grow to 267,000 km. Sprinting covers 12 body heights a second at first and eases down to 1 by 250 m. Full jumps last 3 to 10 seconds unless they escape.
 
@@ -67,6 +66,27 @@ If it beats you, or you load a save, the fight starts over. Devour it to win. Th
 Resetting hatches a new 1.8 m kaiju at home in the same solar system and clears growth, build, perks, mastery, and quests. It doesn't touch your comfort settings, and your save file stays until you next save, molt, or land.
 
 The scale comparison chart stands your kaiju next to the eight familiar sizes nearest its own, and the radius of the planet you're on. They run from a man to the Earth, Jupiter, and the way to Earth's moon. Bars are true to scale. The chart zooms out as you grow, and bars with stripes near the top are taller than the chart.
+
+## Dev Menu (`(editor)`)
+
+Type `(editor)` at the `~` console to try out any size, place, or fight. To start in the menu, run `bazel run -c opt //kaiju -- --eval "(editor)"`. The game pauses while the menu is open, and `Esc` closes it. `Pin` keeps its readouts on screen during play. Drag a slider, or type a number and press `Enter`.
+
+Everything in it is also a command, listed by `(help)`. A bad argument gets a message with the valid ones.
+
+| Tab | Commands |
+| --- | --- |
+| Size | `(height! 900)` in meters |
+| Place | `(go! 'ember)` for a planet, a landmark such as `'magma-well`, or `'start`; `(town! 3)` for a town on this planet |
+| Player | `(god! #t)`, `(breath! #t)`, `(unlock! #t)`, `(growth! 10)` from 1 to 100, `(load-dev!)` |
+| World | `(freeze-enemies! #t)`, `(alert! 5)`, `(spawn! 'tank 50)`, `(spawn-distance! 50)` for the menu's spawn buttons |
+| Time | `(pause! #t)` stays paused with the menu closed, `(step! 1)`, `(speed! 0.5)` from 0.1 to 8 |
+| View | `(free-camera! #t)`, `(shapes! #t)`, `(hit-areas! #t)`, `(frame-time! #t)`, `(draw-count! #t)` |
+
+With the free camera on and the menu open, drag the view to move the camera, right-drag to turn and tilt it, and scroll to zoom. It stays there when the menu closes.
+
+The first change marks the run, and `DEV RUN` shows in the bottom left corner. A marked run saves to `~/.kaiju-dev-save.scm` and never to your three slots, and hatching again keeps the mark. Loading one of your slots, or starting over with an old save's body, goes back to an unmarked run with everything switched off, and `(load-dev!)` returns to the marked one.
+
+To add an entry, add a `dev-entry` to the list in [`overlays/dev.scm`](overlays/dev.scm).
 
 ## Kaiju Editor (`C` / `Tab`)
 
@@ -146,12 +166,13 @@ Saves from versions 1 and 2 can't continue. Press `L` on one and the game says s
 - [`lib/kaiju/comfort.sld`](lib/kaiju/comfort.sld): comfort/accessibility scales, toggles, hold-or-toggle input, and reduced motion.
 - [`lib/kaiju/juice.sld`](lib/kaiju/juice.sld): hitstop length, and the capped pools of flying debris and ground decals.
 - [`lib/kaiju/sizes.sld`](lib/kaiju/sizes.sld): familiar heights, from a man to Earth's moon, and the scale comparison chart's zoom.
+- [`lib/kaiju/dev.sld`](lib/kaiju/dev.sld): what the dev menu's entries accept, and how their sliders scale.
 - [`lib/kaiju/ui_layout.sld`](lib/kaiju/ui_layout.sld): rects and number formats for the editor, star map, molt, and comfort overlays.
 - [`lib/kaiju/pose.sld`](lib/kaiju/pose.sld): the kaiju's body parts for a pose and build, projected and sorted for drawing.
 - [`lib/kaiju/math_util.sld`](lib/kaiju/math_util.sld): clamping, easing, number formatting, and projected-point helpers.
 - [`main.scm`](main.scm): state, input, rules, audio hooks, and the frame loop. It includes the files below, which share its state.
 - [`render/`](render/): drawing for the scene, the kaiju and its enemies, space trips, and the HUD and minimap.
-- [`overlays/`](overlays/): input and drawing for the editor, star map, molt, comfort, victory, and pause screens.
+- [`overlays/`](overlays/): input and drawing for the editor, star map, molt, comfort, victory, and pause screens, and the dev menu.
 
 The sounds come from [`sounds/make_sounds.py`](sounds/make_sounds.py).
 

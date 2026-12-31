@@ -3,7 +3,7 @@
 ;; Planets come in any size, set by use-planet-radius! before making or visiting a world. Everything
 ;; on them keeps its real size, so bigger planets have more of it, not bigger versions.
 (define-library (kaiju world)
-  (export sea-radius node? hash home-look make-world world-start terrain-radius town-near? thing-taper
+  (export sea-radius node? hash home-look make-world world-start town-count town-frame terrain-radius town-near? thing-taper
           ground-level cell-size max-level visit-world
           node-level node-center node-corners node-radius node-color node-thing
           thing-kind thing-height thing-height-set! thing-width thing-full-height
@@ -183,8 +183,11 @@
     (define (cell-reach level) (/ (* 0.85 (cell-size level)) (planet-radius)))
 
     ;; Hatch in the fields just outside the first town, facing it.
-    (define (world-start world)
-      (let* ((town (car (world-towns world)))
+    (define (world-start world) (town-frame world 0))
+    ;; The same spot outside any other town.
+    (define (town-count world) (length (world-towns world)))
+    (define (town-frame world i)
+      (let* ((town (list-ref (world-towns world) i))
              (fr (make-frame (car town) #(0.0 1.0 0.0))))
         (frame-walk fr 0.0 -1.0 (+ (acos (cdr town)) (/ 40.0 (planet-radius))))))
 

@@ -127,7 +127,8 @@
 (check-equal "267,000 km leaves anything" 'space (full-jump!))
 (run! 1 '(119))
 (km-draw)
-(run! 0.1 '(93))
+(set! meal 0.1)
+(run! 0.1 '())
 (check-near "and nothing gets bigger" max-height height)
 
 (check-done)

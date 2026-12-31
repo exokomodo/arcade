@@ -1,4 +1,4 @@
-load("//:defs.bzl", "CONSOLE_FRAMES", "CONSOLE_STATE", "komodo_cartridge", "komodo_scheme_test", "komodo_smoke_test")
+load("//:defs.bzl", "komodo_cartridge", "komodo_scheme_test", "komodo_smoke_test")
 
 filegroup(
     name = "lib",
@@ -53,7 +53,7 @@ komodo_cartridge(
     for src in glob(["tests/*_test.scm"])
 ]
 
-# Holds ] and W, so the kaiju grows while it walks up the screen.
+# Grows the kaiju from the console, then holds W, so it walks up the screen.
 komodo_smoke_test(
     name = "smoke_test",
     size = "small",
@@ -63,6 +63,7 @@ komodo_smoke_test(
         ":sounds",
     ],
     entry = "main.scm",
+    evals = ["(height! 90)"],
     expected_dron_substrings = [
         ":stage 3",
         ":moved #t",
@@ -74,20 +75,36 @@ komodo_smoke_test(
     width = 960,
 )
 
-# Opens the ~ console, runs lines in it, closes it, and checks that the game carries on.
-komodo_smoke_test(
-    name = "console_smoke_test",
-    size = "small",
-    srcs = [
-        ":glue",
-        ":lib",
-        ":sounds",
-    ],
-    entry = "main.scm",
-    expected_dron_substrings = CONSOLE_STATE,
-    frames = CONSOLE_FRAMES,
-    height = 720,
-    lib_paths = ["lib"],
-    replay = "//:tests/console.dron",
-    width = 1280,
-)
+# The replay opens the ~ console, imports the editor's libraries, and types (editor). It clicks "Take no
+# damage" in the menu, closes that with Escape, and holds W. The first test stops with the menu open.
+[
+    komodo_smoke_test(
+        name = name,
+        size = "small",
+        srcs = [
+            ":glue",
+            ":lib",
+            ":sounds",
+        ],
+        entry = "main.scm",
+        expected_dron_substrings = [
+            ":console-libraries #t",
+            ":dev-run #t",
+        ] + state,
+        frames = frames,
+        height = 720,
+        lib_paths = ["lib"],
+        replay = "tests/dev_menu.dron",
+        width = 1280,
+    )
+    for name, frames, state in [
+        ("dev_menu_smoke_test", 30, [
+            ":dev-menu #t",
+            ":moved #f",
+        ]),
+        ("console_smoke_test", 80, [
+            ":dev-menu #f",
+            ":moved #t",
+        ]),
+    ]
+]

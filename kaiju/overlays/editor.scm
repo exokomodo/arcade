@@ -58,7 +58,7 @@
   (define my (km/mouse-y))
   (define click? (km/mouse-pressed? 0))
   (define down? (km/mouse-down? 0))
-  (define cur-stage (stage-of height))
+  (define cur-stage (open-stage))
   (set! editor-time (+ editor-time dt))
   (set! editor-hover-info "")
   (cond
@@ -236,7 +236,7 @@
   (define iw (vector-ref lay 6))
   (define by (vector-ref lay 9))
   (define bh (vector-ref lay 10))
-  (define cur-stage (stage-of height))
+  (define cur-stage (open-stage))
   (define used (build-cost player-build))
   (define budget (stage-budget cur-stage))
   (define ecam (make-editor-camera lay))

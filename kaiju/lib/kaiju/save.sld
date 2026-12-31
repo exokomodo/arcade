@@ -15,7 +15,7 @@
           save-data-height save-data-build save-data-health save-data-eaten
           save-data-progression save-data-landmarks save-data-comfort save-data-campaign
           save->sexp sexp->save old-save-build
-          save-path write-save-file! read-save-file read-old-build
+          save-path dev-save-path write-save-file! read-save-file read-old-build
           encode-build decode-build
           max-rivals rival-pool-path rival-pool-add load-rival-pool save-rival-pool!)
   (import (scheme base) (scheme char) (scheme file) (scheme inexact)
@@ -268,6 +268,9 @@
              (home-path (if (= slot 1)
                             ".kaiju-save.scm"
                             (string-append ".kaiju-save-" (number->string slot) ".scm"))))))
+
+    ;; Runs changed from the dev menu go here instead, and never in a slot.
+    (define (dev-save-path) (home-path ".kaiju-dev-save.scm"))
 
     (define (serialize-save-string data)
       (let ((sexp (save->sexp data)))

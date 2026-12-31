@@ -86,7 +86,7 @@ def _komodo_smoke_test_impl(ctx):
         """for i in 1 2; do
   export HOME="$TEST_TMPDIR/home$i"
   mkdir -p "$HOME"
-  run_cartridge --headless --seed {seed} --frames {frames}{replay} \\
+  run_cartridge --headless --seed {seed} --frames {frames}{replay}{evals} \\
     --capture "$TEST_TMPDIR/$i.png" --dump-dron > "$TEST_TMPDIR/$i.dron"
 done
 cmp "$TEST_TMPDIR/1.png" "$TEST_TMPDIR/2.png"
@@ -95,6 +95,7 @@ diff -u "$TEST_TMPDIR/1.dron" "$TEST_TMPDIR/2.dron"
             seed = ctx.attr.seed,
             frames = ctx.attr.frames,
             replay = ' --replay "$ROOT/{}"'.format(replay.short_path) if replay else "",
+            evals = "".join([" --eval " + _shell_quote(line) for line in ctx.attr.evals]),
             checks = checks,
         ),
         [replay] if replay else [],
@@ -105,6 +106,7 @@ komodo_smoke_test = rule(
     implementation = _komodo_smoke_test_impl,
     test = True,
     attrs = _TEST_ATTRS | {
+        "evals": attr.string_list(doc = "Lines run at the ~ console before the first frame."),
         "expected_dron_substrings": attr.string_list(),
         "replay": attr.label(
             allow_single_file = [".dron"],
