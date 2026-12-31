@@ -1,23 +1,44 @@
 ;; The kaiju's body: a string of balls with legs and back plates, in units of body height.
 (define-library (kaiju pose)
   (export make-pose pose? pose-frame pose-feet pose-size pose-look pose-stride pose-move pose-progress
-          pose-crouch pose-glow pose-dip pose-air pose-skin pose-build pose-glide pose-bend pose-spot
-          kaiju-parts)
+          pose-crouch pose-glow pose-dip pose-air pose-skin pose-build pose-glide pose-bend pose-spot pose-reach
+          pose-space kaiju-parts)
   (import (scheme base) (scheme inexact) (kaiju sphere) (kaiju build) (kaiju math_util) (kaiju moves))
   (begin
     ;; What it takes to draw a kaiju. `progress` is how far through `move` it is, `glow` is fire in the
     ;; mouth, `skin` is #(hide belly dark-hide plate), and everything but `size` and `feet` is 0 at rest.
     ;; `bend`, from (kaiju moves), leans and stretches the whole body, and can be left out. So can `spot`, the
-    ;; point it stands on, for when that isn't `feet` up from the planet's center along `frame`.
+    ;; point it stands on, for when that isn't `feet` up from the planet's center along `frame`, and `reach`, where its
+    ;; (right . left) hands are when they hold something, as #(right ahead up) in body heights.
     (define-record-type <pose>
-      (%make-pose frame feet size look stride move progress crouch glow dip air skin build glide bend spot)
+      (%make-pose frame feet size look stride move progress crouch glow dip air skin build glide bend spot reach)
       pose?
       (frame pose-frame) (feet pose-feet) (size pose-size) (look pose-look) (stride pose-stride)
       (move pose-move) (progress pose-progress) (crouch pose-crouch) (glow pose-glow) (dip pose-dip)
-      (air pose-air) (skin pose-skin) (build pose-build) (glide pose-glide) (bend pose-bend) (spot pose-spot))
+      (air pose-air) (skin pose-skin) (build pose-build) (glide pose-glide) (bend pose-bend) (spot pose-spot) (reach pose-reach))
     (define (make-pose frame feet size look stride move progress crouch glow dip air skin build glide . opt)
       (%make-pose frame feet size look stride move progress crouch glow dip air skin build glide (if (pair? opt) (car opt) no-bend)
-                  (if (and (pair? opt) (pair? (cdr opt))) (cadr opt) (scale (frame-up frame) feet))))
+                  (if (and (pair? opt) (pair? (cdr opt))) (cadr opt) (scale (frame-up frame) feet))
+                  (and (pair? opt) (pair? (cdr opt)) (pair? (cddr opt)) (list-ref opt 2))))
+
+    ;; Turns x right, y ahead, and z up the body, in body heights, into a point, with the body's turning, leaning, and
+    ;; stretching. What it holds goes through this too, so it moves with the body.
+    (define (pose-space b)
+      (let* ((u (frame-up (pose-frame b))) (f (frame-ahead (pose-frame b))) (r (frame-right (pose-frame b))) (spot (pose-spot b)) (body-h (pose-size b)) (p (pose-progress b))
+             (yaw (+ (pose-look b) (case (pose-move b) ((right) (* -0.45 (sin (* pi p)))) ((left) (* 0.45 (sin (* pi p)))) ((tail) (* 2.0 pi p p (- 3.0 (* 2.0 p)))) (else 0.0))))
+             (c (cos yaw)) (s (sin yaw)) (fwd (add (scale f c) (scale r s))) (side (add (scale r c) (scale f (- s)))) (air (pose-air b))
+             (bend (pose-bend b)) (tall (bend-stretch bend)) (roll (bend-roll bend))
+             (wide (/ (- 1.0 (* 0.45 (sin (* 0.5 roll)))) (sqrt tall))) ; it curls up to roll
+             (lean (+ roll (bend-lean bend))) (lc (cos lean)) (ls (sin lean)) (bc (cos (bend-bank bend))) (bs (sin (bend-bank bend)))
+             ;; It leans from its feet, and turns around its middle in the air or in a roll.
+             (pivot (if (or (> air 0.0) (> roll 0.0)) 0.45 0.0))
+             (low (if (> air 0.0) -1.0 0.01))) ; on the ground nothing goes under it
+        (lambda (x y z)
+          (let* ((x (* wide x)) (y (* wide y)) (z (- (* tall z) pivot))
+                 (y2 (+ (* y lc) (* z ls))) (z2 (+ pivot (- (* z lc) (* y ls))))
+                 (x3 (+ (* x bc) (* z2 bs))) (z3 (max low (- (* z2 bc) (* x bs)))))
+            (add (add spot (scale u (* body-h z3)))
+                 (add (scale side (* body-h x3)) (scale fwd (* body-h y2))))))))
 
     ;; Everything to draw for a pose, as points in the world:
     ;;   ball  #(point radius color), the radius in body heights
@@ -25,8 +46,7 @@
     ;;   tri   #(a b c rgb alpha)
     ;; `anim-t` is the clock that sways the tail and beats the wings.
     (define (kaiju-parts b anim-t)
-      (let* ((u (frame-up (pose-frame b))) (f (frame-ahead (pose-frame b))) (r (frame-right (pose-frame b)))
-             (spot (pose-spot b)) (body-h (pose-size b)) (look (pose-look b)) (stride (pose-stride b)) (move (pose-move b))
+      (let* ((at (pose-space b)) (stride (pose-stride b)) (move (pose-move b))
              (hide (vector-ref (pose-skin b) 0)) (belly (vector-ref (pose-skin b) 1))
              (dark-hide (vector-ref (pose-skin b) 2)) (plate (vector-ref (pose-skin b) 3))
              (bld (pose-build b))
@@ -37,9 +57,6 @@
              (p (pose-progress b)) (swing (sin (* pi p)))
              (arm (case move ((right) 1.0) ((left) -1.0) (else 0.0)))
              (burning (pose-glow b))
-             (yaw (+ look (* -0.45 arm swing) (if (eq? move 'tail) (* 2.0 pi p p (- 3.0 (* 2.0 p))) 0.0)))
-             (c (cos yaw)) (s (sin yaw))
-             (fwd (add (scale f c) (scale r s))) (side (add (scale r c) (scale f (- s))))
              (step (sin stride)) (crouch (pose-crouch b))
              (lunge (+ (* 0.1 (abs arm) swing) (* -0.05 burning)))
              (dip (* 0.3 (pose-dip b)))
@@ -54,19 +71,6 @@
              (bz (lambda (z) (+ z leg-off (- body-drop))))
              (step-amp (if (eq? stance 'sprinter) 0.22 0.16))
              (thigh-r (* (if hopper? 0.155 0.125) torso-w))
-             (bend (pose-bend b)) (tall (bend-stretch bend)) (roll (bend-roll bend))
-             (wide (/ (- 1.0 (* 0.45 (sin (* 0.5 roll)))) (sqrt tall))) ; it curls up to roll
-             (lean (+ roll (bend-lean bend))) (lc (cos lean)) (ls (sin lean))
-             (bc (cos (bend-bank bend))) (bs (sin (bend-bank bend)))
-             ;; It leans from its feet, and turns around its middle in the air or in a roll.
-             (pivot (if (or (> air 0.0) (> roll 0.0)) 0.45 0.0))
-             (low (if (> air 0.0) -1.0 0.01)) ; on the ground nothing goes under it
-             (at (lambda (x y z)
-                   (let* ((x (* wide x)) (y (* wide y)) (z (- (* tall z) pivot))
-                          (y2 (+ (* y lc) (* z ls))) (z2 (+ pivot (- (* z lc) (* y ls))))
-                          (x3 (+ (* x bc) (* z2 bs))) (z3 (max low (- (* z2 bc) (* x bs)))))
-                     (add (add spot (scale u (* body-h z3)))
-                          (add (scale side (* body-h x3)) (scale fwd (* body-h y2)))))))
              (parts '()))
         (define (ball! x y z radius color)
           (set! parts (cons (vector (at x y (max 0.02 (- z crouch))) radius color) parts)))
@@ -95,18 +99,25 @@
                   (sh-x (* 1.05 x torso-w))
                   (sh-y (+ 0.34 (* 0.16 out) (* -0.06 way step)))
                   (sh-z (bz (+ 0.46 (* 0.05 out) (* -0.08 quad-plant))))
-                  (el-x (+ sh-x (* way 0.14 out rake) (* way (if quad? 0.03 0.0))))
-                  (el-y (+ 0.42 (* 0.36 out) (* 0.12 quad-plant)))
-                  (el-z (bz (+ 0.44 (* 0.04 out) (* -0.18 quad-plant))))
-                  (hd-x (+ (* 0.95 x torso-w) (* way 0.42 out rake) (* way (if quad? 0.04 0.0))))
-                  (hd-y (+ 0.45 (* 0.52 out) (* 0.18 quad-plant)))
-                  (hd-z (if (> quad-plant 0.0) (+ 0.09 (* 0.06 (max 0.0 (* (- way) step)))) (bz 0.42)))
+                  (held (and (pose-reach b) ((if (> way 0.0) car cdr) (pose-reach b)))) ; hands go to what it holds, and elbows halfway there
+                  (to-hold (lambda (i share free) (if held (+ (* share (vector-ref held i)) (* (- 1.0 share) free)) free)))
+                  (el-x (to-hold 0 0.5 (+ sh-x (* way 0.14 out rake) (* way (if quad? 0.03 0.0)))))
+                  (el-y (to-hold 1 0.5 (+ 0.42 (* 0.36 out) (* 0.12 quad-plant))))
+                  (el-z (to-hold 2 0.5 (bz (+ 0.44 (* 0.04 out) (* -0.18 quad-plant)))))
+                  (hd-x (to-hold 0 1.0 (+ (* 0.95 x torso-w) (* way 0.42 out rake) (* way (if quad? 0.04 0.0)))))
+                  (hd-y (to-hold 1 1.0 (+ 0.45 (* 0.52 out) (* 0.18 quad-plant))))
+                  (hd-z (to-hold 2 1.0 (if (> quad-plant 0.0) (+ 0.09 (* 0.06 (max 0.0 (* (- way) step)))) (bz 0.42))))
                   (fist-mult (if (eq? claws 'crusher) 1.55 1.0)))
              ;; Foot, knee, thigh
              (ball! (* x torso-w) (+ 0.1 sw) 0.05 foot-r dark-hide)
              (ball! (* x torso-w) (+ 0.02 (* 0.7 sw)) (+ knee-z (* 0.08 (max 0.0 (* way step)))) (* 0.085 (max 0.85 torso-w)) dark-hide)
              (ball! (* 0.9 x torso-w) (* 0.4 sw) (bz 0.27) thigh-r hide)
              ;; Main arm
+             (when held ; stretched, so it takes more to fill
+               (for-each (lambda (t) (let ((mix (lambda (a b) (+ (* (- 1.0 t) a) (* t b)))))
+                                       (ball! (mix sh-x el-x) (mix sh-y el-y) (mix sh-z el-z) (* 0.046 (max 0.85 torso-w)) hide)
+                                       (ball! (mix el-x hd-x) (mix el-y hd-y) (mix el-z hd-z) (* 0.04 (max 0.85 torso-w)) hide)))
+                         '(0.33 0.67)))
              (ball! (+ sh-x (* way 0.14 out rake)) sh-y sh-z (* (+ 0.05 (* 0.02 out)) (max 0.85 torso-w)) dark-hide)
              (ball! el-x el-y el-z (* (+ 0.045 (* 0.03 out)) (max 0.85 torso-w)) hide)
              (ball! hd-x hd-y hd-z (* (+ 0.035 (* 0.035 out)) fist-mult (max 0.85 torso-w))

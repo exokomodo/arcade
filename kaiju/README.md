@@ -21,7 +21,8 @@ Pass `-- --seed 3` for a different solar system seed. The default build works to
 | `Z` | Let go of a wall |
 | Click or `F` | Attack where the camera points: claw, claw, tail spin. In the air, slam down |
 | Right click or `E` | Breathe fire/frost/plasma/acid while the gauge lasts. Let go to recharge |
-| `T` | Pick up the piece of rubble in front of you, or throw the one you hold where the camera points |
+| `T` | [Pick up](#picking-things-up) what is in front of you, or throw what you hold where the camera points |
+| `H` | Wear the car you hold as fists, or ride the bus, tram, or train. Again to pull the fists apart, or pick the ride back up |
 | `C` or `Tab` | Open the Kaiju Editor (shape, parts, paint, presets, build codes) |
 | `P` | Open Molt Perks & Progression (perks, skill mastery, world quests, planet affinity) |
 | `N` | Open the Star Map to pick your next planetary destination |
@@ -51,9 +52,26 @@ Buildings break where you hit them, a window wide and a floor high at a time, an
 
 Knock out enough of the bottom and the rest comes down, toward the side that lost its support. A tower breaks what it lands on, and hurts anyone underneath, you included.
 
-Rubble lies where it falls. Stand on it, claw it down to size, or pick up a piece no more than one and a half times your height with `T` and press `T` again to throw it. A heavy one breaks walls and hurts enemies. There are at most 48 pieces around at a time, and the oldest go first.
+Rubble lies where it falls. Stand on it, claw it down to size, or [pick it up](#picking-things-up). Sometimes a door or a flat slab comes out whole. There are at most 48 pieces around at a time, and the oldest go first.
 
 The city rebuilds itself over about 30 minutes, but only where you aren't looking.
+
+### Picking things up
+
+`T` picks up anything up to one and a half times as long as you are tall: people, cars, lampposts, trees, rocks, rubble, tanks, and later ships and whole towers. If it's too big, you are told how tall to grow. You can run, jump, glide, and climb walls with it.
+
+While you hold something, dots show the way it would fly and a ring where it would land. Look up to throw higher. `T` throws it. Light things go further, and a running start helps. The bigger and faster it is, the harder it hits.
+
+What else it does depends on its shape:
+
+- **Long things**, such as lampposts, trees, and towers: click to swing them as a club. The third swing goes all the way around, and knocks cars and people flying.
+- **Cars and vans:** `H` tears one in two, a half on each fist. `T` throws both.
+- **Buses, trams, and trains:** `H` flattens one to ride like a board, faster than you can sprint. Taking hold of a wall puts it back in your hands.
+- **Flat things**, such as doors and slabs: a shield, for as long as you hold them. It stops most of what comes from the front, except while you hit with it.
+- **People and animals:** click to eat them, if you are big enough.
+- **Anything else:** click to bash with it.
+
+Everything you use wears out, as the bar under its name shows, and then breaks. Rivals and giant mechs throw things too. They hold them over their heads first, and a red ring shows where it will land. Get out of the way, take it on a shield, or catch it with `T`.
 
 ## Moving
 
@@ -110,7 +128,7 @@ Everything in it is also a command, listed by `(help)`. A bad argument gets a me
 | Size | `(height! 900)` in meters |
 | Place | `(go! 'ember)` for a planet, a part of the capital such as `'downtown` or `'long-dock`, a landmark such as `'magma-well`, or `'start`; `(town! 3)` for a town on this planet; `(yard!)` for the [test yard](#test-yard-yard) |
 | Kaiju | `(god! #t)`, `(breath! #t)`, `(unlock! #t)`, `(growth! 10)` from 1 to 100, `(load-dev!)` |
-| World | `(topple!)` brings down the nearest building over 10 m tall, `(rebuild!)` puts back all that is broken on this planet, `(freeze-enemies! #t)`, `(alert! 5)`, `(spawn! 'tank 50)`, `(spawn-distance! 50)` for the menu's spawn buttons, `(people! 150)` and `(vehicles! 60)` for the fewest kept around you in the capital (towns get a third) |
+| World | `(drop! 'car)` puts something to pick up in front of you, `(topple!)` brings down the nearest building over 10 m tall, `(rebuild!)` puts back all that is broken on this planet, `(freeze-enemies! #t)`, `(alert! 5)`, `(spawn! 'tank 50)`, `(spawn-distance! 50)` for the menu's spawn buttons, `(people! 150)` and `(vehicles! 60)` for the fewest kept around you in the capital (towns get a third) |
 | Time | `(pause! #t)` stays paused with the menu closed, `(step! 1)`, `(speed! 0.5)` from 0.1 to 8 |
 | View | `(free-camera! #t)`, `(shapes! #t)`, `(hit-areas! #t)`, `(frame-time! #t)`, `(draw-count! #t)` |
 | Tune | `(tune 'jump-full 10)`, `(load-tuning!)`, `(reset-tuning!)`, `(print-tuning)`. See [Tuning](#tuning-tune) |
@@ -235,6 +253,7 @@ To make a stage longer or shorter, change its row in [`lib/kaiju/stages.sld`](li
 - [`lib/kaiju/city.sld`](lib/kaiju/city.sld): plans of the capital and smaller towns, with roads, blocks, buildings, and where the walls are.
 - [`lib/kaiju/wreck.sld`](lib/kaiju/wreck.sld): what is broken of a building, what still holds, and which way it falls.
 - [`lib/kaiju/rubble.sld`](lib/kaiju/rubble.sld): loose pieces, and what a falling tower hits and when.
+- [`lib/kaiju/grab.sld`](lib/kaiju/grab.sld): what can be picked up, how it flies when thrown, what it is good for, and how fast it wears out.
 - [`lib/kaiju/crowd.sld`](lib/kaiju/crowd.sld): the people and traffic on a city plan, and how fright spreads through them.
 - [`lib/kaiju/world.sld`](lib/kaiju/world.sld): seeded planet, terrain quadtree, towns, and standing objects.
 - [`lib/kaiju/attack.sld`](lib/kaiju/attack.sld): fire/element gauge, flame cone, reach, jump strength, and aiming.

@@ -42,7 +42,7 @@
   (lambda (row)
     (add-person! `(,(car row) (name . ,(cadr row)) (species . ,(caddr row)) (guild . ,(cadddr row)) (rank . ,(if (cadddr row) 1 0))
                    (home (cinderfell . 0) 107.5 105.5 0.0) (services) (lessons) (level . 1)
-                   (disposition . 50) (response . fight) (carries (gold . 7) (organ . rib-spine) (potion . 1)))))
+                   (disposition . 50) (response . fight) (stays . #t) (carries (gold . 7) (organ . rib-spine) (potion . 1)))))
   '((mark "Mark" ashlander graft-guild) (dimity "Dimity" ashlander #f) (ears "Ears" harkener #f)))
 
 ;; A player at (105.5, 105.5) looking east, with only those listed, as (id x angle), beside them.
@@ -230,6 +230,7 @@
 
 ;; Through the shop's own menu, before any haggling.
 (let ((g (scene `(orlo 107.0 ,toward))))
+  (game-teleport! g 109.5 111.8 (* -0.5 pi)) ; to where he works
   (game-carry! g plate 1 'ilsa)
   (let ((before (game-disposition g 'orlo)))
     (press! g 'e)

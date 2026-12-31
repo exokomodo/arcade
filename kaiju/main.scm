@@ -6,7 +6,7 @@
         (kaiju encounter)
         (kaiju progression) (kaiju map) (kaiju comfort) (kaiju monument) (kaiju sizes)
         (kaiju dev) (kaiju tuning) (kaiju yard) (kaiju moves) (kaiju walls) (only (kaiju pacing) game-estimate total-seconds pad)
-        (kaiju juice) (kaiju wreck) (kaiju rubble) (kaiju math_util) (kaiju city) (kaiju crowd) (kaiju pose) (kaiju camera) (kaiju view)
+        (kaiju juice) (kaiju wreck) (kaiju grab) (kaiju rubble) (kaiju math_util) (kaiju city) (kaiju crowd) (kaiju pose) (kaiju camera) (kaiju view)
         ;; These take the window's size or a layout; the overlays wrap them under their own names.
         (rename (kaiju ui_layout)
                 (ed-layout ed-layout-in) (starmap-layout starmap-layout-in) (starmap-body-rect starmap-body-rect-in)
@@ -101,10 +101,13 @@
 ;; The stage that parts and perks unlock by.
 (define (open-stage) (if all-unlocked? stage-count (stage-of height)))
 
-(define rubble '())            ; loose pieces, newest first
+(define rubble '())            ; loose pieces, newest first, with whatever is being carried
+(define reaching-until -100.0) ; T was pressed, and until then it takes the first thing that comes within reach
+(define foe-throw #f)          ; #(piece who since): an enemy is about to throw this
+(define next-foe-throw 0.0)
 (define falls '())             ; towers on their way down: #(fall node targets), with a target (when . node)
 (define shaken? #f)            ; something broke, so pieces may have lost what they lay on
-(define (clear-rubble!) (set! rubble '()) (set! falls '()))
+(define (clear-rubble!) (set! rubble '()) (set! falls '()) (set! foe-throw #f))
 ;; What is broken in towns, as saved: ((planet town block lot age run ...) ...). Planets not visited since
 ;; the last load keep what was read then.
 (define saved-damage '())
@@ -701,11 +704,13 @@
                   (loop (cdr es) (cons (car es) keep) matched?)))))))
    seen-things))
 
+(define (take-away! node)
+  (node-eat! node now)
+  (thing-changed! node)
+  (unless (or yard (loose? node) (node-large? node)) (record-eaten! node))) ; (kaiju world) keeps track of buildings itself
 (define (swallow! node share)
   (let ((t (node-thing node)))
-    (node-eat! node now)
-    (thing-changed! node)
-    (unless (or yard (loose? node) (node-large? node)) (record-eaten! node)) ; (kaiju world) keeps track of buildings itself
+    (take-away! node)
     (record-skill-use! 'feast)
     (puff! (thing-point node 0.0) (max (* 0.12 height) (collision-radius node)))
     (when (>= now next-eat-sound)
@@ -873,8 +878,9 @@
 ;; -- Attacks ----------------------------------------------------------------------------------
 
 ;; Hit everything near `spot`: food gets eaten, buildings break, and other things too tall to eat lose `power`
-;; body heights. The roof underfoot is only hit when nothing else is.
-(define (hit! spot reach power)
+;; body heights. The roof underfoot is only hit when nothing else is. With `sweep`, food is knocked away instead.
+;; Returns whether it hit anything.
+(define (hit! spot reach power . sweep)
   (define count (length things))
   (define hit? #f)
   ;; `down` is how deep below the feet a building breaks.
@@ -899,7 +905,7 @@
             ((and (not (food? (node-thing (car ns)))) (not (memq (thing-kind (node-thing (car ns))) '(block ramp))) (touching? (car ns) spot reach)) (loop (cdr ns) (cons (car ns) out)))
             (else (loop (cdr ns) out)))))
   (scare! spot (+ 15.0 (* 5.0 height)))
-  (eat-within! spot reach #t)
+  (if (pair? sweep) (when (sweep! spot reach) (set! hit? #t)) (eat-within! spot reach #t))
   (when (dent-cars! spot reach (* power height)) (set! hit? #t)) ; the next blow can eat what this one flattens
   (when (crush-units! spot reach 1.25 (* unit-blow power)) (set! hit? #t))
   (when (and (rival-standing?) (< (altitude) (rival-height rival))
@@ -914,7 +920,8 @@
     (for-each (lambda (n) (when (touching? n (frame-up frame) (* 0.15 height)) (knock! n (frame-up frame) (* 0.5 reach) (* 0.6 power height)))) targets))
   (when hit?
     (set! shake 0.15)
-    (play-sfx! 'smash smash-sound 0.55 1.0 "[SMASH]")))
+    (play-sfx! 'smash smash-sound 0.55 1.0 "[SMASH]"))
+  hit?)
 
 ;; Hurt units within reach of `spot` and up to `top` body heights above the feet.
 (define unit-blow 40.0) ; damage to a unit from a hit of power 1
@@ -932,24 +939,25 @@
           ((not (unit-hurt! (car us) damage))
            (when (< (km/rand) (* 0.3 damage)) (puff! (unit-point (car us) 0.6) (* 0.15 height)))
            (loop (cdr us) (cons (car us) keep) #t))
-          (else
-           (puff! (unit-point (car us)) (max (unit-size (car us)) (* 0.12 height)))
-           (play-sfx! 'boom boom-sound 0.4 1.0 "[BOOM]")
-           (cause-trouble! 0.12)
-           (feed! (* 0.4 (expt (unit-size (car us)) 3.0)))
-           (when (eq? (unit-kind (car us)) 'mech)
-             (claim-reward! 'mech 1.0)
-             (set! shake 0.6)
-             (say! "The giant mech falls! You feast on the wreck and grow." 4.0))
-           (loop (cdr us) keep #t)))))
+          (else (unit-falls! (car us) (unit-point (car us))) (loop (cdr us) keep #t)))))
+(define (unit-falls! u point)
+  (puff! point (max (unit-size u) (* 0.12 height)))
+  (play-sfx! 'boom boom-sound 0.4 1.0 "[BOOM]")
+  (cause-trouble! 0.12)
+  (feed! (* 0.4 (expt (unit-size u) 3.0)))
+  (when (mech? u)
+    (claim-reward! 'mech 1.0)
+    (set! shake 0.6)
+    (say! "The giant mech falls! You feast on the wreck and grow." 4.0)))
 ;; Where a unit is, or a point `up` unit lengths above it.
 (define (unit-point u . up)
   (scale (unit-up u) (+ (terrain-radius world (unit-up u)) (unit-altitude u height)
                         (if (pair? up) (* (car up) (unit-size u)) 0.0))))
 
+(define (claw-mult) (* (stats-claw-power player-stats) (mastery-bonus prog 'claws) (prog-mult 'melee)))
 (define (claw!)
   (record-skill-use! 'claws)
-  (let* ((mult (* (stats-claw-power player-stats) (mastery-bonus prog 'claws) (prog-mult 'melee)))
+  (let* ((mult (claw-mult))
          (reach (* (claw-reach) (stats-claw-reach player-stats)))
          (power (* (tuned 'claw-power) mult)))
     (if flight
@@ -1001,19 +1009,19 @@
 
 (define (update-attacks! dt)
   (define burn? (breathing?))
-  (when (and (not flight) (km/key-pressed? 116)) (lift-or-throw!)) ; T
   (read-attack-keys!)
   (when move
     (set! move-time (+ move-time dt))
     (when (and (not landed-hit?) (not (eq? move 'slam)) (> (move-progress) 0.35))
       (set! landed-hit? #t)
-      (if (eq? move 'tail) (tail-spin!) (claw!)))
+      (let ((p (held-piece))) (cond ((and p (not (eq? 'board (rubble-form p)))) (swing-held! p)) ((eq? move 'tail) (tail-spin!)) (else (claw!)))))
     (when (>= (move-progress) 1.0)
       (set! last-move move)
       (set! combo-until (+ now (tuned 'combo-seconds)))
       (set! move #f)))
   (when (and queued? (not move))
-    (cond ((or flight (not airborne?)) (start-move! (next-in-combo)))
+    (cond ((eat-held!) (set! queued? #f))
+          ((or flight (not airborne?)) (start-move! (next-in-combo)))
           ((not escaping?) (start-move! 'slam))
           (else (set! queued? #f))))
   (set! fire (gauge-step-scaled fire burn? dt (if endless-breath? 0.0 (stats-breath-drain player-stats)) (stats-breath-refill player-stats)))
@@ -1136,6 +1144,7 @@
                 (debris! 5 (cell-point node w n) (* 0.08 (max height (- (cell-high w n) (cell-low w n)))) (thing-color (node-thing node)) (node-radius node)))
               (pick-some cells 4))
     (scatter! node w cells (min 3 (length cells)) 0.08)
+    (break-off! node w cells)
     (let ((lean (wreck-lean w))) (when lean (come-down! node w lean x y)))
     (let ((loose (wreck-loose w)))
       (when (pair? loose) (wreck-break! w loose) (crumble! node w loose)))
@@ -1179,6 +1188,17 @@
                             (add (plan-way town (* out east) (* out north)) (scale up (* 0.8 out)))
                             size (thing-color (node-thing node)) around (cell-high w n))))
              (pick-some cells count))))))
+;; Now and then a door comes out whole from the ground floor, or a flat slab from a bigger hole. Both make a shield.
+(define (break-off! node w cells)
+  (define (flat! kind n wide long tall color)
+    (let* ((town (town-of node)) (b (lot-box (plot-lot node))) (up (node-center node))
+           (out (normalize (plan-way town (+ 0.01 (- (cell-x w n) (* 0.5 (+ (box-x0 b) (box-x1 b))))) (- (cell-y w n) (* 0.5 (+ (box-y0 b) (box-y1 b)))))))) ; away from the middle
+      (set! rubble (add-pieces rubble (list (make-piece kind #f (add (cell-point node w n) (scale out (+ 1.0 long))) (scale (add out up) 2.0) wide long tall color
+                                                        (km/rand-range 0.0 pi) (town-things world up up (+ (* 0.5 (node-size node)) 12.0) #f #f) 1.0 now))))))
+  (let ((street (filter-list (lambda (n) (= 0.0 (cell-low w n))) cells)))
+    (when (and (pair? street) (< (km/rand) 0.4)) (flat! 'door (car street) 1.1 2.2 0.1 '#(126 84 56))))
+  (when (and (>= (length cells) 4) (< (km/rand) 0.35))
+    (let ((k (km/rand-range 0.8 1.6))) (flat! 'slab (car cells) (* 3.0 k) (* 4.0 k) (* 0.4 k) (thing-color (node-thing node))))))
 (define (plan-way town east north) (add (scale (town-east town) east) (scale (town-north town) north)))
 (define (new-piece point velocity size color around drop)
   (make-rubble point velocity (* size (km/rand-range 0.8 1.4)) (* size (km/rand-range 0.35 0.9)) color (km/rand-range 0.0 pi) around (max 1.0 (/ (sqrt (max 1.0 drop)) 4.0)) now))
@@ -1204,11 +1224,12 @@
           (when (pair? cells)
             (wreck-break! w cells)
             (cells-gone! n cells (fall-x f) (fall-y f))))
-        (begin
-          (puff! (thing-point n 0.0) (collision-radius n))
-          (debris! 3 (thing-point n (* 0.5 (thing-height (node-thing n)))) (* 0.3 (collision-radius n)) (thing-color (node-thing n)) (node-radius n))
-          (node-eat! n now)
-          (thing-changed! n)))))
+        (flatten! n))))
+(define (flatten! n)
+  (puff! (thing-point n 0.0) (collision-radius n))
+  (debris! 3 (thing-point n (* 0.5 (thing-height (node-thing n)))) (* 0.3 (collision-radius n)) (thing-color (node-thing n)) (node-radius n))
+  (node-eat! n now)
+  (thing-changed! n))
 ;; It lies flat, and breaks up. That hurts whoever is under it.
 (define (fall-lands! f node)
   (let* ((town (town-of node)) (w (fall-wreck f)) (count 20) (size (min 9.0 (expt (/ (* 0.1 (wreck-volume w (wreck-cells w (lambda (i j k) #t)))) count) (/ 1.0 3.0))))
@@ -1249,19 +1270,39 @@
 ;; -- Loose pieces
 (define (rubble-nodes) (let loop ((ps rubble) (out '())) (if (null? ps) out (loop (cdr ps) (if (rubble-node (car ps)) (cons (rubble-node (car ps)) out) out)))))
 (define (rubble-up p) (normalize (rubble-point p)))
+;; What a piece could land on or hit is a list, or for a long throw a strip: that list cut up by how far along the
+;; throw things are, so each step of the way looks at only a few. #(start way bucket-length buckets)
+(define strip-length 48)
+(define (make-strip nodes up way range margin)
+  (let ((buckets (make-vector strip-length '())) (wide (/ range strip-length)))
+    (for-each (lambda (n)
+                (let* ((d (* (planet-radius) (dot way (node-center n)))) (reach (+ margin (node-size n))) (last (- strip-length 1)))
+                  (do ((i (exact (floor (clamp (/ (- d reach) wide) 0.0 last))) (+ i 1)) (end (floor (clamp (/ (+ d reach) wide) 0.0 last)))) ((> i end))
+                    (vector-set! buckets i (cons n (vector-ref buckets i))))))
+              nodes)
+    (vector up way wide buckets)))
+(define (around-near around up)
+  (if (vector? around)
+      (vector-ref (vector-ref around 3) (exact (floor (clamp (/ (* (planet-radius) (dot (vector-ref around 1) up)) (vector-ref around 2)) 0.0 (- strip-length 1)))))
+      around))
+;; How far from the planet's center it would come to rest at `up`, falling from `from`.
 (define (rubble-floor p)
-  (let* ((up (rubble-up p)) (r (planet-radius))
+  (lambda (up from) (piece-floor p up from (- from (max 2.0 (* 2.0 (rubble-heft p)) (* 0.06 (rubble-rate p) (length-of (rubble-velocity p))))) (rubble-around p))))
+;; Only what reaches up to `low` counts.
+(define (piece-floor p up from low around)
+  (let* ((r (planet-radius)) (size (rubble-long p))
          ;; Asked for every piece in the air each frame, so this first drops what is clearly too far.
-         (near? (lambda (n) (and (< (* 2.0 r r (- 1.0 (dot up (node-center n)))) (square (+ (node-size n) (* 2.0 (rubble-wide p)))))
-                                 (touching? n up (rubble-wide p)) (node-standing? n))))
-         (ns (append (filter-list (lambda (n) (and (not (eq? n (rubble-node p))) (near? n))) (rubble-nodes)) (filter-list near? (rubble-around p)))))
-    (lambda (up from) (floor-radius world ns up (+ from 0.2) (* 0.25 (rubble-wide p)) (lambda (t) #t)))))
-(define (rubble-frame p)
-  (let ((up (rubble-up p))) (frame-turn (make-frame up (if (< (abs (vector-ref up 1)) 0.9) #(0.0 1.0 0.0) #(1.0 0.0 0.0))) (rubble-turn p))))
+         (near? (lambda (n) (and (> (roof-radius n) low) (< (* 2.0 r r (- 1.0 (dot up (node-center n)))) (square (+ (node-size n) (* 2.0 size)))) (touching? n up size) (node-standing? n)))))
+    (floor-radius world (append (filter-list (lambda (n) (and (not (eq? n (rubble-node p))) (near? n))) (rubble-nodes)) (filter-list near? (around-near around up)))
+                  up (+ from 0.2) (* 0.25 (rubble-wide p)) (lambda (t) #t))))
+(define (level-frame up) (make-frame up (if (< (abs (vector-ref up 1)) 0.9) #(0.0 1.0 0.0) #(1.0 0.0 0.0))))
+(define (rubble-frame p) (frame-turn (level-frame (rubble-up p)) (rubble-turn p)))
+(define (turn-along! p way) ; its longest side
+  (let ((fr (level-frame (rubble-up p)))) (rubble-turn-set! p (atan (dot way (frame-right fr)) (dot way (frame-ahead fr))))))
 (define (settle-piece! p)
   (let* ((up (rubble-up p)) (fr (rubble-frame p)) (k (/ 1.0 (planet-radius))))
     (rubble-node-set! p (stand-thing world (lambda (x y) (normalize (add up (add (scale (frame-right fr) (* k x)) (scale (frame-ahead fr) (* k y))))))
-                                    0.0 0.0 (rubble-wide p) (rubble-wide p) (make-thing-of 'rubble (rubble-tall p) (rubble-color p)) (length-of (rubble-point p))))))
+                                    0.0 0.0 (rubble-wide p) (rubble-long p) (make-thing-of (if (eq? 'rubble (rubble-kind p)) 'rubble 'junk) (rubble-tall p) (rubble-color p)) (length-of (rubble-point p))))))
 (define (update-rubble! dt)
   (step-falls!)
   (when (and shaken? (null? falls))
@@ -1269,12 +1310,14 @@
     (for-each (lambda (p) (when (and (rubble-resting? p) (> (length-of (rubble-point p)) (+ 0.1 ((rubble-floor p) (rubble-up p) (length-of (rubble-point p)))))) (rubble-drop! p))) rubble))
   (for-each
    (lambda (p)
-     (when (rubble-flying? p)
-       (when (rubble-thrown? p) (thrown-hits! p))
-       (when (rubble-step! p dt (lambda (up from) ((rubble-floor p) up from)))
-         (settle-piece! p)
-         (puff! (rubble-point p) (* 0.6 (rubble-wide p)))))
-     (when (rubble-held? p) (if (or down-until flight) (rubble-drop! p) (rubble-move! p (held-point p)))))
+     (when (rubble-flying? p) (fly-piece! p dt))
+     (when (rubble-held? p)
+       (if (or down-until flight (not (liftable? p height))) (rubble-drop! p)
+           (begin
+             (hold-piece! p)
+             (when (and (riding?) (not airborne?) (> pace-share 0.1))
+               (when (< (km/rand) (* 8.0 dt)) (debris! 2 (rubble-point p) (* 0.03 height) spark-color feet))
+               (wear-piece! p (* 0.02 pace-share dt (tuned 'wear))))))))
    rubble)
   ;; What was eaten is gone, and so is what has lain around for a while and nobody is looking at.
   (set! rubble (filter-list (lambda (p) (not (and (rubble-node p) (or (thing-eaten? (node-thing (rubble-node p))) (and (> (- now (rubble-born p)) 300.0) (unseen? (rubble-node p)))))))
@@ -1287,37 +1330,359 @@
          (or (not cam) (not (on-screen? p (max (thing-full-height (node-thing node)) (node-size node))))
              (and haze-reach (> (length-of (minus p (camera-eye cam))) (+ haze-reach (node-size node))))))))
 
-;; T picks up the nearest piece in front of the kaiju, and throws it where the camera points.
+;; -- Grabbing, carrying, and throwing ----------------------------------------------------------
+;; (kaiju grab) has the rules. Whatever is picked up becomes a loose piece, so it all flies, lands, and lies around the
+;; same way. T picks up the nearest thing in front of the kaiju, and throws it where the camera points.
+
 (define (held-piece) (let loop ((ps rubble)) (and (pair? ps) (if (rubble-held? (car ps)) (car ps) (loop (cdr ps))))))
-(define (held-point p) (add (scale (frame-up frame) (+ feet (* 0.7 height) (* -0.5 (rubble-tall p)))) (scale (forward) (+ (* 0.3 height) (* 0.5 (rubble-wide p))))))
-(define (lift-or-throw!) (let ((p (held-piece))) (if p (throw-piece! p) (lift-piece!))))
-(define (lift-piece!)
-  (let loop ((ps rubble) (best #f) (gap (* 0.7 height)))
-    (cond ((pair? ps)
-           (let ((far (- (meters-from (ahead (* 0.5 height)) (rubble-up (car ps))) (* 0.5 (rubble-wide (car ps))))))
-             (if (and (rubble-resting? (car ps)) (< far gap) (liftable? (car ps) height) (< (abs (- (length-of (rubble-point (car ps))) feet)) height))
-                 (loop (cdr ps) (car ps) far)
-                 (loop (cdr ps) best gap))))
-          (best (rubble-lift! best) (set! shaken? #t) (set! bite-until (+ now 0.2)) (play! swing-sound 0.3 0.8)))))
+(define (riding?) (let ((p (held-piece))) (and p (eq? 'board (rubble-form p)))))
+(define (piece-use p) (use-of (rubble-kind p) (rubble-wide p) (rubble-long p) (rubble-tall p)))
+(define (alive-in-hand? p) (memq (rubble-kind p) '(person cow beast)))
+(define (discard! p) (set! rubble (filter-list (lambda (q) (not (eq? p q))) rubble)))
+
+;; Where it is in body heights: see `held-at`.
+(define (held-place p)
+  (let ((k (/ 1.0 body-h))) (held-at (piece-use p) (alive-in-hand? p) (* k (rubble-wide p)) (* k (rubble-long p)) (* k (rubble-tall p)) move (if move (move-progress) 0.0))))
+(define board-thin 0.25) ; how flat a bus gets underfoot
+;; The middle of its underside, and the ways its width, its thin side, and its length point, in the hands of a kaiju in this pose.
+(define (held-axes b p)
+  (define at (pose-space b))
+  (if (eq? 'board (rubble-form p))
+      (let* ((up (frame-up (pose-frame b))) (o (at 0.0 0.0 0.5)) (along (minus (at 0.0 1.0 0.5) o)) (along (level-out along up)))
+        (values (minus (pose-spot b) (scale up (* board-thin (rubble-tall p)))) (cross along up) up along))
+      (let* ((place (held-place p)) (point (lambda (v) (at (vector-ref v 0) (vector-ref v 1) (- (vector-ref v 2) (pose-crouch b))))) (middle (point (vector-ref place 0)))
+             (way (lambda (v) (normalize (minus (point (add (vector-ref place 0) (scale v 0.2))) middle)))) (along (way (vector-ref place 1))) (up (way (vector-ref place 2))))
+        (values (minus middle (scale up (* 0.5 (rubble-tall p)))) (normalize (cross along up)) up along))))
+(define (hold-piece! p) (let-values (((foot right up along) (held-axes (my-pose) p))) (rubble-move! p foot)))
+;; Its (right . left) hands, or #f if they are free.
+(define (hands-on)
+  (let ((p (held-piece)))
+    (and p (case (rubble-form p)
+             ((board) #f)
+             ((fists) (let ((punch (lambda (mine) (if (memq move (list mine 'tail)) (* 0.5 (sin (* pi (move-progress)))) 0.0)))) (cons (vector 0.27 (+ 0.45 (punch 'right)) 0.5) (vector -0.27 (+ 0.45 (punch 'left)) 0.5))))
+             (else (let ((place (held-place p))) (cons (vector-ref place 3) (vector-ref place 4))))))))
+
+(define reach-seconds 0.25)
+(define (read-grab-keys!)
+  (when (km/key-pressed? 104) (wield!)) ; H
+  (cond ((km/key-pressed? 116) (lift-or-throw!)) ; T
+        ((> reaching-until now) (when (grab! #f) (set! reaching-until -100.0)))))
+(define (lift-or-throw!)
+  (let ((p (held-piece)))
+    (cond (p (throw-piece! p)) ((not (grab! #t)) (set! reaching-until (+ now reach-seconds))))))
+
+;; Takes the nearest thing it can lift, or something bigger a little further off, or a giant would only ever get sheds.
+;; If there is none, and `tell?`, says how big the kaiju would have to be for what is there.
+(define (grab! tell?)
+  (define spot (ahead (* 0.5 height)))
+  (define best #f)
+  (define reach (* (tuned 'grab-reach) height))
+  (define best-score 1e30)
+  (define missed #f)
+  (define missed-gap (* 0.5 height))
+  ;; Something `size` meters across at `up`, between `low` and `top` from the planet's center. `take` turns it into a piece.
+  (define (offer! up low top size long take)
+    (let ((gap (- (meters-from spot up) (* 0.5 size))))
+      (when (and (< low (+ feet (* 1.3 height))) (> top (- feet (* 0.5 height))))
+        (cond ((not (graspable? long height)) (when (< gap missed-gap) (set! missed long) (set! missed-gap gap)))
+              ((and (< gap reach) (< (- gap (* 0.5 long)) best-score)) (set! best take) (set! best-score (- gap (* 0.5 long))))))))
+  (define (big-enough? long) (>= long (* 0.05 height))) ; to get hold of
+  (for-each (lambda (p)
+              (when (or (rubble-resting? p) (and (rubble-flying? p) (eq? 'them (rubble-thrown? p)))) ; caught
+                (let ((r (length-of (rubble-point p))) (take (lambda () p)))
+                  (offer! (rubble-up p) r (+ r (rubble-tall p)) (rubble-long p) (max (rubble-long p) (rubble-tall p)) take)
+                  (when (and (rubble-flying? p) (eq? best take)) (set! best-score -1e30))))) ; what is coming at it goes first
+            rubble)
+  (on-plan spot
+    (lambda (x y)
+      (let ((r (street-radius)) (up (lambda (x y) (town-direction crowd-town x y))))
+        (when (big-enough? person-size)
+          (for-each (lambda (q) (offer! (up (person-x q) (person-y q)) r (+ r (person-tall q)) 0.5 (person-tall q) (lambda () (person->piece q)))) (people-near crowd x y reach)))
+        (for-each (lambda (c) (when (big-enough? (car-long c)) (offer! (up (car-x c) (car-y c)) r (+ r (car-tall c)) (car-long c) (car-long c) (lambda () (car->piece c))))) (cars-near crowd x y reach)))))
+  (for-each (lambda (u)
+              (when (big-enough? (unit-size u))
+                (let ((r (length-of (unit-point u)))) (offer! (unit-up u) r (+ r (* 0.4 (unit-size u))) (unit-size u) (unit-size u) (lambda () (unit->piece u))))))
+            units)
+  (for-each (lambda (n)
+              (let ((t (node-thing n)))
+                (when (and (not (thing-fixed? t)) (not (rubble-piece n)) (not (memq (thing-kind t) '(crossing dash))) (node-standing? n) (or (not (node-plot n)) (plot-lot n))
+                           (touching? n spot reach))
+                  (let-values (((wide long tall) (lying-size n)))
+                    (when (big-enough? long) (offer! (node-center n) (node-radius n) (roof-radius n) (* 2.0 (collision-radius n)) long (lambda () (node->piece n))))))))
+            things)
+  (cond (best (carry! (best)) #t)
+        ((and missed tell?) (say! (string-append "TOO BIG. Grow to " (meters-text (lifts-at missed)) " to lift it.") 2.0) #f)
+        (else #f)))
+(define (rubble-piece n) (let loop ((ps rubble)) (and (pair? ps) (if (eq? n (rubble-node (car ps))) (car ps) (loop (cdr ps))))))
+(define (carry! p)
+  (unless (memq p rubble) (set! rubble (add-pieces rubble (list p))))
+  (let ((node (rubble-node p))) (set! things (remove-eaten (filter-list (lambda (n) (not (eq? n node))) things)))) ; it is no longer in the way
+  (rubble-lift! p)
+  (hold-piece! p)
+  (set! aim-frame #f)
+  (set! shaken? #t)
+  (set! reaching-until -100.0)
+  (set! bite-until (+ now 0.2))
+  (play! swing-sound 0.3 0.8))
+
+;; Each of these takes something out of the world, and returns it as a piece.
+(define (new-cargo kind cargo point wide long tall color) (make-piece kind cargo point nowhere wide long tall color 0.0 '() (falling-rate) now))
+(define (person->piece q)
+  (crowd-remove! crowd q)
+  (cause-trouble! 0.04)
+  (new-cargo 'person q (street-point (person-x q) (person-y q) 0.0) 0.5 (person-tall q) 0.35 white))
+(define (car->piece c)
+  (crowd-remove! crowd c)
+  (cause-trouble! 0.05)
+  (new-cargo (car-kind c) c (street-point (car-x c) (car-y c) 0.0) (car-wide c) (car-long c) (max 0.1 (car-tall c)) (car-paint c)))
+(define (unit->piece u)
+  (set! units (filter-list (lambda (v) (not (eq? u v))) units))
+  (cause-trouble! 0.05)
+  (let ((k (unit-size u))) (call-with-values (lambda () (case (unit-kind u) ((mech) (values 0.45 0.35)) ((destroyer) (values 0.22 0.25)) ((tank) (values 0.6 0.45)) (else (values 0.4 0.35))))
+                             (lambda (wide tall) (new-cargo (unit-kind u) u (unit-point u) (* wide k) k (* tall k) white)))))
+(define (node->piece n)
+  (let-values (((wide long tall) (lying-size n)))
+    (let ((p (new-cargo (thing-kind (node-thing n)) n (thing-point n 0.0) wide long tall (thing-color (node-thing n)))))
+      (take-away! n)
+      (when (node-plot n) (cause-trouble! 0.05))
+      p)))
+;; Its width, length, and height if what is taller than it is wide lay on its side.
+(define (lying-size n)
+  (let* ((t (node-thing n)) (h (thing-height t)) (w (thing-width t)) (box (and (node-plot n) (lot-box (plot-lot n)))))
+    (let-values (((a b) (cond ((eq? 'tree (thing-kind t)) (values (* 1.6 w) (* 1.6 w))) ((thing-round? t) (values w (* 2.0 w)))
+                              (box (values (* w (- (box-x1 box) (box-x0 box))) (* w (- (box-y1 box) (box-y0 box))))) (else (let ((side (* w (node-size n)))) (values side side))))))
+      (if (> h (max a b)) (values (max a b) h (min a b)) (values (min a b) (max a b) h)))))
+;; Did it stand on what is now its end?
+(define (stood? p)
+  (or (memq (rubble-kind p) '(person lamp tower mech)) (and (node? (rubble-cargo p)) (= (rubble-long p) (thing-height (node-thing (rubble-cargo p)))))))
+
+;; How it would leave its hands now. It goes where the camera points, with the speed the kaiju already has that way.
+(define (throw-velocity p)
+  (let ((v (throw-speed (rubble-heft p) height (dot drift (frame-ahead frame)))) (a (throw-angle cam-look)))
+    (add (scale (frame-ahead frame) (* v (cos a))) (scale (frame-up frame) (* v (sin a))))))
+;; What it could hit or land on.
+;; ponytail: towns further than 1,500 m along don't count. By then the kaiju is taller than most of them.
+(define (throw-around p)
+  (let ((range (min 1500.0 (* 2.0 (tuned 'throw-bodies) height))))
+    (make-strip (filter-list (lambda (n) (and (not (loose? n)) (> (max (node-size n) (thing-height (node-thing n))) (* 0.05 height))))
+                             (append (town-things world (frame-up frame) (frame-up (frame-walk frame 0.0 1.0 (/ range (planet-radius)))) (+ 4.0 (rubble-long p)) (< height details-until) #f)
+                                     (filter-list (lambda (n) (not (node-plot n))) things)))
+                (frame-up frame) (frame-ahead frame) range (* 0.5 (rubble-long p)))))
+(define longest-throw 4.0) ; seconds. A giant's can go halfway around Home, so it plays faster
 (define (throw-piece! p)
   (set! facing 0.0)
-  (let* ((v (jump-speed height (tuned 'throw-bodies))) (range (min 1500.0 (* 2.0 (tuned 'throw-bodies) height))))
-    (rubble-throw! p (add (scale (forward) (* 0.94 v)) (scale (frame-up frame) (* 0.34 v)))
-                  (town-things world (frame-up frame) (ahead range) (+ 4.0 (rubble-wide p)) #f #f))
+  (set! aim-frame #f)
+  (let* ((v (throw-velocity p)) (rate (max (falling-rate) (/ (* path-step (falling-rate) (length (throw-path p))) longest-throw))) (around aim-around))
+    (if (eq? 'fists (rubble-form p))
+        (for-each (lambda (half side) (rubble-throw! half (add v (scale (rightward) (* side 0.06 (length-of v)))) around now rate)) (tear! p) '(1.0 -1.0))
+        (begin
+          (turn-along! p (let-values (((foot right up along) (held-axes (my-pose) p))) along))
+          (rubble-throw! p v around now rate)))
     (play-sfx! 'whoosh whoosh-sound 0.4 1.0 "[WHOOSH]")))
-;; It hits as hard as it is big and fast, and drops.
+;; A car worn as fists comes off as two halves.
+(define (tear! p)
+  (let ((halves (map (lambda (side) (make-piece 'half #f (add (rubble-point p) (scale (rightward) (* side 0.3 height))) nowhere (rubble-wide p) (* 0.5 (rubble-long p)) (rubble-tall p) (rubble-color p) 0.0 '() (falling-rate) now)) '(1.0 -1.0))))
+    (discard! p)
+    (set! rubble (add-pieces rubble halves))
+    halves))
+
+;; H: a car becomes fists and a bus a board, and back into something to carry, or just gone if it was torn.
+(define (wield!)
+  (let ((p (held-piece)))
+    (when p
+      (case (rubble-form p)
+        ((fists) (tear! p))
+        ((board) (rubble-form-set! p 'carry))
+        (else (case (piece-use p)
+                ((fists) (rubble-form-set! p 'fists) (debris! 10 (rubble-point p) (* 0.06 height) (rubble-color p) feet) (play-sfx! 'smash smash-sound 0.5 1.2 "[CRUNCH]"))
+                ((board) (unless wall (rubble-form-set! p 'board) (puff! (scale (frame-up frame) feet) (* 0.5 height)) (play-sfx! 'smash smash-sound 0.6 0.8 "[CRUNCH]")))))))))
+
+;; Swings what it holds. The third blow in a row goes all the way around.
+(define (swing-held! p)
+  (define all-around? (eq? move 'tail))
+  (record-skill-use! 'claws)
+  (when (case (if (eq? 'fists (rubble-form p)) 'fists (piece-use p))
+          ((fists) (hit! (ahead (* 1.1 (claw-ahead) height)) (* 1.3 (claw-reach) height) (* (tuned 'fist-power) (claw-mult) (if all-around? 1.5 1.0))))
+          ((club) (let-values (((middle reach power) (club-swing (rubble-long p) height)))
+                    (if all-around? (hit! (frame-up frame) (+ middle reach) (* power (claw-mult)) 'sweep) (hit! (ahead middle) reach (* power (claw-mult)) 'sweep))))
+          (else (hit! (ahead (* (claw-ahead) height)) (* (claw-reach) height) (* 1.2 (tuned 'claw-power) (claw-mult)) 'sweep)))
+    (wear-piece! p (wear-from (if (eq? 'fists (rubble-form p)) 'fists (piece-use p))))))
+(define (wear-piece! p amount) (when (rubble-wear! p amount) (shatter! p)))
+(define (shatter! p)
+  (discard! p)
+  (puff! (rubble-point p) (max (* 0.5 (rubble-long p)) (* 0.2 height)))
+  (debris! 14 (rubble-point p) (* 0.2 (rubble-heft p)) (rubble-color p) feet)
+  (play-sfx! 'smash smash-sound 0.6 0.7 "[BREAKS]"))
+;; A click with someone in its hands eats them, if it is big enough. Returns whether it did.
+(define (eat-held!)
+  (let ((p (held-piece)))
+    (and p (alive-in-hand? p) (small-enough? (if (eq? 'person (rubble-kind p)) person-size (rubble-tall p)))
+         (begin (discard! p)
+                (swallow-crowd! (if (eq? 'person (rubble-kind p)) person-volume (* 0.5 (expt (rubble-heft p) 3.0))) (/ (rubble-long p) height) 0.04)
+                #t))))
+
+;; A swing knocks people and vehicles away and flattens small things. Past the first few, people are just gone.
+(define (sweep! spot reach)
+  (define any? #f)
+  (define left 6)
+  (define (bat! p)
+    (let* ((up (rubble-up p)) (out (minus up (frame-up frame))) (way (if (> (length-of out) 1e-9) (level-out out up) (forward))) (v (* (km/rand-range 0.6 0.9) (throw-speed (rubble-heft p) height 0.0))))
+      (set! left (- left 1))
+      (set! rubble (add-pieces rubble (list p)))
+      (rubble-throw! p (add (scale way (* 0.85 v)) (scale up (* 0.5 v))) (filter-list (lambda (n) (touching? n up (* 8.0 height))) things) now (falling-rate))))
+  (when (and crowd (< (altitude) (+ person-size (* 0.5 height))))
+    (on-plan spot
+      (lambda (x y)
+        (for-each (lambda (q) (set! any? #t)
+                    (if (> left 0) (bat! (person->piece q)) (begin (crowd-remove! crowd q) (puff! (street-point (person-x q) (person-y q) 1.0) (* 0.05 height)))))
+                  (people-near crowd x y reach))
+        (for-each (lambda (c) (when (and (> left 0) (graspable? (car-long c) height)) (set! any? #t) (bat! (car->piece c)))) (cars-near crowd x y reach)))))
+  (for-each (lambda (n) (when (and (food? (node-thing n)) (touching? n spot reach) (node-standing? n) (< (- (node-radius n) feet) height) (> (roof-radius n) (- feet (* 0.5 height)))) (set! any? #t) (flatten! n)))
+            things)
+  (set! things (remove-eaten things))
+  any?)
+
+;; -- In the air. Fast ones move in steps short enough not to skip over anything.
+(define (fly-piece! p dt)
+  (let* ((steps (max 1 (min 10 (exact (ceiling (/ (* dt (rubble-rate p) (length-of (rubble-velocity p))) (max 0.1 (* 0.6 (rubble-heft p))))))))) (dt (/ dt steps)))
+    (let loop ((i 0))
+      (when (and (< i steps) (rubble-flying? p) (memq p rubble))
+        (when (rubble-thrown? p) (thrown-hits! p))
+        (let ((thrown? (rubble-thrown? p)) (force (rubble-force p)))
+          (when (and (memq p rubble) (rubble-step! p dt (rubble-floor p))) (land-piece! p thrown? force)))
+        (loop (+ i 1))))
+    (when (> (length-of (rubble-point p)) (flight-radius)) (discard! p)))) ; thrown clean off the planet
+(define (land-piece! p thrown? force)
+  (puff! (rubble-point p) (* 0.6 (rubble-wide p)))
+  (cond ((eq? 'person (rubble-kind p)) (discard! p))
+        ((unit? (rubble-cargo p))
+         (when (hurt-cargo! p force) ; what still works drives on
+           (discard! p)
+           (unit-up-set! (rubble-cargo p) (rubble-up p))
+           (set! units (cons (rubble-cargo p) units))))
+        ((and thrown? (not (eq? 'rubble (rubble-kind p))) (rubble-wear! p (wear-from 'throw))) (shatter! p))
+        (else (settle-piece! p))))
+;; An enemy that was thrown into something. Returns whether it is still in one piece.
+(define (hurt-cargo! p force)
+  (or (not (unit-hurt! (rubble-cargo p) (* unit-blow (/ force height))))
+      (begin (discard! p) (unit-falls! (rubble-cargo p) (rubble-point p)) #f)))
+
+;; It hits as hard as it is big and fast, and drops. The kaiju's own throws hurt everyone else, and an enemy's hurts the kaiju.
 (define (thrown-hits! p)
-  (let* ((up (rubble-up p)) (r (length-of (rubble-point p))) (half (* 0.5 (rubble-wide p))) (force (rubble-force p)) (power (/ force height))
-         (hit? #f) (near? (lambda (up2 low top) (and (< (meters-from up up2) (+ half 0.5)) (< low (+ r (rubble-tall p))) (> top r)))))
-    (for-each (lambda (n) (when (and (touching? n up half) (node-standing? n) (node-breakable? n) (smash! n up half r (+ r (rubble-tall p)) force)) (set! hit? #t))) (rubble-around p))
-    (when (crush-units-if! (* unit-blow power) (lambda (u d) (near? (unit-up u) (- (+ (unit-top u) feet) (* 2.0 (unit-size u))) (+ (unit-top u) feet))) up) (set! hit? #t))
-    (when (and (rival-standing?) (< (meters-from up (rival-up rival)) (+ half (* body-radius (rival-height rival)))) (< r (+ rival-feet (rival-height rival))))
-      (wound-rival! power)
-      (set! hit? #t))
+  (let* ((up (rubble-up p)) (r (length-of (rubble-point p))) (half (* 0.5 (max (rubble-wide p) (rubble-heft p)))) (force (rubble-force p)) (power (/ force height)) (top (+ r (rubble-tall p)))
+         (hit? #f) (near? (lambda (up2 low high) (and (< (meters-from up up2) (+ half 0.5)) (< low top) (> high r)))))
+    (for-each (lambda (n)
+                (when (and (> (roof-radius n) r) (< (node-radius n) top) (touching? n up half) (node-standing? n))
+                  (cond ((node-breakable? n) (when (smash! n up half r top force) (set! hit? #t)))
+                        ((thing-fixed? (node-thing n)) #f)
+                        ((< (- (thing-height (node-thing n)) force) (* 0.15 (thing-full-height (node-thing n)))) (flatten! n)) ; and flies on
+                        (else (lower! n (- (thing-height (node-thing n)) force)) (set! hit? #t)))))
+              (around-near (rubble-around p) up))
+    (if (eq? 'them (rubble-thrown? p))
+        (when (< (length-of (minus (add (rubble-point p) (scale up (* 0.5 (rubble-tall p)))) (body-point))) (+ half (* 0.32 height)))
+          (hurt! (throw-hurt (rubble-heft p) (length-of (rubble-velocity p)) height) #f (scale (rubble-velocity p) -1.0))
+          (set! hit? #t))
+        (begin
+          (when (crush-units-if! (* unit-blow power) (lambda (u d) (let ((foot (length-of (unit-point u)))) (near? (unit-up u) (- foot (* 0.2 (unit-size u))) (+ foot (* (if (mech? u) 1.0 0.5) (unit-size u)))))) up) (set! hit? #t))
+          (when (and crowd (< r (+ (street-radius) 3.0)))
+            (on-plan up
+              (lambda (x y)
+                (for-each (lambda (q) (crowd-remove! crowd q) (puff! (street-point (person-x q) (person-y q) 1.0) 0.8)) (people-near crowd x y half))
+                (for-each (lambda (c)
+                            (set! hit? #t)
+                            (car-dent! c force)
+                            (debris! 8 (street-point (car-x c) (car-y c) 1.0) (* 0.2 (car-wide c)) (car-paint c) (street-radius))
+                            (when (< (car-tall c) (* 0.15 (car-full c))) (crowd-remove! crowd c)))
+                          (cars-near crowd x y half))
+                (when hit? (cause-trouble! 0.05)))))
+          (when (and (rival-standing?) (< (meters-from up (rival-up rival)) (+ half (* body-radius (rival-height rival)))) (< r (+ rival-feet (rival-height rival))))
+            (wound-rival! (min 1.0 power))
+            (set! hit? #t))))
     (when hit?
       (rubble-drop! p)
       (puff! (rubble-point p) (* 1.5 half))
-      (play-sfx! 'smash smash-sound 0.5 1.0 "[SMASH]"))))
+      (play-sfx! 'smash smash-sound 0.5 1.0 "[SMASH]")
+      (cond ((unit? (rubble-cargo p)) (hurt-cargo! p force))
+            ((not (eq? 'rubble (rubble-kind p))) (wear-piece! p (wear-from 'throw)))))))
+
+;; Where it would go if it were thrown now: the points on the way, the last of them where it lands or hits a wall. What is
+;; around is looked up again once the kaiju has turned or moved, and no more than four times a second.
+(define path-step 0.12) ; seconds, before big throws are sped up
+(define aim-around '())
+(define aim-frame #f)
+(define aim-until -100.0)
+(define (throw-path p)
+  (when (or (not aim-frame) (< now (- aim-until 1.0)) ; or a load turned back the clock
+            (and (> now aim-until) (or (> (meters-from (frame-up frame) (frame-up aim-frame)) (* 0.5 height)) (< (dot (frame-ahead frame) (frame-ahead aim-frame)) 0.999))))
+    (set! aim-around (throw-around p))
+    (set! aim-frame frame)
+    (set! aim-until (+ now 0.25)))
+  (let* ((half (* 0.5 (max (rubble-wide p) (rubble-heft p)))) (v (throw-velocity p)) (was (length-of (rubble-point p)))
+         (stop? (lambda (point)
+                  (let* ((r (length-of point)) (up (scale point (/ 1.0 r))) (down? (< r was)) (from was))
+                    (set! was r)
+                    (or (and down? (<= r (piece-floor p up from r aim-around)))
+                        (let loop ((ns (around-near aim-around up)))
+                          (and (pair? ns)
+                               (or (and (> (roof-radius (car ns)) r) (touching? (car ns) up half) (node-breakable? (car ns)) (node-standing? (car ns)) (< (node-radius (car ns)) (+ r (rubble-tall p))) (in-the-way? (car ns) up half (- r (node-radius (car ns)))))
+                                   (loop (cdr ns))))))))))
+    (throw-arc (rubble-point p) v (* path-step (falling-rate)) 150 stop?)))
+(define (in-the-way? n up half low)
+  (if (node-wreck n)
+      (let-values (((x y) (town-spot (town-of n) up))) (pair? (wreck-near (node-wreck n) x y half low (+ low half))))
+      (and (< low (thing-height (node-thing n))) (> (call-with-values (lambda () (barrier n up half)) (lambda (depth out) depth)) 0.0))))
+
+;; A shield stops most of what comes from the front, and wears out by it. `way` points to where it came from.
+(define (shield! damage way)
+  (let ((p (held-piece)))
+    (if (and p (eq? 'shield (piece-use p)) (not move) (> (length-of way) 0.0) (shielded? (dot (normalize way) (forward))))
+        (begin
+          (puff! (rubble-point p) (* 0.2 height) spark-color)
+          (play! smash-sound 0.3 1.4)
+          (wear-piece! p (* 0.015 damage (tuned 'wear)))
+          (* 0.2 damage))
+        damage)))
+
+;; -- Enemies throw back. A rival or a mech lifts something that lies near it over its head, and a moment later throws it.
+(define foe-windup 0.9)
+(define (foe-up who) (if (unit? who) (unit-up who) (rival-up who)))
+(define (foe-height who) (if (unit? who) (unit-size who) (rival-height who)))
+(define (foe-able? who)
+  (if (unit? who) (and (memq who units) (not (unit-attack who))) (and (eq? who rival) (eq? 'fight (rival-mood who)) (not (rival-move who)))))
+(define (foe-alive? who) (if (unit? who) (memq who units) (and (eq? who rival) (rival-standing?))))
+(define (foe-ammo who)
+  (let ((h (foe-height who)))
+    (let loop ((ps rubble))
+      (and (pair? ps)
+           (if (and (rubble-resting? (car ps)) (liftable? (car ps) h) (> (rubble-long (car ps)) (* 0.12 h)) (< (- (meters-from (foe-up who) (rubble-up (car ps))) (* 0.5 (rubble-long (car ps)))) (* 1.2 h))) (car ps)
+               (loop (cdr ps)))))))
+(define (update-foe-throw!)
+  (cond
+    (foe-throw
+     (let ((p (vector-ref foe-throw 0)) (who (vector-ref foe-throw 1)))
+       (cond ((not (and (memq p rubble) (rubble-raised? p))) (set! foe-throw #f))
+             ((or enemies-frozen? down-until (not (foe-alive? who))) (rubble-drop! p) (set! foe-throw #f))
+             (else
+              (let* ((up (foe-up who)) (h (foe-height who)) (ready (min 1.0 (* 2.5 (/ (- now (vector-ref foe-throw 2)) foe-windup)))))
+                (rubble-move! p (scale up (+ (terrain-radius world up) (* 1.08 h ready))))
+                (when (> (- now (vector-ref foe-throw 2)) foe-windup)
+                  (let ((seconds (clamp (/ (meters-from up (frame-up frame)) (* 5.0 height)) 0.6 1.2)))
+                    (rubble-throw! p (aim-throw (rubble-point p) (body-point) (* seconds (falling-rate))) (town-things world up (frame-up frame) (+ 4.0 (rubble-long p)) #f #f) now (falling-rate) 'them)
+                    (play-sfx! 'whoosh whoosh-sound 0.6 0.7 "[WHOOSH]")
+                    (set! foe-throw #f))))))))
+    ((or enemies-frozen? down-until escaping? (< now next-foe-throw)) #f)
+    (else
+     (set! next-foe-throw (+ now 0.5))
+     (let loop ((foes (append (if rival (list rival) '()) (filter-list mech? units))))
+       (when (pair? foes)
+         (let* ((who (car foes)) (p (and (foe-able? who) (> (meters-from (foe-up who) (frame-up frame)) (* 0.5 (+ height (foe-height who)))) (foe-ammo who))))
+           (if (not p) (loop (cdr foes))
+               (begin
+                 (rubble-raise! p)
+                 (set! shaken? #t)
+                 (set! foe-throw (vector p who now))
+                 (set! next-foe-throw (+ now (km/rand-range 5.0 8.0)))
+                 (play-sfx! 'roar roar-sound 0.5 1.2 "[HEAVE]")))))))))
 
 ;; -- Running into buildings
 ;; With enough weight and speed, the kaiju goes through. Returns whether something gave way.
@@ -1428,7 +1793,7 @@
   (when (and (< (meters-from (frame-up frame) (unit-up u)) (stomp-radius u))
              (not (and airborne? (> (altitude) (* 0.15 height)))))
     (set! shake 0.4)
-    (hurt! (* 1.6 (hit-damage 'mech height)))))
+    (hurt! (* 1.6 (hit-damage 'mech height)) #f (minus (unit-up u) (frame-up frame)))))
 (define next-shot-sound 0.0)
 (define (body-point) (scale (frame-up frame) (+ feet (* 0.45 height))))
 
@@ -1442,16 +1807,18 @@
           (vector-set! s 1 (add (vector-ref s 1) (scale (vector-ref s 4) dt)))
           (cond ((< (dot d d) (square (* 0.32 height)))
                  (puff! p (* 0.12 height))
-                 (hurt! (hit-damage (vector-ref s 3) height))
+                 (hurt! (hit-damage (vector-ref s 3) height) #f (scale (vector-ref s 1) -1.0))
                  (loop (cdr ss) out))
                 ((or (> (- now (vector-ref s 2)) shell-seconds)
                      (< (dot p p) (square (- (terrain-radius world (normalize p)) 1.0))))
                  (loop (cdr ss) out))
                 (else (loop (cdr ss) (cons s out))))))))
 
-(define (hurt! damage . rival-melee)
+;; Optional: whether it was a rival's claws or tail, and the way it came from, for a shield to stop it.
+(define (hurt! damage . opt)
   (unless (or down-until god?)
-    (let* ((melee? (and (pair? rival-melee) (car rival-melee)))
+    (let* ((melee? (and (pair? opt) (car opt)))
+           (damage (if (and (pair? opt) (pair? (cdr opt))) (shield! damage (cadr opt)) damage))
            (scaled (* damage (stats-damage-taken player-stats) (prog-mult 'damage-taken)
                       (if melee? (stats-rival-melee-taken player-stats) 1.0))))
       (set! hurt-at now)
@@ -1585,7 +1952,7 @@
         (when (strike-hits? kind (/ side h) (/ front h) (if airborne? (/ (altitude) h) 0.0) (/ (* body-radius height) h) len-m wid-m)
           (when (and (eq? kind 'fire) (stats-frost-slow? rival-stats)) (set! player-slow-until (+ now 1.5)))
           (unless (or (eq? kind 'fire) down-until) (freeze!))
-          (hurt! (* (strike-damage kind h height) (if (eq? kind 'fire) dt 1.0)) (not (eq? kind 'fire))))))
+          (hurt! (* (strike-damage kind h height) (if (eq? kind 'fire) dt 1.0)) (not (eq? kind 'fire)) (minus (rival-up rival) (frame-up frame))))))
     (if (eq? kind 'fire)
         (let ((up (rival-up rival)) (f (frame-ahead fr)) (r (frame-right fr)) (k (/ (planet-radius) h)))
           (emit-flames! up rival-feet h f r (build-breath rival-build) len-m wid-m)
@@ -1719,7 +2086,7 @@
     (ease from (- to (* 2.0 pi (round (/ turn (* 2.0 pi))))) rate dt)))
 
 ;; Full speed, in meters a second.
-(define (top-speed) (* (sprint-speed height) (stats-walk player-stats) (prog-mult 'walk) (if (< now player-slow-until) 0.8 1.0)))
+(define (top-speed) (* (if (riding?) (tuned 'board-speed) 1.0) (sprint-speed height) (stats-walk player-stats) (prog-mult 'walk) (if (< now player-slow-until) 0.8 1.0)))
 ;; Where the movement keys point, right and ahead, as a unit vector. Both are 0 with none held.
 (define (steering)
   (let* ((x (key-axis 97 100)) (y (key-axis 115 119)) (len (sqrt (+ (* x x) (* y y)))))
@@ -1758,7 +2125,7 @@
 ;; Moves the legs, with a sound for each foot that comes down.
 (define (step-along! pace dt)
   (define before (floor (/ stride pi)))
-  (set! stride (+ stride (* dt (stride-rate (/ pace height)))))
+  (set! stride (+ stride (if (riding?) 0.0 (* dt (stride-rate (/ pace height))))))
   (unless (or (and airborne? (not wall)) (= before (floor (/ stride pi))))
     (play! step-sound (clamp (* 0.1 (expt (/ height min-height) 0.25)) 0.1 0.4))))
 
@@ -1823,6 +2190,7 @@
          (set! rise (catch-speed (- (dot drift (face-out f))) rise))
          (set! drift (scale right (dot drift right)))
          (set! wall (face-out f))
+         (when (riding?) (rubble-form-set! (held-piece) 'carry)) ; it climbs with the board in its hands
          (set! wall-out wall)
          (set! wall-way up)
          (set! airborne? #t)
@@ -2185,6 +2553,7 @@
 
 (define (leave-planet! climbing)
   (stop-moving!)
+  (set! rubble (filter-list (lambda (p) (not (rubble-held? p))) rubble)) ; it needs its hands
   (vector-set! (vector-ref planets here) 5 frame)
   (set! trip-from here)
   (set! flight (let ((length (current-route-length))) (make-flight length (make-rings (current-route-seed) length))))
@@ -3077,14 +3446,16 @@
                     feet))
   (unless (or flight yard) (update-rubble! dt))
   (if flight (set! things '()) (look-around!))
+  (unless (or flight yard down-until) (read-grab-keys!))
   (unless (or airborne? down-until)
-    ;; Feet and jaws.
+    ;; Feet and jaws. While it reaches for something, it doesn't eat what is in front of it.
     (let ((eat-r (swallow-reach)))
       (eat-within! (frame-up frame) eat-r)
-      (eat-within! (ahead (* 0.65 height)) eat-r)))
+      (unless (> reaching-until now) (eat-within! (ahead (* 0.65 height)) eat-r))))
   (unless down-until (update-attacks! dt))
   (update-army! dt)
   (unless flight (update-rival! dt))
+  (unless (or flight yard) (update-foe-throw!))
   (update-crowd! dt)
   (set! look (turn-toward look facing 22.0 dt))
   (set! shards (step-shards shards now dt))
@@ -3156,7 +3527,7 @@
 ;; -- Draw ------------------------------------------------------------------------------------
 ;; Drawing and overlays share this file's state, so they are included, not imported. Like the sounds,
 ;; they are found from the directory above kaiju/.
-(include "kaiju/render/meshes.scm" "kaiju/render/scene.scm" "kaiju/render/wrecks.scm" "kaiju/render/crowd.scm" "kaiju/render/actors.scm" "kaiju/render/space.scm" "kaiju/render/hud.scm"
+(include "kaiju/render/meshes.scm" "kaiju/render/scene.scm" "kaiju/render/crowd.scm" "kaiju/render/wrecks.scm" "kaiju/render/actors.scm" "kaiju/render/space.scm" "kaiju/render/hud.scm"
          "kaiju/overlays/editor.scm" "kaiju/overlays/starmap.scm" "kaiju/overlays/molt.scm"
          "kaiju/overlays/comfort.scm" "kaiju/overlays/victory.scm" "kaiju/overlays/pause.scm"
          "kaiju/overlays/yard.scm" "kaiju/overlays/dev.scm")
@@ -3207,6 +3578,7 @@
   (draw-kaiju! pose body-alpha)
   (for-each draw-fall! falls)
   (for-each draw-rubble! rubble)
+  (unless flight (draw-aim!) (draw-foe-throw!))
   (for-each draw-shard! shards)
   (for-each draw-puff! puffs)
   (for-each draw-flame! flames)

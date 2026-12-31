@@ -131,8 +131,80 @@
    lump-texture))
 ;; It tumbles as it flies.
 (define (draw-rubble! p)
-  (let* ((wide (rubble-wide p)) (tall (if (rubble-node p) (thing-height (node-thing (rubble-node p))) (rubble-tall p))) (fr (rubble-frame p)) (up (rubble-up p)) (spin (if (rubble-flying? p) (* 4.0 (- now (rubble-born p))) 0.0))
-         (c (cos spin)) (s (sin spin)) (a (frame-ahead fr)) (y (add (scale up c) (scale a s))) (z (add (scale a c) (scale up (- s))))
-         (middle (add (rubble-point p) (scale up (* 0.5 tall)))))
-    (when (on-screen? middle wide)
-      (draw! lump-of-wall-mesh (scale (frame-right fr) (* 0.5 wide)) (scale y tall) (scale z (* 0.5 wide)) (add middle (scale y (* -0.5 tall))) (rubble-color p) 1.0 255))))
+  (if (rubble-held? p)
+      (let-values (((foot right up along) (held-axes (my-pose) p)))
+        (case (rubble-form p)
+          ((fists) (for-each (lambda (hand) ; half a car on each
+                               (let* ((at (pose-space (my-pose))) (long (* 0.5 (rubble-long p))) (o (at (vector-ref hand 0) (vector-ref hand 1) (vector-ref hand 2))) (y (normalize (minus (at (vector-ref hand 0) (vector-ref hand 1) (+ 0.2 (vector-ref hand 2))) o))) (z (normalize (minus (at (vector-ref hand 0) (+ 0.2 (vector-ref hand 1)) (vector-ref hand 2)) o))))
+                                 (draw-loose! p 'half (cross z y) y z (add o (scale y (* -0.5 (rubble-tall p)))) (rubble-tall p) long)))
+                             (let ((hands (hands-on))) (list (car hands) (cdr hands)))))
+          ((board) (draw-loose! p (rubble-kind p) right up along foot (* board-thin (rubble-tall p)) (rubble-long p)))
+          (else (draw-loose! p (rubble-kind p) right up along foot (rubble-tall p) (rubble-long p)))))
+      (let* ((tall (if (rubble-node p) (thing-height (node-thing (rubble-node p))) (rubble-tall p))) (fr (rubble-frame p)) (up (rubble-up p)) (spin (if (rubble-flying? p) (* 4.0 (- now (rubble-born p))) 0.0))
+             (c (cos spin)) (s (sin spin)) (a (frame-ahead fr)) (y (add (scale up c) (scale a s))) (z (add (scale a c) (scale up (- s))))
+             (middle (add (rubble-point p) (scale up (* 0.5 tall)))))
+        (when (on-screen? middle (rubble-long p))
+          (draw-loose! p (rubble-kind p) (frame-right fr) y z (add middle (scale y (* -0.5 tall))) tall (rubble-long p))))))
+;; `foot` is the middle of its underside, and the rest are unit vectors along its width, its height, and its length.
+(define (draw-loose! p kind right up along foot tall long)
+  (define color (rubble-color p))
+  (define cargo (rubble-cargo p))
+  (define across (scale right (* 0.5 (rubble-wide p))))
+  (define middle (add foot (scale up (* 0.5 tall))))
+  (define end (add middle (scale along (* -0.5 long)))) ; what it stood on
+  (define (lying! mesh color) (draw! mesh across (scale up tall) (scale along (* 0.5 long)) foot color 1.0 255))
+  (define (standing! mesh color) (draw! mesh across (scale along long) (scale up (* 0.5 tall)) end color 1.0 255))
+  (define (round! mesh at radius long color light) (draw! mesh (scale right radius) (scale along long) (scale up radius) at color light 255))
+  (cond
+    ((unit? cargo)
+     (set! unit-posed (if (eq? 'mech kind) (vector cargo end along up) (vector cargo (if (unit-ground? cargo) foot middle) up along)))
+     (case kind ((destroyer) (draw-destroyer! cargo)) ((mech) (draw-mech! cargo)) ((jet) (draw-jet! cargo)) ((tank) (draw-tank! cargo)) (else (draw-helicopter! cargo)))
+     (set! unit-posed #f))
+    ((and (node? cargo) (plot-lot cargo) (memq (lot-kind (plot-lot cargo)) '(building tank chimney crate crane pier ship wall spire mast)))
+     (let* ((lot (plot-lot cargo)) (b (lot-box lot)))
+       (cond ((and (node-wreck cargo) (> (wreck-broken (node-wreck cargo)) 0)) (lying! lump-of-wall-mesh color))
+             ((stood? p) (standing! (lot-mesh lot long #f) color))
+             ((and (> (- (box-x1 b) (box-x0 b)) (- (box-y1 b) (box-y0 b))) (not (memq (lot-kind lot) '(ship crate)))) ; its mesh is wider than it is deep
+              (draw! (lot-mesh lot tall #f) (scale along (* 0.5 long)) (scale up tall) across foot color 1.0 255))
+             (else (lying! (lot-mesh lot tall #f) color)))))
+    (else
+     (case kind
+       ((person) (let ((mesh (cdr (assq (if (rubble-resting? p) 'stand 'run) (vector-ref person-meshes (if (person? cargo) (person-outfit cargo) 0)))))) (draw! mesh (scale (cross along up) long) (scale along long) (scale up long) end white 1.0 255)))
+       ((car) (lying! street-car-mesh color)) ((half) (lying! half-car-mesh color)) ((van) (lying! van-mesh color)) ((bus) (lying! bus-mesh color)) ((tram train) (lying! tram-mesh color))
+       ((ship) (lying! ship-mesh color)) ((rock) (lying! rock-mesh color)) ((moon) (ball! middle (* 0.5 long) color 1.0 255))
+       ((door slab) (lying! cube-mesh color)) ((tower) (standing! (tower-mesh) color))
+       ((lamp) (standing! (vector-ref lamp-meshes (if (and (node? cargo) (plot-lot cargo)) (lot-style (plot-lot cargo)) 0)) color))
+       ((tree) (let ((w (/ (rubble-wide p) 1.6)))
+                 (round! trunk-mesh end (* 0.12 w) (* 0.6 long) '#(104 80 58) 1.0)
+                 (round! leaves-mesh (add end (scale along (* 0.55 long))) w (* 0.34 long) color 0.92)
+                 (round! leaves-mesh (add end (scale along (* 0.84 long))) (* 0.7 w) (* 0.22 long) color 1.1)))
+       ((cow) (lying! cow-mesh color)) ((beast) (if (stood? p) (standing! beast-mesh color) (lying! beast-mesh color)))
+       ((bin tank vent shed) (if (stood? p) (standing! (detail-mesh kind) color) (lying! (detail-mesh kind) color)))
+       ((antenna) (standing! mast-mesh color)) ((spire) (standing! spire-mesh color)) ((crystal) (standing! crystal-mesh color)) ((ruin) (lying! ruin-mesh color)) ((hair) (standing! hair-mesh color)) ((dome) (lying! dome-mesh color))
+       (else (lying! lump-of-wall-mesh color))))))
+(define (tower-mesh) ; the dev menu's
+  (unless made-tower (set! made-tower (building-mesh 'glass 12 12 60)))
+  made-tower)
+(define made-tower #f)
+(define half-car-mesh ; the front, with the seats torn open behind it
+  (make-things-mesh (lambda (s) (box! s 0.0 0.1 1.0 0.9 0.14 0.6 0.96 white 0.0 0.0) (box! s 0.0 -0.5 0.86 0.42 0.6 1.0 0.8 dark-glass 0.0 0.0)
+                                (box! s 0.0 -0.95 0.92 0.05 0.16 0.62 0.9 '#(60 58 60) 0.0 0.0) (wheels! s 0.94 '(0.3)) (lamps! s 0.36))))
+
+;; Where a throw would go, and a ring where it would land.
+(define (draw-aim!)
+  (let ((p (held-piece)))
+    (when (and p (not (eq? 'board (rubble-form p))) (not down-until))
+      (let* ((path (throw-path p)) (fat (lambda (q least) (max least (/ 3.0 (max 1e-9 (px (project cam q)))))))) ; thick enough to see from any distance
+        (let loop ((ps path) (i 0))
+          (if (pair? (cdr ps))
+              (begin
+                (when (odd? i) (let ((q (add (car ps) (scale (frame-up frame) (* 0.5 (rubble-tall p)))))) (ball! q (fat q (* 0.035 height)) '#(255 214 90) 1.3 230)))
+                (loop (cdr ps) (+ i 1)))
+              (let* ((up (normalize (car ps))) (q (add (car ps) (scale up (* 0.06 height)))) (size (max (* 0.35 height) (* 0.5 (rubble-long p)))))
+                (let-values (((x z) (across up))) (hoop! q (scale x size) (scale z size) (fat q (* 0.06 height)) '#(255 214 90) 1.3 240)))))))))
+;; An enemy is about to throw: a red ring around what it holds, and red ground under the kaiju.
+(define (draw-foe-throw!)
+  (when foe-throw
+    (let* ((p (vector-ref foe-throw 0)) (ready (clamp (/ (- now (vector-ref foe-throw 2)) foe-windup) 0.0 1.0)) (middle (add (rubble-point p) (scale (rubble-up p) (* 0.5 (rubble-tall p))))) (size (* (- 1.6 (* 0.8 ready)) (rubble-long p))))
+      (let-values (((x z) (across (normalize (minus (camera-eye cam) middle))))) (hoop! middle (scale x size) (scale z size) (* 0.08 size) '#(255 90 70) 1.2 230))
+      (draw-zone! frame (zone-circle 0.0 (* 0.6 height)) '(0.0 . 0.0) (* 0.03 height) (exact (round (+ 50 (* 110 ready)))) #(255 130 90)))))

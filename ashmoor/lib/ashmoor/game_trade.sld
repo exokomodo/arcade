@@ -4,7 +4,7 @@
   (export game-graft-bases mirella-potion-price weapon-shop-price game-potion-price
           game-weapon-price find-armor-maybe game-armor-price organ->alchemical-id
           game-organ-sell-price game-weapon-sell-price game-armor-entries game-equip-armor!
-          game-unequip-slot! game-total-armor-rating game-block-chance game-walk-speed game-jump-height
+          game-unequip-slot! buying-price swap-gear! game-total-armor-rating game-block-chance game-walk-speed game-jump-height
           vault-height fortify-height overloaded?
           game-buy-armor! game-sell-organ! game-sell-weapon! game-sell-entries
           game-brewable-organs game-alchemy-slot-1 game-alchemy-slot-2 game-brew-potion!
@@ -22,7 +22,7 @@
           wear-selected! take-off! game-offer haggle! close-deal!)
   (import (scheme base) (scheme inexact) (ashmoor world) (ashmoor raycast) (ashmoor character)
           (ashmoor combat) (ashmoor dialogue) (ashmoor people) (ashmoor weapons) (ashmoor magic) (ashmoor alchemy)
-          (ashmoor factions) (ashmoor items) (only (ashmoor place) place-id settlement-row)
+          (ashmoor factions) (ashmoor items) (ashmoor gear) (ashmoor books) (only (ashmoor place) place-id settlement-row)
           (ashmoor game_crypt) (ashmoor game_state) (ashmoor game_body) (ashmoor game_social))
   (begin
     (define mundane-parts '(brass-shrine ash-iron none))
@@ -91,7 +91,7 @@
                      ((symbol? weapon-or-id) (find-weapon weapon-or-id))
                      (else #f))))
         (if w
-            (selling-price g (if (pair? opt-npc) (car opt-npc) (service-provider g 'graft-bench)) (weapon-value w))
+            (selling-price g (if (pair? opt-npc) (car opt-npc) (service-provider g 'graft-bench)) (thing-value w))
             0)))
 
     ;; What a graft bench's weapon shop sells: weapons one at a time, arrows by the bundle.
@@ -114,6 +114,7 @@
         ((dialogue)
          (and (memq 'buy-potion (person-services (game-dialogue-npc g)))
               (not (refuses-service? g (game-dialogue-npc g)))
+              (not (shops-shut? g))
               (list (game-dialogue-npc g) #t mending-value (game-potion-price g))))
         ((graft)
          (case (game-graft-tab g)
@@ -177,12 +178,11 @@
                          (loop (cdr items) acc))))))
         (append equipped-list pack-list)))
 
-    (define (find-owned-armor inv armor-id-sym)
-      (let loop ((items (inv-items inv)))
-        (cond ((null? items) #f)
-              ((and (armor? (car items)) (eq? (armor-id (car items)) armor-id-sym))
-               (car items))
-              (else (loop (cdr items))))))
+    ;; The armor in the pack that is just like this one, or else any of its kind, or #f.
+    (define (find-owned-armor inv a)
+      (define (first ok?) (let ((hits (filter ok? (inv-items inv)))) (and (pair? hits) (car hits))))
+      (or (first (lambda (it) (and (armor? it) (same-thing? it a))))
+          (first (lambda (it) (and (armor? it) (eq? (armor-id it) (armor-id a)))))))
 
     (define (game-equip-armor! g armor-or-id)
       (let ((a (find-armor-maybe armor-or-id)))
@@ -190,16 +190,16 @@
             #f
             (let* ((inv (game-inventory g))
                    (slot (armor-slot a))
-                   (aid (armor-id a))
                    (cur (assq slot (inv-equipped inv))))
               (cond
-                ((and cur (armor? (cdr cur)) (eq? (armor-id (cdr cur)) aid))
+                ((and cur (same-thing? (cdr cur) a))
                  (cdr cur))
-                ((find-owned-armor inv aid)
+                ((find-owned-armor inv a)
                  => (lambda (owned)
                       (inv-equip! inv owned)
                       (say! g (string-append "Equipped " (armor-name owned) "."))
                       owned))
+                ((and cur (eq? (armor-id (cdr cur)) (armor-id a))) (cdr cur)) ; named by its ID, and worn
                 (else
                  (say! g (string-append "You do not own " (armor-name a) "."))
                  #f))))))
@@ -323,29 +323,38 @@
                                      " for " (number->string price) " marks."))
               price))))
 
-    ;; Takes one weapon with this ID from the player, who must have another. If it is
+    ;; Takes one weapon just like this from the player, who must have another. If it is
     ;; in hand, the first of the others is drawn.
-    (define (remove-weapon! g id)
+    (define (remove-weapon! g weapon)
       (let ((inv (game-inventory g)))
-        (when (eq? (weapon-id (game-weapon g)) id)
-          (game-equip-weapon! g (car (remove-eq (find-by-id g id) (game-weapons g)))))
-        (let ((gone (car (filter (lambda (w) (eq? (weapon-id w) id)) (inv-weapons inv)))))
+        (when (same-thing? (game-weapon g) weapon)
+          (game-equip-weapon! g (car (remove-eq (owned-weapon g weapon) (game-weapons g)))))
+        (let ((gone (car (filter (lambda (w) (same-thing? w weapon)) (inv-weapons inv)))))
           (inv-remove-weapon! inv gone)
           (%weapons-set! g (remove-eq gone (game-weapons g)))
           (%weapon-set! g (cdr (assq 'weapon (inv-equipped inv)))))))
 
-    ;; The first weapon carried with this ID, or #f.
-    (define (find-by-id g id)
-      (let loop ((ws (game-weapons g)))
+    ;; The first weapon carried that is just like this one or has this ID, or #f.
+    (define (owned-weapon g weapon-or-id)
+      (let loop ((ws (if (memq weapon-or-id (game-weapons g)) (list weapon-or-id) (game-weapons g))))
         (cond ((null? ws) #f)
-              ((eq? (weapon-id (car ws)) id) (car ws))
+              ((if (weapon? weapon-or-id) (same-thing? (car ws) weapon-or-id) (eq? (weapon-id (car ws)) weapon-or-id)) (car ws))
               (else (loop (cdr ws))))))
 
+    ;; Puts new, the same thing in another condition, where old is among what the player has. Its mark
+    ;; goes with it if all of the kind are stolen; else the honest ones are the ones in use.
+    (define (swap-gear! g old new)
+      (define (swap xs) (cond ((null? xs) '()) ((eq? (car xs) old) (cons new (cdr xs))) (else (cons (car xs) (swap (cdr xs))))))
+      (let ((marks (marks-on g old)))
+        (when (and (pair? marks) (= (length marks) (carried-count g old)))
+          (%stolen-set! g (cons (cons new (cdar marks)) (remove-eq (car marks) (%stolen g)))))
+        (inv-replace! (game-inventory g) old new)
+        (when (weapon? old)
+          (%weapons-set! g (swap (game-weapons g)))
+          (%weapon-set! g (cdr (assq 'weapon (inv-equipped (game-inventory g))))))))
+
     (define (game-sell-weapon! g weapon-or-id . offer)
-      (let* ((target-id (cond ((weapon? weapon-or-id) (weapon-id weapon-or-id))
-                              ((symbol? weapon-or-id) weapon-or-id)
-                              (else #f)))
-             (target (and target-id (find-by-id g target-id))))
+      (let ((target (owned-weapon g weapon-or-id)))
         (cond
           ((or (not target) (refuse-stolen! g target)) #f)
           ((<= (length (game-weapons g)) 1)
@@ -354,7 +363,7 @@
           (else
            (let ((c (game-character g))
                  (price (if (pair? offer) (car offer) (game-weapon-sell-price g target))))
-             (remove-weapon! g target-id)
+             (remove-weapon! g target)
              (character-gold-set! c (+ (character-gold c) price))
              (exercise-and-tell! g 'mercantile 8)
              (say! g (string-append "Sold " (weapon-name target)
@@ -540,7 +549,7 @@
     (define (remove-carried! g thing)
       (let ((inv (game-inventory g)))
         (case (thing-kind thing)
-          ((weapon) (remove-weapon! g (weapon-id thing)))
+          ((weapon) (remove-weapon! g thing))
           ((brew)
            (inv-remove-potion! inv (car (filter (lambda (p) (same-thing? p thing)) (inv-potions inv)))))
           ((potion) (%potions-set! g (- (game-potions g) 1)))
@@ -813,6 +822,7 @@
          (%site-index-set! g i)
          (%site-picked-set! g #t))
         ((spellmake) (%spellmake-row-set! g i))
+        ((enchant) (%enchant-row-set! g i))
         ((graft)
          (%offer-set! g #f)
          (case (game-graft-tab g)
@@ -890,7 +900,8 @@
                   ((down s) (%inv-index-set! g (cycle (game-inv-index g) 1 n)))
                   ((return space e)
                    (let ((thing (game-row-item g (modulo (game-inv-index g) n))))
-                     (when (arrow? thing) (game-ready-arrow! g thing))))))))
+                     (cond ((arrow? thing) (game-ready-arrow! g thing))
+                           ((book? thing) (read-book! g thing)))))))))
            ((alchemy)
             (let ((os (game-brewable-organs g)))
               (case key
@@ -908,6 +919,15 @@
                      (when (> (length os) 1)
                        (%alchemy-idx-2-set! g (cycle (%alchemy-idx-2 g) 1 (- (length os) 1))))))
                 ((return space e) (game-brew-potion! g)))))))))
+
+    ;; Opens a book. The first reading of one that teaches a skill raises it by a point.
+    (define (read-book! g book)
+      (let ((id (cdr (assq 'id book))) (skill (book-skill book)))
+        (%reading-set! g book)
+        (set-state! g 'book)
+        (when (and skill (not (memq id (%read g))))
+          (%read-set! g (cons id (%read g)))
+          (exercise-and-tell! g skill (skill-needed (game-character g) skill)))))
 
     ;; The paper doll. An item is a thing from (ashmoor items).
 
@@ -940,9 +960,7 @@
     (define (game-item-stats g item)
       (let ((old (game-compared-item g item)))
         (item-stats item old
-                    (cond ((and (armor? item) old) (eq? (armor-id item) (armor-id old)))
-                          ((weapon? item) (eq? (weapon-id item) (weapon-id old)))
-                          (else #f)))))
+                    (and old (same-thing? item old)))))
 
     (define (item-stats item old equipped?)
       (define (row label text value better)
@@ -963,6 +981,20 @@
                                         ""))
                      #f 0))
              effects))
+      ;; Only once something is worn, and only for what is enchanted.
+      (define (condition-rows)
+        (let ((percent (lambda (it) (- 100 (exact (round (* 100 (/ (gear-wear it) (gear-durability it)))))))))
+          (if (or (> (gear-wear item) 0) (and old (> (gear-wear old) 0)))
+              (list (row "Condition" (string-append (number->string (percent item)) "%") percent 1))
+              '())))
+      (define (enchantment-rows)
+        (let ((e (gear-enchant item)))
+          (if e
+              (list (list (enchantment-title (enchantment-effect e))
+                          (string-append (number->string (enchantment-magnitude e)) ", " (number->string (enchantment-charges e))
+                                         "/" (number->string (enchantment-most e)) " charges")
+                          #f 0))
+              '())))
       (cond
         ((armor? item)
          (append
@@ -971,7 +1003,9 @@
                (list (row "Block" (string-append "+" (number->string (armor-block-bonus item)))
                           armor-block-bonus 1))
                '())
-           (list (number-row "Weight" armor-weight -1))))
+           (list (number-row "Weight" armor-weight -1))
+           (condition-rows)
+           (enchantment-rows)))
         ((weapon? item)
          (append
            (list (range-row "Chop" weapon-chop-range)
@@ -980,6 +1014,8 @@
                  (number-row "Reach" weapon-reach 1)
                  (number-row "Speed" weapon-speed 1)
                  (number-row "Weight" weapon-weight -1))
+           (condition-rows)
+           (enchantment-rows)
            (map (lambda (trait) (list "Trait" (title-words trait) #f 0)) (weapon-traits item))))
         ((potion? item)
          (append (effect-rows (potion-effects item))
@@ -1251,21 +1287,20 @@
 
     (define (add-weapon-and-equip! g w)
       (let* ((inv (game-inventory g))
-             (wid (weapon-id w))
-             (existing (find-by-id g wid))
+             (existing (owned-weapon g w))
              (target (or existing w))
              (cur (assq 'weapon (inv-equipped inv))))
         (unless existing
           (inv-add-weapon! inv target)
           (%weapons-set! g (append (game-weapons g) (list target))))
-        (unless (and cur (weapon? (cdr cur)) (eq? (weapon-id (cdr cur)) wid))
+        (unless (and cur (eq? (cdr cur) target))
           (inv-equip! inv 'weapon target))
         (%charge-set! g 0.0)
         (%weapon-set! g target)))
 
     (define (game-equip-weapon! g weapon-or-id)
       (let ((target (cond ((weapon? weapon-or-id) weapon-or-id)
-                          ((symbol? weapon-or-id) (find-by-id g weapon-or-id))
+                          ((symbol? weapon-or-id) (owned-weapon g weapon-or-id))
                           (else #f))))
         (when target
           (add-weapon-and-equip! g target)
@@ -1273,15 +1308,14 @@
 
     ;; Draws the next weapon, passing over copies of the same one.
     (define (cycle-weapon! g)
-      (let ((ws (let loop ((ws (game-weapons g)) (ids '()) (acc '()))
+      (let ((ws (let loop ((ws (game-weapons g)) (acc '()))
                   (cond ((null? ws) (reverse acc))
-                        ((memq (weapon-id (car ws)) ids) (loop (cdr ws) ids acc))
-                        (else (loop (cdr ws) (cons (weapon-id (car ws)) ids) (cons (car ws) acc)))))))
+                        ((pair? (filter (lambda (w) (same-thing? w (car ws))) acc)) (loop (cdr ws) acc))
+                        (else (loop (cdr ws) (cons (car ws) acc)))))))
         (when (> (length ws) 1)
-          (let* ((cur-id (weapon-id (game-weapon g)))
-                 (idx (let loop ((ls ws) (i 0))
+          (let* ((idx (let loop ((ls ws) (i 0))
                         (cond ((null? ls) 0)
-                              ((eq? (weapon-id (car ls)) cur-id) i)
+                              ((same-thing? (car ls) (game-weapon g)) i)
                               (else (loop (cdr ls) (+ i 1))))))
                  (next (list-ref ws (modulo (+ idx 1) (length ws)))))
             (game-equip-weapon! g next)
@@ -1372,6 +1406,7 @@
         ((graft) 'shop)
         ((shop) 'armor)
         ((armor) 'sell)
+        ((sell) 'repair) ; whose keys are in (ashmoor game_gear)
         (else 'graft)))
 
     (define (graft-key! g key)

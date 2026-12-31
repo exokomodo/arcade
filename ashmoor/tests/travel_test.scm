@@ -1,7 +1,7 @@
 ;; Paid travel between settlements, over the whole moor.
 (import (scheme base) (check)
         (only (komodo world) entity-prop)
-        (ashmoor world) (ashmoor moor) (ashmoor character) (ashmoor people) (ashmoor game_social) (ashmoor game))
+        (ashmoor world) (ashmoor moor) (ashmoor character) (ashmoor people) (ashmoor game_social) (only (ashmoor game_state) %hours-set!) (ashmoor game))
 
 (define (keep ok? xs)
   (cond ((null? xs) '()) ((ok? (car xs)) (cons (car xs) (keep ok? (cdr xs)))) (else (keep ok? (cdr xs)))))
@@ -23,6 +23,10 @@
             (game-key! g 'e)
             (loop (cdr sides)))))
     (check-equal (list "talking to" npc) (list 'dialogue npc) (list (game-state g) (game-dialogue-npc g)))))
+;; Waits for the next one, when people are at work: nobody leaves at night.
+(define (morning! g)
+  (%hours-set! g (+ 10.0 (* 24 (floor (/ (+ 24 (game-hours g)) 24)))))
+  (game-update! g 1/30 0 0 0))
 (define (trips g) (keep (lambda (t) (and (pair? (car t)) (eq? (caar t) 'travel))) (game-current-dialogue-topics g)))
 (define (ask! g id)
   (let loop ((ts (game-current-dialogue-topics g)) (i 0))
@@ -46,6 +50,7 @@
         (lambda (to)
           (begin
             (gold! g 1000)
+            (morning! g)
             (talk! g npc)
             (let* ((trip (car (keep (lambda (t) (contains? (cdr t) to)) (trips g))))
                    (there (cadr (car trip))) (price (travel-price g npc there)) (hours (travel-hours npc there)) (before (game-hours g)))
@@ -58,6 +63,7 @@
               (check-equal (list from to "later") (+ before hours) (game-hours g))
               (game-update! g 1/30 0 0 0)
               (check-true (list from to "is on the map now") (member to (map (lambda (e) (entity-prop e 'name)) (game-found-places g))))
+              (morning! g)
               (talk! g (carrier-in to))
               (check-true (list to "goes back") (pair? (keep (lambda (t) (contains? (cdr t) from)) (trips g))))
               (game-key! g 'escape))))
@@ -77,6 +83,11 @@
             (and (> (travel-price g far (carrier-in "Brinehook")) (travel-price g far 'yarrick))
                  (> (travel-hours far (carrier-in "Brinehook")) (travel-hours far 'yarrick))))
 (gold! g 1000)
+(let ((hours (game-hours g)) (purse (character-gold (game-character g))))
+  (%hours-set! g 21.0)
+  (ask! g (list 'travel far))
+  (check-equal "nobody leaves at night" (list 21.0 purse) (list (game-hours g) (character-gold (game-character g))))
+  (%hours-set! g hours))
 (change-standing! g 'marsh-loper -100)
 (check-true "someone who refuses the player" (refuses-service? g 'yarrick))
 (check-true "says so" (contains? (cdr (car (trips g))) "refused"))

@@ -204,5 +204,23 @@
       :angle 0.0
       :props {:level 45 :key-id mirella-key :gold 70 :organ whispering-tendril}
     }
+    {
+      :id 23
+      :kind clutter
+      :x 3.75
+      :y 1.89
+      :z 0.45
+      :angle 0.0
+      :props {:id what-the-peat-gives}
+    }
+    {
+      :id 24
+      :kind clutter
+      :x 5.6
+      :y 1.62
+      :z 0.35
+      :angle 0.0
+      :props {:id walking-unheard}
+    }
   )
 }

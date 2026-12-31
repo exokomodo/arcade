@@ -1,7 +1,8 @@
 ;; Persuasion, haggling, and paid trainers.
 (import (scheme base) (scheme file) (scheme process-context) (check)
         (ashmoor character) (ashmoor dialogue) (ashmoor factions) (ashmoor people) (ashmoor weapons)
-        (ashmoor menu) (ashmoor game) (ashmoor game_social))
+        (ashmoor menu) (ashmoor game) (ashmoor game_social)
+        (only (ashmoor game_state) %hours-set!))
 
 (define north (* -2 (atan 1)))
 (define (press! g . keys) (for-each (lambda (k) (game-key! g k)) keys))
@@ -196,7 +197,9 @@
   (check-equal "no credit" (list (+ level 1) 1 (+ hours lesson-hours))
                (list (skill g 'grafting) (gold g) (game-hours g))))
 (gold! g 100000)
-(do ((i 0 (+ i 1))) ((= i 100)) (ask! g '(train grafting)))
+(do ((i 0 (+ i 1))) ((= i 100))
+  (%hours-set! g 10.0) ; Orlo teaches by day
+  (ask! g '(train grafting)))
 (check-equal "up to the trainer's own level" (cdr (assq 'grafting (person-lessons 'orlo))) (skill g 'grafting))
 (let ((had (gold g)) (hours (game-hours g)))
   (ask! g '(train grafting))

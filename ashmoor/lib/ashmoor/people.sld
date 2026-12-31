@@ -1,10 +1,10 @@
 ;; Everyone who can be met, by ID. A row of the table is all it takes to add someone.
 ;; A <person> is one of them in a running game, with a creature for a body.
 (define-library (ashmoor people)
-  (export add-person! sync-townsfolk! people-ids person-name person-species person-guild person-rank person-home person-outdoors person-settlement
-          person-guard? person-services person-lessons person-level person-disposition person-response
+  (export add-person! sync-townsfolk! people-ids person-name person-species person-guild person-rank person-home person-bed person-outdoors person-settlement
+          person-guard? person-stays? person-services person-lessons person-level person-disposition person-response
           services service? service-title service-action
-          make-people person-id person-body person-angle person-face!
+          make-people person-id person-body person-angle person-face! person-go! person-plan person-plan-set!
           person-location person-alive? person-hostile? person-coward?
           person->row person-changed? restore-person! arrow-ids restore-arrows!)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor character) (ashmoor creature) (ashmoor factions)
@@ -17,6 +17,8 @@
         (buy-potion "Buy Mending Potion" buy-potion)
         (brew-alchemy "Brew Organ Draught" open-alchemy)
         (open-spellmake "Craft Custom Spell" open-spellmake)
+        (enchant "Enchant Weapons & Armor" open-enchant)
+        (buy-jar "Buy Soul Jar" buy-jar)
         (guild-stores "Guild Stores" guild-stores) ; for members; see (ashmoor game_guild)
         ;; Each settlement they go to is listed instead of this; see destinations in (ashmoor game_social).
         (travel "Travel" #f)))
@@ -36,8 +38,10 @@
     ;;   disposition toward the player at first, from 0 to 100; 50 is neutral
     ;;   response    fight or flee, when attacked
     ;;   carries     what their pockets or corpse hold: (gold . marks), (potion . count), (organ . id), (armor . id)
-    ;; and one that most rows leave out:
+    ;; and three that most rows leave out:
     ;;   duty        guard, for someone who patrols the settlement they live in; see (ashmoor game_guard)
+    ;;   bed         (location x y angle), where they sleep; without one, they do at home; see (ashmoor game_routine)
+    ;;   stays       #t for someone who keeps no hours, and is up and wherever they are left day and night
     (define table '())
 
     (define person-fields
@@ -76,7 +80,10 @@
                                      ((organ armor) (symbol? (cdr e)))
                                      (else #f))))
                             (field 'carries)))
+      (let ((bed (assq 'bed (cdr row))))
+        (check 'bed (or (not bed) (and (list? bed) (= (length bed) 5) (location? (cadr bed)) (all? real? (cddr bed))))))
       (check 'duty (memq (cdr (or (assq 'duty (cdr row)) '(duty . guard))) '(guard)))
+      (check 'stays (boolean? (cdr (or (assq 'stays (cdr row)) '(stays . #t)))))
       (set! table (append table (list row))))
 
     (define (people-ids) (map car table))
@@ -94,6 +101,8 @@
               (list '(cinderfell . 0) (entity-x e) (entity-y e) (degrees->radians (entity-angle e))))
             home)))
 
+    (define (person-bed id)
+      (let ((bed (assq 'bed (cdr (assq id table))))) (and bed (cdr bed))))
     ;; (location x y) of someone's home as seen from the moor: the front door, if they live in a building.
     (define (person-outdoors id)
       (let* ((home (person-home id)) (p (find-place (car (car home)))) (door (place-door p)))
@@ -114,6 +123,7 @@
               ((eq? (entity-prop (car es) 'id) id) (car es))
               (else (loop (cdr es))))))
     (define (person-guard? id) (and (assq 'duty (cdr (assq id table))) #t))
+    (define (person-stays? id) (cdr (or (assq 'stays (cdr (assq id table))) '(stays . #f))))
     (define (person-services id) (person-field id 'services))
     (define (person-lessons id) (person-field id 'lessons))
     (define (person-level id) (person-field id 'level))
@@ -126,19 +136,23 @@
       `((ilsa (name . "Ilsa Marrow") (species . ashlander) (guild . hearth-keepers) (rank . 3)
               (home . moor) (services)
               (lessons (restoration . 50) (block . 40) (blade . 35)) (level . 8)
-              (disposition . 50) (response . fight) (carries (gold . 30) (potion . 1)))
+              (disposition . 50) (response . fight) (carries (gold . 30) (potion . 1))
+              (bed (ilsa-house . 1) 1.7 1.4 0.0))
         (orlo (name . "Orlo the Bone-Graft") (species . hollow-kin) (guild . graft-guild) (rank . 3)
               (home . moor) (services graft-bench)
               (lessons (grafting . 60) (short-blade . 45) (blunt . 40)) (level . 10)
-              (disposition . 50) (response . fight) (carries (gold . 120) (organ . rib-spine)))
+              (disposition . 50) (response . fight) (carries (gold . 120) (organ . rib-spine))
+              (bed (orlo-house . 1) 7.6 1.4 0.0))
         (mirella (name . "Mirella the Odd-Broker") (species . tide-born) (guild . #f) (rank . 0)
                  (home . moor) (services buy-potion brew-alchemy)
                  (lessons (mercantile . 60) (alchemy . 55) (illusion . 40)) (level . 5)
-                 (disposition . 50) (response . flee) (carries (gold . 90) (potion . 1)))
+                 (disposition . 50) (response . flee) (carries (gold . 90) (potion . 1))
+                 (bed (mirella-house . 1) 7.3 1.4 0.0))
         (barnaby (name . "Brother Barnaby") (species . lantern-child) (guild . deep-watchers) (rank . 3)
-                 (home . moor) (services open-spellmake)
+                 (home . moor) (services open-spellmake enchant buy-jar)
                  (lessons (mysticism . 60) (alteration . 50) (destruction . 45)) (level . 6)
-                 (disposition . 50) (response . flee) (carries (gold . 25)))
+                 (disposition . 50) (response . flee) (carries (gold . 25))
+                 (bed (barnaby-house . 2) 1.6 1.4 0.0))
         ;; One of each species not yet in town, with placeholder names and no lines of their own.
         ;; Each lives in their people's quarter; see maps/species.dron.
         (bosk (name . "Bosk") (species . spore-folk) (guild . #f) (rank . 0)
@@ -167,7 +181,7 @@
                 (home (orlo-house . 1) 8.5 1.6 1.57) (services) (lessons) (level . 4)
                 (disposition . 50) (response . flee) (carries (gold . 7)))
         (coral-odd (name . "Coral Odd") (species . tide-born) (guild . #f) (rank . 0)
-               (home (mirella-house . 1) 6.5 1.6 1.57) (services) (lessons) (level . 3)
+               (home (mirella-house . 1) 6.5 4.6 -1.57) (services) (lessons) (level . 3)
                (disposition . 50) (response . flee) (carries (gold . 12)))
         (little-moth (name . "Moth") (species . lantern-child) (guild . #f) (rank . 0)
               (home (barnaby-house . 1) 6.5 4.5 3.14) (services) (lessons) (level . 2)
@@ -299,12 +313,21 @@
     ;; In a running game
 
     (define-record-type <person>
-      (make-person id location body angle)
+      (%make-person id location body angle plan)
       person?
       (id person-id)
       (location person-location %location-set!)
       (body person-body)
-      (angle person-angle person-face!)) ; radians, as the player's
+      (angle person-angle person-face!) ; radians, as the player's
+      (plan person-plan person-plan-set!)) ; how they get to where they should be, or #f; see (ashmoor game_routine)
+
+    (define (make-person id location body angle) (%make-person id location body angle #f))
+
+    ;; Puts someone somewhere else. Call forget-places! in (ashmoor game_state) after it.
+    (define (person-go! p location x y angle)
+      (%location-set! p location)
+      (creature-place! (person-body p) x y)
+      (person-face! p angle))
 
     (define (new-person id)
       (let* ((home (person-home id)) (n (person-level id))

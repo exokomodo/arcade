@@ -6,7 +6,7 @@
   (import (scheme base) (scheme inexact) (ashmoor raycast) (ashmoor character) (ashmoor creature) (ashmoor factions)
           (ashmoor people) (ashmoor place) (ashmoor dungeon_interact)
           (only (komodo world) entity-prop)
-          (ashmoor game_crypt) (ashmoor game_law) (ashmoor game_state) (ashmoor game_body) (ashmoor game_social) (ashmoor game_trade) (ashmoor game_guild))
+          (ashmoor game_crypt) (ashmoor game_law) (ashmoor game_routine) (ashmoor game_state) (ashmoor game_body) (ashmoor game_social) (ashmoor game_trade) (ashmoor game_guild))
   (begin
     (define theft-offense -20) ; to an owner's liking, or a guild's reputation, which counts half
     (define sight-limit 14)    ; tiles; nobody notices the player from farther
@@ -29,10 +29,11 @@
     (define (facing-player? g p) (facing? p (game-px g) (game-py g)))
 
     ;; Whether someone notices the player now. Footsteps give away what goes on behind them,
-    ;; unless the player sneaks and their ears are no better than most.
+    ;; unless the player sneaks and their ears are no better than most. Sleepers notice nothing.
     (define (notices? g p)
       (let ((id (person-id p)))
         (and (within? g (person-body p) (game-notice-range g id))
+             (not (person-asleep? g p))
              (or (not (game-sneaking? g))
                  (memq 'keen-ears (species-traits id))
                  (facing-player? g p)))))
@@ -75,7 +76,7 @@
 
     ;; Whether someone alive sees the player for who they are. Unlike notices?, ears do not count.
     (define (eyewitness? g p)
-      (and (within? g (person-body p) (witness-range g (person-id p))) (facing-player? g p)))
+      (and (within? g (person-body p) (witness-range g (person-id p))) (facing-player? g p) (not (person-asleep? g p))))
 
     ;; Adds to the bounty here if there is an eyewitness, who must see the victim too if there
     ;; is one. deed follows "sees you". #t if there was.
