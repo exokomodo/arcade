@@ -1,4 +1,4 @@
-;; Save v2: crypt deltas, attribute increases, exact brewed potions, custom spells,
+;; What saves keep since v2: crypt deltas, attribute increases, exact brewed potions, custom spells,
 ;; and migration of v1 files.
 (import (scheme base) (scheme cxr) (scheme file) (scheme inexact)
         (scheme process-context) (scheme read) (scheme write) (check)
@@ -181,12 +181,13 @@
         ((memq (caar alist) keys) (without keys (cdr alist)))
         (else (cons (car alist) (without keys (cdr alist))))))
 
-;; Rewrites a v2 sexp as the previous build would have written it.
-(define (v2->v1 sexp)
+;; Rewrites a save as the version 1 build would have written it.
+(define (->v1 sexp)
   (cons (car sexp)
         (map (lambda (f)
                (case (car f)
                  ((version) '(version 1))
+                 ((location) '(location sunken-ossuary)) ; where played-run ends
                  ((character) (list 'character (without '(increases spells) (cadr f))))
                  ((inventory)
                   (list 'inventory
@@ -202,11 +203,11 @@
 (define (write-sexp! sexp)
   (call-with-output-file save-file (lambda (port) (write sexp port))))
 
-(let* ((g (played-run)) (g2 (make-game)) (fresh (make-game)) (v2 (save->sexp (game->save-data g))))
-  (write-sexp! (v2->v1 v2))
+(let* ((g (played-run)) (g2 (make-game)) (fresh (make-game)) (now (save->sexp (game->save-data g))))
+  (write-sexp! (->v1 now))
   (let ((data (read-save-file save-file)))
     (check-true "v1 reads" (save-data? data))
-    (check-equal "v1 migrates to v2" 2 (save-data-version data))
+    (check-equal "v1 migrates to v3" 3 (save-data-version data))
     (check-equal "v1 has no crypt deltas" '() (save-data-crypts data)))
   (check-true "v1 loads" (game-load! g2 save-file))
   (start-run! fresh 42 (car classes))
@@ -220,25 +221,25 @@
   (check-equal "v1 increases come from skills gained since creation" 5
                (attribute-multiplier (game-character g2) 'strength))
   (check-equal "v1 spellbook is the standard one" 12 (length (game-spells g2)))
-  (check-true "v1 saves back as v2" (game-save! g2 save-file))
+  (check-true "v1 saves back as v3" (game-save! g2 save-file))
 
   ;; ---- 3. Bad deltas are refused, and the running game is untouched ----
   (let* ((swap (lambda (key value)
-                 (cons (car v2)
-                       (map (lambda (f) (if (eq? (car f) key) (list key value) f)) (cdr v2)))))
-         (crypts (cadr (assq 'crypts (cdr v2))))
+                 (cons (car now)
+                       (map (lambda (f) (if (eq? (car f) key) (list key value) f)) (cdr now)))))
+         (crypts (cadr (assq 'crypts (cdr now))))
          (level (cdar crypts))
          (with (lambda (key value)
-                 (swap 'crypts (list (cons 1 (map (lambda (e) (if (eq? (car e) key) (cons key value) e))
+                 (swap 'crypts (list (cons '(vel-aruun . 1) (map (lambda (e) (if (eq? (car e) key) (cons key value) e))
                                                   level))))))
          (refused (lambda (name sexp) (check-false name (sexp->save sexp)))))
-    (check-true "good deltas parse" (sexp->save v2))
+    (check-true "good deltas parse" (sexp->save now))
     (refused "v1 with crypts" (swap 'version 1))
-    (refused "v2 without crypts" (cons (car v2) (without '(crypts) (cdr v2))))
+    (refused "no crypts" (cons (car now) (without '(crypts) (cdr now))))
     (refused "crypts not a list" (swap 'crypts 7))
-    (refused "depth 4" (swap 'crypts (list (cons 4 level))))
-    (refused "duplicate depth" (swap 'crypts (list (cons 1 level) (cons 1 level))))
-    (refused "missing delta key" (swap 'crypts (list (cons 1 (cdr level)))))
+    (refused "depth 4" (swap 'crypts (list (cons '(vel-aruun . 4) level))))
+    (refused "duplicate depth" (swap 'crypts (list (cons '(vel-aruun . 1) level) (cons '(vel-aruun . 1) level))))
+    (refused "missing delta key" (swap 'crypts (list (cons '(vel-aruun . 1) (cdr level)))))
     (refused "negative slain index" (with 'slain '((-1 2.5 2.5 #f))))
     (refused "bad cell" (with 'opened '((1 . 2))))
     (refused "bad trap" (with 'traps '((1 2 #t #f 0))))
@@ -251,7 +252,7 @@
     (check-false "bad delta does not load" (game-load! g2 save-file))
     (check-equal "running game untouched" 1 (game-crypt-depth g2))
     ;; Stale coordinates (a crypt that no longer matches) are skipped, never fatal.
-    (write-sexp! (swap 'crypts (list (cons 1 '((slain (999 2.5 2.5 #t)) (opened (0 0)) (traps (0 0 #t #t #f))
+    (write-sexp! (swap 'crypts (list (cons '(vel-aruun . 1) '((slain (999 2.5 2.5 #t)) (opened (0 0)) (traps (0 0 #t #t #f))
                                               (secrets (0 0)) (items) (explored 99999999))))))
     (check-true "stale delta loads" (game-load! g2 save-file))
     (check-true "stale delta slays nobody"
