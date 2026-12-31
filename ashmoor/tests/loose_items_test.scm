@@ -182,7 +182,7 @@
   (game-carry! g candle 12)
   (do ((i 0 (+ i 1))) ((= i 12))
     (let ((before (game-items g)))
-      (game-teleport! g 22.8 1.2 (* i 0.55)) ; hard in the town's corner
+      (game-teleport! g 22.7 1.3 (* i 0.55)) ; hard in the town's corner
       (game-drop-item! g candle)
       (let ((it (car (added before (game-items g)))))
         (check-false "on open ground" (solid? (game-world g) (item-x it) (item-y it)))))))
@@ -264,7 +264,7 @@
     (game-teleport! g 11.5 14.5 (* 2 (atan 1)))
     (press! g 'e))
   (let ((it (car (game-items g))))
-    (game-teleport! g (- (item-x it) 0.3) (item-y it) 0)
+    (game-teleport! g (+ (item-x it) 0.3) (item-y it) (* 4 (atan 1)))
     (press! g 'e)
     (check-false "taken from town" (memq it (game-items g))))
   (game-carry! g dirk 1)

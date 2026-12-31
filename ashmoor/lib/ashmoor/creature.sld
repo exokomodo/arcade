@@ -4,7 +4,7 @@
   (export creature-kinds make-creature make-body creature? creature-kind creature-name
           creature-x creature-y creature-hp creature-max-hp creature-attack creature-defense
           creature-min-damage creature-max-damage creature-scale creature-height creature-flash
-          creature-alive? creature-aggro? creature-hurt! creature-heal! creature-wake! creature-scare! creature-update! move-with-collision
+          creature-alive? creature-aggro? creature-hurt! creature-heal! creature-wake! creature-scare! creature-update! move-with-collision footing
           creature-drops creature-harvested? creature-harvest! creature-restore! creature-restore-slain!
           creature-windup creature-windup-duration creature-winding?
           creature-stagger creature-stagger! creature-staggered?
@@ -257,15 +257,25 @@
 
     (define radius 0.25)
 
-    (define (clear? w x y)
-      (not (or (solid? w (- x radius) (- y radius)) (solid? w (+ x radius) (- y radius))
-               (solid? w (- x radius) (+ y radius)) (solid? w (+ x radius) (+ y radius)))))
+    ;; Whether a body whose feet are z up fits at (x, y): over whatever is no higher.
+    (define (clear? w x y z)
+      (define (open? x y) (or (not (solid? w x y)) (<= (ground-height w x y) z)))
+      (and (open? (- x radius) (- y radius)) (open? (+ x radius) (- y radius))
+           (open? (- x radius) (+ y radius)) (open? (+ x radius) (+ y radius))))
 
-    ;; Moves along each axis separately so bodies slide along walls.
-    ;; Returns the new position as a pair.
-    (define (move-with-collision w x y dx dy)
-      (let* ((nx (if (clear? w (+ x dx) y) (+ x dx) x))
-             (ny (if (clear? w nx (+ y dy)) (+ y dy) y)))
+    ;; How high up a body at (x, y) stands: on the highest thing under any of it.
+    (define (footing w x y)
+      (define (under x y)
+        (let ((h (ground-height w x y))) (if (< h 1e30) h 0.0)))
+      (max (under (- x radius) (- y radius)) (under (+ x radius) (- y radius))
+           (under (- x radius) (+ y radius)) (under (+ x radius) (+ y radius))))
+
+    ;; Moves along each axis separately so bodies slide along walls. The body's feet are on
+    ;; the ground, or as high as given. Returns the new position as a pair.
+    (define (move-with-collision w x y dx dy . feet)
+      (let* ((z (if (pair? feet) (car feet) 0.0))
+             (nx (if (clear? w (+ x dx) y z) (+ x dx) x))
+             (ny (if (clear? w nx (+ y dy) z) (+ y dy) y)))
         (cons nx ny)))
 
     ;; Moves a creature in steps too short to cross a wall.
@@ -306,20 +316,20 @@
             (%knock-y-set! c (* left ky))))))
 
     ;; True when the creature's special is ready and the target is in its band.
-    (define (special-ready? c w px py dist)
+    (define (special-ready? c w px py pz dist)
       (let ((sp (usable-special c)))
         (and sp
              (<= (%special-cooldown c) 0.0)
              (<= (list-ref sp 2) dist (list-ref sp 3))
-             (line-of-sight? w (creature-x c) (creature-y c) px py))))
+             (line-of-sight? w (creature-x c) (creature-y c) px py 0.5 (+ 0.5 pz)))))
 
     ;; Dashes for up to dt in short steps, so a slow frame cannot cross a wall or
     ;; the target. Returns #t when the pounce reaches the target.
-    (define (dash! c dt w px py)
+    (define (dash! c dt w px py pz)
       (let loop ((left (min dt (%dash c))))
         (let ((dx (- px (creature-x c))) (dy (- py (creature-y c))))
           (cond
-            ((<= (sqrt (+ (* dx dx) (* dy dy))) (* 0.8 (reach c)))
+            ((<= (sqrt (+ (* dx dx) (* dy dy) (* pz pz))) (* 0.8 (reach c)))
              (%dash-set! c 0.0)
              #t)
             ((<= left 0.0) #f)
@@ -350,11 +360,12 @@
              #f))
           (else (%event-set! c special) #f))))
 
-    ;; Steps the creature toward (px, py) with telegraphed windups and stagger. It
+    ;; Steps the creature toward (px, py), and pz up if given, with telegraphed windups and stagger. It
     ;; circles between attacks, and may run when badly hurt.
     ;; Returns #t when a melee strike or pounce lands; see creature-event for
     ;; the other specials.
-    (define (creature-update! c dt w px py)
+    (define (creature-update! c dt w px py . up)
+      (define pz (if (pair? up) (car up) 0.0))
       (%event-set! c #f)
       (%flash-set! c (max 0.0 (- (creature-flash c) dt)))
       (%dodge-set! c (max 0.0 (- (%dodge c) dt)))
@@ -372,9 +383,9 @@
          #f)
         (else
          (let* ((dx (- px (creature-x c))) (dy (- py (creature-y c)))
-                (dist (sqrt (+ (* dx dx) (* dy dy)))))
+                (dist (sqrt (+ (* dx dx) (* dy dy) (* pz pz)))))
            (when (and (not (creature-aggro? c)) (< dist 8)
-                      (line-of-sight? w (creature-x c) (creature-y c) px py))
+                      (line-of-sight? w (creature-x c) (creature-y c) px py 0.5 (+ 0.5 pz)))
              (%aggro-set! c #t))
            (when (> dist 14)
              (%aggro-set! c #f)
@@ -387,7 +398,7 @@
                      (unless (stride! c w (- (* step dx)) (- (* step dy)))
                        (%flee-set! c 0.0)))
                    #f)
-                  ((> (%dash c) 0.0) (dash! c dt w px py))
+                  ((> (%dash c) 0.0) (dash! c dt w px py pz))
                   ((creature-winding? c)
                    (let ((remaining (- (creature-windup c) dt)))
                      (if (<= remaining 0.0)
@@ -395,7 +406,7 @@
                          (begin
                            (%windup-set! c remaining)
                            #f))))
-                  ((special-ready? c w px py dist)
+                  ((special-ready? c w px py pz dist)
                    (let ((sp (special-of c)))
                      (%special-set! c (list-ref sp 1))
                      (%windup-set! c (list-ref sp 4))
