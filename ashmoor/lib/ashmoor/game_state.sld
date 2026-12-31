@@ -55,7 +55,7 @@
           game-shifting? %shifting-set! game-topics %topics-set! game-transcript %transcript-set!
           game-transcript-top %transcript-top-set! %likings %likings-set! %offer %offer-set! make-starter-inventory
           make-game emit-cue! game-drain-audio-cues! game-organs game-brewed-potions
-          game-spells game-active-spell game-select-spell! in-dungeon? current-level
+          game-spells game-active-spell game-select-spell! indoors? in-dungeon? current-level
           game-crypt-tier game-crypt-tier-name game-tier-hp-scale
           game-creature-effective-max-hp game-creatures creatures-near near-creatures
           settle-creatures! game-items items-near near-items add-items! remove-item!
@@ -69,7 +69,7 @@
   (import (scheme base) (scheme char) (scheme cxr) (ashmoor world) (ashmoor character)
           (ashmoor creature) (ashmoor dialogue) (ashmoor people) (ashmoor weapons) (ashmoor magic)
           (ashmoor alchemy) (ashmoor factions) (ashmoor grid) (ashmoor dungeon_interact)
-          (ashmoor game_crypt))
+          (ashmoor place) (ashmoor game_crypt))
   (begin
     (define (projectile-x p) (vector-ref p 0))
     (define (projectile-y p) (vector-ref p 1))
@@ -280,7 +280,8 @@
           (%spell-index-set! g idx))))
 
     (define (game-crypt-depth g) (cdr (game-location g)))
-    (define (in-dungeon? g) (> (game-crypt-depth g) 0))
+    (define (indoors? g) (> (game-crypt-depth g) 0)) ; in a dungeon or an interior
+    (define (in-dungeon? g) (eq? (place-kind (find-place (car (game-location g)))) 'dungeon))
 
     (define (current-level g)
       (let ((entry (assoc (game-location g) (%levels g))))
@@ -294,7 +295,7 @@
     (define (game-dungeon g) (world-of g '(vel-aruun . 1)))
 
     (define (game-crypt-tier g)
-      (and (> (game-crypt-depth g) 0)
+      (and (in-dungeon? g)
            (tier-for-depth (game-crypt-depth g))))
 
     (define (game-crypt-tier-name g)

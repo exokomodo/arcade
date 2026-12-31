@@ -2,8 +2,8 @@
 ;; Cell (x, y) spans [x, x+1) x [y, y+1); y grows southward.
 (define-library (ashmoor world)
   (export tile:floor tile:stone tile:house tile:cliff tile:door tile:stairs tile:shrine tile:moss
-          tile:locked-door tile:secret tile:stairs-down tile-set!
-          make-world world? world-kind world-name world-w world-h world-spawn-x world-spawn-y world-spawn-angle
+          tile:locked-door tile:secret tile:stairs-down tile:house-door tile-set!
+          make-world world? world-kind world-indoors? world-name world-w world-h world-spawn-x world-spawn-y world-spawn-angle
           world-placements world-tiles tile-at solid? edge-height cell-height tile-height height-set!
           world-max-height char->tile parse-world generate-dungeon
           flood-distances reachable? world-explored explore! explored?)
@@ -14,12 +14,13 @@
     (define tile:house 2)
     (define tile:cliff 3)
     (define tile:door 4)   ; barrow entrance, in town
-    (define tile:stairs 5) ; way back up, in a dungeon
+    (define tile:stairs 5) ; way up, in a dungeon or a building
     (define tile:shrine 6) ; the hearth shrine, in town
     (define tile:moss 7)
     (define tile:locked-door 8)
     (define tile:secret 9)
     (define tile:stairs-down 10)
+    (define tile:house-door 11) ; seen from either side
 
     (define pi (* 4 (atan 1)))
 
@@ -49,7 +50,10 @@
         (%make-world kind name w h tiles (make-bytevector (* w h) stories) stories
                      (make-bytevector (* w h) 0) sx sy angle placements)))
 
-    (define (default-height kind) (if (eq? kind 'dungeon) 1 2))
+    (define (indoor-kind? kind) (and (memq kind '(dungeon interior)) #t))
+    (define (world-indoors? w) (indoor-kind? (world-kind w)))
+
+    (define (default-height kind) (if (indoor-kind? kind) 1 2))
 
     (define (cell v) (exact (floor v)))
 
@@ -108,6 +112,7 @@
         ((#\.) tile:floor)
         ((#\#) tile:cliff)
         ((#\h) tile:house)
+        ((#\D) tile:house-door)
         ((#\w) tile:shrine)
         ((#\B) tile:door)
         ((#\S) tile:stone)

@@ -32,12 +32,12 @@
 
     ;; From 6:00 to 18:00.
     (define (daytime? g) (<= 6 (floor-remainder (floor (game-hours g)) 24) 17))
-    (define (in-sunlight? g) (and (not (in-dungeon? g)) (daytime? g)))
+    (define (in-sunlight? g) (and (not (indoors? g)) (daytime? g)))
 
     ;; How fast fatigue comes back here and now, as a multiple.
     (define (breath-mult g traits)
       (cond ((and (in-dungeon? g) (memq 'stale-breath traits)) 0.75)
-            ((and (not (in-dungeon? g)) (memq 'ash-lungs traits)) 1.25)
+            ((and (not (indoors? g)) (memq 'ash-lungs traits)) 1.25)
             ((and (in-sunlight? g) (memq 'dry-gills traits)) 0.7)
             (else 1)))
 

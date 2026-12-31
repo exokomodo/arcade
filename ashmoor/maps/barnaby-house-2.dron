@@ -1,0 +1,109 @@
+^World {
+  :width 7
+  :height 5
+  :layers {:tiles (
+      "hhhhhhh"
+      "h.....h"
+      "h.....>"
+      "h.....h"
+      "hhhhhhh"
+    )}
+  :entities (
+    {
+      :id 1
+      :kind spawn
+      :x 5.5
+      :y 2.5
+      :z 0.0
+      :angle 180.0
+      :props {:name "Barnaby's Attic"}
+    }
+    {
+      :id 2
+      :kind bed
+      :x 1.6
+      :y 1.4
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 3
+      :kind shelf
+      :x 3.5
+      :y 1.15
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 4
+      :kind clutter
+      :x 3.23
+      :y 1.25
+      :z 0.45
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 5
+      :kind clutter
+      :x 3.41
+      :y 1.25
+      :z 0.2
+      :angle 0.0
+      :props {:id bottle}
+    }
+    {
+      :id 6
+      :kind clutter
+      :x 3.59
+      :y 1.25
+      :z 0.45
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 7
+      :kind clutter
+      :x 3.77
+      :y 1.25
+      :z 0.2
+      :angle 0.0
+      :props {:id plate}
+    }
+    {
+      :id 8
+      :kind chest
+      :x 1.5
+      :y 3.5
+      :z 0.0
+      :angle 0.0
+      :props {:gold 8 :clutter candle}
+    }
+    {
+      :id 9
+      :kind table
+      :x 3.4
+      :y 3.4
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 10
+      :kind clutter
+      :x 3.2
+      :y 3.3
+      :z 0.35
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 11
+      :kind clutter
+      :x 3.6
+      :y 3.32
+      :z 0.35
+      :angle 0.0
+      :props {:id cup}
+    }
+  )
+}
