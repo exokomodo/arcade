@@ -27,7 +27,7 @@
     (define known-fields
       '((name . text) (x . number) (y . number) (ground . tiles) (cliffs . tiles) (rough . number) (pools . tiles) (wet . number)
         (stones . tiles) (stony . number) (settlements . number) (dungeons . number) (places . number)
-        (landmark . art) (landmarks . texts) (creatures . creatures) (lairs . number) (pack . number) (folk . texts)))
+        (landmark . art) (landmarks . texts) (creatures . creatures) (lairs . number) (pack . number) (danger . danger) (folk . texts)))
     (define stop-fields '((name . text) (rumor . text) (picture . art) (holds . things)))
 
     (define (all? ok? xs) (or (null? xs) (and (ok? (car xs)) (all? ok? (cdr xs)))))
@@ -50,6 +50,7 @@
                   (unless (case (cdr known)
                             ((text) (string? v))
                             ((number) (amount? v))
+                            ((danger) (memv v '(1 2 3)))
                             ((tiles) (tiles? v))
                             ((texts) (and (list? v) (all? string? v)))
                             ((creatures) (and (pair? v) (all? (lambda (kind) (assq kind creature-kinds)) v)))
