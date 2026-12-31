@@ -35,7 +35,7 @@
   (let* ((dead? (eq? (rival-mood rival) 'dead)) (kind (rival-move rival)) (p (if kind (rival-progress rival) 0.0))
          (stride (rival-stride rival)))
     (make-pose (rival-frame rival) rival-feet (rival-height rival) 0.0 stride
-               (case kind ((claw) (if (odd? (exact (floor stride))) 'left 'right)) ((tail) 'tail) (else #f)) p
+               (case kind ((claw) (if (odd? (exact (floor stride))) 'left 'right)) ((tail launch) kind) (else #f)) p
                (cond (dead? (min 0.5 (* 1.2 (- now rival-fell))))
                      ((rival-winding? rival) (* (if (eq? kind 'stomp) 0.6 0.25) p))
                      (else 0.0))
@@ -100,7 +100,7 @@
   (for-each (lambda (u)
               (when (and (not (unit-hidden? u)) (on-screen? (unit-point u) (* 2.0 (unit-size u))))
                 (draw-unit-shadow! u)
-                (draw-mech-warning! u)
+                (draw-unit-warning! u)
                 (case (unit-kind u)
                   ((destroyer) (draw-destroyer! u))
                   ((mech) (draw-mech! u))
@@ -190,20 +190,38 @@
     (if (> i 24) out
         (let ((a (* i (/ pi 12.0)))) (loop (+ i 1) (cons (cons (* radius (sin a)) (+ ahead (* radius (cos a)))) out))))))
 
-;; Red ground under a mech that is about to attack. A stomp's covers the ground it will hit.
-(define (draw-mech-warning! u)
+;; Red ground under whatever is about to attack. A stomp's covers the ground it will hit. Guns light up as well, with a line to the kaiju.
+(define (draw-unit-warning! u)
   (when (unit-windup u)
+    (when (eq? (unit-attack u) 'shot)
+      (let ((k (max (unit-length u) (* 0.2 height))) (ready (unit-windup u)) (gun (unit-point u 0.35)))
+        (beam! gun (body-point) (* 0.008 height) #(255 70 50) 1.2 (exact (round (+ 50 (* 140 ready))))) ; where it aims
+        (ball! gun (* 0.32 ready k) #(255 90 60) 1.2 130)
+        (ball! gun (* 0.15 ready k) #(255 236 190) 1.3 240)))
     (draw-zone! (make-frame (unit-up u) (unit-heading u))
                 (zone-circle 0.0 (if (eq? (unit-attack u) 'stomp) (stomp-radius u) (* 0.6 (unit-size u)))) '(0.0 . 0.0)
                 (* 0.03 (unit-size u)) (exact (round (+ 40 (* 90 (unit-windup u))))) #(255 90 70))))
 
-(define (draw-mech-health! u)
-  (when (and (mech? u) (< (unit-hp u) (unit-max-hp u)) (not (unit-hidden? u)))
-    (let ((p (project cam (unit-point u 1.15))))
+;; Only for those that have been hurt. One that is weak enough to eat says so.
+(define (draw-unit-health! u)
+  (when (and (< (unit-hp u) (unit-max-hp u)) (not (unit-hidden? u)))
+    (let ((p (project cam (unit-point u (if (mech? u) 1.15 0.8)))))
       (when (seen? p)
         (let ((x (- (sx p) 50)) (y (sy p)))
           (km/rect (- x 2) (- y 2) 104 12 8 12 22 200)
-          (km/rect x y (* 100.0 (/ (unit-hp u) (unit-max-hp u))) 8 255 96 64 255))))))
+          (km/rect x y (* 100.0 (/ (unit-hp u) (unit-max-hp u))) 8 255 96 64 255)
+          (when (and (unit-weak? u) (graspable? (unit-size u) height)) (draw-meal-hint! (sx p) (- y 12) "WEAK: T GRAB")))))))
+(define (draw-meal-hint! x y text) (ed-text-cx text x y 1.3 150 236 150))
+;; Corners around what it is locked on to.
+(define (draw-lock!)
+  (let ((p (project cam (foe-middle target))))
+    (when (seen? p)
+      (let ((r (clamp (* 0.6 (foe-height target) (px p)) 14.0 140.0)))
+        (for-each (lambda (i j)
+                    (let ((x (+ (sx p) (* i r))) (y (+ (sy p) (* j r))) (l (* 0.4 r)))
+                      (km/line x y (- x (* i l)) y 2.5 255 214 90 240)
+                      (km/line x y x (- y (* j l)) 2.5 255 214 90 240)))
+                  '(-1.0 1.0 -1.0 1.0) '(-1.0 -1.0 1.0 1.0))))))
 
 (define (draw-tank! u)
   (let* ((k (unit-length u)) (at (unit-space u k)) (box! (lambda (x0 x1 y0 y1 z0 z1 taper color) (box-at! at x0 x1 y0 y1 z0 z1 taper color 1.0 255))))
@@ -305,17 +323,17 @@
 ;; The ground an attack is about to hit lights up during the warning.
 (define (draw-danger!)
   (when (and rival (rival-winding? rival) (< (rival-sunk) 0.0))
-    (let* ((h (rival-height rival)) (kind (rival-move rival)) (ready (/ (rival-progress rival) 0.3))
+    (let*-values (((ahead-of arm-reach) (rival-spot (rival-move rival)))) (let* ((h (rival-height rival)) (kind (rival-move rival)) (ready (/ (rival-progress rival) 0.3))
            (len-m (stats-breath-length rival-stats)) (wid-m (stats-breath-width rival-stats))
            (spot (lambda (x y) (cons (* h x) (* h y)))))
       (draw-zone! (rival-frame rival)
                   (case kind
-                    ((claw) (zone-circle (* h (claw-ahead)) (* h (claw-reach))))
+                    ((claw launch) (zone-circle (* h ahead-of) (* h arm-reach)))
                     ((tail) (zone-circle 0.0 (* h (tail-reach))))
                     ((stomp) (zone-circle 0.0 (* h stomp-reach)))
                     (else (flame-outline spot len-m wid-m)))
-                  (spot 0.0 (case kind ((claw) (claw-ahead)) ((tail stomp) 0.0) (else (* 1.3 len-m))))
-                  (* 0.03 h) (exact (round (+ 50 (* 110 ready)))) #(255 130 90)))))
+                  (spot 0.0 (case kind ((claw launch) ahead-of) ((tail stomp) 0.0) (else (* 1.3 len-m))))
+                  (* 0.03 h) (exact (round (+ 50 (* 110 ready)))) #(255 130 90))))))
 
 (define (draw-rival-health!)
   (let ((p (project cam (rival-point 1.1))))
@@ -323,7 +341,8 @@
       (let ((x (- (sx p) 70)) (y (sy p)))
         (km/text (string-append "RIVAL " (meters-text (rival-height rival))) x (- y 20) 1.5 226 180 250)
         (km/rect (- x 2) (- y 2) 144 14 8 12 22 200)
-        (km/rect x y (* 1.4 (rival-health rival)) 10 196 96 232 255)))))
+        (km/rect x y (* 1.4 (rival-health rival)) 10 196 96 232 255)
+        (when (weak-rival? (rival-health rival)) (draw-meal-hint! (sx p) (- y 32) "WEAK: T DEVOUR"))))))
 
 ;; The name of a ruler or the boss, on screen for as long as the fight lasts.
 (define (draw-nameplate!)
@@ -342,11 +361,11 @@
   (define frame (pose-frame b))
   (define body-h (pose-size b))
   (when (and move (not (eq? move 'slam)))
-    (let* ((p (pose-progress b)) (look (pose-look b)) (tail? (eq? move 'tail)) (way (if (eq? move 'left) -1.0 1.0))
+    (let* ((p (pose-progress b)) (look (pose-look b)) (tail? (eq? move 'tail)) (way (if (memq move '(left launch)) -1.0 1.0)) (upright? (memq move '(smash launch)))
            (alpha (exact (round (* 230 (max 0.0 (sin (* pi (min 1.0 (* 1.1 p)))))))))
            (at (lambda (angle radius)
-                 (let ((a (+ look angle)))
-                   (add (add (pose-spot b) (scale (frame-up frame) (* (if flight 0.45 0.3) body-h)))
+                 (let ((a (if upright? look (+ look angle))) (radius (if upright? (* radius (cos angle)) radius)) (rise (if upright? (* 1.2 radius (sin angle)) 0.0)))
+                   (add (add (pose-spot b) (scale (frame-up frame) (* (+ (if flight 0.45 0.3) rise) body-h)))
                         (scale (add (scale (frame-ahead frame) (cos a)) (scale (frame-right frame) (sin a))) (* radius body-h))))))
            (from (if tail? (+ pi (* 2.0 pi (max 0.0 (- p 0.45)))) (* way (- 0.85 (* 1.7 (max 0.0 (- p 0.5)))))))
            (to (if tail? (+ pi (* 2.0 pi p)) (* way (- 0.85 (* 1.7 p))))))
@@ -355,7 +374,7 @@
          (do ((i 0 (+ i 1))) ((= i 8))
            (beam! (at (+ from (* (/ i 8.0) (- to from))) radius) (at (+ from (* (/ (+ i 1) 8.0) (- to from))) radius)
                   (* 0.018 body-h (/ (+ i 2) 5.0)) #(255 244 214) 1.2 alpha)))
-       (if tail? '(0.72 0.8) '(0.84 0.95 1.06))))))
+       (map (lambda (r) (* r (case (build-claws (pose-build b)) ((scythe) 1.25) ((whip) (if tail? 1.5 1.7)) (else 1.0)))) (if tail? '(0.72 0.8) '(0.84 0.95 1.06)))))))
 
 (define (draw-flame! f)
   (let* ((age (- (if editor-open? editor-time now) (vector-ref f 2))) (p (/ age flame-seconds))

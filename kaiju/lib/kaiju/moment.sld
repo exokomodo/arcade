@@ -30,11 +30,11 @@
     (define height? (from min-height max-height))
     ;; In the order of the fields in `unit->list` and the like.
     (define unit?
-      (row (one-of 'tank 'helicopter 'jet 'destroyer 'mech) direction? point? number? number? positive? number? (one-of 'salvo 'stomp #f) number?))
+      (row (one-of 'tank 'helicopter 'jet 'destroyer 'mech) direction? point? number? number? positive? number? (one-of 'shot 'salvo 'stomp #f) number? number? number? number? number?))
     (define shell? (row-vector point? point? number? (one-of 'tank 'helicopter 'jet 'destroyer 'mech) point?))
     (define rival?
-      (row frame? positive? (from 0.0 100.0) (one-of 'roam 'fight 'dead) number? (one-of 'claw 'tail 'fire 'stomp #f) number? number? number? number?
-           (maybe (lambda (x) (or (eq? x 'progenitor) (planet? x))))))
+      (row frame? positive? (from 0.0 100.0) (one-of 'roam 'fight 'dead) number? (one-of 'claw 'launch 'tail 'fire 'stomp #f) number? number? number? number?
+           (maybe (lambda (x) (or (eq? x 'progenitor) (planet? x)))) number? number? number? (list-of (one-of 'claw 'launch 'tail))))
     (define flight?
       (row point? point? number? number? number? number? number? number? number?))
     (define rock? (row (one-of 'pebble 'small 'big 'moon) point? point? positive? (one-of 'me 'them #f) number?))
@@ -53,12 +53,12 @@
       (append
        ;; Everything that is just a number.
        (map (lambda (name) (cons name number?))
-            '(now no-grip-until corner-turn dash-left hard-left roll-left squash lag rise footing eye-line charge facing stride look move-time combo-until meal hurt-at trouble-at next-unit breath-use-acc
+            '(now no-grip-until corner-turn dash-left hard-left roll-left squash lag rise footing eye-line charge facing stride look move-time combo-until streak streak-until safe-until next-dodge meal hurt-at trouble-at next-unit breath-use-acc
               hitstop shake bite-until message-until hatched-at
               space-enc-hurt-at
               cam-look hurry pace-share spaciness space-pull
               rival-feet rival-fell next-rival rival-slow-until player-slow-until))
-       (map (lambda (name) (cons name boolean?)) '(airborne? perched? escaping? gliding? landed-hit? queued? dashed? jump-was-down?))
+       (map (lambda (name) (cons name boolean?)) '(airborne? perched? escaping? gliding? landed-hit? dashed? jump-was-down?))
        (list
         (cons 'body-h height?)
         (cons 'camera-h height?)
@@ -73,8 +73,10 @@
         (cons 'boom positive?)
         (cons 'alert (from 0.0 5.0))
         (cons 'fire (row-vector (from 0.0 1.0) boolean? boolean? number?))
-        (cons 'move (one-of 'right 'left 'tail 'slam #f))
-        (cons 'last-move (one-of 'right 'left 'tail 'slam #f))
+        (cons 'move (one-of 'right 'left 'tail 'smash 'launch 'slam #f))
+        (cons 'queued (one-of 'light 'heavy #f))
+        (cons 'chain (whole 99))
+        (cons 'air-hits (whole 999))
         (cons 'down-until (maybe number?))
         (cons 'message string?)
         (cons 'units (list-of unit?))

@@ -16,7 +16,7 @@
           shop-stock arrow-bundle game-stock-price game-buy-arrows!
           quiver-size fill-quiver! game-arrow-count game-arrow game-ready-arrow! cycle-arrow!
           game-carry! collect-loot! join-strings game-drop-item! settle-stolen! confiscate-stolen! game-stolen-count game-stolen-note refuse-stolen! game-misc-stacks game-sell-item! game-item-sell-price
-          buying-price mending-value carried-count remove-carried! unmark-stolen!
+          game-fence game-merchant buying-price mending-value carried-count remove-carried! unmark-stolen!
           stack-name hundredths
           game-row-item game-worn-item game-compared-item game-item-stats select-worn!
           wear-selected! take-off! game-offer haggle! close-deal!)
@@ -60,7 +60,7 @@
                      ((symbol? weapon-or-id) (find-weapon weapon-or-id))
                      (else #f))))
         (if w
-            (buying-price g (service-provider g 'graft-bench) (weapon-value w))
+            (buying-price g (game-merchant g) (weapon-value w))
             0)))
 
     (define (find-armor-maybe ref)
@@ -80,31 +80,36 @@
     (define (game-armor-price g armor-or-id)
       (let ((a (find-armor-maybe armor-or-id)))
         (if a
-            (buying-price g (service-provider g 'graft-bench) (armor-value a))
+            (buying-price g (game-merchant g) (armor-value a))
             0)))
 
     (define (game-organ-sell-price g organ-id . opt-npc)
-      (selling-price g (if (pair? opt-npc) (car opt-npc) (service-provider g 'graft-bench)) (thing-value organ-id)))
+      (selling-price g (if (pair? opt-npc) (car opt-npc) (game-merchant g)) (thing-value organ-id)))
 
     (define (game-weapon-sell-price g weapon-or-id . opt-npc)
       (let ((w (cond ((weapon? weapon-or-id) weapon-or-id)
                      ((symbol? weapon-or-id) (find-weapon weapon-or-id))
                      (else #f))))
         (if w
-            (selling-price g (if (pair? opt-npc) (car opt-npc) (service-provider g 'graft-bench)) (thing-value w))
+            (selling-price g (if (pair? opt-npc) (car opt-npc) (game-merchant g)) (thing-value w))
             0)))
+
+    ;; Whoever the player is dealing with, if they buy stolen goods, or #f. They do nothing else a bench does.
+    (define (game-fence g)
+      (let ((npc (game-dialogue-npc g))) (and (memq 'fence (person-services npc)) npc)))
+    (define (game-merchant g) (or (game-fence g) (service-provider g 'graft-bench)))
 
     ;; What a graft bench's weapon shop sells: weapons one at a time, arrows by the bundle.
     (define shop-stock (append shop-weapons arrow-catalog))
     (define arrow-bundle 10)
 
     (define (stock-value item) (* (if (arrow? item) arrow-bundle 1) (thing-value item)))
-    (define (game-stock-price g item) (buying-price g (service-provider g 'graft-bench) (stock-value item)))
+    (define (game-stock-price g item) (buying-price g (game-merchant g) (stock-value item)))
 
     ;; Haggling. The deal is what is selected at a merchant, as
     ;; (npc buying? worth asking), or #f.
     (define (open-deal g)
-      (define smith (service-provider g 'graft-bench))
+      (define smith (game-merchant g))
       (define (buying w value price) (list smith #t (value w) (price g w)))
       (case (game-state g)
         ((dialogue)
@@ -383,7 +388,7 @@
               (else (loop (cdr ts) (cons (car ts) acc))))))
 
     ;; What a graft bench pays for anything.
-    (define (game-item-sell-price g thing) (selling-price g (service-provider g 'graft-bench) (thing-value thing)))
+    (define (game-item-sell-price g thing) (selling-price g (game-merchant g) (thing-value thing)))
 
     ;; Sells armor or clutter from the pack. Returns the price, or #f.
     (define (game-sell-item! g thing . offer)
@@ -486,10 +491,11 @@
     ;; Whether a shop turns a thing down, which it does aloud, because all of them are stolen.
     (define (refuse-stolen! g thing)
       (let ((n (game-stolen-count g thing)))
-        (and (> n 0)
+        (and (not (game-fence g))
+             (> n 0)
              (= n (carried-count g thing))
              (begin
-               (say! g (string-append (npc-title (service-provider g 'graft-bench)) " will not buy stolen goods."))
+               (say! g (string-append (npc-title (game-merchant g)) " will not buy stolen goods."))
                #t))))
 
     ;; Arrows
@@ -1344,7 +1350,7 @@
              (%graft-edge-index-set! g 0)
              (%graft-catalyst-index-set! g 0)
              (emit-cue! g 'graft)
-             (say! g (string-append (npc-title (service-provider g 'graft-bench)) " grafts " (weapon-name w) "."))
+             (say! g (string-append (npc-title (game-merchant g)) " grafts " (weapon-name w) "."))
              w)))))
 
     (define (game-buy-weapon! g weapon-or-id . offer)
@@ -1409,7 +1415,7 @@
       (when (memq key '(up down w s)) (%offer-set! g #f)) ; the next item has its own price
       (case key
         ((escape) (set-state! g 'explore))
-        ((tab) (select-tab! g (graft-tab-next (game-graft-tab g))))
+        ((tab) (unless (game-fence g) (select-tab! g (graft-tab-next (game-graft-tab g)))))
         (else
          (case (game-graft-tab g)
            ((graft)

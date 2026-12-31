@@ -66,12 +66,14 @@
              (row-h (min 76.0 (/ (- bh 58.0) 4.0))))
         (vector (+ px pad) (+ by (* 4.0 row-h) 6.0) iw 32.0)))
 
-    (define (ed-part-rect lay row col)
+    ;; `count` is how many parts the row has, if more than four.
+    (define (ed-part-rect lay row col . opt-count)
       (let* ((px (vector-ref lay 3)) (pad (vector-ref lay 5)) (iw (vector-ref lay 6))
              (by (vector-ref lay 9)) (bh (vector-ref lay 10))
              (row-h (clamp (/ (- bh 48.0) 6.0) 50.0 74.0))
              (btn-h (- row-h 20.0))
-             (bw (/ (- iw 18.0) 4.0)))
+             (count (max 4 (if (pair? opt-count) (car opt-count) 4)))
+             (bw (/ (- iw (* 6.0 (- count 1))) count)))
         (vector (+ px pad (* col (+ bw 6.0))) (+ by (* row row-h) 16.0) bw btn-h)))
 
     (define (ed-swatch-rect lay row col count)

@@ -1,9 +1,9 @@
 ;; Joinable factions, cross-faction reputation and disposition, Morrowind-style
 ;; rank advancement, Mercantile/Personality trading prices, branching multi-stage
-;; quests, and rank/quest-gated keyword dialogue.
+;; quests, rivalries, and rank/quest-gated keyword dialogue. What the guilds ask is in (ashmoor guild_work).
 (define-library (ashmoor factions)
   (export faction-ids factions faction? find-faction
-          faction-id faction-name faction-desc faction-npc-name
+          faction-id faction-name faction-short-name faction-desc faction-npc-name
           faction-ranks faction-favored-skills faction-favored-attributes
           faction-reactions faction-reaction faction-rank-requirements
           make-faction-state faction-state?
@@ -11,7 +11,8 @@
           faction-rep adjust-rep! faction-disposition
           can-advance-rank? advance-rank!
           faction-title faction-standing active-rank rank-relation punish-member! amends-fee amends-left make-amends! restore-standing!
-          duties find-duty duty-id duty-giver duty-guild duty-rank duty-kind duty-target duty-count duty-rep duty-gold
+          rival-of sworn-rival rivalry-note oath-rank shut-out? welcome-rank restore-rank!
+          duties duty? find-duty duty-done duty-errand? duty-id duty-giver duty-guild duty-rank duty-kind duty-target duty-count duty-rep duty-gold
           duty-title duty-text duty-rest duty-state duty-progress accept-duty! count-duties! finish-duty! duty-code restore-duty!
           merchant-buy-price merchant-sell-price
           faction-quests quests-for-faction faction-quest? find-faction-quest
@@ -21,10 +22,11 @@
           faction-quest-outcome
           quest-outcome? quest-outcome-choice quest-outcome-rep-changes
           quest-outcome-gold quest-outcome-reward quest-outcome-journal
+          guild-quests guild-quest-rank guild-quest-state unfinished-quests restore-quest!
           quest-state quest-stage quest-choice quest-outcome quest-journal
           accept-faction-quest! choose-faction-quest! advance-faction-quest!
           faction-dialogue-topics faction-topic-response)
-  (import (scheme base) (scheme cxr) (ashmoor character) (ashmoor place))
+  (import (scheme base) (scheme cxr) (ashmoor character) (ashmoor guild_work) (only (ashmoor moor) guild-ids) (ashmoor place))
   (begin
     (define (clamp v lo hi) (max lo (min hi v)))
 
@@ -56,7 +58,7 @@
       (favored-attributes faction-favored-attributes)
       (reactions faction-reactions))
 
-    (define faction-ids '(hearth-keepers graft-guild deep-watchers))
+    (define faction-ids guild-ids)
 
     (define factions
       (list
@@ -86,7 +88,74 @@
           '("Tallow-Scout" "Lamplighter" "Barrow-Cartographer" "Veil-Keeper" "Abyss-Warden")
           '(illusion mysticism alteration spear marksman mercantile)
           '(willpower personality)
-          '((hearth-keepers . 2) (graft-guild . 2) (deep-watchers . 6)))))
+          '((hearth-keepers . 2) (graft-guild . 2) (deep-watchers . 6) (glass-college . -6)))
+        (make-faction
+          'iron-oath
+          "The Iron Oath"
+          "Sworn arms for honest hire. They hold roads, gates, and grudges, and they keep a list of everyone who ever ran."
+          "Captain Harl Dunmar"
+          '("Dent" "Shield-Arm" "Line-Breaker" "Oath-Sergeant" "Last Standing")
+          '(blade blunt armor block spear athletics)
+          '(strength endurance)
+          '((iron-oath . 6) (last-courtesy . -8) (quiet-hands . -3) (hearth-keepers . 2) (salt-company . 2)))
+        (make-faction
+          'glass-college
+          "The Glass College"
+          "Mages who grind lenses, look at things too closely, and publish. They hold that whatever is watching from below should at least be graded."
+          "Provost Ysolde"
+          '("Unlettered" "Reader" "Lens-Grinder" "Proctor" "Provost of Glass")
+          '(destruction alteration illusion mysticism alchemy restoration)
+          '(intelligence willpower)
+          '((glass-college . 6) (deep-watchers . -6) (graft-guild . 2)))
+        (make-faction
+          'quiet-hands
+          "The Quiet Hands"
+          "Thieves, though they prefer to say that things are lost near them. They buy what honest shops refuse, and they know which clerk keeps the bounties."
+          "Mother Maybe"
+          '("Loose Finger" "Pocket" "Shadow-Clerk" "Keyholder" "Hand Unseen")
+          '(sneak short-blade acrobatics illusion marksman mercantile)
+          '(agility speed)
+          '((quiet-hands . 6) (salt-company . -8) (iron-oath . -3) (last-courtesy . 2)))
+        (make-faction
+          'salt-company
+          "The Salt Company"
+          "Traders in salt, tallow, and whatever fell off the last ship. They have never lost a cart that was not insured."
+          "Factor Ottoline"
+          '("Tally-Hand" "Carter" "Under-Factor" "Factor" "Chair of Salt")
+          '(mercantile alchemy athletics armor spear restoration)
+          '(personality endurance)
+          '((salt-company . 6) (quiet-hands . -8) (iron-oath . 2)))
+        (make-faction
+          'last-courtesy
+          "The Last Courtesy"
+          "Killers for hire, with excellent manners. Each client is seen off quietly, thanked, and sent flowers."
+          "Host Amiable"
+          '("Caller" "Bearer" "Usher" "Host" "The Last Guest")
+          '(sneak short-blade marksman illusion alchemy acrobatics)
+          '(agility willpower)
+          '((last-courtesy . 6) (iron-oath . -8) (hearth-keepers . -3) (quiet-hands . 2)))))
+
+    ;; Without its article: "join the Iron Oath".
+    (define (faction-short-name f) (string-copy (faction-name f) 4))
+
+    ;; Rivals, each pair once and each guild in one at most. Between cool ones, the halls and stores of a
+    ;; guild treat whoever stands higher in the other as a newcomer. Sworn ones cannot both be finished:
+    ;; whoever takes the third rank in one is put out of the other for good.
+    (define rivalries
+      '((hearth-keepers graft-guild cool) (deep-watchers glass-college cool)
+        (iron-oath last-courtesy sworn) (quiet-hands salt-company sworn)))
+    (define oath-rank 3)
+
+    (define (rivalry ref)
+      (let ((fid (faction-id (find-faction ref))))
+        (let loop ((rs rivalries))
+          (cond ((null? rs) #f) ((memq fid (car rs)) (car rs)) (else (loop (cdr rs)))))))
+    ;; The other guild of the pair, or #f.
+    (define (rival-of ref)
+      (let ((pair (rivalry ref)))
+        (and pair (if (eq? (car pair) (faction-id (find-faction ref))) (cadr pair) (car pair)))))
+    (define (sworn-rival ref)
+      (and (rivalry ref) (eq? (caddr (rivalry ref)) 'sworn) (rival-of ref)))
 
     (define (find-faction ref)
       (cond ((faction? ref) ref)
@@ -118,7 +187,7 @@
       (let ((entry (assv rank rank-requirements-table)))
         (list-copy (cdr entry))))
 
-    ;; Branching multi-stage quests (3 per faction = 9 total)
+    ;; Branching multi-stage quests, each decided at a shrine
 
     (define-record-type <quest-outcome>
       (make-quest-outcome choice rep-changes gold reward journal)
@@ -425,7 +494,163 @@
               '((deep-watchers . -10) (hearth-keepers . 15))
               100
               'stopped-clock
-              "I burned the throat around the clock until both of them stopped. The Deep-Watchers wrote down the hour and would not look at me. The Hearth-Keepers made my pay up to 100 marks.")))))
+              "I burned the throat around the clock until both of them stopped. The Deep-Watchers wrote down the hour and would not look at me. The Hearth-Keepers made my pay up to 100 marks.")))
+        ;; The last work of each of the other guilds.
+        (make-faction-quest
+          'unpaid-toll
+          'iron-oath
+          "The Unpaid Toll"
+          "Nobody's Gate has no wall, no road through it, and a toll. Somebody has been standing there since before the Oath was written, and they are owed relief."
+          4 '(tollhouse . 1) 'shrine-1
+          "Leave Cinderfell by the east gate and stay on the road, past The Broken Finger, to the signpost where it splits. Take the south road, past The Ribs, and follow it around to Nobody's Gate. Nobody's Tollhouse is the door beside the Gate, and the one you want is at depth 1."
+          "The Iron Oath sent me to Nobody's Tollhouse to relieve a sentry who has stood there longer than the guild has."
+          "A suit of mail stands at attention with nothing in it but frost. It holds out a glove for the toll. I can burn the old oath pinned to its chest, spare it and pay what is asked, or harvest the gauntlet that will not let go."
+          'empty-sentry
+          "empty sentry"
+          "'Nothing in it? Then he went off duty and left the armor on. I have known sergeants who did that for years.'"
+          (list
+            (make-quest-outcome
+              'burn
+              '((iron-oath . 25) (hearth-keepers . 5))
+              260
+              'sentry-ash
+              "I burned the oath, and the mail sat down piece by piece, as a tired man would. The Iron Oath paid me 260 marks and read out the name, now that there was one.")
+            (make-quest-outcome
+              'spare
+              '((iron-oath . 20) (deep-watchers . 5))
+              230
+              'toll-token
+              "I paid the toll, one mark, and it saluted. The Iron Oath paid me 230 marks, less the one, and has put the sentry on the roll.")
+            (make-quest-outcome
+              'harvest
+              '((iron-oath . 12) (graft-guild . 15))
+              300
+              'iron-grip
+              "I took the gauntlet, which took some persuading. The Iron Oath paid me 300 marks and would rather not shake my hand while I am wearing it.")))
+        (make-faction-quest
+          'unfinished-equation
+          'glass-college
+          "The Unfinished Equation"
+          "A founder of the College walked into Skarn Kiln with a stick of chalk and one more line to write. That was ninety years ago, and the numbers have started to come out."
+          4 '(skarn-kiln . 2) 'shrine-1
+          "Leave Cinderfell by the east gate and stay on the road. It passes under The Broken Finger, then splits at a signpost. Take the north road to Skarn Kiln. The founder's wall is at depth 2."
+          "The Glass College sent me to the bottom of Skarn Kiln, to see how far their founder got with an equation."
+          "The wall is white with figures, and the last of them is still wet. A stub of chalk goes on writing with no hand behind it. I can burn the wall clean, spare it and let it finish, or harvest the chalk."
+          'patient-chalk
+          "patient chalk"
+          "'Still writing? What was the last sign? No. Do not draw it. Describe it, and leave out the middle.'"
+          (list
+            (make-quest-outcome
+              'burn
+              '((glass-college . 20) (hearth-keepers . 10))
+              250
+              'blank-slate
+              "I burned the wall clean, and something behind it lost its place. The Glass College paid me 250 marks and wept only at the footnotes.")
+            (make-quest-outcome
+              'spare
+              '((glass-college . 25) (deep-watchers . 5))
+              240
+              'last-line
+              "I let it finish. The answer was one, and the chalk lay down. The Glass College paid me 240 marks and is now divided over whether it was a number or a count.")
+            (make-quest-outcome
+              'harvest
+              '((glass-college . 15) (graft-guild . 12))
+              290
+              'patient-chalk
+              "I took the chalk, and it wrote on my palm all the way home. The Glass College paid me 290 marks for the chalk, and asked for a drawing of the palm.")))
+        (make-faction-quest
+          'fifth-place
+          'quiet-hands
+          "The Fifth Place"
+          "The table in The Fourth Sister is set for four. There was a fifth place, and one of ours stole it, whole, in one night. The table has been looking for it ever since."
+          4 '(fourth-sister . 1) 'shrine-1
+          "Leave Cinderfell by the west gate and follow the road to The Three Sisters. The Fourth Sister is the door at their feet, on the south side, and the table is at depth 1."
+          "The Quiet Hands sent me to The Fourth Sister with a plate, a cup, and a spoon that they stole there, to settle the matter of the fifth place."
+          "The four places are laid, and the gap for the fifth has a chair now. It was not there when I came in. I can burn the table, spare it and give the setting back, or harvest what is under the cloth."
+          'fifth-chair
+          "fifth chair"
+          "'A chair? We never took a chair. Did you sit in it? You would know. You would still be there.'"
+          (list
+            (make-quest-outcome
+              'burn
+              '((quiet-hands . 18) (hearth-keepers . 10))
+              250
+              'singed-napkin
+              "I burned the table, and four chairs were pushed back politely. The Quiet Hands paid me 250 marks and struck the job from the list of those that anybody boasts about.")
+            (make-quest-outcome
+              'spare
+              '((quiet-hands . 25))
+              230
+              'fifth-spoon
+              "I laid the fifth place as it had been, except the spoon, which was in my pocket when I got home. The Quiet Hands paid me 230 marks and could not stop laughing.")
+            (make-quest-outcome
+              'harvest
+              '((quiet-hands . 15) (graft-guild . 15))
+              300
+              'table-leg
+              "There was a leg under the cloth, and it was not wooden. The Quiet Hands paid me 300 marks and asked me not to say who had bought it, so I say only that they have a bench.")))
+        (make-faction-quest
+          'green-ledger
+          'salt-company
+          "The Green Ledger"
+          "The Company once leased Mossback from whatever lives in it, at one sack of salt a year. The lease is up, the ledger is in the den, and nobody has sent a sack since the Long Cold."
+          4 '(mossback-den . 1) 'shrine-1
+          "Leave Cinderfell by the west gate. Where the road splits, at the signpost short of The Three Sisters, take the south road. Follow it until it turns east at another signpost, and there you leave it. Mossback is the green hill to the southeast, and Mossback Den is the door at its foot. The ledger is at depth 1."
+          "The Salt Company sent me into Mossback Den to find a lease that ran out, and to renew it, settle it, or lose it."
+          "The ledger lies open on a bed of moss, and the moss has kept it up to date. We owe forty-one sacks. The page is breathing. I can burn it, spare it and sign for another year, or harvest the binding, which has a pulse."
+          'moss-ledger
+          "ledger in the moss"
+          "'It kept the accounts itself? In a fair hand? Offer it a desk. No, I am quite serious.'"
+          (list
+            (make-quest-outcome
+              'burn
+              '((salt-company . 22) (iron-oath . 3))
+              280
+              'clean-page
+              "I burned the ledger, and the hill turned over in its sleep. The Salt Company paid me 280 marks and has never heard of any lease.")
+            (make-quest-outcome
+              'spare
+              '((salt-company . 25) (deep-watchers . 5))
+              240
+              'renewed-lease
+              "I signed for another year, and a leaf closed over my name. The Salt Company paid me 240 marks and sent the forty-one sacks by night, so nobody would see it being honest.")
+            (make-quest-outcome
+              'harvest
+              '((salt-company . 15) (graft-guild . 15))
+              310
+              'green-binding
+              "I cut the binding free, and it kept hold of one page. The Salt Company paid me 310 marks, and the page has my name on it.")))
+        (make-faction-quest
+          'guest-below
+          'last-courtesy
+          "The Guest Below"
+          "Our oldest appointment has never been kept. The client lives at the bottom of The Marrow Stair, he has paid in full, and he has been expecting us for three hundred years."
+          4 '(marrow-stair . 4) 'shrine-1
+          "Leave Cinderfell by the east gate and stay on the road until it passes under The Broken Finger. The Marrow Stair is the door at the foot of the rock, on its north side. The client is waiting at depth 4."
+          "The Last Courtesy sent me down The Marrow Stair, to keep an appointment that is three hundred years late."
+          "He sits in a niche in the bone with his hat on his knees, very thin and very pleased to see me. He asks whether it will take long. I can burn him, as he paid for, spare him and stay to talk, or harvest the heart, which he says he never got on with."
+          'patient-client
+          "patient client"
+          "'Oh, the poor man. Did he have his hat with him? They always have the hat.'"
+          (list
+            (make-quest-outcome
+              'burn
+              '((last-courtesy . 25) (hearth-keepers . 5))
+              320
+              'old-hat
+              "I did as he had paid for, and he thanked me until there was no more of him to do it. The Last Courtesy paid me 320 marks and closed the first page of the book. I was left the hat.")
+            (make-quest-outcome
+              'spare
+              '((last-courtesy . 20) (deep-watchers . 8))
+              260
+              'visiting-card
+              "We talked until his candle was gone. He has asked to put it off again. The Last Courtesy paid me 260 marks and says that this, too, is a service.")
+            (make-quest-outcome
+              'harvest
+              '((last-courtesy . 15) (graft-guild . 15))
+              340
+              'reluctant-heart
+              "I took the heart, and he sat a good deal straighter without it. The Last Courtesy paid me 340 marks. He has written since, and he is thinking of taking up dancing.")))))
 
     (define quest-ids (map faction-quest-id faction-quests))
 
@@ -505,18 +730,30 @@
 
     ;; Standing. A suspended or expelled member keeps their rank in name, to come back to.
 
-    (define (faction-standing st ref) (vector-ref (%standings st) (faction-index ref)))
+    (define (faction-standing st ref)
+      (if (shut-out? st ref) 'expelled (vector-ref (%standings st) (faction-index ref))))
+
+    ;; Whether the player's rank with a sworn rival has closed a guild to them, in it or not. The rank
+    ;; there counts even while they are suspended, so what is shut stays shut.
+    (define (shut-out? st ref)
+      (let ((rival (sworn-rival ref))) (and rival (>= (faction-rank st rival) oath-rank))))
 
     ;; The rank that counts for anything: 0 outside good standing.
     (define (active-rank st ref)
       (if (eq? (faction-standing st ref) 'good) (faction-rank st ref) 0))
 
+    ;; The rank that a guild's doors and stores go by.
+    (define (welcome-rank st ref)
+      (let* ((rank (active-rank st ref)) (rival (rival-of ref)) (there (if rival (active-rank st rival) 0)))
+        (if (and (>= there oath-rank) (> there rank)) (min rank 1) rank)))
+
     ;; How the player stands to a member of this rank, or #f for no guild: outsider, suspended,
-    ;; expelled, or below, level with, or above them.
+    ;; expelled, a rival, or below, level with, or above them.
     (define (rank-relation st ref their-rank)
       (and ref
            (let ((rank (faction-rank st ref)) (standing (faction-standing st ref)))
-             (cond ((not (eq? standing 'good)) standing)
+             (cond ((shut-out? st ref) 'rival)
+                   ((not (eq? standing 'good)) standing)
                    ((= rank 0) 'outsider)
                    ((< rank their-rank) 'below)
                    ((> rank their-rank) 'above)
@@ -525,7 +762,8 @@
     ;; For the screen: the rank, or Outsider, with any trouble in front.
     (define (faction-title st ref)
       (let ((name (or (faction-rank-name st ref) "Outsider")))
-        (case (faction-standing st ref)
+        (case (if (shut-out? st ref) 'rival (faction-standing st ref))
+          ((rival) "Shut Out")
           ((suspended) (string-append "Suspended " name))
           ((expelled) (string-append "Expelled " name))
           (else name))))
@@ -540,7 +778,8 @@
                next))))
 
     (define most-amends 2)
-    (define (amends-left st ref) (- most-amends (vector-ref (%amends st) (faction-index ref))))
+    (define (amends-left st ref)
+      (if (shut-out? st ref) 0 (- most-amends (vector-ref (%amends st) (faction-index ref)))))
 
     ;; In marks.
     (define (amends-fee st ref)
@@ -561,51 +800,21 @@
       (vector-set! (%standings st) (faction-index ref) standing)
       (vector-set! (%amends st) (faction-index ref) (min most-amends amends)))
 
-    ;; Duties: work that comes round again, from the people of the guild halls.
-
-    ;; giver is someone in (ashmoor people). A duty is to slay count of a creature, to bring count
-    ;; of a thing (an organ or plant, or mending for potions), to visit a location, or to deliver
-    ;; word to a member in a settlement.
+    ;; Duties: work from the people of the guild halls. Most come round again. An errand is a quest,
+    ;; asked once, and has what is said when it is done. (ashmoor guild_work) has the rows.
     (define-record-type <duty>
-      (make-duty id guild giver rank kind target count rep gold title text)
+      (make-duty id guild giver rank kind target count rep gold title text done)
       duty?
       (id duty-id) (guild duty-guild) (giver duty-giver)
       (rank duty-rank) ; the lowest that is asked
       (kind duty-kind) (target duty-target) (count duty-count)
-      (rep duty-rep) (gold duty-gold) (title duty-title) (text duty-text))
+      (rep duty-rep) (gold duty-gold) (title duty-title) (text duty-text)
+      (done duty-done)) ; #f for one that comes round again
 
     (define duties
-      (map (lambda (row) (apply make-duty row))
-        '((rout-the-dead hearth-keepers orla 1 slay skeleton 3 8 60 "Rout the Dead"
-           "Three of the restless dead are up again, in Vel Aruun or wherever you find them. Lay them down, and do it properly this time.")
-          (heather-for-the-hearth hearth-keepers wick 1 bring ember-heather 3 5 20 "Heather for the Hearth"
-           "The coals want ember-heather. Three sprigs from the open moor, dry, with the roots left in.")
-          (mend-the-menders hearth-keepers wick 2 bring mending 2 6 60 "Mend the Menders"
-           "The shelf is short two mending potions. Buy them or brew an excuse, but bring them here.")
-          (word-to-orla hearth-keepers sorrel 1 deliver cinderfell 1 6 45 "Hushwick's Tally"
-           "Take our count of the graves to the hall in Cinderfell. It is one more than last month, and nobody died.")
-          (cold-flues hearth-keepers edda 3 visit (skarn-kiln . 1) 1 9 90 "Look at the Cold Flues"
-           "Go down to the Cold Flues in Skarn Kiln and see whether they are still cold. Come back and say so.")
-          (knuckles-by-the-bag graft-guild vex 1 bring rib-knuckle 2 6 45 "Knuckles by the Bag"
-           "Two rib-knuckles, from rats or thralls. I do not mind which, and neither do they.")
-          (moss-for-packing graft-guild nib 1 bring grave-moss 3 5 20 "Moss for Packing"
-           "Grave-moss, three handfuls. It keeps a liver fresh for a week and quiet for two.")
-          (fresh-maws graft-guild vex 3 slay gulp-hound 3 9 90 "Thin the Hounds"
-           "Three gulp-hounds, felled. What you cut out of them is yours. I only want the howling to stop.")
-          (stalkers-in-the-dunes graft-guild marl 2 slay chitin-stalker 2 8 80 "Stalkers in the Dunes"
-           "Two chitin-stalkers have been at the drying racks. Kill two. They need not be the same two.")
-          (a-jar-for-vex graft-guild pinch 1 deliver cinderfell 1 6 45 "A Jar for Vex"
-           "Carry this jar to the hall in Cinderfell. Do not shake it, and if it speaks, do not agree to anything.")
-          (count-the-catacombs deep-watchers soren 1 visit (vel-aruun . 2) 1 8 60 "Count the Catacombs"
-           "Stand in the Whispering Catacombs, count the doors, and come back. Do not write the number down until you are out.")
-          (lanterns-from-the-bog deep-watchers taper 1 bring bog-lantern 3 5 20 "Lanterns from the Bog"
-           "Three bog-lanterns, picked while lit. We put them in the windows so that it knows we are awake.")
-          (close-an-eye deep-watchers soren 3 slay ocular-sentinel 2 9 90 "Close an Eye"
-           "Two ocular sentinels are watching us watch. Close them.")
-          (sing-less deep-watchers hark 2 slay pale-choirist 2 8 80 "Fewer Voices"
-           "The choir was two voices louder at the new moon. Make it two quieter.")
-          (the-hushwick-chart deep-watchers mim 1 deliver cinderfell 1 6 45 "The Hushwick Chart"
-           "Take this chart to the hall in Cinderfell, folded. If it has more rooms when you arrive, say so."))))
+      (append (map (lambda (row) (apply make-duty (append row '(#f)))) duty-rows)
+              (map (lambda (row) (apply make-duty row)) errand-rows)))
+    (define (duty-errand? d) (and (duty-done d) #t))
 
     (define (find-duty id)
       (let loop ((ds duties)) (and (pair? ds) (if (eq? (duty-id (car ds)) id) (car ds) (loop (cdr ds))))))
@@ -620,11 +829,14 @@
                                  (let drop ((es (%duty-codes st)))
                                    (cond ((null? es) '()) ((eq? (caar es) (duty-id d)) (cdr es)) (else (cons (car es) (drop (cdr es)))))))))
 
-    ;; open to take, active, done but not reported, or resting. What someone is to bring is done
-    ;; when it is handed over, so that stays active.
+    ;; open to take, active, done but not reported, resting, or, for an errand, completed. What someone
+    ;; is to bring is done when it is handed over, so that stays active. Any that a rival's guild asked
+    ;; are closed.
     (define (duty-state st d hours)
       (let ((code (duty-code st d)))
-        (cond ((= code 0) 'open)
+        (cond ((and (duty-errand? d) (>= code 1000)) 'completed)
+              ((shut-out? st (duty-guild d)) 'closed)
+              ((= code 0) 'open)
               ((>= code 1000) (if (>= hours (+ (- code 1000) duty-rest)) 'open 'resting))
               ((and (> code (duty-count d)) (not (eq? (duty-kind d) 'bring))) 'done)
               (else 'active))))
@@ -641,6 +853,7 @@
       (let loop ((ds duties) (counted '()))
         (cond ((null? ds) (reverse counted))
               ((and (eq? (duty-kind (car ds)) kind) (equal? (duty-target (car ds)) target)
+                    (not (shut-out? st (duty-guild (car ds))))
                     (<= 1 (duty-code st (car ds)) (duty-count (car ds))))
                (restore-duty! st (car ds) (+ 1 (duty-code st (car ds))))
                (loop (cdr ds) (cons (car ds) counted)))
@@ -661,11 +874,15 @@
     (define (join-faction! st ref)
       (assert-state st)
       (let ((i (faction-index ref)))
-        (if (> (vector-ref (%ranks st) i) 0)
+        (if (or (> (vector-ref (%ranks st) i) 0) (shut-out? st ref))
             #f
             (begin
               (vector-set! (%ranks st) i 1)
               #t))))
+
+    ;; From a save.
+    (define (restore-rank! st ref rank)
+      (vector-set! (%ranks st) (faction-index ref) (clamp rank 0 5)))
 
     (define (faction-rank-name st ref)
       (assert-state st)
@@ -793,7 +1010,36 @@
       (let ((stage (quest-stage st q-ref)))
         (cond ((= stage 0) 'unheard)
               ((= stage 30) 'completed)
+              ((shut-out? st (faction-quest-faction (find-faction-quest q-ref))) 'closed)
               (else 'active))))
+
+    ;; Every quest of a guild: those decided at a shrine, and its errands.
+    (define (guild-quests ref)
+      (let ((fid (faction-id (find-faction ref))))
+        (append (quests-for-faction fid)
+                (let loop ((ds duties))
+                  (cond ((null? ds) '())
+                        ((and (duty-errand? (car ds)) (eq? (duty-guild (car ds)) fid)) (cons (car ds) (loop (cdr ds))))
+                        (else (loop (cdr ds))))))))
+    (define (guild-quest-rank q) (if (duty? q) (duty-rank q) (faction-quest-min-rank q)))
+    ;; unheard, active, closed, or completed.
+    (define (guild-quest-state st q)
+      (if (duty? q)
+          (case (duty-state st q 0) ((open) 'unheard) ((done) 'active) (else => (lambda (state) state)))
+          (quest-state st q)))
+    ;; What a guild still has for the player, now or at a higher rank.
+    (define (unfinished-quests st ref)
+      (if (shut-out? st ref)
+          '()
+          (let loop ((qs (guild-quests ref)))
+            (cond ((null? qs) '())
+                  ((eq? (guild-quest-state st (car qs)) 'completed) (loop (cdr qs)))
+                  (else (cons (car qs) (loop (cdr qs))))))))
+
+    ;; From a save: the stage, and the choice made if there was one.
+    (define (restore-quest! st q-ref stage choice)
+      (vector-set! (%quest-stages st) (quest-index q-ref) stage)
+      (vector-set! (%quest-outcomes-vec st) (quest-index q-ref) (and choice (faction-quest-outcome q-ref choice))))
 
     ;; The choice made in the crypt but not yet reported, or #f.
     (define (quest-choice st q-ref)
@@ -889,26 +1135,55 @@
 
     ;; Dialogue topics & responses
 
-    (define (join-topic-title fid)
-      (case fid
-        ((hearth-keepers) "join the Hearth-Keepers")
-        ((graft-guild) "join the Graft-Guild")
-        ((deep-watchers) "join the Deep-Watchers")
-        (else "join")))
+    ;; What a guild's own people talk of: (guild rumor (id title lore) (id title secret)). The lore takes
+    ;; the second rank, and the secret the fourth.
+    (define talk
+      '((hearth-keepers
+         "Folks swear Chirurgeon Vex buys teeth by the bucket while Lamplighter Soren sketches rooms that move overnight."
+         (shrine-rites "shrine rites" "Every shrine coal is lit from the hearth before it. Let the chain go cold, and old names start climbing back up the steps.")
+         (first-coal "the first coal" "The first coal did not fall from the sky. Something under the volcano handed it over and asked us to keep it awake."))
+        (graft-guild
+         "A collector from the south road claims a barrow-rat swallowed a pocket watch and started keeping perfect hours."
+         (organ-trade "organ trade" "Rinse twice in brine, once in ash-vinegar, and never suture an organ while it is still humming in B-flat.")
+         (living-arms "living arms" "The finest living blade ever stitched learned to parley with its owner's elbow. It won three duels while he slept."))
+        (deep-watchers
+         "Hear the dry humming under the well? Someone insists it is water; I insist water does not know harmony."
+         (crypt-charts "crypt charts" "Never draw a hallway only once. Check the door after you blink; salt barrows lie to impatient ink.")
+         (sunken-roots "sunken roots" "All three barrows under Cinderfell share one cellar floor. We stopped counting doors after door forty-nine."))
+        (iron-oath
+         "A man at the west gate says he deserted from us. We looked him up. He died with us, and very well."
+         (holding-a-line "holding a line" "You do not stand because you are brave. You stand because the man beside you is standing, and he thinks the same of you. Never tell him.")
+         (oldest-oath "the oldest oath" "We swore the first oath to a gate, not to a king. The gate still stands. There has never been a wall."))
+        (glass-college
+         "They say the sun was seen to blink on Tuesday. We were all at lunch, and now none of us will admit it."
+         (grinding-glass "grinding glass" "Grind toward yourself, polish away, and cover the lens at night. It goes on looking whether or not you are behind it.")
+         (great-lens "the great lens" "The great lens does not bring things nearer. We measured. It is we who move."))
+        (quiet-hands
+         "Somebody robbed the Salt Company of an empty box. They have doubled the guard and will not say why."
+         (soft-steps "soft steps" "Walk on the nails, where the boards are held down. And if a dog looks at you, look disappointed in it.")
+         (first-theft "the first theft" "Nobody founded us. When we went to look for the charter, the case was open and the dust had one handprint in it. It fits everyone."))
+        (salt-company
+         "A cart came in from the coast with nobody driving. The salt was dry, the seal was whole, and the mule had been paid."
+         (honest-scales "honest scales" "Keep one honest scale, in the window. It costs a little every day, and it is the best sign you will ever hang.")
+         (oldest-debt "the oldest debt" "The first line in the first ledger is something we borrowed, with no name for the lender. We still pay, once a year, into the sea. It gives receipts."))
+        (last-courtesy
+         "An old man in Hushwick has sent us a deposit every spring for thirty years, against himself. We send it back with a cake."
+         (good-manners "good manners" "Knock, if there is time. Wipe your feet. Never finish their drink. People remember how they were treated, even briefly.")
+         (first-client "the first client" "Our first client paid for his own appointment, and we were late. He has been coming to the anniversary dinner ever since."))))
 
-    (define (lore-topic fid)
-      (case fid
-        ((hearth-keepers) '(shrine-rites . "shrine rites"))
-        ((graft-guild) '(organ-trade . "organ trade"))
-        ((deep-watchers) '(crypt-charts . "crypt charts"))
-        (else #f)))
+    (define (lore-topic fid) (let ((t (caddr (assq fid talk)))) (cons (car t) (cadr t))))
+    (define (secret-topic fid) (let ((t (cadddr (assq fid talk)))) (cons (car t) (cadr t))))
 
-    (define (secret-topic fid)
-      (case fid
-        ((hearth-keepers) '(first-coal . "the first coal"))
-        ((graft-guild) '(living-arms . "living arms"))
-        ((deep-watchers) '(sunken-roots . "sunken roots"))
-        (else #f)))
+    ;; What a guild says about the one it cannot stand, or "".
+    (define (rivalry-note st fid)
+      (let ((rival (rival-of fid)))
+        (if (not rival)
+            ""
+            (let ((name (faction-short-name (find-faction rival))) (rank (lambda (f) (list-ref (faction-ranks (find-faction f)) (- oath-rank 1)))))
+              (if (sworn-rival fid)
+                  (string-append " We and the " name " are sworn enemies. Whoever rises to " (rank fid) " with us is dead to them, and whoever rises to "
+                                 (rank rival) " with them is dead to us.")
+                  (string-append " We do not care for the " name ". Rise to " (rank rival) " there and stand higher with them than with us, and our doors and stores will take you for a newcomer."))))))
 
     (define (faction-dialogue-topics st ref)
       (assert-state st)
@@ -918,7 +1193,7 @@
              (base (list (cons fid (faction-name f))))
              (mid
                (if (= rank 0)
-                   (list (cons 'join (join-topic-title fid)))
+                   (list (cons 'join (string-append "join the " (faction-short-name f))))
                    (let* ((role (if (< rank 5)
                                     (cons 'advancement "advancement")
                                     (cons 'inner-circle "inner circle")))
@@ -972,6 +1247,7 @@
           ((eq? topic-id fid)
            (string-append
              (faction-desc f)
+             (rivalry-note st fid)
              (if (>= disp 65)
                  " You carry yourself like a friend to our cause."
                  (if (< disp 35)
@@ -1010,27 +1286,15 @@
                               ". Even the ash-winds yield to your decree.")
                "Only the highest seat speaks in the inner circle."))
           ((eq? topic-id 'rumors)
-           (case fid
-             ((hearth-keepers) "Folks swear Chirurgeon Vex buys teeth by the bucket while Lamplighter Soren sketches rooms that move overnight.")
-             ((graft-guild) "A collector from the south road claims a barrow-rat swallowed a pocket watch and started keeping perfect hours.")
-             ((deep-watchers) "Hear the dry humming under the well? Someone insists it is water; I insist water does not know harmony.")
-             (else "")))
-          ((and (lore-topic fid) (eq? topic-id (car (lore-topic fid))))
+           (cadr (assq fid talk)))
+          ((eq? topic-id (car (lore-topic fid)))
            (if (< rank 2)
                "Earn a second step before asking for our craft."
-               (case fid
-                 ((hearth-keepers) "Every shrine coal is lit from the hearth before it. Let the chain go cold, and old names start climbing back up the steps.")
-                 ((graft-guild) "Rinse twice in brine, once in ash-vinegar, and never suture an organ while it is still humming in B-flat.")
-                 ((deep-watchers) "Never draw a hallway only once. Check the door after you blink; salt barrows lie to impatient ink.")
-                 (else ""))))
-          ((and (secret-topic fid) (eq? topic-id (car (secret-topic fid))))
+               (caddr (caddr (assq fid talk)))))
+          ((eq? topic-id (car (secret-topic fid)))
            (if (< rank 4)
                "That whisper is kept for our senior ranks."
-               (case fid
-                 ((hearth-keepers) "The first coal did not fall from the sky. Something under the volcano handed it over and asked us to keep it awake.")
-                 ((graft-guild) "The finest living blade ever stitched learned to parley with its owner's elbow. It won three duels while he slept.")
-                 ((deep-watchers) "All three barrows under Cinderfell share one cellar floor. We stopped counting doors after door forty-nine.")
-                 (else ""))))
+               (caddr (cadddr (assq fid talk)))))
           ((let loop ((qs (quests-for-faction fid)))
              (and (pair? qs)
                   (if (eq? (faction-quest-id (car qs)) topic-id)

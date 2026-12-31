@@ -8,7 +8,7 @@
   (set! comfort-open? #t)
   (set! charge 0.0)
   (set! move #f)
-  (set! queued? #f))
+  (set! queued #f))
 
 (define (close-comfort!)
   (set! comfort-open? #f))
@@ -28,7 +28,7 @@
         (list "SFX SUBTITLES" (comfort-subtitles? comfort) (lambda () (comfort-toggle-subtitles! comfort)))
         (list "REDUCED MOTION" (reduced-motion-on?) (lambda () (toggle-reduced-motion! comfort)))
         (list "TOGGLE SPRINT (SHIFT)" (comfort-sprint-toggle? comfort) (lambda () (comfort-toggle-sprint! comfort)))
-        (list "TOGGLE BREATH (E / R-CLICK)" (comfort-breath-toggle? comfort) (lambda () (comfort-toggle-breath! comfort)))
+        (list "TOGGLE BREATH (E)" (comfort-breath-toggle? comfort) (lambda () (comfort-toggle-breath! comfort)))
         (list "INVERT LOOK" (comfort-invert-look? comfort) (lambda () (comfort-toggle-invert-look! comfort)))
         (list "LEVEL HORIZON IN SPACE" (comfort-level-horizon? comfort) (lambda () (comfort-toggle-level-horizon! comfort)))))
 

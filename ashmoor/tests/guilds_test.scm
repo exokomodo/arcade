@@ -82,4 +82,116 @@
             (check-true (list (duty-id d) "pays") (and (> (duty-rep d) 0) (> (duty-gold d) 0))))
           duties)
 
+;; ---- Quests enough to reach the top ----
+(define (sum xs) (if (null? xs) 0 (+ (car xs) (sum (cdr xs)))))
+(define (rep-of q) ; at best
+  (if (duty? q)
+      (duty-rep q)
+      (apply max (map (lambda (choice) (cdr (or (assq (faction-quest-faction q) (quest-outcome-rep-changes (faction-quest-outcome q choice))) '(#f . 0))))
+                      (faction-quest-choices q)))))
+(check-true "at least eight guilds" (>= (length faction-ids) 8))
+(for-each
+  (lambda (fid)
+    (let ((qs (guild-quests fid)))
+      (check-true (list fid "has eight quests" (length qs)) (>= (length qs) 8))
+      (for-each
+        (lambda (rank)
+          (let ((earned (sum (map rep-of (filter (lambda (q) (<= (guild-quest-rank q) rank)) qs))))
+                (asked (cdr (assq 'rep (faction-rank-requirements (+ rank 1))))))
+            (check-true (list fid rank "leads to the next rank by quests alone" earned asked) (>= earned asked))))
+        '(1 2 3 4))))
+  faction-ids)
+
+;; ---- Rivals ----
+(define (raise! st fid rank)
+  (join-faction! st fid)
+  (let loop () (when (< (faction-rank st fid) rank) (adjust-rep! st fid 100) (when (advance-rank! st c fid) (loop)))))
+(check-equal "sworn pairs, both ways" '(#f #f #f last-courtesy #f salt-company quiet-hands iron-oath) (map sworn-rival faction-ids))
+(check-equal "every guild has a rival" faction-ids (map (lambda (f) (rival-of (rival-of f))) faction-ids))
+(for-each
+  (lambda (fid)
+    (let ((st (make-faction-state)) (other (sworn-rival fid)))
+      (raise! st fid 2)
+      (check-true "both can be joined" (join-faction! st other))
+      (raise! st other 2)
+      (check-false "and neither minds yet" (or (shut-out? st fid) (shut-out? st other)))
+      (raise! st fid 3)
+      (check-equal "until one is chosen" '(#t rival 0 0 closed)
+                   (list (shut-out? st other) (rank-relation st other 1) (active-rank st other) (amends-left st other)
+                         (duty-state st (car (filter (lambda (d) (eq? other (duty-guild d))) duties)) 0)))
+      (check-equal "for good" '(#f #f #f ()) (list (advance-rank! st c other) (make-amends! st other) (join-faction! st other) (unfinished-quests st other)))
+      (punish-member! st fid)
+      (check-true "even in disgrace with the first" (shut-out? st other))
+      (raise! (let ((fresh (make-faction-state))) (raise! fresh fid 3) (check-false "nor joined after" (join-faction! fresh other)) fresh) fid 5)))
+  (filter sworn-rival faction-ids))
+(for-each
+  (lambda (fid)
+    (let ((st (make-faction-state)) (other (rival-of fid)))
+      (raise! st other 2)
+      (check-equal "welcome" 2 (welcome-rank st other))
+      (raise! st fid 3)
+      (check-equal "taken for a newcomer, though the rank is kept" '(1 2) (list (welcome-rank st other) (active-rank st other)))
+      (raise! st other 3)
+      (check-equal "until they stand as high" 3 (welcome-rank st other))
+      (raise! st fid 5)
+      (raise! st other 5)
+      (check-equal "and both can be finished" '(5 5) (list (active-rank st fid) (active-rank st other)))))
+  (filter (lambda (f) (not (sworn-rival f))) faction-ids))
+
+;; ---- No order of joining leaves a quest stuck ----
+;; Plays every guild at once or one after another. Every quest is taken as soon as it is offered, and some are
+;; finished late, so that rivals close with work under way.
+(define (finish-quest! st q choice)
+  (if (duty? q)
+      (begin
+        (do ((i 0 (+ i 1))) ((= i (duty-count q))) (unless (eq? 'bring (duty-kind q)) (count-duties! st (duty-kind q) (duty-target q))))
+        ;; What is delivered has no deed to count.
+        (when (and (eq? 'deliver (duty-kind q)) (eq? 'active (duty-state st q 0))) (restore-duty! st q 2))
+        (finish-duty! st q 0))
+      (begin (choose-faction-quest! st (faction-quest-id q) choice)
+             (advance-faction-quest! st (faction-quest-id q) choice c))))
+(define (take-quests! st fid)
+  (for-each (lambda (q) (when (and (eq? 'unheard (guild-quest-state st q)) (>= (active-rank st fid) (guild-quest-rank q)))
+                          (if (duty? q) (accept-duty! st q 0) (accept-faction-quest! st (faction-quest-id q)))))
+            (guild-quests fid)))
+;; One step for one guild. #f when there is nothing left to do there.
+(define (step! st fid choice hours)
+  (take-quests! st fid)
+  (cond ((shut-out? st fid) #f)
+        ((advance-rank! st c fid) #t)
+        (else
+         (let ((open (filter (lambda (q) (eq? 'active (guild-quest-state st q))) (guild-quests fid))))
+           (cond ((pair? open) (finish-quest! st (car open) choice) #t)
+                 ((< (faction-rank st fid) 5) ; a poor choice is made up for with duties
+                  (let ((d (car (filter (lambda (d) (and (eq? fid (duty-guild d)) (not (duty-errand? d)) (= 1 (duty-rank d)))) duties))))
+                    (restore-duty! st d (+ 1 (duty-count d)))
+                    (when (eq? 'bring (duty-kind d)) (restore-duty! st d 1))
+                    (finish-duty! st d hours)))
+                 (else #f))))))
+(define (rotate xs n) (if (= n 0) xs (rotate (append (cdr xs) (list (car xs))) (- n 1))))
+(define (shuffle xs seed) ; a plain linear congruence is mixed enough for this
+  (if (null? xs) '()
+      (let ((x (list-ref xs (modulo (quotient seed 64) (length xs)))))
+        (cons x (shuffle (filter (lambda (y) (not (eq? x y))) xs) (modulo (+ 12345 (* 1103515245 seed)) 2147483648))))))
+(define (iota n) (let loop ((i (- n 1)) (acc '())) (if (< i 0) acc (loop (- i 1) (cons i acc)))))
+(define orders
+  (append (map (lambda (n) (rotate faction-ids n)) (iota 8)) (map (lambda (n) (rotate (reverse faction-ids) n)) (iota 8))
+          (map (lambda (n) (shuffle faction-ids (+ 7 (* 7919 n)))) (iota 24))))
+(define (settled? st fid)
+  (or (shut-out? st fid) (and (= 5 (faction-rank st fid)) (null? (unfinished-quests st fid)))))
+(define (play order choice together?)
+  (define st (make-faction-state))
+  (for-each (lambda (fid) (join-faction! st fid) (take-quests! st fid)) order)
+  (let loop ((left order) (n 0))
+    (cond ((null? left) #t)
+          ((> n 3000) (check-true (list "never ends" order choice) #f))
+          ((step! st (car left) choice (* 100 n)) (loop (if together? (append (cdr left) (list (car left))) left) (+ n 1)))
+          (else (loop (cdr left) (+ n 1)))))
+  (check-equal (list "each guild finished or shut" order choice together?) '() (filter (lambda (fid) (not (settled? st fid))) order))
+  (check-equal "one of each sworn pair is finished, and the other shut" '(#t #t)
+               (map (lambda (fid) (not (eq? (shut-out? st fid) (shut-out? st (sworn-rival fid))))) '(iron-oath quiet-hands)))
+  (check-true "nothing is left under way"
+              (null? (filter (lambda (q) (eq? 'active (guild-quest-state st q))) (apply append (map guild-quests faction-ids))))))
+(for-each (lambda (order) (for-each (lambda (choice) (play order choice #f) (play order choice #t)) '(burn spare harvest))) orders)
+
 (check-done)

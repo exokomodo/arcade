@@ -41,6 +41,11 @@
     :hearth-keepers {:ashlander 30 :tide-born 50 :hollow-kin 50 :spore-folk 30 :lantern-child 30 :quarry-kin 30 :thornback 30 :marsh-loper 30 :harkener 30 :kiln-born 60}
     :graft-guild    {:ashlander 30 :tide-born 30 :hollow-kin 20 :spore-folk 50 :lantern-child 30 :quarry-kin 50 :thornback 30 :marsh-loper 30 :harkener 60 :kiln-born 30}
     :deep-watchers  {:ashlander 40 :tide-born 30 :hollow-kin 30 :spore-folk 30 :lantern-child 20 :quarry-kin 30 :thornback 60 :marsh-loper 60 :harkener 30 :kiln-born 30}
+    :iron-oath      {:ashlander 20 :tide-born 40 :hollow-kin 50 :spore-folk 50 :lantern-child 40 :quarry-kin 20 :thornback 20 :marsh-loper 40 :harkener 30 :kiln-born 30}
+    :glass-college  {:ashlander 40 :tide-born 30 :hollow-kin 30 :spore-folk 30 :lantern-child 20 :quarry-kin 60 :thornback 50 :marsh-loper 40 :harkener 20 :kiln-born 40}
+    :quiet-hands    {:ashlander 40 :tide-born 30 :hollow-kin 30 :spore-folk 20 :lantern-child 50 :quarry-kin 40 :thornback 40 :marsh-loper 20 :harkener 20 :kiln-born 50}
+    :salt-company   {:ashlander 20 :tide-born 20 :hollow-kin 60 :spore-folk 40 :lantern-child 30 :quarry-kin 30 :thornback 40 :marsh-loper 30 :harkener 40 :kiln-born 20}
+    :last-courtesy  {:ashlander 50 :tide-born 40 :hollow-kin 20 :spore-folk 30 :lantern-child 40 :quarry-kin 30 :thornback 30 :marsh-loper 30 :harkener 20 :kiln-born 50}
   }
 
   ; Who lives where in a settlement. :area is x and y from, then x and y to, in tiles

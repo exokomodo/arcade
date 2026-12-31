@@ -20,7 +20,7 @@
   (set! molt-open? #t)
   (set! charge 0.0)
   (set! move #f)
-  (set! queued? #f))
+  (set! queued #f))
 
 (define (close-molt!)
   (set! molt-open? #f))

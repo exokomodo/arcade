@@ -65,7 +65,7 @@
 (accept-faction-quest! fst (faction-quest-id (car faction-quests)))
 (define faction-data (save:encode-factions fst))
 (check-equal "faction round trip" faction-data
-             (save:encode-factions (save:restore-factions c faction-data)))
+             (save:encode-factions (save:restore-factions faction-data)))
 
 ;; (ashmoor game) re-exports the same bindings.
 (check-true "trade binding" (eq? trade:game-buy-weapon! game-buy-weapon!))
