@@ -10,7 +10,8 @@ genrule(
         "@summa_editor//:editor.sld",
     ],
     outs = ["lib/ashmoor/editor.sld"],
-    cmd = "patch -s -o $@ $(location @summa_editor//:editor.sld) $(location editor.patch)",
+    # A copy, because GNU patch refuses the links that Bazel's sandbox is made of on Linux.
+    cmd = "cp $(location @summa_editor//:editor.sld) $@ && chmod u+w $@ && patch -s $@ $(location editor.patch)",
 )
 
 filegroup(
