@@ -43,7 +43,8 @@
             (list 'dungeon '(name . text) (cons 'theme (map car dungeon-themes)) '(seed . #(0 999999 1))
                   '(levels . #(1 4 1)) '(danger . #(1 3 1)))
             ;; The same for a building, laid out as one of these is until it is baked.
-            (list 'building '(name . text) '(plan ilsa-house orlo-house mirella-house guild-hall) (cons 'owner owners))
+            (list 'building '(name . text) '(plan ilsa-house orlo-house mirella-house guild-hall cottage longhouse shop tavern manor)
+                  (cons 'owner (cons 'resident owners)))
             '(shelf)
             '(table)
             (list 'clutter (cons 'id (map (lambda (c) (cdr (assq 'id c))) loose-catalog))
@@ -65,7 +66,12 @@
             '(site (use settlement dungeon place) (name . text))
             '(spawn (name . text)) ; where a new game starts
             ;; Walks the settlement it stands in, and arrests those with a bounty there.
-            (list 'guard '(name . text) (cons 'species (map race-id races)) '(level . #(1 50 20))))
+            (list 'guard '(name . text) (cons 'species (map race-id races)) '(level . #(1 50 20)))
+            ;; Someone without a row there who lives in a building, and stands on its doorstep in the world file only.
+            (list 'resident '(name . text) (cons 'species (map race-id races))
+                  (cons 'guild (cons 'none guild-ids)) '(rank . #(1 5 1)) '(level . #(1 50 5)) '(response flee fight)
+                  '(service none graft-bench buy-potion brew-alchemy open-spellmake enchant buy-jar guild-stores)
+                  (cons 'lesson (cons 'none skills))))
        ;; A creature lives where it is put; see roam in (ashmoor creature).
        (map (lambda (k) (list (car k))) creature-kinds)))
 

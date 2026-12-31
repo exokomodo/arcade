@@ -8,12 +8,20 @@
 
 ;; On a wall the body turns to stand on it. `wall-tilt` is how far it has.
 (define (my-pose)
-  (if (< wall-tilt 0.01) (upright-pose)
+  (cond
+    (flight (swim-pose))
+    ((< wall-tilt 0.01) (upright-pose))
+    (else
       (let* ((t wall-tilt) (up (add (scale (frame-up frame) (- 1.0 t)) (scale wall-out t)))
              (ahead (add (scale (add (scale (frame-ahead frame) (cos look)) (scale (frame-right frame) (sin look))) (- 1.0 t)) (scale wall-way t)))
              (across (cross ahead up)) (level (cross (frame-up frame) wall-out)))
         (pose-in (make-frame up (if (> (dot across across) 0.01) ahead (cross up level))) 0.0
-                 (minus (scale (frame-up frame) (- feet lag)) (scale wall-out (* t (wall-gap body-h))))))))
+                 (minus (scale (frame-up frame) (- feet lag)) (scale wall-out (* t (wall-gap body-h)))))))))
+;; Swimming, it stretches out toward where it looks, with its belly down, and turns over sideways in a roll.
+(define (swim-pose)
+  (let* ((turned (turn-in-space frame 0.0 0.0 (flight-roll flight) #f)) (up (frame-up turned)) (ahead (frame-ahead turned)) (c (cos swim-lean)) (s (sin swim-lean))
+         (body (cons (add (scale up c) (scale ahead s)) (minus (scale ahead c) (scale up s)))))
+    (pose-in body look (minus (body-point) (scale (frame-up body) (* 0.45 body-h))))))
 (define (upright-pose) (pose-in frame look (scale (frame-up frame) (- feet lag))))
 (define (pose-in fr look spot)
   (make-pose fr (- feet lag) body-h look stride move (if move (move-progress) 0.0)
@@ -64,7 +72,7 @@
 
 ;; A chunk that spins as it flies.
 (define (draw-shard! s)
-  (let ((p (add space-shift (shard-point s))) (turn (* (shard-spin s) (- now (shard-born s)))) (r (* 0.55 (shard-size s))) (c (shard-color s)))
+  (let ((p (shard-point s)) (turn (* (shard-spin s) (- now (shard-born s)))) (r (* 0.55 (shard-size s))) (c (shard-color s)))
     (km/draw-mesh cube-mesh (list (vector-ref p 0) (vector-ref p 1) (vector-ref p 2) turn (* 1.7 turn) (* 0.6 turn) r (* 1.1 r) (* 0.7 r))
                   (vector-ref c 0) (vector-ref c 1) (vector-ref c 2) (exact (round (* 255 (shard-fade s now)))))))
 
@@ -324,7 +332,7 @@
 (define (draw-warning! kind point size hidden? r g b)
   (let* ((p (project cam point)) (w (km/width)) (h (- (km/height) 30)))
     (unless (and (not hidden?) (seen? p) (< 0 (sx p) w) (< 0 (sy p) h))
-      (let* ((x (dot point (frame-right frame))) (y (- (dot point (frame-ahead frame))))
+      (let* ((from (if flight (minus point (body-point)) point)) (x (dot from (frame-right frame))) (y (- (dot from (if flight (frame-up frame) (frame-ahead frame)))))
              (len (max 1e-9 (sqrt (+ (* x x) (* y y))))) (x (/ x len)) (y (/ y len))
              (k (min (/ (- (/ w 2.0) 26.0) (max 1e-6 (abs x))) (/ (- (/ h 2.0) 26.0) (max 1e-6 (abs y)))))
              (cx (+ (/ w 2.0) (* k x))) (cy (+ (/ h 2.0) (* k y))))
@@ -419,11 +427,11 @@
   (define frame (pose-frame b))
   (define body-h (pose-size b))
   (when (and move (not (eq? move 'slam)))
-    (let* ((p (pose-progress b)) (look (pose-look b)) (feet (pose-feet b)) (tail? (eq? move 'tail)) (way (if (memq move '(left launch)) -1.0 1.0)) (upright? (memq move '(smash launch)))
+    (let* ((p (pose-progress b)) (look (pose-look b)) (tail? (eq? move 'tail)) (way (if (memq move '(left launch)) -1.0 1.0)) (upright? (memq move '(smash launch)))
            (alpha (exact (round (* 230 (max 0.0 (sin (* pi (min 1.0 (* 1.1 p)))))))))
            (at (lambda (angle radius)
                  (let ((a (if upright? look (+ look angle))) (radius (if upright? (* radius (cos angle)) radius)) (rise (if upright? (* 1.2 radius (sin angle)) 0.0)))
-                   (add (scale (frame-up frame) (+ feet (* (+ 0.3 rise) body-h)))
+                   (add (add (pose-spot b) (scale (frame-up frame) (* (+ (if flight 0.45 0.3) rise) body-h)))
                         (scale (add (scale (frame-ahead frame) (cos a)) (scale (frame-right frame) (sin a))) (* radius body-h))))))
            (from (if tail? (+ pi (* 2.0 pi (max 0.0 (- p 0.45)))) (* way (- 0.85 (* 1.7 (max 0.0 (- p 0.5)))))))
            (to (if tail? (+ pi (* 2.0 pi p)) (* way (- 0.85 (* 1.7 p))))))

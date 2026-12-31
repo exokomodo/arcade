@@ -1,0 +1,419 @@
+^World {
+  :width 35
+  :height 21
+  :layers {:tiles (
+      "#######m#mmm###################m##m"
+      "#.....m#m...m########mm############"
+      "#.m##.+#.....?########mmm#m######mm"
+      "#m#.#.#m.....######m######m####m###"
+      "#.#.#.##.....######m#m#######m####m"
+      "m.....##m...m#################m#m##"
+      "##...####...m#m####################"
+      "##...####...######m###m############"
+      "#.....##.....##.m.m.##.....####.?##"
+      "#.#...##.m.#.##.....#m.m.m.#m.....#"
+      "#.#.............###.....#.........m"
+      "#.....##.....##.....m#.m.m.##.....#"
+      "##mmm####...###.m.m.##.....##m...##"
+      "#m########<###################...##"
+      "########m#####################...#m"
+      "########m################mm#mm...m#"
+      "###m######m##################.....#"
+      "####m####m##########m##m##m##.....#"
+      "######m#############m##mmm##m.....#"
+      "######m##########m##mm###m###m...m#"
+      "m##########mm###m#######m#####m#>##"
+    )}
+  :entities (
+    {
+      :id 1
+      :kind spawn
+      :x 10.5
+      :y 12.5
+      :z 0.0
+      :angle -90.0
+      :props {:name "The Soot Chapel, level 1"}
+    }
+    {
+      :id 2
+      :kind stairs-down
+      :x 32.5
+      :y 20.5
+      :z 0.0
+      :angle -90.0
+    }
+    {
+      :id 3
+      :kind anchor
+      :x 31.5
+      :y 17.5
+      :z 0.0
+      :angle 0.0
+      :props {:name boss-room}
+    }
+    {
+      :id 4
+      :kind anchor
+      :x 1.5
+      :y 9.5
+      :z 0.0
+      :angle 0.0
+      :props {:name shrine-1}
+    }
+    {
+      :id 5
+      :kind anchor
+      :x 33.5
+      :y 10.5
+      :z 0.0
+      :angle 0.0
+      :props {:name shrine-2}
+    }
+    {
+      :id 6
+      :kind skeleton
+      :x 19.5
+      :y 9.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 7
+      :kind pale-choirist
+      :x 18.5
+      :y 9.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 8
+      :kind skeleton
+      :x 2.5
+      :y 11.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 9
+      :kind skeleton
+      :x 10.5
+      :y 1.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 10
+      :kind pale-choirist
+      :x 9.5
+      :y 4.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 11
+      :kind skeleton
+      :x 25.5
+      :y 12.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 12
+      :kind pale-choirist
+      :x 23.5
+      :y 10.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 13
+      :kind skeleton
+      :x 5.5
+      :y 1.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 14
+      :kind skeleton
+      :x 5.5
+      :y 1.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 15
+      :kind skeleton
+      :x 31.5
+      :y 12.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 16
+      :kind pale-choirist
+      :x 32.5
+      :y 17.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 17
+      :kind gold
+      :x 15.5
+      :y 11.5
+      :z 0.0
+      :angle 0.0
+      :props {:amount 22}
+    }
+    {
+      :id 18
+      :kind potion
+      :x 5.5
+      :y 9.5
+      :z 0.0
+      :angle 0.0
+      :props {:amount 1}
+    }
+    {
+      :id 19
+      :kind gold
+      :x 3.5
+      :y 9.5
+      :z 0.0
+      :angle 0.0
+      :props {:amount 11}
+    }
+    {
+      :id 20
+      :kind potion
+      :x 1.5
+      :y 1.5
+      :z 0.0
+      :angle 0.0
+      :props {:amount 1}
+    }
+    {
+      :id 21
+      :kind clutter
+      :x 8.3
+      :y 11.4
+      :z 0.35
+      :angle 0.0
+      :props {:id hammer}
+    }
+    {
+      :id 22
+      :kind clutter
+      :x 8.7
+      :y 11.42
+      :z 0.35
+      :angle 0.0
+      :props {:id tongs}
+    }
+    {
+      :id 23
+      :kind clutter
+      :x 8.5
+      :y 11.62
+      :z 0.35
+      :angle 0.0
+      :props {:id plate}
+    }
+    {
+      :id 24
+      :kind weapon
+      :x 7.5
+      :y 10.5
+      :z 0.0
+      :angle 0.0
+      :props {:id spear:brass-shrine:ash-iron:none}
+    }
+    {
+      :id 25
+      :kind organ
+      :x 11.5
+      :y 3.5
+      :z 0.0
+      :angle 0.0
+      :props {:id rib-knuckle}
+    }
+    {
+      :id 26
+      :kind crypt-key
+      :x 4.5
+      :y 11.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 27
+      :kind arrow
+      :x 2.5
+      :y 8.5
+      :z 0.0
+      :angle 0.0
+      :props {
+        :id bone-arrow
+        :amount 4
+      }
+    }
+    {
+      :id 28
+      :kind gold
+      :x 24.5
+      :y 9.5
+      :z 0.0
+      :angle 0.0
+      :props {:amount 21}
+    }
+    {
+      :id 29
+      :kind gold
+      :x 29.5
+      :y 11.5
+      :z 0.0
+      :angle 0.0
+      :props {:amount 22}
+    }
+    {
+      :id 30
+      :kind clutter
+      :x 17.75
+      :y 12.77
+      :z 0.45
+      :angle 0.0
+      :props {:id hammer}
+    }
+    {
+      :id 31
+      :kind clutter
+      :x 17.75
+      :y 12.59
+      :z 0.2
+      :angle 0.0
+      :props {:id tongs}
+    }
+    {
+      :id 32
+      :kind clutter
+      :x 17.75
+      :y 12.41
+      :z 0.45
+      :angle 0.0
+      :props {:id tongs}
+    }
+    {
+      :id 33
+      :kind clutter
+      :x 17.75
+      :y 12.23
+      :z 0.2
+      :angle 0.0
+      :props {:id hammer}
+    }
+    {
+      :id 34
+      :kind table
+      :x 8.5
+      :y 11.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 35
+      :kind shelf
+      :x 17.85
+      :y 12.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 36
+      :kind locked-door
+      :x 6.5
+      :y 2.5
+      :z 0.0
+      :angle 0.0
+      :props {
+        :level 26
+        :potion 1
+        :gold 26
+        :organ gaping-maw
+      }
+    }
+    {
+      :id 37
+      :kind chest
+      :x 10.5
+      :y 8.5
+      :z 0.0
+      :angle 0.0
+      :props {
+        :level 17
+        :potion 1
+        :gold 27
+        :organ ichor-sac
+      }
+    }
+    {
+      :id 38
+      :kind chest
+      :x 30.5
+      :y 16.5
+      :z 0.0
+      :angle 0.0
+      :props {
+        :level 17
+        :armor moor-hide-greaves
+        :gold 37
+        :organ gaping-maw
+      }
+    }
+    {
+      :id 39
+      :kind maw-snare
+      :x 3.5
+      :y 3.5
+      :z 0.0
+      :angle 0.0
+      :props {:level 18}
+    }
+    {
+      :id 40
+      :kind ichor-vent
+      :x 26.5
+      :y 8.5
+      :z 0.0
+      :angle 0.0
+      :props {:level 29}
+    }
+    {
+      :id 41
+      :kind whisper-eye
+      :x 1.5
+      :y 5.5
+      :z 0.0
+      :angle 0.0
+      :props {:level 30}
+    }
+    {
+      :id 42
+      :kind secret
+      :x 13.5
+      :y 2.5
+      :z 0.0
+      :angle 0.0
+      :props {:hint "The mortar shimmers like oil on swamp water, and a cold draft whispers through."}
+    }
+    {
+      :id 43
+      :kind secret
+      :x 32.5
+      :y 8.5
+      :z 0.0
+      :angle 0.0
+      :props {:hint "Scratch marks circle a loose keystone; faint humming leaks from the gap behind."}
+    }
+  )
+}

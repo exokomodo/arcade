@@ -1,20 +1,14 @@
-;; Trips between planets: rings, afterimages, space kaiju, and the way ahead. Included by main.scm, whose
-;; state it reads.
-
-(define (draw-space-hurl! h)
-  (let* ((hx (vector-ref h 0)) (hy (vector-ref h 1)) (p (flight-point hx hy)) (r (* (vector-ref h 4) body-unit)))
-    (beam! (flight-point (- hx (* 0.2 (vector-ref h 2))) (- hy (* 0.2 (vector-ref h 3)))) p (* 1.1 r) #(216 140 255) 1.2 150)
-    (ball! p (* 1.25 r) #(110 70 140) 1.0 120)
-    (ball! p r #(176 150 196) 1.0 255)))
+;; Out in space: the space kaiju, and signs over the worlds. Included by main.scm, whose state it reads.
 
 ;; Three species, each built from balls and triangles, facing the kaiju. In their space x is to the right,
 ;; y toward the kaiju, and z up, in body radii.
 (define (draw-space-encounter-body!)
-  (let* ((ex (encounter-x space-enc)) (ey (encounter-y space-enc)) (sp (encounter-species space-enc))
+  (let* ((sp (encounter-species space-enc))
          (dead? (encounter-dead? space-enc)) (hurt? (< (- now space-enc-hurt-at) 0.12))
-         (middle (flight-point ex ey)) (px (px (project cam middle)))
-         (r (max (* (encounter-size space-enc) body-unit) (if (> px 0.0) (/ 14.0 px) 0.0)))
-         (pulse (+ 0.5 (* 0.5 (sin (* 8.0 now))))) (right (scale (frame-right frame) r)) (back (scale (frame-ahead frame) (- r))) (up (scale (frame-up frame) r))
+         (middle (encounter-point)) (px (px (project cam middle)))
+         (r (max (encounter-radius space-enc) (if (> px 0.0) (/ 14.0 px) 0.0)))
+         (axes (frame-toward (minus (body-point) middle) (frame-up frame)))
+         (pulse (+ 0.5 (* 0.5 (sin (* 8.0 now))))) (right (scale (frame-right axes) r)) (back (scale (frame-ahead axes) r)) (up (scale (frame-up axes) r))
          (at (lambda (x y z) (add middle (add (scale right x) (add (scale back y) (scale up z))))))
          (blob! (lambda (x y z radius color light al) (ball! (at x y z) (* r radius) color light al)))
          (ring! (lambda (radius width color al) (hoop! middle (scale right radius) (scale back radius) (* width r) color 1.2 al))))
@@ -25,8 +19,8 @@
         (when (eq? (encounter-move space-enc) 'ram)
           (beam! middle (body-point) (* 0.05 r) #(255 110 80) 1.2 (exact (round (+ 90 (* 140 share))))))))
     (when (and (not dead?) (pair? space-enc-event) (eq? (car space-enc-event) 'breath))
-      (let* ((bx (list-ref space-enc-event 1)) (by (list-ref space-enc-event 2)) (far (list-ref space-enc-event 3)) (half (+ 0.35 (* 0.25 far)))
-             (tip (lambda (way) (flight-point (+ ex (* bx far) (* way by half)) (+ ey (* by far) (* -1.0 way bx half))))))
+      (let* ((way (list-ref space-enc-event 1)) (far (list-ref space-enc-event 2)) (half (+ (* 0.35 height) (* 0.25 far)))
+             (tip (lambda (side) (add middle (add (scale way far) (scale (frame-right axes) (* side half)))))))
         (tri! middle (tip -1.0) (tip 1.0) (case sp ((nebula-leviathan) #(130 225 255)) ((moon-wurm) #(245 160 90)) (else #(210 90 255))) 1.2 145)
         (beam! middle (scale (add (tip -1.0) (tip 1.0)) 0.5) (* 0.16 r) #(255 245 255) 1.2 170)))
     (let ((dark (cond (dead? #(86 78 92)) (hurt? #(255 224 236)) ((eq? sp 'void-stalker) #(84 52 136)) ((eq? sp 'nebula-leviathan) #(52 132 184))
@@ -64,12 +58,10 @@
     (when dead? (ring! (+ 1.08 (* 0.14 pulse)) 0.05 #(255 214 90) 230))))
 
 (define (draw-space-encounter-hud!)
-  (let* ((ex (encounter-x space-enc))
-         (ey (encounter-y space-enc))
-         (sp (encounter-species space-enc))
+  (let* ((sp (encounter-species space-enc))
          (dead? (encounter-dead? space-enc))
-         (p (project cam (flight-point ex ey)))
-         (r (if (seen? p) (max 14.0 (* (encounter-size space-enc) body-unit (px p))) 20.0))
+         (p (project cam (encounter-point)))
+         (r (if (seen? p) (max 14.0 (* (encounter-radius space-enc) (px p))) 20.0))
          (label (if dead? "DEVOUR" (species-display-name sp))))
     (when (seen? p)
       (if dead?
@@ -80,11 +72,24 @@
             (ed-text-cx label (sx p) (- by 14.0) 1.2 246 210 255)
             (km/rect (- bx 2.0) (- by 2.0) 148.0 12.0 8 12 22 200)
             (km/rect bx by (* 144.0 hp-frac) 8.0 218 86 226 255))))
-    (draw-warning! (if dead? 'devour 'space) (flight-point ex ey) 14 #f
+    (draw-warning! (if dead? 'devour 'space) (encounter-point) 14 #f
                    (if dead? 255 224) (if dead? 214 100) (if dead? 90 255))))
 
-;; The way to the destination, while it's out of sight.
-(define (draw-destination!)
-  (let ((ahead (sideways (* -1.0 body-unit (flight-x flight)) (* body-unit (- (flight-length flight) (flight-y flight))))))
-    (unless (and (not (= here trip-from)) (planet-in-view? (planet-camera)))
-      (draw-warning! 'destination (add (body-point) ahead) 15 #t 255 214 90))))
+;; Every world's name, over it, and the way to the destination while it is out of sight.
+(define (draw-world-markers!)
+  (define goal (destination))
+  (define eye (camera-eye cam))
+  (define (hidden? i spot) ; behind another world
+    (let* ((d (minus spot eye)) (far (length-of d)) (way (normalize d)) (behind? #f))
+      (each-world (lambda (j place radius)
+                    (let ((front (and (not (= i j)) (ball-ahead eye way (from-home place) radius)))) (when (and front (< front far)) (set! behind? #t)))))
+      behind?))
+  (each-world
+   (lambda (i place radius)
+     (let* ((spot (from-home place)) (p (project cam spot)) (goal? (= i goal)) (ok? (welcome? i)) (r (if (seen? p) (* radius (px p)) 0.0)))
+       (when (and (seen? p) (< 0 (sx p) (km/width)) (< 0 (sy p) (km/height)) (< r (* 0.35 (km/height))) (not (hidden? i spot)))
+         (km/circle-lines (sx p) (sy p) (+ r 9.0) (if goal? 2.2 1.0) (if ok? 255 150) (if goal? 214 (if ok? 236 120)) (if goal? 90 (if ok? 190 120)) (if goal? 230 130))
+         (ed-text-cx (string-append (planet-name i) (if ok? "" " - TOO BIG YET")) (sx p) (+ (sy p) r 14.0) (if goal? 1.4 1.1) (if ok? 255 190) (if goal? 214 (if ok? 236 150)) (if goal? 90 (if ok? 210 150)))
+         (ed-text-cx (meters-text (max 0.0 (- (distance-to-world i) radius))) (sx p) (+ (sy p) r 30.0) 1.0 190 204 224))
+       (when goal? (draw-warning! 'destination spot 15 #f 255 214 90)))))
+  (when (dive-target) (ed-text-cx "X DIVE" (* 0.5 (km/width)) (* 0.2 (km/height)) 1.8 255 214 90)))

@@ -1,13 +1,13 @@
 ;; Every exterior, town, dungeon, and interior by ID. A location is (place-id . depth): depth
 ;; 0 is a place in the open. A dungeon's levels and an interior's floors count from 1.
 (define-library (ashmoor place)
-  (export places find-place entity-place fixed-place door-place place-seed place-theme place-danger place-plan place-door
+  (export plain region-rows region-row settlement-rows settlement-row on-step? townsfolk-id places find-place entity-place fixed-place door-place place-seed place-theme place-danger place-plan place-door
           location-danger place-id place-kind place-name place-region region-name place-depth-count place-owner place-entrances
           level-name dungeon-levels dungeon-index
           entrance-location entrance-door-x entrance-door-y entrance-x entrance-y entrance-angle
           location? dungeon-at place-around
           place-passages passage-outer passage-inner passage-lock passage-from)
-  (import (scheme base) (scheme inexact) (ashmoor moor)
+  (import (scheme base) (scheme inexact) (summa dron) (ashmoor moor)
           (only (komodo world) world-revision entity-id entity-kind entity-x entity-y entity-angle entity-prop))
   (begin
     (define-record-type <place>
@@ -92,8 +92,61 @@
         (make-entrance '(cinderfell . 0) (exact (floor x)) (exact (floor y))
                        (+ x (cos angle)) (+ y (sin angle)) angle)))
 
-    ;; (id . name)
-    (define regions '((ashmoor . "Ashmoor") (heatherback . "Heatherback") (salt-strand . "the Salt Strand")))
+    (define (find-first ok? xs) (cond ((null? xs) #f) ((ok? (car xs)) (car xs)) (else (find-first ok? (cdr xs)))))
+
+    ;; ── maps/regions.dron, which people in the game know too ──
+
+    ;; A dron value with its maps as alists by symbol, all the way down.
+    (define (plain x)
+      (cond ((dron-map? x)
+             (map (lambda (e) (cons (dron-keyword-name (car e)) (plain (cdr e)))) (dron-map-entries x)))
+            ((dron-tagged? x) (plain (dron-tagged-value x)))
+            ((pair? x) (map plain x))
+            (else x)))
+
+    ;; Its rows, with the middle of each where it is on this moor.
+    (define region-rows
+      (let ((path (string-append maps-dir "/regions.dron")))
+        (guard (e (#t (error (string-append path " is missing or damaged. Restore it with `git checkout -- ashmoor/maps/regions.dron`."))))
+          (map (lambda (r)
+                 (define (moved key by) (cons key (- (cdr (assq key r)) by)))
+                 (for-each (lambda (key) (cdr (assq key r))) '(id name danger)) ; an error without one
+                 (append (list (moved 'x (car moor-corner)) (moved 'y (cdr moor-corner))) r))
+               (cdr (assq 'regions (plain (dron-read-file path))))))))
+
+    ;; The row that a spot belongs to. One with :within is a part of another, and only takes land from that.
+    (define (region-row rows x y)
+      (define (nearest rows)
+        (define (far r) (+ (square (- (cdr (assq 'x r)) x)) (square (- (cdr (assq 'y r)) y))))
+        (let loop ((rs (cdr rows)) (best (car rows)) (best-d (far (car rows))))
+          (if (null? rs)
+              best
+              (let ((d (far (car rs)))) (if (< d best-d) (loop (cdr rs) (car rs) d) (loop (cdr rs) best best-d))))))
+      (define (of-parent name) (keep-rows (lambda (r) (let ((w (assq 'within r))) (if w (equal? (cdr w) name) (not name)))) rows))
+      (let ((whole (nearest (of-parent #f)))) (nearest (cons whole (of-parent (cdr (assq 'name whole)))))))
+    (define (keep-rows ok? rows)
+      (cond ((null? rows) '()) ((ok? (car rows)) (cons (car rows) (keep-rows ok? (cdr rows)))) (else (keep-rows ok? (cdr rows)))))
+
+    ;; Every settlement in it, as (region row . settlement row).
+    (define settlement-rows
+      (apply append (map (lambda (r)
+                           (let ((ss (assq 'settlements r))) (if (and ss (pair? (cdr ss))) (map (lambda (s) (cons r s)) (cdr ss)) '())))
+                         region-rows)))
+
+    ;; That of the settlement with this ID, or #f.
+    (define (settlement-row id)
+      (let ((s (find-first (lambda (s) (eq? id (cdr (assq 'id (cdr s))))) settlement-rows))) (and s (cdr s))))
+
+    ;; (id . name), with the name as it is within a sentence.
+    (define regions
+      (cons '(ashmoor . "Ashmoor")
+            (map (lambda (r)
+                   (let ((name (cdr (assq 'name r))))
+                     (cons (cdr (assq 'id r))
+                           (if (and (> (string-length name) 4) (string=? (substring name 0 4) "The "))
+                               (string-append "the " (substring name 4 (string-length name)))
+                               name))))
+                 region-rows)))
 
     ;; #f for an unknown region.
     (define (region-name id)
@@ -137,11 +190,18 @@
                (cons (entity->entrance (car es)) (loop (cdr es))))
               (else (loop (cdr es))))))
 
+    ;; The region that a settlement stands in, or the one it is listed under while the world file lacks it.
+    (define (settlement-region s name)
+      (let ((e (find-first (lambda (e) (string=? name (entity-prop e 'name))) (moor-entities 'settlement))))
+        (cdr (assq 'id (if e (region-row region-rows (entity-x e) (entity-y e)) (car s))))))
+
     ;; These are always there. The world file adds others.
     (define table
-      (list (make-place 'cinderfell 'town "Cinderfell" 'ashmoor 0 '() '() #f) ; and all of the moor around it
-            (settlement 'hushwick "Hushwick" 'heatherback)
-            (settlement 'brinehook "Brinehook" 'salt-strand)
+      (append
+      (list (make-place 'cinderfell 'town "Cinderfell" 'ashmoor 0 '() '() #f)) ; and all of the moor around it
+      (map (lambda (s) (let ((id (cdr (assq 'id (cdr s)))) (name (cdr (assq 'name (cdr s))))) (settlement id name (settlement-region s name))))
+           settlement-rows)
+      (list
             (dungeon 'vel-aruun "Vel Aruun Barrow" "Sunken Ossuary" "Whispering Catacombs" "Abyssal Nave")
             (dungeon 'skarn-kiln "Skarn Kiln" "Cold Flues" "Drowned Hearth")
             (dungeon 'anvil-delve "Anvil Delve" "Upper Workings" "Dropped Seam")
@@ -164,12 +224,21 @@
             (interior 'barnaby-house "Barnaby's House" 'barnaby 2
                       (make-passage 'barnaby-door (end 'barnaby-house 1 3 6 0 -1) #f)
                       (make-passage 'barnaby-back-door (end 'barnaby-house 1 6 0 0 1) #f)
-                      (make-passage (end 'barnaby-house 1 8 3 -1 0) (end 'barnaby-house 2 6 2 -1 0) #f))))
+                      (make-passage (end 'barnaby-house 1 8 3 -1 0) (end 'barnaby-house 2 6 2 -1 0) #f)))))
 
     ;; Layouts for building entities that are no place of their own. Here and there a lock's hours are
     ;; a whole number instead: the rank in the guild that owns the building from which it opens.
     (define plans
-      (list (interior 'guild-hall "Guild Hall" #f 3
+      (list (interior 'cottage "Cottage" #f 1 (make-passage 'cottage-door (end 'cottage 1 3 5 0 -1) #f))
+            (interior 'longhouse "Longhouse" #f 1 (make-passage 'longhouse-door (end 'longhouse 1 6 7 0 -1) #f))
+            (interior 'shop "Shop" #f 1 (make-passage 'shop-door (end 'shop 1 4 6 0 -1) #f))
+            (interior 'tavern "Tavern" #f 2
+                      (make-passage 'tavern-door (end 'tavern 1 5 8 0 -1) #f)
+                      (make-passage (end 'tavern 1 12 2 -1 0) (end 'tavern 2 12 2 -1 0) #f))
+            (interior 'manor "Manor" #f 2
+                      (make-passage 'manor-door (end 'manor 1 7 8 0 -1) #f)
+                      (make-passage (end 'manor 1 14 2 -1 0) (end 'manor 2 14 1 -1 0) #f))
+            (interior 'guild-hall "Guild Hall" #f 3
                       (make-passage 'guild-hall-door (end 'guild-hall 1 5 7 0 -1) #f)
                       (make-passage (end 'guild-hall 1 11 1 -1 0) (end 'guild-hall 2 11 1 -1 0) '(1 45 #f))
                       (make-passage (end 'guild-hall 2 3 7 0 -1) (end 'guild-hall 3 3 4 0 -1) '(4 65 #f)))))
@@ -188,7 +257,19 @@
             (let ((plan (fixed-place (entity-prop e 'plan))) (owner (entity-prop e 'owner)))
               (%make-place (string->symbol tag) 'interior name 'ashmoor (place-depth-count plan)
                            (building-passages (string->symbol tag) (entity->entrance e) (place-passages plan)) '()
-                           (and (not (eq? owner 'none)) owner) #f #f 1 (place-id plan) e)))))
+                           (case owner
+                             ((none) #f)
+                             ((resident) (let ((r (find-first (lambda (r) (on-step? r e)) (moor-entities 'resident)))) (and r (townsfolk-id r))))
+                             (else owner))
+                           #f #f 1 (place-id plan) e)))))
+
+    ;; Someone of kind resident lives in the building on whose doorstep the world file puts them.
+    (define (on-step? r building)
+      (let ((a (degrees->radians (entity-angle building))))
+        (and (= (floor (entity-x r)) (floor (+ (entity-x building) (cos a))))
+             (= (floor (entity-y r)) (floor (+ (entity-y building) (sin a)))))))
+    ;; The ID in (ashmoor people) of a townsfolk or resident entity.
+    (define (townsfolk-id e) (string->symbol (string-append "townsfolk-" (number->string (entity-id e)))))
 
     ;; Those of a plan with one front door. Of its locks, only those that open for a rank come along.
     (define (building-passages id front passages)

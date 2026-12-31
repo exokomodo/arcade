@@ -143,7 +143,7 @@
 (define (name-at x y) (game-teleport! g x y 0.0) (game-place-name g))
 (check-equal "in town" "Cinderfell" (name-at 111.5 113.5))
 (check-equal "in its corner" "Cinderfell" (name-at 101.5 101.5))
-(check-equal "out on the moor" "Ashmoor" (name-at 140.5 106.5))
+(check-equal "out on the moor" "The Cinder Moor" (name-at 140.5 106.5))
 (for-each (lambda (e) (check-equal "at a landmark" (entity-prop e 'name) (name-at (entity-x e) (entity-y e)))) landmarks)
 
 ;; ---- 5. On foot from the start of a new game to both dungeons ----

@@ -22,12 +22,10 @@
 (define calm-seconds 6.0)      ; time without trouble before alert falls and health returns
 (define regrow-seconds 60.0)
 (define rival-stage 25.0)      ; height at which rivals start to appear
-(define space-bodies 10.0)     ; camera distance in space, in body heights,
-(define space-look 60.0)       ; how many degrees above the kaiju it is there,
-(define space-view 40.0)       ; its field of view,
-(define space-lead 1.8)        ; and how far ahead of the kaiju it looks
-(define (leave-radius) (* 2.5 (planet-radius))) ; an escaping jump becomes space travel here
-(define (flight-radius) (* 4.0 (planet-radius))) ; and levels off here
+(define space-bodies 6.0)      ; camera distance in space, in body heights,
+(define space-lift 1.0)        ; and how far above the kaiju it aims there
+(define (leave-radius) (* 2.5 (planet-radius))) ; an escaping jump becomes swimming here
+(define (flight-radius) (* 4.0 (planet-radius))) ; no other jump goes past here, and it can dive from here
 (define rival-gap 120.0)       ; seconds from the end of one rival to the next
 (define descent-seconds 5.0)   ; the fall from space onto a planet plays faster than real time, to last this long
 
@@ -242,27 +240,23 @@
 (define shells '())            ; #(position velocity born kind fall), in meters
 (define next-unit 0.0)
 (define down-until #f)         ; set while knocked out
-(define flight #f)             ; the trip under way, if any
+(define flight #f)             ; how it is swimming, while it is in space. Its points are meters from the middle of Home
 (define trip-from 0)           ; the planet it left
-(define body-unit 1.0)         ; meters in one of its distance units
-(define slide 1.0)             ; and how far the planet underneath moves for each
-(define climb 1.0)             ; how fast it levels off
-(define rocks '())
-(define next-row 0)
+(define rocks '())             ; asteroids, moons, and what has been thrown
+(define held-rock #f)          ; the one in its hands
+(define next-row 0)            ; the next row of asteroids
+(define next-enc 1)            ; and the next stretch where a space kaiju could be
+(define level-up #(0.0 1.0 0.0)) ; what counts as up with a level horizon: the way it took off
+(define dive #f)               ; while it falls to a world, the direction from its middle to the chosen spot
+(define view-from #f)          ; and the view that fall began with, #(ahead up when), which the camera eases out of
+(define swim-lean 0.0)         ; how far the drawn body has tipped over to swim, in radians
+(define swing-told? #f)        ; whether this swing has been announced
 (define selected-dest #f)
 (define starmap-open? #f)
 (define space-enc #f)
 (define space-enc-hurt-at -100.0)
 (define space-enc-event #f)
-(define space-hurls '())       ; #(x y vx vy radius) in flight-plane coords
-(define space-hurl-dmg 10.0)
-(define space-recoil-x 0.0)
-(define space-recoil-y 0.0)
-(define off-x 0.0)             ; meters from straight above the planet underneath, to the right
-(define off-y 0.0)             ; and ahead
-(define star-x 0.0)
-(define star-y 0.0)
-;; The camera's compass direction is `frame-ahead`, so turning it turns `frame`.
+;; The camera's compass direction is `frame-ahead`, so turning it turns `frame`. In space `frame` is the view itself.
 (define cam-look start-look)   ; degrees it sits above the kaiju
 (define boom 100.0)            ; how far back there is room for it, in body heights
 (define hurry 0.0)             ; how close to sprinting the kaiju is, 0 to 1, eased
@@ -282,7 +276,7 @@
 (define message "")
 (define message-until 0.0)
 (define puffs '())             ; #(world-point born radius color)
-(define ghosts '())            ; #(x y look born), afterimages of a dodge in flight-plane coords, newest first
+(define ghosts '())            ; #(point frame born), afterimages of a roll, newest first
 (define things '())            ; nearby nodes with a thing standing on them
 (define split-budget 100000)   ; world cells made per frame; unlimited for the first frame only
 (define player-build default-build)
@@ -345,30 +339,46 @@
 ;; How far back the camera wants to be, in meters.
 (define (camera-distance)
   (mix (+ (follow-length camera-h hurry) (* (tuned 'camera-air-back) (min (hang) (* 8.0 camera-h)))) (* space-bodies camera-h)))
-;; The point it looks at, and where it would like to be if nothing were in the way.
+;; The point it looks at, the way it looks, as a frame, and where it would like to be if nothing were in the way.
 (define (camera-focus)
-  (add (scale (frame-up frame) (+ eye-line (* (mix (tuned 'camera-lift) 0.35) camera-h))) (scale (frame-ahead frame) (* spaciness space-lead camera-h))))
-(define (camera-look) (mix cam-look space-look))
-(define (camera-spot focus meters)
-  (let ((a (* (camera-look) (/ pi 180.0))))
-    (add focus (add (scale (frame-up frame) (* meters (sin a))) (scale (frame-ahead frame) (- (* meters (cos a))))))))
+  (if flight
+      (let ((out (normalize (my-spot))))
+        (add (body-point) (scale (add (scale out (* (- 1.0 spaciness) (- (tuned 'camera-lift) 0.45))) (scale (frame-up frame) (* spaciness space-lift))) camera-h)))
+      (scale (frame-up frame) (+ eye-line (* (mix (tuned 'camera-lift) (+ 0.45 space-lift)) camera-h)))))
+(define (ground-view)
+  (let* ((a (* cam-look (/ pi 180.0))) (up (frame-up frame)) (ahead (frame-ahead frame)))
+    (frame-toward (add (scale ahead (cos a)) (scale up (- (sin a)))) (add (scale up (cos a)) (scale ahead (sin a))))))
+(define view-seconds 1.5)
+(define (view-between a b) ; from one to the other over the first moments of a dive
+  (let* ((t (clamp (/ (- now (vector-ref view-from 2)) view-seconds) 0.0 1.0)) (t (* t t (- 3.0 (* 2.0 t))))) (add (scale a (- 1.0 t)) (scale b t))))
+(define (camera-view)
+  (cond (flight frame)
+        ((not view-from) (ground-view))
+        (else (let ((to (ground-view))) (frame-toward (view-between (vector-ref view-from 0) (frame-ahead to)) (view-between (vector-ref view-from 1) (frame-up to)))))))
+;; The side the light comes from.
+(define (sunny-side) (cond (flight level-up) (view-from (view-between level-up (frame-up frame))) (else (frame-up frame))))
+(define (camera-spot focus meters) (add focus (scale (frame-ahead (camera-view)) (- meters))))
 ;; The camera never touches anything closer than this many meters.
 (define (camera-clearance) (* 0.12 camera-h))
 (define (the-camera) (if free-view (free-camera) (follow-camera)))
 ;; The dev menu's camera looks at a spot of its own, and keeps out of the ground but not out of walls.
 (define (free-camera)
-  (let* ((fr (vector-ref free-view 0))
-         (r (+ (if flight feet (terrain-radius world (frame-up fr))) (vector-ref free-view 3)))
-         (focus (scale (frame-up fr) r)) (spot (orbit-eye fr r (vector-ref free-view 1) (vector-ref free-view 2))))
-    (look-at focus spot (if flight spot (rest-eye focus spot (lambda (up) (terrain-radius world up)) '() (* 0.5 (natural-size)))) fr)))
+  (if flight
+      (let* ((fr (vector-ref free-view 0)) (d (vector-ref free-view 1)) (a (* (vector-ref free-view 2) (/ pi 180.0))) (focus (body-point))
+             (spot (add focus (add (scale (frame-up fr) (* d (sin a))) (scale (frame-ahead fr) (- (* d (cos a))))))))
+        (look-at focus spot spot fr))
+      (let* ((fr (vector-ref free-view 0))
+             (r (+ (terrain-radius world (frame-up fr)) (vector-ref free-view 3)))
+             (focus (scale (frame-up fr) r)) (spot (orbit-eye fr r (vector-ref free-view 1) (vector-ref free-view 2))))
+        (look-at focus spot (rest-eye focus spot (lambda (up) (terrain-radius world up)) '() (* 0.5 (natural-size))) fr))))
 (define (follow-camera)
   (let* ((focus (camera-focus)) (focus (if flight focus (lift-out focus camera-solids (camera-clearance))))
          (spot (camera-spot focus (min (camera-distance) (* boom camera-h)))) (eye (if flight spot (resting-eye focus spot))))
-    (look-at focus spot eye frame)))
+    (look-at focus spot eye (camera-view))))
 ;; The last bit is for a camera squeezed right up to what it looks at.
 (define (look-at focus spot eye fr)
   (aim-camera eye (frame-right fr) (add (add focus (scale eye -1.0)) (scale (add focus (scale spot -1.0)) 1e-3)) (inexact (km/width)) (inexact (km/height))
-              (mix (comfort-field-of-view comfort) space-view)))
+              (comfort-field-of-view comfort)))
 (define (resting-eye focus spot)
   (rest-eye focus spot (lambda (up) (terrain-radius world up)) camera-solids (camera-clearance)))
 ;; Pulls the camera in at once when something gets in its way, and lets it back out gently.
@@ -388,7 +398,7 @@
   (define up (frame-up frame))
   (define back (scale (frame-ahead frame) -1.0))
   (define margin (camera-clearance))
-  (define out (* meters (cos (* (camera-look) (/ pi 180.0)))))
+  (define out (* meters (cos (* cam-look (/ pi 180.0)))))
   (define (near? spot radius)
     (let* ((d (scale (add spot (scale up -1.0)) (planet-radius))) (along (dot d back)) (reach (+ radius margin)))
       (and (< (- reach) along (+ out reach)) (< (- (dot d d) (square along)) (square reach)))))
@@ -418,25 +428,25 @@
   (set! facing (- facing turn))
   (set! look (- look turn)))
 (define (mouse-look!)
-  (when (and (km/mouse-captured?) (not flight))
-    (let ((speed (comfort-look-speed comfort)))
-      (unless (and target (not wall)) (turn-view! (* speed (degrees-a-pixel) (/ pi 180.0) (km/mouse-dx))))
-      (set! cam-look (look-step cam-look (km/mouse-dy) speed (comfort-invert-look? comfort))))))
-;; Play on the ground holds the mouse. Menus and space flight need its pointer. If the window lost it
+  (when (km/mouse-captured?)
+    (let* ((speed (comfort-look-speed comfort)) (radians (* speed (degrees-a-pixel) (/ pi 180.0))))
+      (if flight
+          (unless down-until (look-around-space! (* radians (km/mouse-dx)) (* radians (if (comfort-invert-look? comfort) 1.0 -1.0) (km/mouse-dy)) 0.0))
+          (begin
+            (unless (and target (not wall)) (turn-view! (* radians (km/mouse-dx))))
+            (set! cam-look (look-step cam-look (km/mouse-dy) speed (comfort-invert-look? comfort))))))))
+(define (look-around-space! yaw pitch bank)
+  (set! frame (turn-in-space frame yaw pitch bank (and (comfort-level-horizon? comfort) level-up))))
+;; Play holds the mouse. Menus need its pointer. If the window lost it
 ;; some other way, the next click takes it back.
 (define (hold-mouse! playing?)
   (set! grabbing? #f)
-  (cond ((or (not playing?) flight)
+  (cond ((not playing?)
          (when (km/mouse-captured?) (km/mouse-capture! #f))
          (set! recapture? #t))
         (recapture? (set! recapture? #f) (km/mouse-capture! #t))
         ((and (not (km/mouse-captured?)) (km/mouse-pressed? 0)) (set! grabbing? #t) (km/mouse-capture! #t))))
 
-;; The camera as seen from the planet underneath, which the kaiju may not be straight above.
-(define (planet-camera) (shift-camera! (the-camera) off-x off-y))
-(define (shift-camera! cam x y) ; meters right and ahead
-  (let ((eye (add (camera-eye cam) (sideways x y))))
-    (do ((i 0 (+ i 1))) ((= i 3) cam) (vector-set! cam i (vector-ref eye i)))))
 (define (sideways x y) (add (scale (frame-right frame) x) (scale (frame-ahead frame) y)))
 (define dust '#(206 192 170))
 (define (puff! point radius . color)
@@ -983,7 +993,8 @@
   (let*-values (((ahead-of reach) (if spin? (values 0.0 (spin-reach (style))) (strike-spot (style) kind (foe-gap))))
                 ((reach) (* reach (if spin? (stats-tail-reach player-stats) (stats-claw-reach player-stats)))))
     (define spot (if spin? (frame-up frame) (ahead (* ahead-of height))))
-    (cond (flight (smash-rocks! ahead-of reach (* (if spin? 67.0 73.0) power)))
+    (cond (flight (let ((more (if (and held-rock (not spin?)) (/ (rock-radius held-rock) height) 0.0))) ; what it holds makes a club
+                    (smash-rocks! (+ ahead-of more) (+ reach more) (* (if spin? 67.0 73.0) power (+ 1.0 more)))))
           ((eq? kind 'launch)
            (when (hit! spot (* reach height) power 'launch) (freeze!))
            (when (launch-foes! spot (* reach height)) (go-up!)))
@@ -1020,7 +1031,7 @@
   (define button queued)
   (define done (if (> now combo-until) 0 chain))
   (set! queued #f)
-  (unless (or (and (eq? button 'light) (eat-held!)) (and escaping? (not flight)))
+  (unless (or (and (eq? button 'light) (if flight (eat-held-rock!) (eat-held!))) (and escaping? (not flight)))
     (let-values (((kind done)
                   (cond (flight (if (eq? button 'heavy) (values 'smash 0) (next-attack (style) button done)))
                         (wall (values 'slam 0))
@@ -1045,10 +1056,8 @@
 (define (read-attack-keys!)
   (define light? (or (and (km/mouse-pressed? 0) (not grabbing?)) (km/key-pressed? 102))) ; F
   (define heavy? (or (and (not flight) (km/mouse-pressed? 2)) (km/key-pressed? 121))) ; Y
-  ;; On the ground attacks go where the camera points, or at the target, and in space where the pointer is.
-  (cond (flight (when (or (km/mouse-pressed? 0) (and (breathing?) (not breath-by-key?)))
-                  (set! facing (aim-angle (the-camera) frame feet (km/mouse-x) (km/mouse-y)))))
-        ((or (and (km/mouse-pressed? 0) (not grabbing?)) (km/mouse-pressed? 2) (breathing?)) (set! facing (if target (target-angle) 0.0))))
+  ;; Attacks go where the camera points, or at the target.
+  (when (or (and (km/mouse-pressed? 0) (not grabbing?)) (km/mouse-pressed? 2) (breathing?)) (set! facing (if target (target-angle) 0.0)))
   (when light? (set! queued 'light))
   (when heavy? (set! queued 'heavy)))
 
@@ -1172,6 +1181,9 @@
 ;; Adds a moment's worth of flames from a kaiju of height `h` that faces `f`.
 ;; `mults` are the length and width multipliers of the cone it hits, 1.0 if left out.
 (define (emit-flames! up feet h f r kind . mults)
+  (apply spray-flames! (add (scale up (+ feet (* 0.76 h))) (scale f (* 0.66 h))) nowhere up h f r kind mults))
+;; The same from a point, by something that moves at `drift`.
+(define (spray-flames! mouth drift up h f r kind . mults)
   (define len-m (if (pair? mults) (car mults) 1.0))
   (define wid-m (if (pair? mults) (cadr mults) 1.0))
   (define (jitter) (km/rand-range -1.0 1.0))
@@ -1179,14 +1191,13 @@
     (set! next-fire-sound (+ now 0.16))
     (play-sfx! kind (breath-sound-for kind) 0.4 1.0 (breath-subtitle-for kind)))
   ;; Each flame is #(start velocity born kaiju-height kind), in meters.
-  (let ((mouth (add (scale up (+ feet (* 0.76 h))) (scale f (* 0.66 h))))
-        (speed (/ (* (- (* (flame-length) len-m) 0.5) h) flame-seconds)))
+  (let ((speed (/ (* (- (* (flame-length) len-m) 0.5) h) flame-seconds)))
     (do ((i 0 (+ i 1))) ((= i 3))
       (set! flames
             (cons (vector mouth
-                          (add (scale f (* speed (+ 0.95 (* 0.12 (jitter)))))
+                          (add (add drift (scale f (* speed (+ 0.95 (* 0.12 (jitter))))))
                                (add (scale r (* 0.22 wid-m speed (jitter)))
-                                    (scale up (* speed (+ -0.3 (* 0.08 (jitter)))))))
+                                    (scale up (* speed (+ (if flight 0.0 -0.3) (* (if flight 0.2 0.08) (jitter)))))))
                           (- now (* i 0.005)) h kind)
                   flames)))))
 
@@ -1199,9 +1210,10 @@
       (set! breath-use-acc (- breath-use-acc 0.8))
       (record-skill-use! 'breath)
       (loop)))
-  (emit-flames! (frame-up frame) feet height f r (build-breath player-build)
-                (stats-breath-length player-stats) (stats-breath-width player-stats))
-  (if flight (burn-rocks! dt) (burn-land! f r dt)))
+  (let ((spray! (lambda (mouth drift) (spray-flames! mouth drift (frame-up frame) height f r (build-breath player-build) (stats-breath-length player-stats) (stats-breath-width player-stats)))))
+    (if flight
+        (begin (spray! (add (body-point) (scale f (* 0.6 height))) (flight-velocity flight)) (burn-rocks! dt))
+        (begin (spray! (add (scale (frame-up frame) (+ feet (* 0.76 height))) (scale f (* 0.66 height))) nowhere) (burn-land! f r dt)))))
 (define (burn-land! f r dt)
   (define len-m (stats-breath-length player-stats))
   (define wid-m (stats-breath-width player-stats))
@@ -1493,10 +1505,11 @@
 ;; Its (right . left) hands, or #f if they are free.
 (define (hands-on)
   (let ((p (held-piece)))
+    (if held-rock (let ((x (min 0.3 (/ (rock-radius held-rock) height)))) (cons (vector x 0.55 0.75) (vector (- x) 0.55 0.75)))
     (and p (case (rubble-form p)
              ((board) #f)
              ((fists) (let ((punch (lambda (mine) (if (memq move (list mine 'tail)) (* 0.5 (sin (* pi (move-progress)))) 0.0)))) (cons (vector 0.27 (+ 0.45 (punch 'right)) 0.5) (vector -0.27 (+ 0.45 (punch 'left)) 0.5))))
-             (else (let ((place (held-place p))) (cons (vector-ref place 3) (vector-ref place 4))))))))
+             (else (let ((place (held-place p))) (cons (vector-ref place 3) (vector-ref place 4)))))))))
 
 (define reach-seconds 0.25)
 (define (read-grab-keys!)
@@ -2151,7 +2164,7 @@
     (set! shake 0.4)
     (hurt! (* 1.6 (hit-damage 'mech height)) #f (minus (unit-up u) (frame-up frame)))))
 (define next-shot-sound 0.0)
-(define (body-point) (scale (frame-up frame) (+ feet (* 0.45 height))))
+(define (body-point) (if flight (my-spot) (scale (frame-up frame) (+ feet (* 0.45 height)))))
 
 (define (update-shells! dt)
   (let loop ((ss shells) (out '()))
@@ -2188,7 +2201,7 @@
         (set! gliding? #f)
         (play! land-sound 0.8 0.7)
         (say! (if flight
-                  (string-append "You drift back to " (planet-name trip-from) " and lose some growth.")
+                  (string-append "You are pulled back to " (planet-name trip-from) " and lose some growth.")
                   "You collapse, burrow away, and lose some growth.")
               4.5)))))
 
@@ -2360,12 +2373,10 @@
   (set! space-enc #f)
   (set! space-enc-hurt-at -100.0)
   (set! space-enc-event #f)
-  (set! space-hurls '())
-  (set! space-hurl-dmg 10.0)
-  (set! space-recoil-x 0.0)
-  (set! space-recoil-y 0.0)
-  (set! off-x 0.0)
-  (set! off-y 0.0)
+  (set! held-rock #f)
+  (set! dive #f)
+  (set! view-from #f)
+  (set! swim-lean 0.0)
   (set! spaciness 0.0)
   (set! space-pull 0.0)
   (set! airborne? #f)
@@ -2900,18 +2911,20 @@
       (land! floor))))
 
 ;; -- Between planets --------------------------------------------------------------------------
-;; The kaiju stays put in `frame`, high above a planet, and off-x and off-y slide the planet away
-;; underneath. Halfway there, with both planets out of sight, the other one takes its place.
+;; One open space holds every world. (kaiju space) keeps the kaiju's place in it, in meters from the middle of Home, and
+;; everything drawn is still in meters from the middle of `here`, which becomes another world once that is the nearer one.
 
 (define (default-destination from)
   (case from ((0) 4) ((4) 1) ((1) 2) ((2) 5) ((5) 2) (else 0))) ; the next one out, or the last one back
 
 (define (destination)
   (if (destination? selected-dest) selected-dest (default-destination (if flight trip-from here))))
-;; Can a trip go there? The next world out needs a kaiju big enough to find food on it. Once under way, it is settled.
+;; Can it go there? A world needs a kaiju big enough to find food on it.
 (define (destination? idx)
-  (and (exact-integer? idx) (< -1 idx (vector-length planets)) (not (= idx (if flight trip-from here)))
-       (or flight (can-visit-body? (planet->solar-idx here) (planet->solar-idx idx) height (effective-jump-mult)))))
+  (and (exact-integer? idx) (< -1 idx (vector-length planets)) (not (= idx (if flight trip-from here))) (welcome? idx)))
+(define (welcome? idx)
+  (let ((from (if flight trip-from here)))
+    (or (= idx from) (can-visit-body? (planet->solar-idx from) (planet->solar-idx idx) height (effective-jump-mult)))))
 
 (define (select-destination! idx)
   (and (destination? idx) (begin (set! selected-dest idx) #t)))
@@ -2934,14 +2947,6 @@
 (define (close-starmap!)
   (set! starmap-open? #f))
 
-(define (current-route-seed)
-  (route-seed world-seed-base
-              (planet->solar-idx trip-from)
-              (planet->solar-idx (destination))))
-
-(define (current-route-length)
-  (route-trip-length (planet->solar-idx trip-from) (planet->solar-idx (destination))))
-
 (define (species-display-name sp)
   (case sp
     ((void-stalker) "VOID STALKER")
@@ -2949,31 +2954,41 @@
     ((moon-wurm) "MOON WURM")
     (else "SPACE KAIJU")))
 
+;; Where things are.
+(define (world-place i) (body-place (planet->solar-idx i)))
+(define (from-home point) (minus point (world-place here))) ; from meters from the middle of Home to meters from the middle of `here`
+(define (my-spot) (from-home (flight-at flight)))
+(define (each-world f) (do ((i 0 (+ i 1))) ((= i (vector-length planets))) (f i (world-place i) (planet i 3))))
+(define (distance-to-world i) (length-of (minus (flight-at flight) (world-place i)))) ; from its middle
+(define (swim-skill) (swim-level (stage-of height)))
+(define (swim-mult) (* (stats-space-speed player-stats) (prog-mult 'space-speed)))
+(define (space-seed) (route-seed world-seed-base (planet->solar-idx trip-from) 0))
+
 (define (leave-planet! climbing)
   (stop-moving!)
   (set! rubble (filter-list (lambda (p) (not (rubble-held? p))) rubble)) ; it needs its hands
   (vector-set! (vector-ref planets here) 5 frame)
   (set! trip-from here)
-  (set! flight (let ((length (current-route-length))) (make-flight length (make-rings (current-route-seed) length))))
+  (set! feet (max feet (leave-radius)))
+  (set! level-up (frame-up frame))
+  ;; Carry on climbing, as fast as makes sense for swimming. That is enough to get away.
+  (set! flight (make-flight (add (world-place here) (scale level-up (+ feet (* 0.45 height))))
+                            (scale level-up (clamp climbing (* 1.5 slow height) (* 3.0 slow height)))))
+  (set! frame (ground-view))
+  (set! facing 0.0)
   (set! ghosts '())
-  (set! body-unit height)
-  (set! slide height)
-  ;; Carry on climbing just as fast at first.
-  (set! climb (clamp (/ climbing (max 1.0 (- (flight-radius) feet))) 1.0 6.0))
-  (set! rocks '())
+  (set! held-rock #f)
+  (set! dive #f)
+  (set! view-from #f)
   (set! next-row 0)
-  (set! space-enc
-    (encounter-spawn-for-trip
-      (current-route-seed)
-      (planet->solar-idx trip-from)
-      (planet->solar-idx (destination))
-      height))
+  (set! next-enc 1)
+  ;; ponytail: moons are made anew for each trip, so one that was thrown is back the next time. Save them when worlds can be eaten (#234).
+  (set! rocks '())
+  (each-world (lambda (i place radius)
+                (let ((s (planet->solar-idx i))) (set! rocks (append (moons-of (route-seed world-seed-base s s) s place radius) rocks)))))
+  (set! space-enc #f)
   (set! space-enc-hurt-at -100.0)
   (set! space-enc-event #f)
-  (set! space-hurls '())
-  (set! space-hurl-dmg 10.0)
-  (set! space-recoil-x 0.0)
-  (set! space-recoil-y 0.0)
   (set! move #f)
   (set! units '())
   (set! shells '())
@@ -2981,275 +2996,334 @@
   (set! hunt (make-hunt))
   (set! caller #f)
   (play-sfx! 'whoosh whoosh-sound 0.7 0.75 "[WHOOSH]")
-  (say! "Eat or smash the small asteroids. Dodge the big ones." 6.0))
+  (say! (swim-move (swim-skill)) 7.0))
 
-(define (planet-in-view? cam)
-  (let ((p (project cam #(0.0 0.0 0.0))))
+(define (planet-in-view? cam) (ball-in-view? cam nowhere (planet-radius)))
+(define (ball-in-view? cam center radius)
+  (let ((p (project cam center)))
     (or (not flight)
-        (and (> (vector-ref p 2) 0.0)
-             (let ((radius (* 1.2 (planet-radius) (vector-ref p 2))))
-               (and (< (- radius) (vector-ref p 0) (+ (km/width) radius))
-                    (< (- radius) (vector-ref p 1) (+ (km/height) radius))))))))
+        (< (length-of (minus center (camera-eye cam))) (* 1.5 radius))
+        (and (seen? p)
+             (let ((r (* 1.2 radius (px p))))
+               (and (< (- r) (sx p) (+ (km/width) r))
+                    (< (- r) (sy p) (+ (km/height) r))))))))
+
 (define (update-flight! dt)
-  (define was-x (flight-x flight))
-  (define was-y (flight-y flight))
   (define able? (not down-until))
-  (define dodging? (and able? (km/key-pressed? 32) (dodge-ready? flight)))
-  (when dodging? (play-sfx! 'whoosh whoosh-sound 0.55 1.0 "[WHOOSH]"))
-  (set! feet (ease feet (flight-radius) climb dt))
-  (let* ((in-x (if able? (key-axis 97 100) 0.0))
-         (in-y (if able? (key-axis 115 119) 0.0))
-         (rec-x (clamp (* 0.6 space-recoil-x) -2.0 2.0))
-         (rec-y (clamp (* 0.08 space-recoil-y) -0.15 0.15)))
-    (flight-step-scaled! flight (clamp (+ in-x rec-x) -2.0 2.0) (clamp (+ in-y rec-y) -1.0 1.0)
-                         (and able? (sprinting?)) dodging?
-                         (* (stats-space-speed player-stats) (prog-mult 'space-speed))
-                         (* (stats-dodge-rate player-stats) (prog-mult 'dodge)) dt)
-    (set! space-recoil-x (* space-recoil-x (exp (- (* 3.0 dt)))))
-    (set! space-recoil-y (* space-recoil-y (exp (- (* 5.0 dt))))))
-  (let ((dx (* body-unit (- (flight-x flight) was-x))) (dy (* body-unit (- (flight-y flight) was-y))))
-    (set! off-x (+ off-x (* (/ slide body-unit) dx)))
-    (set! off-y (+ off-y (* (/ slide body-unit) dy)))
-    (set! star-x (+ star-x (/ dx height)))
-    (set! star-y (+ star-y (/ dy height)))
-    ;; Dust stays behind.
-    (for-each (lambda (p) (vector-set! p 0 (add (vector-ref p 0) (sideways (- dx) (- dy))))) puffs)
-    (set! shards (shift-shards shards (sideways (- dx) (- dy)))))
-  (unless (or move (gauge-burning? fire))
-    (set! facing (turn-toward facing (atan (* 0.5 (flight-vx flight)) 2.0) 6.0 dt)))
-  (when (and (= here trip-from) (> (flight-y flight) (* 0.5 (flight-length flight))))
-    (set! rival #f)
-    (set! next-rival (+ now rival-gap))
-    (set-foot-on! (destination))
-    (set! feet (flight-radius))
-    (set! footing (ground-here))
-    ;; Big planets come into view from further away.
-    (set! slide (max body-unit (/ (* 2.2 (flight-radius)) (* 0.5 (flight-length flight)))))
-    (set! off-x (* slide (flight-x flight)))
-    (set! off-y (* slide (- (flight-y flight) (flight-length flight)))))
-  (let ((fvy (/ (- (flight-y flight) was-y) (max 1e-4 dt))))
+  (define roll? (and able? (km/key-pressed? 32) (dodge-ready? flight)))
+  (define kicked? (and roll? (kick-off!)))
+  (when roll? (play-sfx! 'whoosh whoosh-sound 0.55 1.0 "[WHOOSH]"))
+  (flight-step! flight frame (if able? (key-axis 97 100) 0.0) (if able? (key-axis 115 119) 0.0) (and able? (sprinting?)) (and roll? (not kicked?))
+                height (swim-skill) (swim-mult) (* (stats-dodge-rate player-stats) (prog-mult 'dodge)) (near-bodies) dt)
+  (tell-swing!)
+  (meet-worlds!)
+  (when flight ; it may have begun to dive
+    (set! feet (max 1.0 (- (length-of (my-spot)) (* 0.45 height))))
+    (set! swim-lean (ease swim-lean (cond ((or move (gauge-burning? fire) held-rock) 0.35) ((flight-dodging? flight) 1.4) (else 1.15)) 6.0 dt))
+    (set! stride (+ stride (* dt (+ 0.6 (* 6.0 (if able? (max (abs (key-axis 97 100)) (key-axis 115 119)) 0.0))))))
     (update-rocks! dt)
     (update-ghosts!)
-    (update-rings! was-y)
-    (update-space-encounter! fvy dt))
-  (when (arrived? flight) (arrive!)))
+    (update-space-encounter! dt)
+    (when (and able? (km/key-pressed? 120)) (dive!)))) ; X
 
-(define (arrive!)
+;; The worlds and moons that are near enough to pull.
+(define (near-bodies)
+  (define at (flight-at flight))
+  (define out '())
+  (define (offer! center radius) (when (< (length-of (minus center at)) (+ (* 9.0 radius) (* 3.0 height))) (set! out (cons (cons center radius) out))))
+  (each-world (lambda (i place radius) (offer! place radius)))
+  (for-each (lambda (r) (unless (rock-loose? r) (offer! (rock-at r) (rock-radius r)))) rocks)
+  out)
+(define (tell-swing!)
+  (cond ((< (flight-swung flight) 0.3) (set! swing-told? #f))
+        ((and (not swing-told?) (> (flight-swung flight) 1.2) (> (flight-speed flight) (* 1.1 (swim-speed (swim-skill) height (swim-mult) #f))))
+         (set! swing-told? #t)
+         (play-sfx! 'whoosh whoosh-sound 0.65 1.25 "[WHOOSH]")
+         (say! "SLINGSHOT! A swing around something big speeds you up." 3.0))))
+
+;; Kicks off the nearest rock or moon within reach of its feet, or returns #f.
+(define (kick-off!)
+  (define best #f)
+  (define gap (* 0.9 height))
+  (for-each (lambda (r)
+              (let ((g (- (length-of (minus (flight-at flight) (rock-at r))) (rock-radius r))))
+                (when (and (< g gap) (> (rock-radius r) (* 0.45 height))) (set! best r) (set! gap g))))
+            rocks)
+  (and best
+       (let ((out (normalize (minus (flight-at flight) (rock-at best)))))
+         (kick! flight (frame-ahead frame) out height (swim-skill) (swim-mult))
+         (when (rock-loose? best) (rock-velocity-set! best (add (rock-velocity best) (scale (frame-ahead frame) (* -1.5 height)))))
+         (puff! (from-home (add (rock-at best) (scale out (rock-radius best)))) (* 0.5 height))
+         (play! land-sound 0.5 1.2)
+         #t)))
+
+;; Worlds it is too small for hold it off, others can be landed on, and the nearest one is `here`.
+(define (meet-worlds!)
+  (define nearest here)
+  (define (closeness i) (/ (distance-to-world i) (planet i 3)))
+  (each-world
+   (lambda (i place radius)
+     (unless (welcome? i)
+       (let* ((d (minus (flight-at flight) place)) (r (length-of d)) (out (normalize d)) (into (dot out (flight-velocity flight))))
+         (when (< r (* 3.0 radius))
+           (flight-place! flight (add place (scale out (* 3.0 radius))))
+           (when (< into 0.0) (flight-velocity-set! flight (minus (flight-velocity flight) (scale out (* 1.5 into)))))
+           (say! (string-append (planet-name i) " is too big for you yet. Come back at " (meters-text (/ (arrive-height radius) (effective-jump-mult))) ".") 4.0))))
+     (when (< (closeness i) (* 0.8 (closeness nearest))) (set! nearest i))))
+  (unless (= nearest here) (come-near! nearest))
+  (let ((i (and (not down-until) (world-ahead (lambda (radius) (max (* 1.6 radius) (+ radius (* 1.5 height))))))))
+    (when (and i (< (dot (minus (flight-at flight) (world-place i)) (flight-velocity flight)) 0.0)) (dive-to! i))))
+;; Makes another world the one that everything is measured from.
+(define (come-near! i)
+  (let ((view frame) (shift (minus (world-place here) (world-place i))))
+    (define (move! things) (for-each (lambda (t) (vector-set! t 0 (add (vector-ref t 0) shift))) things))
+    (lose-rival! rival-gap)
+    (set-foot-on! i)
+    (set! frame view)
+    (move! puffs) (move! ghosts) (move! flames)))
+
+;; The spot on a world that it looks at, as a direction from the world's middle, or #f if it looks past it.
+(define (spot-ahead i)
+  (let* ((at (minus (flight-at flight) (world-place i))) (far (ball-ahead at (frame-ahead frame) nowhere (planet i 3))))
+    (and far (normalize (add at (scale (frame-ahead frame) far))))))
+;; The world it looks at, or nearly, out of those it can land on that are within `(reach radius)` of it, or #f. To a giant,
+;; several small worlds can be this close, so the one picked on the star map goes first.
+(define (world-ahead reach)
+  (define best #f)
+  (define best-aim 0.966) ; the cosine of 15 degrees
+  (each-world
+   (lambda (i place radius)
+     (let* ((d (minus place (flight-at flight))) (r (length-of d)))
+       (when (and (< r (reach radius)) (welcome? i))
+         (let ((aim (if (spot-ahead i) (+ 1.0 (/ 1.0 (max 1.0 r))) (dot (normalize d) (frame-ahead frame)))))
+           (when (and (> aim 0.966) (> (if (eqv? i selected-dest) 3.0 aim) best-aim))
+             (set! best i)
+             (set! best-aim (if (eqv? i selected-dest) 3.0 aim))))))))
+  best)
+;; The world it could dive to now, or #f, and where it would land.
+(define (dive-target) (world-ahead (lambda (radius) (max (* 4.0 radius) (+ radius (* 8.0 height))))))
+(define (dive-spot i) (or (spot-ahead i) (normalize (minus (flight-at flight) (world-place i)))))
+(define (dive-to! i)
+  (let ((spot (dive-spot i))) (unless (= i here) (come-near! i)) (arrive! spot)))
+(define (dive!)
+  (let ((i (dive-target))) (if i (dive-to! i) (say! "Too far to dive. Look at a world, and swim closer." 2.5))))
+
+;; Falls to `spot`, or straight down.
+(define (arrive! . spot)
+  (define at (my-spot))
+  (define up (normalize at))
+  (define ahead (frame-ahead frame))
+  (define steep (clamp (- (dot ahead up)) -1.0 1.0)) ; how far down it looks, as a sine
+  (define back-to? (= here trip-from))
+  (set! feet (max (+ (ground-at-spot up) 1.0) (- (length-of at) (* 0.45 height))))
+  (set! view-from (vector ahead (frame-up frame) now))
+  (set! frame (make-frame up (add (scale ahead (sqrt (- 1.0 (square steep)))) (scale (frame-up frame) steep))))
+  (set! cam-look (clamp (/ (* 180.0 (asin steep)) pi) lowest-look highest-look))
   (set! flight #f)
   (set! rocks '())
+  (set! held-rock #f)
+  (set! ghosts '())
   (set! selected-dest #f)
   (set! campaign (campaign-mark campaign 'visited here))
   (set! space-enc #f)
   (set! space-enc-event #f)
-  (set! space-hurls '())
-  (set! space-recoil-x 0.0)
-  (set! space-recoil-y 0.0)
   (set! escaping? #f)
+  (set! airborne? #t)
+  (set! footing (ground-here))
   (start-move! 'slam)
   (set! rise (* -0.4 (escape-speed feet)))
   (set! air-rate (air-rate-for feet rise (planet-radius) descent-seconds))
   (set! move-time 1.0)         ; far enough to land with full force
-  (advance-world-quest! 'orbital-signal)
-  (say! (string-append "Falling to " (planet-name here) ". Steer to pick a landing spot.") 5.0)
+  (set! dive (if (pair? spot) (car spot) up))
+  (unless back-to? (advance-world-quest! 'orbital-signal))
+  (say! (string-append "Diving to " (planet-name here) ". WASD moves the landing spot.") 5.0)
   (autosave!))
-
-;; Flight-plane coordinate helpers (in body heights relative to the player).
-(define (flight-side x) (* (/ body-unit height) (- x (flight-x flight))))
-(define (flight-front y) (* (/ body-unit height) (- y (flight-y flight))))
-(define (flight-scale r) (/ (* r body-unit) height))
-(define (flight-point x y)
-  (add (body-point) (sideways (* body-unit (- x (flight-x flight)))
-                              (* body-unit (- y (flight-y flight))))))
-(define (apply-player-recoil! prx pry)
-  (set! space-recoil-x (+ space-recoil-x prx))
-  (set! space-recoil-y (+ space-recoil-y pry)))
-
-;; A rock's distance to the right of and ahead of the kaiju, in body heights.
-(define (rock-side r) (flight-side (rock-x r)))
-(define (rock-front r) (flight-front (rock-y r)))
-(define (rock-size r) (flight-scale (rock-radius r)))
-(define (rock-point r) (flight-point (rock-x r) (rock-y r)))
-
-(define (update-rings! was-y)
-  (let ((ring (and (not down-until) (take-ring! flight was-y))))
-    (when ring
-      (set! health (min 100.0 (+ health 5.0)))
-      (play-sfx! 'whoosh whoosh-sound 0.65 1.25 "[WHOOSH]")
-      (do ((i 0 (+ i 1))) ((= i 12))
-        (puff! (ring-point ring (* i (/ pi 6.0))) (* 0.16 body-unit) ring-gold)))))
-;; A point on a ring, which stands across the way. The angle is in radians.
-(define (ring-point ring angle)
-  (add (flight-point (+ (ring-x ring) (* ring-radius (cos angle))) (ring-y ring))
-       (scale (frame-up frame) (* body-unit ring-radius (sin angle)))))
+(define (ground-at-spot up) (terrain-radius world up))
+(define dive-steer 0.35) ; radians a second
+;; Moves the chosen spot around on the ground.
+(define (steer-dive! dt)
+  (call-with-values steering
+    (lambda (mx my)
+      (unless (= 0.0 mx my)
+        (set! dive (frame-up (frame-walk (make-frame dive (frame-ahead frame)) mx my (* dive-steer dt))))))))
+;; Falls toward the spot, so that it is right above it by the time it lands. `before` is how high it was a moment ago.
+(define (follow-dive! before)
+  (if (not airborne?)
+      (set! dive #f)
+      (let* ((mx (dot dive (frame-right frame))) (my (dot dive (frame-ahead frame))) (off (sqrt (+ (square mx) (square my)))) (angle (atan off (dot dive (frame-up frame)))))
+        (when (> off 1e-9)
+          (set! frame (frame-walk frame (/ mx off) (/ my off) (* angle (- 1.0 (clamp (/ (altitude) (max 1.0 before)) 0.0 1.0)))))))))
 
 (define ghost-seconds 0.35)
 (define (update-ghosts!)
   (set! ghosts (let keep ((gs ghosts))
-                 (if (or (null? gs) (> (- now (vector-ref (car gs) 3)) ghost-seconds)) '()
+                 (if (or (null? gs) (> (- now (vector-ref (car gs) 2)) ghost-seconds)) '()
                      (cons (car gs) (keep (cdr gs))))))
-  (when (and (flight-dodging? flight) (or (null? ghosts) (> (- now (vector-ref (car ghosts) 3)) 0.045)))
-    (set! ghosts (cons (vector (flight-x flight) (flight-y flight) look now) ghosts))))
+  (when (and (flight-dodging? flight) (or (null? ghosts) (> (- now (vector-ref (car ghosts) 2)) 0.045)))
+    (set! ghosts (cons (vector (my-spot) frame now) ghosts))))
+
+;; -- Asteroids and moons
+(define (rock-point r) (from-home (rock-at r)))
+(define (rock-bodies r) (/ (rock-radius r) height)) ; its radius in body heights
+(define rocks-behind 36.0) ; and this far away they are gone
+(define (near-world?) (let ((near? #f)) (each-world (lambda (i place radius) (when (< (distance-to-world i) (* 3.0 radius)) (set! near? #t)))) near?))
+(define (swim-way) (if (> (flight-speed flight) (* 0.3 height)) (normalize (flight-velocity flight)) (frame-ahead frame)))
 
 (define (update-rocks! dt)
   (let loop ()
-    (when (and (< next-row (belt-rows (flight-length flight))) (< (* 2.5 next-row) (+ (flight-y flight) 8.0)))
-      (set! rocks (append (make-row (current-route-seed) next-row (flight-length flight)) rocks))
+    (when (< (* row-gap next-row) (flight-far flight))
+      (unless (near-world?) (set! rocks (append (spawn-rocks (space-seed) next-row (flight-at flight) (swim-way) height) rocks)))
       (set! next-row (+ next-row 1))
       (loop)))
+  (when held-rock (rock-at-set-ahead! held-rock))
   (remove-rocks!
    (lambda (r)
-     (rock-step! r dt)
-     (cond ((< (rock-y r) (- (flight-y flight) 8.0)) #t)
-           ((or down-until (not (touches? flight r (/ height body-unit)))) #f)
-           ((eq? (rock-kind r) 'pebble) (eat-rock! r) #t)
-           ((flight-safe? flight) #f)
-           (else
-            (bump! flight r)
-            (hurt! (rock-damage r))
-            (set! shake 0.4)
-            (play-sfx! 'asteroid asteroid-sound 0.65 0.85 "[ASTEROID]")
-            (and (eq? (rock-kind r) 'small) (begin (break-rock! r) #t)))))))
+     (unless (and enemies-frozen? (eq? 'them (rock-owner r))) (rock-step! r dt))
+     (cond ((not (rock-loose? r)) (meet-rock! r))
+           ((> (length-of (minus (rock-at r) (flight-at flight))) (+ (* rocks-behind height) (rock-radius r))) #t)
+           ((lands? r) (puff! (rock-point r) (* 1.5 (rock-radius r))) #t)
+           ((eq? 'me (rock-owner r)) (thrown-hits? r))
+           (else (meet-rock! r))))))
+(define (lands? r)
+  (let ((d (from-home (rock-at r)))) (< (dot d d) (square (planet-radius)))))
+;; Eats a rock it touches, or runs into it. Returns #t if the rock is gone.
+(define (meet-rock! r)
+  (cond ((or down-until (not (touches? flight r height))) #f)
+        ((small-enough? (* 2.0 (rock-radius r))) (eat-rock! r) #t)
+        ((and (eq? 'them (rock-owner r)) (flight-safe? flight)) #f)
+        (else
+         (let* ((safe? (flight-safe? flight)) (hard (or (bump! flight (rock-at r) (rock-radius r) (rock-velocity r) height) 0.0)) (thrown? (eq? 'them (rock-owner r))))
+           (cond ((and (not safe?) (or thrown? (> hard 2.5)))
+                  (hurt! (* (rock-hurt r) (if thrown? 1.0 (min 1.5 (/ hard slow)))))
+                  (flight-safe-set! flight 1.2)
+                  (set! shake (max shake 0.4))
+                  (play-sfx! 'asteroid asteroid-sound 0.65 0.85 "[ASTEROID]")
+                  (and (eq? (rock-kind r) 'small) (begin (break-rock! r) #t)))
+                 (else #f))))))
+;; What it threw breaks other rocks, and hurts space kaiju.
+(define (thrown-hits? r)
+  (define (hits? point radius) (let ((d (minus point (rock-at r)))) (< (dot d d) (square (+ radius (rock-radius r))))))
+  (cond ((and space-enc (encounter-active? space-enc) (hits? (encounter-at space-enc) (encounter-radius space-enc)))
+         (hit-space-encounter! (+ 25.0 (* 60.0 (min 1.0 (rock-bodies r)))) 0.0 #f)
+         (break-rock! r)
+         #t)
+        (else
+         (let ((other (let loop ((rs rocks)) (cond ((null? rs) #f)
+                                                   ((and (not (eq? (car rs) r)) (rock-loose? (car rs)) (not (eq? 'me (rock-owner (car rs)))) (hits? (rock-at (car rs)) (rock-radius (car rs)))) (car rs))
+                                                   (else (loop (cdr rs)))))))
+           (and other
+                (begin
+                  (break-rock! other)
+                  (play-sfx! 'asteroid asteroid-sound 0.55 0.8 "[ASTEROID]")
+                  (rock-velocity-set! other #f) ; it goes next, see `remove-rocks!`
+                  (let ((gone? (< (rock-radius r) (rock-radius other)))) (when gone? (break-rock! r)) gone?)))))))
 
 (define (remove-rocks! gone?)
-  (set! rocks (let loop ((rs rocks) (out '()))
-                (cond ((null? rs) out)
-                      ((gone? (car rs)) (loop (cdr rs) out))
-                      (else (loop (cdr rs) (cons (car rs) out)))))))
+  (set! rocks (filter-list rock-velocity
+                           (filter-list (lambda (r) (or (not (rock-velocity r)) (not (gone? r)))) rocks))))
 (define (feed-on-rock!)
   (swallow-meal! (rock-growth height (appetite)))
   (unless down-until (set! health (min 100.0 (+ health 1.0)))))
 (define (eat-rock! r)
   (set! bite-until (+ now 0.2))
   (play! eat-sound 0.3)
-  (puff! (rock-point r) (* 1.2 height (rock-size r)))
+  (puff! (rock-point r) (* 1.2 (rock-radius r)))
   (feed-on-rock!))
 (define (break-rock! r)
-  (debris! 7 (rock-point r) (* 0.3 height (rock-size r)) (rock-color r) #f)
-  (puff! (rock-point r) (* 1.4 height (rock-size r))))
+  (debris! 7 (rock-point r) (* 0.3 (min height (rock-radius r))) (rock-color r) #f)
+  (puff! (rock-point r) (* 1.4 (rock-radius r))))
 
-;; Claws, tail, and breath against asteroids, hurled rocks, and space kaiju encounters.
-(define (update-space-hurls! fx fy prad dt)
-  (set! space-hurls
-    (let loop ((hs space-hurls) (out '()))
-      (if (null? hs)
-          out
-          (let* ((h (car hs))
-                 (nx (+ (vector-ref h 0) (* (vector-ref h 2) dt)))
-                 (ny (+ (vector-ref h 1) (* (vector-ref h 3) dt)))
-                 (rad (vector-ref h 4)))
-            (vector-set! h 0 nx)
-            (vector-set! h 1 ny)
-            (cond ((or (< ny (- fy 14.0)) (> ny (+ fy 28.0)) (> (abs nx) (+ lane 10.0)))
-                   (loop (cdr hs) out))
-                  ((and (not down-until)
-                        (not (flight-safe? flight))
-                        (< (+ (square (- nx fx)) (square (- ny fy)))
-                           (square (+ rad prad))))
-                   (bump! flight (make-rock 'small nx ny rad))
-                   (hurt! (if space-enc (encounter-hurl-damage space-enc) space-hurl-dmg))
-                   (set! shake (max shake 0.35))
-                   (puff! (flight-point nx ny) (* 1.3 height (flight-scale rad)))
-                   (play-sfx! 'asteroid asteroid-sound 0.6 0.8 "[ASTEROID]")
-                   (loop (cdr hs) out))
-                  (else (loop (cdr hs) (cons h out)))))))))
+;; T takes the nearest rock in front of it that isn't too big, moons too, and throws it where the view points.
+(define (rock-at-set-ahead! r)
+  (rock-velocity-set! r (flight-velocity flight))
+  (rock-at-set! r (add (flight-at flight) (scale (frame-ahead frame) (+ (* 0.55 height) (rock-radius r))))))
+(define (grab-or-throw-rock!)
+  (if held-rock (throw-rock!) (grab-rock!)))
+(define (grab-rock!)
+  (define spot (add (flight-at flight) (scale (frame-ahead frame) (* 0.5 height))))
+  (define best #f)
+  (define gap (* 2.0 (tuned 'grab-reach) height))
+  (define missed #f)
+  (for-each (lambda (r)
+              (let ((g (- (length-of (minus (rock-at r) spot)) (rock-radius r))) (long (* 2.0 (rock-radius r))))
+                (when (< g gap)
+                  (if (graspable? long height) (begin (set! best r) (set! gap g)) (set! missed long)))))
+            rocks)
+  (cond (best
+         (set! rocks (filter-list (lambda (r) (not (eq? r best))) rocks))
+         (set! held-rock (make-rock (rock-kind best) (rock-at best) (rock-radius best) (flight-velocity flight) 'me))
+         (rock-at-set-ahead! held-rock)
+         (set! bite-until (+ now 0.2))
+         (play! swing-sound 0.3 0.8))
+        (missed (say! (string-append "TOO BIG. Grow to " (meters-text (lifts-at missed)) " to lift it.") 2.0))))
+(define (throw-rock!)
+  (let* ((r held-rock) (way (frame-ahead frame)) (v (flight-velocity flight)) (pace (dot v way)))
+    (rock-velocity-set! r (add v (scale way (- (space-throw-speed (* 2.0 (rock-radius r)) height pace) pace))))
+    (set! rocks (cons r rocks))
+    (set! held-rock #f)
+    (play-sfx! 'whoosh whoosh-sound 0.4 1.0 "[WHOOSH]")))
+(define (eat-held-rock!)
+  (and held-rock (<= (* 2.0 (rock-radius held-rock)) height)
+       (begin (eat-rock! held-rock) (set! held-rock #f) #t)))
 
-(define (update-space-encounter! fvy dt)
-  (define fx (flight-x flight))
-  (define fy (flight-y flight))
-  (define prad (* 0.28 (/ height body-unit)))
-  (unless enemies-frozen? (update-space-hurls! fx fy prad dt))
+;; -- Space kaiju
+(define (update-space-encounter! dt)
+  (define at (flight-at flight))
+  (define reach (* 0.28 height))
+  (define (vulnerable?) (and (not down-until) (not (flight-safe? flight))))
+  (let ((n (exact (floor (/ (flight-far flight) encounter-gap)))))
+    (when (and (>= n next-enc) (not space-enc) (not (near-world?)))
+      (set! next-enc (+ n 1))
+      (let ((sp (encounter-roll (space-seed) n height)))
+        (when sp (set! space-enc (make-encounter sp (add at (add (scale (swim-way) (* 32.0 height)) (scale (frame-right frame) (* 9.0 height)))) height))))))
   (when space-enc
+    (when (near-world?) (encounter-retreat! space-enc))
     (let* ((was-mood (encounter-mood space-enc))
-           (ev (and (not enemies-frozen?) (encounter-step! space-enc fx fy fvy dt (km/rand)))))
+           (ev (and (not enemies-frozen?) (encounter-step! space-enc at (flight-velocity flight) (swim-speed (swim-skill) height (swim-mult) #f) dt (km/rand)))))
       (set! space-enc-event (if (and (pair? ev) (eq? (car ev) 'breath)) ev #f))
       (when (and (eq? was-mood 'approach) (eq? (encounter-mood space-enc) 'stalk))
         (play-sfx! 'roar roar-sound 0.75 0.85 "[ROAR]")
-        (say! (string-append (species-display-name (encounter-species space-enc))
-                             " approaches! Fight it or boost past.")
-              5.0))
+        (say! (string-append (species-display-name (encounter-species space-enc)) " approaches! Fight it, or outswim it.") 5.0))
       (when (pair? ev)
         (case (car ev)
-          ((ram)
-           (let ((dmg (list-ref ev 3)))
-             (when (and (not down-until)
-                        (not (flight-safe? flight))
-                        (encounter-touches? space-enc fx fy prad))
-               (let* ((ex (encounter-x space-enc))
-                      (ey (encounter-y space-enc))
-                      (esize (encounter-size space-enc))
-                      (dir (if (< fx ex) -1.0 1.0)))
-                 (call-with-values (lambda () (encounter-recoil! space-enc fx fy 2.5))
-                   (lambda (prx pry) (apply-player-recoil! (+ prx (* dir (+ 3.0 esize))) pry)))
-                 (bump! flight (make-rock 'big ex ey esize))
-                 (hurt! dmg)
-                 (set! shake (max shake 0.45))
-                 (play! smash-sound 0.7 0.7)))))
-          ((breath)
-           (when (and (not down-until)
-                      (not (flight-safe? flight))
-                      (encounter-breath-hits? space-enc ev fx fy prad))
-             (hurt! (* (list-ref ev 4) dt))))
+          ((ram) (play! swing-sound 0.5 0.6))
+          ((breath) (when (and (vulnerable?) (encounter-breath-hits? space-enc ev at reach)) (hurt! (* (list-ref ev 3) dt))))
           ((hurl)
-           (let ((vx (list-ref ev 1))
-                 (vy (list-ref ev 2))
-                 (rad (list-ref ev 3)))
-             (set! space-hurl-dmg (encounter-hurl-damage space-enc))
-             (set! space-hurls (cons (vector (encounter-x space-enc) (encounter-y space-enc) vx vy rad)
-                                     space-hurls))
+           (let* ((v (list-ref ev 1)) (radius (list-ref ev 2)))
+             (set! rocks (cons (make-rock (if (< radius (* 0.6 height)) 'small 'big) (encounter-at space-enc) radius v 'them (list-ref ev 3)) rocks))
              (play! swing-sound 0.45 0.65)))))
-      ;; Alive body collision with glancing lateral deflection so boosting can pull past.
-      (when (and space-enc
-                 (encounter-active? space-enc)
-                 (not down-until)
-                 (not (flight-safe? flight))
-                 (encounter-touches? space-enc fx fy prad))
-        (let* ((ex (encounter-x space-enc))
-               (ey (encounter-y space-enc))
-               (esize (encounter-size space-enc))
-               (dir (if (< fx ex) -1.0 1.0)))
-          (call-with-values (lambda () (encounter-recoil! space-enc fx fy 1.5))
-            (lambda (prx pry) (apply-player-recoil! (+ prx (* dir (+ 3.5 esize))) pry)))
-          (bump! flight (make-rock 'big ex ey esize))
-          (hurt! 6.0)
-          (set! shake (max shake 0.3))
-          (play! smash-sound 0.55 0.75)))
-      ;; Defeated devouring with generous pickup radius.
-      (when (and space-enc
-                 (encounter-dead? space-enc)
-                 (not down-until)
-                 (encounter-touches? space-enc fx fy (+ 0.6 (* 0.45 (/ height body-unit)))))
-        (let ((ex (encounter-x space-enc))
-              (ey (encounter-y space-enc))
-              (er (flight-scale (encounter-size space-enc)))
-              (sp-name (species-display-name (encounter-species space-enc))))
-          (claim-reward! 'space-kaiju (* (encounter-reward space-enc) (prog-mult 'rival-reward)))
-          (set! health 100.0)
-          (set! bite-until (+ now 0.25))
-          (puff! (flight-point ex ey) (* 1.6 height er))
-          (play! eat-sound 0.85 0.65)
-          (say! (string-append "Devoured " sp-name "! You surge with cosmic growth.") 5.0)
-          (set! space-enc #f)
-          (set! space-enc-event #f)))
-      ;; Retreat cleanup once well behind the player.
-      (when (and space-enc
-                 (eq? (encounter-mood space-enc) 'retreat)
-                 (< (encounter-y space-enc) (- fy 22.0)))
-        (set! space-enc #f)
-        (set! space-enc-event #f)))))
+      (cond ((not (encounter-touches? space-enc at reach)) #f)
+            ((and (encounter-active? space-enc) (vulnerable?))
+             (let ((ram? (and (eq? (encounter-move space-enc) 'ram) (not (encounter-winding? space-enc)))))
+               (push-me! (encounter-recoil! space-enc at (if ram? 4.0 3.0)))
+               (flight-safe-set! flight 1.2)
+               (hurt! (if ram? (encounter-ram-damage space-enc) 6.0))
+               (set! shake (max shake 0.45))
+               (play! smash-sound 0.7 0.7)))))
+    (when (and (encounter-dead? space-enc) (not down-until) (encounter-touches? space-enc at (* 1.05 height))) (devour-encounter!))
+    (when (and space-enc (not (encounter-active? space-enc))
+               (> (length-of (minus (encounter-at space-enc) at)) (* (if (encounter-dead? space-enc) 60.0 40.0) height)))
+      (set! space-enc #f)
+      (set! space-enc-event #f))))
+(define (push-me! v) (flight-velocity-set! flight (add (flight-velocity flight) v)))
+(define (devour-encounter!)
+  (claim-reward! 'space-kaiju (* (encounter-reward space-enc) (prog-mult 'rival-reward)))
+  (set! health 100.0)
+  (set! bite-until (+ now 0.25))
+  (puff! (encounter-point) (* 1.6 (encounter-radius space-enc)))
+  (play! eat-sound 0.85 0.65)
+  (say! (string-append "Devoured " (species-display-name (encounter-species space-enc)) "! You surge with cosmic growth.") 5.0)
+  (set! space-enc #f)
+  (set! space-enc-event #f))
+(define (encounter-point) (from-home (encounter-at space-enc)))
 
 (define (hit-space-encounter! dmg push burn?)
   (when (and space-enc (encounter-active? space-enc))
-    (let ((ex (encounter-x space-enc))
-          (ey (encounter-y space-enc))
-          (er (flight-scale (encounter-size space-enc)))
-          (sp-name (species-display-name (encounter-species space-enc)))
-          (defeated? (encounter-hurt! space-enc dmg)))
+    (let ((radius (encounter-radius space-enc)) (defeated? (encounter-hurt! space-enc dmg)))
       (set! space-enc-hurt-at now)
-      (when (and (> push 0.0) (not defeated?))
-        (call-with-values (lambda () (encounter-recoil! space-enc (flight-x flight) (flight-y flight) push))
-          (lambda (prx pry) (apply-player-recoil! prx pry))))
+      (when (and (> push 0.0) (not defeated?)) (push-me! (scale (encounter-recoil! space-enc (flight-at flight) push) 0.3)))
       (when (or defeated? (not burn?))
-        (puff! (flight-point ex ey) (* (if defeated? 1.5 0.85) height er))
+        (puff! (encounter-point) (* (if defeated? 1.5 0.85) radius))
         (play! smash-sound (if defeated? 0.8 0.55) (if defeated? 0.65 0.9)))
       (when defeated?
         (set! space-enc-event #f)
@@ -3257,62 +3331,34 @@
         (freeze!)
         (set! campaign (campaign-add campaign 'space 1))
         (advance-world-quest! 'orbital-signal)
-        (say! (string-append sp-name " defeated! Fly into it to devour it.") 5.0)))))
+        (say! (string-append (species-display-name (encounter-species space-enc)) " defeated! Swim into it to devour it.") 5.0)))))
 
-(define (strike-space-hurls! struck?)
-  (set! space-hurls
-    (let loop ((hs space-hurls) (out '()))
-      (if (null? hs)
-          out
-          (let* ((h (car hs))
-                 (hx (vector-ref h 0))
-                 (hy (vector-ref h 1))
-                 (hr (vector-ref h 4)))
-            (if (struck? (flight-side hx) (flight-front hy) (flight-scale hr))
-                (begin
-                  (puff! (flight-point hx hy) (* 1.3 height (flight-scale hr)))
-                  (feed-on-rock!)
-                  (play-sfx! 'asteroid asteroid-sound 0.45 1.0 "[ASTEROID]")
-                  (loop (cdr hs) out))
-                (loop (cdr hs) (cons h out))))))))
-
-(define (smash-rocks! front reach . opt-power)
-  (let ((power (if (pair? opt-power) (car opt-power) 22.0)))
-    (define (in-reach? side ahead radius)
-      (< (+ (square (- side (* front (sin facing)))) (square (- ahead (* front (cos facing)))))
-         (square (+ reach radius))))
-    (strike-rocks! in-reach?)
-    (strike-space-hurls! in-reach?)
-    (when (and space-enc (encounter-active? space-enc))
-      (let ((es (flight-side (encounter-x space-enc)))
-            (ef (flight-front (encounter-y space-enc)))
-            (er (flight-scale (encounter-size space-enc))))
-        (when (in-reach? es ef er)
-          (hit-space-encounter! power 4.5 #f))))))
-
-(define (burn-rocks! . opt-dt)
-  (let ((dt (if (pair? opt-dt) (car opt-dt) (/ 1.0 60.0)))
-        (c (cos facing)) (s (sin facing))
-        (len-m (stats-breath-length player-stats)) (wid-m (stats-breath-width player-stats)))
-    (define (in-cone? side ahead radius)
-      (in-flames-scaled? (- (* side c) (* ahead s)) (+ (* ahead c) (* side s)) radius len-m wid-m))
-    (strike-rocks! in-cone?)
-    (strike-space-hurls! in-cone?)
-    (when (and space-enc (encounter-active? space-enc))
-      (let ((es (flight-side (encounter-x space-enc)))
-            (ef (flight-front (encounter-y space-enc)))
-            (er (flight-scale (encounter-size space-enc))))
-        (when (in-cone? es ef er)
-          (when (< (km/rand) 0.2)
-            (puff! (flight-point (encounter-x space-enc) (encounter-y space-enc))
-                   (* 0.65 height er)))
-          (hit-space-encounter! (* 38.0 (stats-breath-power player-stats) (mastery-bonus prog 'breath) (prog-mult 'breath) dt) 0.0 #t))))))
-(define (strike-rocks! struck?)
+;; Claws, tail, and breath against rocks and space kaiju. `front` and `reach` are in body heights.
+(define (smash-rocks! front reach power)
+  (let ((spot (add (flight-at flight) (scale (forward) (* front height)))))
+    (define (in-reach? point radius) (let ((d (minus point spot))) (< (dot d d) (square (+ (* reach height) radius)))))
+    (strike-rocks! in-reach? (* 2.0 height))
+    (when (and space-enc (encounter-active? space-enc) (in-reach? (encounter-at space-enc) (encounter-radius space-enc)))
+      (hit-space-encounter! power 4.5 #f))))
+(define (burn-rocks! dt)
+  (define len-m (stats-breath-length player-stats))
+  (define wid-m (stats-breath-width player-stats))
+  (define (in-cone? point radius)
+    (let* ((d (scale (minus point (flight-at flight)) (/ 1.0 height))) (front (dot d (forward))))
+      (in-flames-scaled? (length-of (minus d (scale (forward) front))) front (/ radius height) len-m wid-m)))
+  (strike-rocks! in-cone? 0.0)
+  (when (and space-enc (encounter-active? space-enc) (in-cone? (encounter-at space-enc) (encounter-radius space-enc)))
+    (when (< (km/rand) 0.2) (puff! (encounter-point) (* 0.65 (encounter-radius space-enc))))
+    (hit-space-encounter! (* 38.0 (stats-breath-power player-stats) (mastery-bonus prog 'breath) (prog-mult 'breath) dt) 0.0 #t)))
+;; Breaks and eats small ones, and knocks big ones away, by `knock` meters a second.
+(define (strike-rocks! struck? knock)
   (remove-rocks!
    (lambda (r)
-     (and (not (eq? (rock-kind r) 'big))
-          (struck? (rock-side r) (rock-front r) (rock-size r))
-          (begin (break-rock! r) (feed-on-rock!) (play-sfx! 'asteroid asteroid-sound 0.45 1.0 "[ASTEROID]") #t)))))
+     (and (not (eq? 'me (rock-owner r))) (struck? (rock-at r) (rock-radius r))
+          (cond ((< (rock-radius r) (* 0.6 height))
+                 (break-rock! r) (feed-on-rock!) (play-sfx! 'asteroid asteroid-sound 0.45 1.0 "[ASTEROID]") #t)
+                (else (when (rock-loose? r) (rock-velocity-set! r (add (rock-velocity r) (scale (forward) (* knock (min 1.0 (/ height (* 2.0 (rock-radius r))))))))) #f))))))
+
 
 ;; How far around the kaiju the things in a town matter, and when it is too big to care for street lamps
 ;; or for one house at a time.
@@ -3441,13 +3487,10 @@
                  next-unit sewer? down-until breath-use-acc hitstop shake bite-until message message-until hatched-at
                  cam-look boom hurry pace-share spaciness space-pull
                  rival-feet rival-fell next-rival rival-slow-until player-slow-until pending-eaten
-                 trip-from selected-dest body-unit slide climb next-row space-enc-hurt-at space-hurl-dmg
-                 space-recoil-x space-recoil-y off-x off-y star-x star-y)
+                 trip-from selected-dest next-row next-enc level-up dive view-from space-enc-hurt-at)
    ;; These are changed in place, so both ways make copies.
    (let ((copies (lambda (vectors) (map vector-copy vectors))))
-     (list
-      (list 'shells (lambda () (copies shells)) (lambda (xs) (set! shells (copies xs))))
-      (list 'space-hurls (lambda () (copies space-hurls)) (lambda (xs) (set! space-hurls (copies xs))))))
+     (list (list 'shells (lambda () (copies shells)) (lambda (xs) (set! shells (copies xs))))))
    (list
     (list 'hunt (lambda () (hunt->list hunt)) (lambda (x) (set! caller #f) (set! next-call 0.0) (set! hunt (list->hunt x))))
     (list 'units (lambda () (map unit->list units)) (lambda (xs) (set! units (map list->unit xs))))
@@ -3455,6 +3498,7 @@
     (list 'rival-build (lambda () (build->alist rival-build)) (lambda (x) (set-rival-build! (parse-build x))))
     (list 'flight (lambda () (and flight (flight->list flight))) (lambda (x) (set! flight (and x (list->flight x)))))
     (list 'rocks (lambda () (map rock->list rocks)) (lambda (xs) (set! rocks (map list->rock xs))))
+    (list 'held-rock (lambda () (and held-rock (rock->list held-rock))) (lambda (x) (set! held-rock (and x (list->rock x)))))
     (list 'space-enc (lambda () (and space-enc (encounter->list space-enc))) (lambda (x) (set! space-enc (and x (list->encounter x)))))
     (list 'world (lambda () (thing-changes world)) (lambda (xs) (for-each (lambda (x) (change-thing! world x)) xs))))))
 
@@ -3628,6 +3672,7 @@
   (set! hatched-at -100.0)
   (when (start-in-space? id)
     (set! feet (flight-radius))
+    (set! airborne? #t)
     (set! things '())
     (leave-planet! 0.0)
     (set! space-pull 1.0)
@@ -3771,7 +3816,7 @@
     ((and (not flight) (not down-until) (or (km/key-pressed? 99) (km/key-pressed? 9)))
      (open-editor!)
      (sync-state!))
-    ((and (not flight) (not down-until) (km/key-pressed? 110)) ; N
+    ((and (not down-until) (km/key-pressed? 110)) ; N
      (open-starmap!)
      (sync-state!))
     ((and (not flight) (not down-until) (km/key-pressed? 112)) ; P
@@ -3816,18 +3861,19 @@
   (set! camera-h (ease camera-h height (tuned 'camera-size-ease) dt))
   (mouse-look!)
   (update-lock! dt)
-  (unless flight (turn-view! (* 1.6 (comfort-turn-speed comfort) dt (key-axis 113 114)))) ; Q and R
+  (let ((turn (* 1.6 (comfort-turn-speed comfort) dt (key-axis 113 114)))) ; Q and R
+    (cond ((not flight) (turn-view! turn))
+          (down-until #f)
+          ((comfort-level-horizon? comfort) (look-around-space! turn 0.0 0.0))
+          ((not (= turn 0.0)) (look-around-space! 0.0 0.0 turn))))
   (call-with-values (lambda () (digest meal (* growth-rate dt) height))
     (lambda (growth left)
       (set! meal left)
       (set! height (grow height (+ 1.0 growth)))))
   (when (and down-until (> now down-until)) (wake-up!))
   (unless (or down-until flight)
-    (read-sewer-key!)
-    (unless sewer? (read-dash-key!))
-    (read-lock-key!)
-    (read-let-go-key!)
-    (if wall (cling! dt) (walk! dt))
+    (unless dive (read-sewer-key!) (unless sewer? (read-dash-key!)) (read-lock-key!) (read-let-go-key!))
+    (cond (wall (cling! dt)) (dive (steer-dive! dt)) (else (walk! dt)))
     (check-landmarks!))
   (set! wall-tilt (ease wall-tilt (if wall 1.0 0.0) 16.0 dt))
   (set! space-pull (ease space-pull (if flight 1.0 0.0) 3.0 dt))
@@ -3835,21 +3881,16 @@
   (cond
     (flight (update-flight! dt))
     (wall #f)
-    (airborne?
-      (set! off-x (ease off-x 0.0 1.5 dt))
-      (set! off-y (ease off-y 0.0 1.5 dt))
-      (fly! dt))
-    (else
-        (set! off-x 0.0)
-        (set! off-y 0.0)
-        (stand!)))
+    (airborne? (let ((before (altitude))) (fly! dt) (when dive (follow-dive! before))))
+    (else (stand!)))
+  (when (and view-from (not flight) (> (- now (vector-ref view-from 2)) view-seconds)) (set! view-from #f))
   (unless (or flight down-until sewer?) (read-jump-key! dt))
-  (set! footing (if (or airborne? perched? (> (abs (- footing feet)) (* 0.1 height)))
+  (set! footing (if (and (not flight) (or airborne? perched? (> (abs (- footing feet)) (* 0.1 height))))
                     (ease footing (if airborne? (floor-below feet) feet) 5.0 dt)
                     feet))
   (unless (or flight yard) (update-rubble! dt))
   (if flight (set! things '()) (look-around!))
-  (unless (or flight yard down-until sewer?) (read-grab-keys!))
+  (unless (or yard down-until sewer?) (if flight (when (km/key-pressed? 116) (grab-or-throw-rock!)) (read-grab-keys!))) ; T
   (unless (or airborne? down-until sewer?)
     ;; Feet and jaws. While it reaches for something, it doesn't eat what is in front of it.
     (let ((eat-r (swallow-reach)))
@@ -3950,18 +3991,18 @@
   (define my-cam (steady-cam))
   (define pose (my-pose))
   (define body-alpha ; the kaiju fades when the camera has to squeeze up against it
-    (let ((gap (/ (length-of (minus (camera-eye my-cam) (scale (frame-up frame) (+ feet (* 0.6 body-h))))) body-h)))
+    (let ((gap (/ (length-of (minus (camera-eye my-cam) (body-point))) body-h)))
       (exact (round (* 255.0 (clamp (/ (- gap 0.6) 0.6) 0.0 1.0))))))
-  (set! cam (shift-camera! (vector-copy my-cam) off-x off-y))
+  (set! cam my-cam)
   (set! eye-radius (length-of (camera-eye cam)))
   (begin-scene!)
-  (when (planet-in-view? cam)
+  (when (and (planet-in-view? cam) (planet-near?))
     (draw-planet!)
     (draw-monuments!)
     (when yard (draw-yard!))
     (for-each draw-decal! (reverse decals)))
-  (draw-planet-rings!)
-  (when (and rival (not (rival-hidden?)))
+  (draw-worlds!)
+  (when (and rival (not flight) (not (rival-hidden?)))
     (when (< (rival-sunk) 0.0) (draw-kaiju-shadow! (rival-pose) (- rival-feet (rival-lift rival))))
     (draw-danger!)
     (draw-kaiju! (rival-pose) 255)
@@ -3971,14 +4012,8 @@
   (for-each draw-shell! shells)
   (unless flight (draw-hunt!))
   (unless (or flight sewer?) (draw-kaiju-shadow! (upright-pose) (floor-below feet)))
-  ;; High up, the kaiju may not be straight above the planet. Everything from here on is up there with it.
-  (set! space-shift (sideways off-x off-y))
-  (when flight
-    (for-each draw-ring! (flight-rings flight))
-    (for-each draw-ghost! ghosts)
-    (for-each draw-rock! rocks)
-    (for-each draw-space-hurl! space-hurls)
-    (when space-enc (draw-space-encounter-body!)))
+  (when flight (draw-space!))
+  (when dive (draw-dive-spot! here dive))
   (if sewer? (draw-in-sewer!) (draw-kaiju! pose (if (< now safe-until) (quotient body-alpha 2) body-alpha)))
   (for-each draw-fall! falls)
   (for-each draw-rubble! rubble)
@@ -3987,7 +4022,6 @@
   (for-each draw-puff! puffs)
   (for-each draw-flame! flames)
   (draw-slashes! pose)
-  (set! space-shift nowhere)
   ;; From here on it is all flat, over the world.
   (for-each (lambda (u) (draw-warning! (if (eq? 'police (branch (unit-kind u))) 'police 'army) (unit-point u) 10 (unit-hidden? u) 255 84 60)) units)
   (for-each draw-unit-health! units)
@@ -3996,7 +4030,6 @@
     (unless (rival-hidden?) (draw-rival-health!))
     (draw-warning! 'rival (rival-point 0.5) 15 (rival-hidden?) 206 110 255))
   (when target (draw-lock!))
-  (set! cam my-cam)
   (when yard (draw-yard-labels!))
   (draw-shapes!)
   (draw-hit-areas!)
@@ -4009,7 +4042,7 @@
     (when (> al 0) (km/rect 0 0 (km/width) (km/height) 255 246 214 al)))
   (when flight
     (draw-speed-lines!)
-    (draw-destination!)
+    (draw-world-markers!)
     (when space-enc (draw-space-encounter-hud!)))
   (draw-hud!)
   (when (and rival (not flight)) (draw-nameplate!))

@@ -17,7 +17,17 @@
   ;   :cliffs :rough                    lines of cliff, and how wide they get, from 0 to about 60
   ;   :pools :wet                       lakes of water or lava, and how large they get, from 0 to about 100
   ;   :stones :stony                    lone rocks, and in how many of 100 open blocks there is one
-  ;   :settlements :dungeons :places    how many sites to leave room for
+  ;   :id                               what species.dron and the game call it, for good
+  ;   :places                           how many small places, from :finds
+  ;   :settlements :dungeons            what is built there, in order. A number in place of either leaves room for as
+  ;                                     many, to be filled by hand. A settlement whose :size is by-hand is in the map
+  ;                                     already; the others are a hamlet, town, or city, with :walls to pick from, the
+  ;                                     :species who live there (one named twice is twice as common), who rules and
+  ;                                     from which house, the guilds with :halls, what is sold and taught, the :goods
+  ;                                     of its graft bench besides the plain ones, and what its people say of it. A
+  ;                                     dungeon is its name, theme, levels, and danger, as in the editor
+  ;   :within                           this region is a part of that one, and takes its land from it alone. It has no
+  ;                                     sites or lairs of its own, but shares in those of the other
   ;   :landmark :landmarks              a picture of its landmarks, and the name of each. In the picture . is
   ;                                     left as it is, # is the first of :stones, and @ is where one stands to
   ;                                     read the name. At most 11 by 11.
@@ -44,11 +54,114 @@
      :picture ("##I##" "#...#" "#.@..") :holds (hammer tongs gold)}
   )
 
+  ; What is put at each of a region's :places, and wherever else there is nothing to find for too long. Each has the
+  ; same fields as a stop, and can also hold a chest, a plant, and a campfire.
+  :finds (
+    {:name "Grave" :rumor "It is well kept. Whoever keeps it has never been seen, and leaves candles."
+     :picture ("..S.." "....." "..@..") :holds (candle plant)}
+    {:name "Burrow" :rumor "Too big for a rat and too tidy for a hound. Knock first."
+     :picture ("mmmmm" "mm.mm" "mm@mm" ".....") :holds (gold bottle)}
+    {:name "Cart" :rumor "It lost a wheel, and then a horse, and then everyone's interest."
+     :picture ("h...h" "hhhhh" "h...h" "..@..") :holds (chest bottle)}
+    {:name "Kiln" :rumor "It was built to fire one pot. The pot must have been very good, because they never made another."
+     :picture (".###." "##.##" "##@##" ".....") :holds (tongs plate)}
+    {:name "Garden" :rumor "Somebody planted it in rows. The rows have opinions of their own by now."
+     :picture ("S.S.S" "....." "S.@.S" "....." "S.S.S") :holds (plant plant plant)}
+    {:name "Door" :rumor "A good door, in a good frame, and no house. People still wipe their feet."
+     :picture ("....." ".h.h." "..@..") :holds (cup candle)}
+    {:name "Supper" :rumor "The table was stone and the guests were late. The plates are still out."
+     :picture (".S.S." "....." ".S@S.") :holds (plate cup plate)}
+    {:name "Stone" :rumor "It points at something. It is only that nobody has asked it what."
+     :picture ("..P.." "....." "..@..") :holds (candle gold)}
+    {:name "Wreck" :rumor "It is a boat. No, I do not know either."
+     :picture ("h...h" "h...h" "hh.hh" ".h@h.") :holds (bottle gold chest)}
+    {:name "Pit" :rumor "They dug until they heard something, and then they stopped."
+     :picture ("##.##" "#...#" "#.@.#" "##.##") :holds (hammer gold)}
+    {:name "Bed" :rumor "It is out in the open and always made. I have never dared."
+     :picture ("S...S" "..@.." "S...S") :holds (candle potion)}
+    {:name "Fold" :rumor "It has walls for sheep, and hooks for something else."
+     :picture ("SSSSS" "S...S" "S.@.S" "SS.SS") :holds (plant cup)}
+    {:name "Lookout" :rumor "You can see three places from there, and one of them can see you."
+     :picture ("..I.." ".I.I." "..@..") :holds (gold bottle)}
+    {:name "Hearth" :rumor "The fire is always lit and nobody is ever home. I warmed my hands and left a coin."
+     :picture ("#...#" "....." "..@.." "#...#") :holds (campfire cup)}
+  )
+
+  ; What people in settlements are called, by species: first names, and last.
+  :names {
+    :ashlander (("Wat" "Hester" "Joan" "Colm" "Edie" "Gareth" "Maud" "Perkin" "Rosamund" "Tobin" "Ansel" "Dorrit" "Hew" "Isolde" "Lob" "Merrin")
+      ("Banks" "Cinder" "Grate" "Holt" "Peat" "Scuttle" "Tench" "Ashby" "Coalman" "Drift" "Embers" "Garrow" "Hodd" "Larch" "Mantle" "Stoke"))
+    :tide-born (("Nerissa" "Ebbon" "Coral" "Finlo" "Marin" "Pearl" "Sorley" "Wade" "Annis" "Brack" "Delphine" "Isk" "Lorelei" "Murdo" "Oona" "Tamsin")
+      ("Brine" "Ebb" "Fathom" "Gill" "Kelp" "Limpet" "Mullet" "Netter" "Oar" "Reef" "Shoal" "Skate" "Spratt" "Tidewell" "Weir" "Cockle"))
+    :hollow-kin (("Vesper" "Ribald" "Orison" "Dirge" "Anselm" "Cadence" "Hale" "Lyric" "Mordaunt" "Psalter" "Quill" "Reed" "Sable" "Tenor" "Viol" "Wren")
+      ("Barrow" "Bellows" "Chime" "Echo" "Flute" "Hollowell" "Knell" "Marrow" "Organ" "Pipe" "Rattle" "Sternum" "Toll" "Vane" "Windle" "Resonant"))
+    :spore-folk (("Agar" "Morel" "Truffle" "Button" "Damp" "Enoki" "Fennel" "Loam" "Mycel" "Oyster" "Puff" "Russet" "Shank" "Humus" "Velvet" "Chantrel")
+      ("Bracket" "Capwell" "Dapple" "Gillies" "Hyphen" "Mildew" "Mould" "Rot" "Sod" "Spawn" "Stalk" "Stipe" "Toadstool" "Underlog" "Veil" "Moss"))
+    :lantern-child (("Glim" "Wisp" "Taper" "Lumen" "Moth" "Flick" "Aster" "Beam" "Dusk" "Gleam" "Halo" "Ignis" "Lamplin" "Nova" "Sconce" "Tinder")
+      ("Bright" "Candlewick" "Dimmer" "Flicker" "Glimmer" "Lampwing" "Lucent" "Moonsill" "Nightly" "Oilskin" "Radish" "Shine" "Snuffer" "Trimwick" "Wax" "Wickward"))
+    :quarry-kin (("Basalt" "Cobble" "Dolmen" "Flint" "Garnet" "Gneiss" "Jasper" "Marl" "Onyx" "Pumice" "Rubble" "Schist" "Slate" "Talus" "Tor" "Boulder")
+      ("Bedrock" "Cairn" "Crag" "Dolerite" "Edge" "Footing" "Gravel" "Heavy" "Keystone" "Ledger" "Pillar" "Plinth" "Quoin" "Scree" "Slab" "Underhill"))
+    :thornback (("Barb" "Bristle" "Burr" "Gorse" "Hawthorn" "Hackle" "Nettie" "Pin" "Prickett" "Sloe" "Spindle" "Teasel" "Thorne" "Tuck" "Whin" "Bramble")
+      ("Awl" "Bodkin" "Briar" "Caltrop" "Hedge" "Hobb" "Needle" "Pike" "Quillon" "Rasp" "Sharp" "Spine" "Tack" "Tine" "Bur" "Fork"))
+    :marsh-loper (("Alder" "Bittern" "Curlew" "Edrik" "Heron" "Lanky" "Osier" "Plover" "Rush" "Sallow" "Sedge" "Snipe" "Stilt" "Teal" "Withy" "Yarrow")
+      ("Elbow" "Farstep" "Halfacre" "Highpocket" "Kneedeep" "Ladder" "Lintel" "Longarm" "Overreach" "Pole" "Shanks" "Stride" "Tallow" "Treetop" "Wade" "Yonder"))
+    :harkener (("Hark" "Hush" "Lull" "Mim" "Pell" "Shush" "Tace" "Whist" "Odo" "Listra" "Murmur" "Still" "Auris" "Pip" "Soft" "Ada")
+      ("Earwell" "Keen" "Nettlebed" "Noonday" "Pin" "Quiet" "Softly" "Tiptoe" "Undertone" "Whisper" "Lowbell" "Muffle" "Overheard" "Pause" "Rustle" "Silence"))
+    :kiln-born (("Ashpot" "Biscuit" "Clay" "Ember" "Glaze" "Kaolin" "Raku" "Sill" "Terra" "Umber" "Crock" "Slip" "Stannis" "Bisque" "Tyle" "Ochre")
+      ("Brickley" "Bungs" "Cracks" "Firebox" "Fluepot" "Grog" "Hardfire" "Hobbs" "Kilner" "Potts" "Saggar" "Shard" "Soot" "Stokes" "Twicefired" "Underglaze"))
+  }
+
   :regions (
     {
-      :name "The Cinder Moor" :x 1216 :y 1344
+      :id cinder-moor :name "The Cinder Moor" :x 1216 :y 1344
       :ground "." :cliffs "#^" :rough 40 :pools "~" :wet 8 :stones "##^" :stony 22
-      :settlements 4 :dungeons 18 :places 55
+      :places 55
+      :settlements (
+        {:id gatherash :name "Gatherash" :size town :walls "h" :species (ashlander ashlander kiln-born quarry-kin)
+         :ruler "Reeve Halda Stook" :ruler-species ashlander :seat "The Reeve's House" :tavern "The Warm Shovel"
+         :halls (hearth-keepers) :services (buy-potion graft-bench) :lessons (block restoration blade) :goods (iron-claw-mace)
+         :about "Gatherash sweeps its streets every morning, into Cinderfell's. We call it trade."
+         :rule "The reeve does, Halda Stook. She was elected for owning the only chair with a back."
+         :rumor "Somebody in Gatherash has been sweeping ash uphill at night. Nobody knows why, but the hill is taller."}
+        {:id kettle-cross :name "Kettle Cross" :size hamlet :walls "h#" :species (ashlander thornback marsh-loper)
+         :ruler "Old Mother Kettle" :ruler-species thornback :seat "The Kettle"
+         :halls () :services (buy-potion) :lessons (athletics) :goods ()
+         :about "Kettle Cross is where two roads meet and neither wants to go on. We put the kettle there."
+         :rule "Whoever holds the kettle, and Mother Kettle has never put it down."
+         :rumor "The kettle at Kettle Cross boiled dry last week and went on whistling."}
+        {:id brickwarden :name "Brickwarden" :size town :walls "#h" :species (kiln-born kiln-born quarry-kin ashlander)
+         :ruler "Overseer Sill Hardfire" :ruler-species kiln-born :seat "The Firing Office" :tavern "The Dry Mouth"
+         :halls (graft-guild) :services (graft-bench brew-alchemy travel) :lessons (destruction armor grafting) :goods (iron-claw-mace chitin-longblade)
+         :about "Brickwarden bakes bricks, bakes bread, and does not own a well. The water comes by cart, and is not welcome indoors."
+         :rule "The Overseer, Sill Hardfire. He was fired twice, and he will tell you that it is a compliment."
+         :rumor "They found a brick in Brickwarden with a thumbprint in it. It was still warm, and nobody has a thumb that size."}
+        {:id low-tarn :name "Low Tarn" :size hamlet :walls "m" :species (spore-folk spore-folk tide-born)
+         :ruler "Elder Capwell" :ruler-species spore-folk :seat "The Damp Room"
+         :halls () :services (brew-alchemy) :lessons (alchemy) :goods ()
+         :about "Low Tarn is quiet, wet, and mostly related to itself. Please shut the door, or somebody will dry out."
+         :rule "The oldest of us. Capwell has not stood up in nine years, and we take that for wisdom."
+         :rumor "There is a light under the water at Low Tarn. It comes up on feast days and asks for bread."}
+      )
+      :dungeons (
+        ("The Candle Pit" barrow 1 1)
+        ("Mason's Regret" workings 1 1)
+        ("The Short Stair" barrow 2 1)
+        ("Rat Parliament" den 1 1)
+        ("Widow Tench's Cellar" barrow 1 1)
+        ("The Cold Forge" workings 2 1)
+        ("Old Marl's Tomb" barrow 1 1)
+        ("The Peat Hole" den 1 1)
+        ("Tinker's Rest" workings 1 1)
+        ("The Unswept Hall" barrow 2 1)
+        ("Hound Hollow" den 1 1)
+        ("The Ash Larder" barrow 1 1)
+        ("Cinder Nell's Stash" workings 1 1)
+        ("The Soot Chapel" choir 2 1)
+        ("Seven Steps Down" barrow 1 1)
+        ("The Deaf Well" flooded 1 1)
+        ("Pickman's Error" workings 2 1)
+        ("The Tenth Barrow" barrow 3 1)
+      )
       :landmark (
         "..#.#.."
         ".#####."
@@ -62,9 +175,43 @@
       :folk ("Old Marl's" "Widow Tench's" "Grinder Holt's" "The Last Mason's" "Peat Annie's" "The Lamplighter's" "Cinder Nell's" "Deaf Morrow's")
     }
     {
-      :name "The Burn" :x 1790 :y 760
+      :id burn :name "The Burn" :x 1790 :y 760
       :ground "`" :cliffs "^^A" :rough 50 :pools "%" :wet 42 :stones "^#A" :stony 26
-      :settlements 2 :dungeons 18 :places 45
+      :places 45
+      :settlements (
+        {:id last-kettle :name "Last Kettle" :size town :walls "#^" :species (kiln-born kiln-born lantern-child hollow-kin)
+         :ruler "Warden Ember Joss" :ruler-species kiln-born :seat "The Watch Oven" :tavern "The Singed Eyebrow"
+         :halls (deep-watchers) :services (graft-bench buy-potion travel) :lessons (destruction spear mysticism) :goods (gullet-mandible-blade whalers-bone-spear)
+         :about "Last Kettle is the end of the road. After us it is glass, fire, and people who did not ask."
+         :rule "The Warden, Ember Joss. The post is for life, and out here that is not a long promise."
+         :rumor "A sentinel walked up to the wall of Last Kettle, looked in, and left. It has been back, with a friend."}
+        {:id glassford :name "Glassford" :size hamlet :walls "S" :species (lantern-child lantern-child kiln-born)
+         :ruler "Glazier Lune Wickward" :ruler-species lantern-child :seat "The Long Window"
+         :halls () :services (open-spellmake) :lessons (illusion) :goods ()
+         :about "Glassford is all windows. We have nothing to hide, and nowhere to hide it."
+         :rule "The Glazier, Lune Wickward. Whoever makes the windows decides what is seen through them."
+         :rumor "A window in Glassford shows the street as it was yesterday. They have hung a curtain over it."}
+      )
+      :dungeons (
+        ("The Clinker Stair" workings 2 2)
+        ("Blind Oven" den 1 3)
+        ("The Glasshouse" choir 2 3)
+        ("Nobody's Kitchen" barrow 1 2)
+        ("The Staring Room" choir 2 2)
+        ("Scald Cave" den 1 2)
+        ("The Last Bucket" workings 1 2)
+        ("Emberthroat" den 2 3)
+        ("The Burnt Choir" choir 2 3)
+        ("Two-Kettle Tomb" barrow 1 2)
+        ("The Slag Cellar" workings 1 2)
+        ("Mother Clinker's Rest" barrow 2 2)
+        ("The Melted Door" workings 1 3)
+        ("Vitrine" choir 1 2)
+        ("The Warm Grave" barrow 1 2)
+        ("Bettany's Matchbox" barrow 1 2)
+        ("The Singing Vent" choir 3 2)
+        ("Black Lens" flooded 1 2)
+      )
       :landmark (
         "..AAA.."
         ".AAAAA."
@@ -79,9 +226,53 @@
       :folk ("Nobody's" "Scorched Bettany's" "The Glassblower's" "Ember Joss's" "Two-Kettle Tam's" "The Late Arrival's" "Mother Clinker's" "Burnt Elias's")
     }
     {
-      :name "The Grey Acres" :x 1060 :y 620
+      :id grey-acres :name "The Grey Acres" :x 1060 :y 620
       :ground ":" :cliffs "#^" :rough 36 :pools "`" :wet 45 :stones "S#" :stony 14
-      :settlements 4 :dungeons 16 :places 50
+      :places 50
+      :settlements (
+        {:id farrowmere :name "Farrowmere" :size hamlet :walls "S" :species (harkener ashlander harkener)
+         :ruler "Deacon Hush" :ruler-species harkener :seat "The Deacon's Ear"
+         :halls () :services (buy-potion) :lessons (sneak) :goods ()
+         :about "Farrowmere keeps the northern graves. Speak softly. They are light sleepers."
+         :rule "Deacon Hush does, by listening to both sides until one gives up."
+         :rumor "In Farrowmere they rang the bell for a man who had not died. He came to thank them, and then he did."}
+        {:id tithe-end :name "Tithe End" :size hamlet :walls "hS" :species (hollow-kin ashlander thornback)
+         :ruler "Bailiff Corm Rattle" :ruler-species hollow-kin :seat "The Tally House"
+         :halls () :services (graft-bench) :lessons (mercantile) :goods (maw-hilt-dirk)
+         :about "Tithe End pays a tenth of everything to somebody. We have forgotten who, but they still collect."
+         :rule "The Bailiff. He takes a tenth, and he looks sorry, and he takes it."
+         :rumor "A cart left Tithe End full of coin and came back full of teeth. The Bailiff counted both."}
+        {:id candlewick :name "Candlewick" :size town :walls "h" :species (lantern-child lantern-child harkener ashlander)
+         :ruler "Mother Tallow Bright" :ruler-species lantern-child :seat "The Lamp House" :tavern "The Third Moth"
+         :halls (hearth-keepers) :services (open-spellmake buy-potion) :lessons (restoration alteration illusion) :goods ()
+         :about "Candlewick has a lamp for every grave in the Acres. We are nine behind."
+         :rule "Mother Tallow Bright. She says which lamps are lit, and nobody here argues in the dark."
+         :rumor "All the lamps in Candlewick leaned the same way last night, and there was no wind."}
+        {:id pallor :name "Pallor" :size city :walls "SS#" :species (hollow-kin hollow-kin harkener ashlander quarry-kin)
+         :ruler "Archdeacon Vane Hollowell" :ruler-species hollow-kin :seat "The Archdeacon's Palace" :tavern "The Second Funeral"
+         :halls (deep-watchers hearth-keepers) :services (graft-bench buy-potion brew-alchemy open-spellmake travel) :lessons (mysticism restoration blunt alteration) :goods (ocular-ash-staff iron-claw-mace sinew-shortbow)
+         :about "Pallor buries the moor's dead and charges the moor's living. It is the only city here with a waiting list to leave."
+         :rule "The Archdeacon, Vane Hollowell, and the dead, who have more votes."
+         :rumor "They have run out of room under Pallor. They are digging sideways, and yesterday somebody knocked."}
+      )
+      :dungeons (
+        ("The Quiet Ward" choir 1 2)
+        ("Sexton's Overflow" barrow 2 2)
+        ("The Third Son's Tomb" barrow 1 1)
+        ("Pale House" choir 2 2)
+        ("The Unmarked Row" barrow 1 2)
+        ("Bellpit" workings 1 2)
+        ("The Patient Tomb" barrow 1 1)
+        ("Weir's Mistake" flooded 2 2)
+        ("The Grey Pantry" barrow 1 1)
+        ("Moth's Rehearsal" choir 1 2)
+        ("The Lower Pews" choir 2 2)
+        ("Coffinmaker's Yard" workings 1 1)
+        ("The Even Tomb" barrow 1 2)
+        ("The Odd Tomb" barrow 1 2)
+        ("Wormcast Hollow" den 1 1)
+        ("The Long Silence" choir 3 2)
+      )
       :landmark (
         "P...P"
         "....."
@@ -95,9 +286,54 @@
       :folk ("The Gravedigger's" "Quiet Osk's" "The Third Son's" "Sexton Weir's" "Mother Pallor's" "The Patient Widow's" "Bell-Ringer Moth's" "Old Nobody's")
     }
     {
-      :name "Heatherback" :x 540 :y 1060
+      :id heatherback :name "Heatherback" :x 540 :y 1060
       :ground "'" :cliffs "SI" :rough 38 :pools "~" :wet 8 :stones "SSI" :stony 24
-      :settlements 5 :dungeons 16 :places 50
+      :places 50
+      :settlements (
+        {:id crookwell :name "Crookwell" :size hamlet :walls "S" :species (marsh-loper marsh-loper thornback)
+         :ruler "Headman Lorn Halfacre" :ruler-species marsh-loper :seat "The Long Bed"
+         :halls () :services (travel) :lessons (acrobatics) :goods ()
+         :about "Crookwell counts sheep all day and sleeps badly. There is always one too many."
+         :rule "Lorn Halfacre. He can see over everybody, so we let him."
+         :rumor "There is a black sheep on the hill above Crookwell. It has been there since my grandmother's time, and it is the same sheep."}
+        {:id high-cairn :name "High Cairn" :size city :walls "S#h" :species (quarry-kin quarry-kin thornback marsh-loper ashlander)
+         :ruler "The Standing King" :ruler-species quarry-kin :seat "The King's Seat" :tavern "The Patient Mule"
+         :halls (hearth-keepers graft-guild) :services (graft-bench buy-potion brew-alchemy open-spellmake travel) :lessons (armor blunt block marksman) :goods (chitin-longblade whalers-bone-spear sinew-shortbow)
+         :about "High Cairn was stacked and not built. Take a stone out and we shall all have words."
+         :rule "The Standing King. He has not said anything useful since the coronation. We are fairly sure that he is still ruling."
+         :rumor "The King in High Cairn moved a finger. There is a committee."}
+        {:id thistledown :name "Thistledown" :size hamlet :walls "h" :species (thornback thornback spore-folk)
+         :ruler "Goodwife Bramble Teasel" :ruler-species thornback :seat "The Pincushion"
+         :halls () :services (brew-alchemy) :lessons (short-blade) :goods ()
+         :about "Thistledown is a friendly place, from one arm's length away."
+         :rule "Goodwife Teasel. It was put to a show of hands, and hers had the most points."
+         :rumor "Somebody hugged somebody in Thistledown. They are both expected to live."}
+        {:id fallow-drum :name "Fallow Drum" :size town :walls "Sh" :species (harkener marsh-loper harkener spore-folk)
+         :ruler "The Drummer" :ruler-species harkener :seat "The Drum House" :tavern "The Soft Knock"
+         :halls (deep-watchers) :services (buy-potion open-spellmake) :lessons (sneak spear marksman) :goods ()
+         :about "Fallow Drum has one drum, under the floor. We did not put it there, and we do not dance."
+         :rule "The Drummer. They keep time, and the rest of us keep out of its way."
+         :rumor "The drum in Fallow Drum missed a beat on the last new moon. Everybody woke up."}
+        {:id hushwick :name "Hushwick" :size by-hand}
+      )
+      :dungeons (
+        ("The Fox's Church" den 1 1)
+        ("Long Hob's Burrow" den 1 2)
+        ("Aunts' Vault" barrow 2 2)
+        ("The Bee Tomb" barrow 1 1)
+        ("Counting House" barrow 1 2)
+        ("The Piper's Drain" flooded 1 2)
+        ("Goat Stairs" workings 2 1)
+        ("Hare's Grave" barrow 1 1)
+        ("The Deaf Cellar" choir 1 2)
+        ("Shepherd's Fall" workings 1 2)
+        ("The Standing Tomb" barrow 1 1)
+        ("Root and Rib" den 2 2)
+        ("The Honest Hole" workings 1 1)
+        ("Whistle Cave" den 1 1)
+        ("The Bishop's Goat" choir 1 2)
+        ("Stonewarren" den 3 2)
+      )
       :landmark (
         ".I.I.I."
         "I.....I"
@@ -112,9 +348,60 @@
       :folk ("Shepherd Lorn's" "The Beekeeper's" "Aunt Farrow's" "Long Hob's" "The Piper's" "Two Sisters'" "Honest Rook's" "The Goat Bishop's")
     }
     {
-      :name "Loper's Mire" :x 900 :y 1940
+      :id mire :name "Loper's Mire" :x 900 :y 1940
       :ground "," :cliffs "mM" :rough 32 :pools "~" :wet 58 :stones "mM" :stony 20
-      :settlements 5 :dungeons 17 :places 50
+      :places 50
+      :settlements (
+        {:id stiltmarket :name "Stiltmarket" :size town :walls "mh" :species (marsh-loper marsh-loper tide-born spore-folk)
+         :ruler "Bargemaster Long Edrik" :ruler-species marsh-loper :seat "The Tall House" :tavern "The Wet Boot"
+         :halls (graft-guild) :services (graft-bench brew-alchemy travel) :lessons (spear grafting mercantile) :goods (maw-hilt-dirk gullet-mandible-blade)
+         :about "Stiltmarket sold its stilts years ago. The name stayed, a little lower down."
+         :rule "The Bargemaster, Long Edrik. He owns the barge. There is no water deep enough for it, and he will not hear a word about that."
+         :rumor "The barge in Stiltmarket was floating this morning. It was not in the water."}
+        {:id sump :name "Sump" :size hamlet :walls "m" :species (spore-folk tide-born spore-folk)
+         :ruler "Granny Mildew" :ruler-species spore-folk :seat "The Soft House"
+         :halls () :services (buy-potion) :lessons (restoration) :goods ()
+         :about "Sump is as low as the moor goes. Everything comes to us in the end, mostly by itself."
+         :rule "Granny Mildew, by growing over whoever disagrees."
+         :rumor "A boot came down the drain at Sump, and then the other one, and then a polite cough."}
+        {:id eelmother :name "Eelmother" :size hamlet :walls "mM" :species (tide-born tide-born marsh-loper)
+         :ruler "Netreeve Ottoline Sedge" :ruler-species tide-born :seat "The Netreeve's Loft"
+         :halls () :services (brew-alchemy) :lessons (alchemy) :goods ()
+         :about "Eelmother has eels. If you would like something else, there is also the smell."
+         :rule "The Netreeve, Ottoline Sedge. She settles quarrels by weight."
+         :rumor "They caught an eel at Eelmother with a ring on. They have put it back, and they are being very respectful."}
+        {:id wick-and-reed :name "Wick and Reed" :size town :walls "hm" :species (lantern-child tide-born lantern-child marsh-loper)
+         :ruler "Lampreeve Pim Glimmer" :ruler-species lantern-child :seat "The Lamp Store" :tavern "The Damp Match"
+         :halls (deep-watchers hearth-keepers) :services (open-spellmake buy-potion) :lessons (illusion mysticism athletics) :goods ()
+         :about "We light the causeway from Wick and Reed. Follow our lamps, and not the other ones."
+         :rule "The Lampreeve, Pim Glimmer. If a lamp goes out he answers for it, and then he sends somebody else."
+         :rumor "There was one lamp too many on the causeway at Wick and Reed last night. It moved over to make room."}
+        {:id toadstep :name "Toadstep" :size hamlet :walls "m#" :species (quarry-kin spore-folk marsh-loper)
+         :ruler "Dame Boulder Plum" :ruler-species quarry-kin :seat "The Dry Step"
+         :halls () :services (graft-bench) :lessons (blunt) :goods (iron-claw-mace)
+         :about "Toadstep has one dry step, and we take turns."
+         :rule "Dame Plum. She sits on the dry step, so it follows."
+         :rumor "The toads left Toadstep all at once, in a line, carrying things."}
+      )
+      :dungeons (
+        ("The Eel Vestry" flooded 2 2)
+        ("Sogbottom" flooded 1 3)
+        ("The Drowned Granary" flooded 2 2)
+        ("Maggie's Pots" barrow 1 2)
+        ("The Leech Ward" flooded 1 2)
+        ("Reedroot" den 1 2)
+        ("The Ferryman's Purse" barrow 1 2)
+        ("Bogmouth" den 2 3)
+        ("The Sunk Library" flooded 2 2)
+        ("Toad Cloister" choir 1 2)
+        ("The Lantern Under" flooded 1 3)
+        ("Moss Barrow" barrow 1 2)
+        ("Silas's Dry Socks" barrow 1 2)
+        ("The Peat Throat" den 3 2)
+        ("Damp Corwin's Annex" workings 1 2)
+        ("The Waterlogged Choir" choir 2 3)
+        ("Pim's Last Net" flooded 1 2)
+      )
       :landmark (
         "..MMM.."
         ".MMMMM."
@@ -128,9 +415,54 @@
       :folk ("Eel Maggie's" "The Ferryman's" "Damp Corwin's" "Reedcutter Pim's" "Grandfather Sog's" "Toad Hettie's" "The Leech Doctor's" "Wet Silas's")
     }
     {
-      :name "The Salt Strand" :x 1960 :y 1700
+      :id salt-strand :name "The Salt Strand" :x 1960 :y 1700
       :ground ";" :cliffs "S#" :rough 36 :pools "~" :wet 15 :stones "S" :stony 12
-      :settlements 5 :dungeons 16 :places 50
+      :places 50
+      :settlements (
+        {:id saltmouth :name "Saltmouth" :size city :walls "S" :species (tide-born tide-born marsh-loper quarry-kin ashlander)
+         :ruler "Harbormaster Isolde Brack" :ruler-species tide-born :seat "The Harbor Office" :tavern "The Low Tide"
+         :halls (graft-guild deep-watchers) :services (graft-bench buy-potion brew-alchemy open-spellmake travel) :lessons (spear athletics mercantile short-blade) :goods (whalers-bone-spear maw-hilt-dirk sinew-shortbow)
+         :about "Saltmouth has a harbor, a harbor tax, and no ships. The sea went out one night with all of them, and we are still charging it."
+         :rule "The Harbormaster, Isolde Brack. She signs the tide in and out, and one day it will sign back."
+         :rumor "A ship came into Saltmouth with nobody aboard. The Harbormaster fined it, and it paid."}
+        {:id brinehook :name "Brinehook" :size by-hand}
+        {:id gullcote :name "Gullcote" :size hamlet :walls "h" :species (tide-born ashlander tide-born)
+         :ruler "Aldwyn Gull-Tax" :ruler-species ashlander :seat "The Roost"
+         :halls () :services (buy-potion) :lessons (marksman) :goods ()
+         :about "Gullcote was built for gulls. They moved out, which ought to have told us something."
+         :rule "Aldwyn Gull-Tax. The gulls paid him once, and it went to his head."
+         :rumor "The gulls came back to Gullcote, looked at who lives there now, and left again."}
+        {:id clay-landing :name "Clay Landing" :size hamlet :walls "#" :species (kiln-born quarry-kin kiln-born)
+         :ruler "Forewoman Terra Glaze" :ruler-species kiln-born :seat "The Drying Room"
+         :halls () :services (graft-bench) :lessons (armor) :goods (chitin-longblade)
+         :about "Clay Landing is Kiln-Born, two miles from the sea, and very careful about it."
+         :rule "Forewoman Glaze. She walked the farthest into the water of any of us. It was four steps."
+         :rumor "Somebody left wet footprints through the middle of Clay Landing. They have fenced them off."}
+        {:id ribhaven :name "Ribhaven" :size town :walls "Sh" :species (hollow-kin hollow-kin tide-born thornback)
+         :ruler "Orchardman Tobias Spare" :ruler-species hollow-kin :seat "The Bone Porch" :tavern "The Funny Bone"
+         :halls (graft-guild) :services (graft-bench brew-alchemy) :lessons (grafting short-blade blade) :goods (maw-hilt-dirk whalers-bone-spear)
+         :about "Ribhaven grows bones, in rows, and picks them in the fall. We do not ask what they were from. We ask when they are ripe."
+         :rule "The Orchardman, Tobias Spare. He prunes."
+         :rumor "One of the trees at Ribhaven has grown a hand. They are waiting to see whose."}
+      )
+      :dungeons (
+        ("The Salter's Cave" den 1 1)
+        ("Wreck of the Patience" flooded 2 2)
+        ("Brack's Lockup" barrow 1 2)
+        ("The Tide Tomb" flooded 1 2)
+        ("Gullroost" den 1 1)
+        ("The Cook's Galley" flooded 1 2)
+        ("Netmender's Loft" workings 1 1)
+        ("The Whale's Other Eye" choir 2 2)
+        ("Barnacle Stair" flooded 2 2)
+        ("Peder's Low Tide" flooded 1 1)
+        ("The Orchard Vault" barrow 2 2)
+        ("Ribcellar" den 1 2)
+        ("The Drying Shed" workings 1 1)
+        ("Saltmother" barrow 1 2)
+        ("The Wrecker's Lamp" workings 1 2)
+        ("Finger Bones" barrow 3 2)
+      )
       :landmark (
         "S.S.S.S"
         "......."
@@ -141,6 +473,61 @@
       :landmarks ("The Long Whale" "The Dry Pier" "The Teeth of the Tide")
       :creatures (chitin-stalker chitin-stalker sunken-thrall) :lairs 60 :pack 2 :danger 2
       :folk ("The Salter's" "Captain Brack's" "Gull Tibby's" "The Drowned Cook's" "Netmender Isk's" "The Wrecker's" "Barnacle Joan's" "Low Tide Peder's")
+    }
+    {
+      :id glass-flats :name "The Glass Flats" :within "The Burn" :x 2060 :y 960
+      :ground "`;`" :cliffs "^A" :stones "A^" :danger 2
+      :landmark (
+        "A.A.A"
+        ".A.A."
+        "A.@.A"
+        ".A.A."
+        "....."
+      )
+      :landmarks ("The Broken Pane" "The Lens")
+      :creatures (chitin-stalker chitin-stalker ocular-sentinel) :pack 2
+      :folk ("Sharp Anselm's" "The Mirror-Maker's" "Cut-Foot Bess's" "The Clear Widow's" "Splinter Ode's" "The Sand Nun's" "Old Transparent's" "Pane Harrow's")
+    }
+    {
+      :id bone-orchard :name "The Bone Orchard" :within "The Salt Strand" :x 1720 :y 2000
+      :ground ";:;" :cliffs "S#" :stones "SP" :danger 2
+      :landmark (
+        "P.....P"
+        ".S...S."
+        "..S.S.."
+        "...@..."
+        "......."
+      )
+      :landmarks ("The Wishbone" "The Last Harvest")
+      :creatures (skeleton sunken-thrall skeleton) :pack 3
+      :folk ("The Pruner's" "Marrow Kate's" "Knuckle Tom's" "The Grafter's Aunt's" "Spare Rib's" "The Windfall Man's" "Joint Hester's" "Tibia Crane's")
+    }
+    {
+      :id lantern-fen :name "The Lantern Fen" :within "Loper's Mire" :x 1230 :y 2060
+      :ground ",':" :cliffs "mM" :stones "Mm" :danger 2
+      :landmark (
+        "I.M.I"
+        "....."
+        "M...M"
+        "..@.."
+        "I.M.I"
+      )
+      :landmarks ("The Wrong Lamp" "The Moth Choir")
+      :creatures (lantern-maw lantern-maw pale-choirist) :pack 2
+      :folk ("Will Wisp's" "The Moth Vicar's" "Glim Sarra's" "The Lost Courier's" "Nine-Lamp Nora's" "The Dim Brothers'" "Candle Ezra's" "The Late Watchman's")
+    }
+    {
+      :id high-stones :name "The High Stones" :within "Heatherback" :x 430 :y 1370
+      :ground "':'" :cliffs "#I" :stones "IS" :danger 1
+      :landmark (
+        "TT.TT"
+        "TTTTT"
+        "....."
+        "..@.."
+      )
+      :landmarks ("The Lintel" "The Giant's Threshold")
+      :creatures (rat gulp-hound rat) :pack 1
+      :folk ("The Stonecutter's" "Tall Maud's" "The Weigher's" "Flint Abel's" "The Hill Clerk's" "Chalk Jenny's" "The Second Mason's" "Slab Osric's")
     }
   )
 }
