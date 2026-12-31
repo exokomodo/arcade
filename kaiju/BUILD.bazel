@@ -75,6 +75,29 @@ komodo_smoke_test(
     width = 960,
 )
 
+# Launches straight into a later stage, as in the README, and walks on from there.
+komodo_smoke_test(
+    name = "start_smoke_test",
+    size = "small",
+    srcs = [
+        ":glue",
+        ":lib",
+        ":sounds",
+    ],
+    entry = "main.scm",
+    evals = ["(start! 'skyline)"],
+    expected_dron_substrings = [
+        ":dev-run #t",
+        ":moved #t",
+        ":stage 2",
+    ],
+    frames = 120,
+    height = 540,
+    lib_paths = ["lib"],
+    replay = "tests/smoke.dron",
+    width = 960,
+)
+
 # The replay opens the ~ console, imports the editor's libraries, and types (editor). It clicks "Take no
 # damage" in the menu, closes that with Escape, and holds W. The first test stops with the menu open.
 [

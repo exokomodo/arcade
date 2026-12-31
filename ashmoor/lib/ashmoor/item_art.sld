@@ -43,6 +43,15 @@
     (define flask
       '("...hh..." "...CC..." "...CC..." "..1CC1.." ".112211." "12w22221" "12w22221" "12222221" ".111111."))
 
+    ;; Leaning in the ground, fletching up. 1 and 2 are its fletching, 3 its shaft.
+    (define planted-arrow
+      '("1.1....." "121....." "1211...." ".121...." "..33...." "...3...." "...33..." "....3..."
+        "....33.." ".....3.." ".....33." "......3."))
+
+    (define arrow-colors
+      '((bone-arrow #\w #\g #\w) (iron-arrow #\m #\w #\b) (fang-arrow #\R #\r #\b)
+        (bile-arrow #\G #\c #\b) (black-glass-arrow #\V #\k #\M)))
+
     (define keepsake
       '("..Y..Y.." ".Y....Y." "..Y..Y.." "..yyyy.." ".yRRRRy." ".yRrrRy." "..yyyy.."))
 
@@ -111,5 +120,8 @@
            (recolor flask (list (cons #\1 (car colors)) (cons #\2 (cdr colors))))))
         ((organ) (cdr (or (assq thing organ-art) (car organ-art))))
         (else
-         (let ((art (assq (cdr (assq 'id thing)) clutter-art)))
-           (if art (cdr art) keepsake)))))))
+         (let* ((id (cdr (assq 'id thing))) (art (assq id clutter-art)))
+           (cond ((arrow? thing)
+                  (recolor planted-arrow (map cons '(#\1 #\2 #\3) (cdr (assq id arrow-colors)))))
+                 (art (cdr art))
+                 (else keepsake))))))))

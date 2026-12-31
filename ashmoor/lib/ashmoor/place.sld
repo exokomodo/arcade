@@ -5,16 +5,16 @@
           entrance-location entrance-door-x entrance-door-y entrance-x entrance-y entrance-angle
           location? dungeon-at
           place-passages passage-outer passage-inner passage-lock passage-from)
-  (import (scheme base) (scheme inexact))
+  (import (scheme base) (scheme inexact) (ashmoor moor)
+          (only (komodo world) entity-x entity-y entity-angle entity-prop))
   (begin
     (define-record-type <place>
-      (make-place id kind name depth-count entrances passages)
+      (make-place id kind name depth-count passages)
       place?
       (id place-id)
       (kind place-kind) ; exterior, town, dungeon, or interior
       (name place-name)
       (depth-count place-depth-count) ; levels of a dungeon or floors of an interior, else 0
-      (entrances place-entrances) ; of a dungeon
       (passages place-passages)) ; the doors and stairs of an interior
 
     ;; A door into a dungeon's first level, or one end of a passage: its location and cell, and
@@ -38,34 +38,50 @@
       (inner passage-inner)
       (lock passage-lock))
 
-    (define north (* -2 (atan 1)))
-
     ;; The end at cell (x, y), whose open floor is one step (dx, dy) away.
     (define (end id depth x y dx dy)
       (make-entrance (cons id depth) x y (+ x dx 0.5) (+ y dy 0.5) (atan dy dx)))
 
+    ;; The end outdoors that the world file has under this ID.
+    (define (street id)
+      (let loop ((es (moor-entities 'house-door)))
+        (if (eq? (entity-prop (car es) 'id) id)
+            (entity->entrance (car es))
+            (loop (cdr es)))))
+
     ;; Floor 1 is the one the front door opens on. The others may be above or below it.
     (define (interior id name floors . passages)
-      (make-place id 'interior name floors '() passages))
+      (make-place id 'interior name floors passages))
+
+    (define (entity->entrance e)
+      (let ((x (entity-x e)) (y (entity-y e)) (angle (degrees->radians (entity-angle e))))
+        (make-entrance '(cinderfell . 0) (exact (floor x)) (exact (floor y))
+                       (+ x (cos angle)) (+ y (sin angle)) angle)))
+
+    ;; The doors into a place, which the world file has. One leaves a step ahead of the door.
+    (define (place-entrances p)
+      (let loop ((es (moor-entities 'dungeon-entrance)))
+        (cond ((null? es) '())
+              ((eq? (entity-prop (car es) 'to) (place-id p))
+               (cons (entity->entrance (car es)) (loop (cdr es))))
+              (else (loop (cdr es))))))
 
     (define places
-      (list (make-place 'cinderfell 'town "Cinderfell" 0 '() '())
-            (make-place 'vel-aruun 'dungeon "Vel Aruun Barrow" 3
-                        (list (make-entrance '(cinderfell . 0) 11 15 11.5 14.5 north))
-                        '())
+      (list (make-place 'cinderfell 'town "Cinderfell" 0 '())
+            (make-place 'vel-aruun 'dungeon "Vel Aruun Barrow" 3 '())
             (interior 'ilsa-house "Ilsa's House" 1
-                      (make-passage (end 'cinderfell 0 5 4 0 1) (end 'ilsa-house 1 4 6 0 -1) #f))
+                      (make-passage (street 'ilsa-door) (end 'ilsa-house 1 4 6 0 -1) #f))
             (interior 'orlo-house "Orlo's Workshop" 2
-                      (make-passage (end 'cinderfell 0 6 11 0 1) (end 'orlo-house 1 3 6 0 -1)
+                      (make-passage (street 'orlo-door) (end 'orlo-house 1 3 6 0 -1)
                                     '(night 30 orlo-key))
                       (make-passage (end 'orlo-house 1 9 5 -1 0) (end 'orlo-house 2 0 1 1 0) #f))
             ;; Mirella is out by day, so that is when she locks up.
             (interior 'mirella-house "Mirella's House" 1
-                      (make-passage (end 'cinderfell 0 19 8 -1 0) (end 'mirella-house 1 0 3 1 0)
+                      (make-passage (street 'mirella-door) (end 'mirella-house 1 0 3 1 0)
                                     '(day 25 mirella-key)))
             (interior 'barnaby-house "Barnaby's House" 2
-                      (make-passage (end 'cinderfell 0 15 4 0 1) (end 'barnaby-house 1 3 6 0 -1) #f)
-                      (make-passage (end 'cinderfell 0 17 2 0 -1) (end 'barnaby-house 1 6 0 0 1) #f)
+                      (make-passage (street 'barnaby-door) (end 'barnaby-house 1 3 6 0 -1) #f)
+                      (make-passage (street 'barnaby-back-door) (end 'barnaby-house 1 6 0 0 1) #f)
                       (make-passage (end 'barnaby-house 1 8 3 -1 0) (end 'barnaby-house 2 6 2 -1 0) #f))))
 
     (define (find-place id)

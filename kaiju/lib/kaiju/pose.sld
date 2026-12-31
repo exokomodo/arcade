@@ -3,7 +3,7 @@
   (export make-pose pose? pose-frame pose-feet pose-size pose-look pose-stride pose-move pose-progress
           pose-crouch pose-glow pose-dip pose-air pose-skin pose-build pose-glide
           kaiju-parts)
-  (import (scheme base) (scheme inexact) (scheme sort) (kaiju sphere) (kaiju build) (kaiju math_util))
+  (import (scheme base) (scheme inexact) (kaiju sphere) (kaiju build) (kaiju math_util))
   (begin
     ;; What it takes to draw a kaiju. `progress` is how far through `move` it is, `glow` is fire in the
     ;; mouth, `skin` is #(hide belly dark-hide plate), and everything but `size` and `feet` is 0 at rest.
@@ -14,12 +14,12 @@
       (move pose-move) (progress pose-progress) (crouch pose-crouch) (glow pose-glow) (dip pose-dip)
       (air pose-air) (skin pose-skin) (build pose-build) (glide pose-glide))
 
-    ;; Everything to draw for a pose, farthest first. Each part starts with its pixels per meter, then:
-    ;;   ball  #(_ point radius color)
-    ;;   plate #(_ a b tip lean), a back plate
-    ;;   tri   #(_ a b c rgb alpha)
+    ;; Everything to draw for a pose, as points in the world:
+    ;;   ball  #(point radius color), the radius in body heights
+    ;;   plate #(a b tip lean), a back plate
+    ;;   tri   #(a b c rgb alpha)
     ;; `anim-t` is the clock that sways the tail and beats the wings.
-    (define (kaiju-parts b cam anim-t)
+    (define (kaiju-parts b anim-t)
       (let* ((u (frame-up (pose-frame b))) (f (frame-ahead (pose-frame b))) (r (frame-right (pose-frame b)))
              (feet (pose-feet b)) (body-h (pose-size b)) (look (pose-look b)) (stride (pose-stride b)) (move (pose-move b))
              (hide (vector-ref (pose-skin b) 0)) (belly (vector-ref (pose-skin b) 1))
@@ -50,26 +50,23 @@
              (step-amp (if (eq? stance 'sprinter) 0.22 0.16))
              (thigh-r (* (if hopper? 0.155 0.125) torso-w))
              (at (lambda (x y z)
-                   (project cam (add (scale u (+ feet (* body-h z)))
-                                     (add (scale side (* body-h x)) (scale fwd (* body-h y)))))))
+                   (add (scale u (+ feet (* body-h z)))
+                        (add (scale side (* body-h x)) (scale fwd (* body-h y))))))
              (parts '()))
         (define (ball! x y z radius color)
-          (let ((pt (at x y (max 0.02 (- z crouch)))))
-            (set! parts (cons (vector (px pt) pt radius color) parts))))
+          (set! parts (cons (vector (at x y (max 0.02 (- z crouch))) radius color) parts)))
         (define (plate! y z size lean)
           (let* ((zc (- z crouch)) (a (at 0.0 (- y (* 0.5 size)) zc)) (bb (at 0.0 (+ y (* 0.5 size)) zc))
                  (tip (at (* lean 0.75 size) (- y (* 0.35 size)) (+ zc (* 0.8 size)))))
-            (set! parts (cons (vector (* 1.004 (px tip)) a bb tip lean) parts))))
+            (set! parts (cons (vector a bb tip lean) parts))))
         (define (tri! x1 y1 z1 x2 y2 z2 x3 y3 z3 color light alpha)
           (let ((a (at x1 y1 (max 0.01 (- z1 crouch))))
                 (bb (at x2 y2 (max 0.01 (- z2 crouch))))
                 (cc (at x3 y3 (max 0.01 (- z3 crouch)))))
-            (when (and (seen? a) (seen? bb) (seen? cc))
-              (set! parts (cons (vector (/ (+ (px a) (px bb) (px cc)) 3.0)
-                                        a bb cc
-                                        (vector (tint color 0 light) (tint color 1 light) (tint color 2 light))
-                                        alpha)
-                                parts)))))
+            (set! parts (cons (vector a bb cc
+                                      (vector (tint color 0 light) (tint color 1 light) (tint color 2 light))
+                                      alpha)
+                              parts))))
         ;; Legs and arms (mirrored).
         (for-each
          (lambda (x way)
@@ -261,5 +258,4 @@
             (else
              (plate! 0.02 (bz 0.57) 0.2 1.0) (plate! 0.1 (bz 0.63) 0.22 -1.0)
              (plate! 0.2 (bz 0.71) 0.2 1.0) (plate! 0.29 (bz 0.76) 0.15 -1.0))))
-        ;; Nearer parts have more pixels per meter, so draw in rising order.
-        (list-sort (lambda (a b) (< (vector-ref a 0) (vector-ref b 0))) parts)))))
+        parts))))

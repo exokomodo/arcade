@@ -97,25 +97,42 @@
 
     ;; (x y) of the glow on each open face of the Hearth Shrine.
     (define (shrine-lights w)
-      (fold-faces w (lambda (t) (= t tile:shrine))
-        (lambda (x y face acc) (cons (face-point x y face) acc))
-        '()))
+      (let* ((tiles (world-tiles w)) (n (bytevector-length tiles)))
+        (define (glows i acc)
+          (let ((x (modulo i (world-w w))) (y (quotient i (world-w w))))
+            (let loop ((fs faces) (acc acc))
+              (if (null? fs)
+                  acc
+                  (let ((ox (- x (caar fs))) (oy (- y (cdar fs))))
+                    (loop (cdr fs)
+                          (if (solid? w ox oy) acc (cons (face-point ox oy (car fs)) acc))))))))
+        (let loop ((i (next-tile tiles 0 n tile:shrine)) (acc '()))
+          (if (= i n)
+              acc
+              (loop (next-tile tiles (+ i 1) n tile:shrine) (glows i acc))))))
+
+    ;; The first index from i on that holds tile, or n.
+    (define (next-tile tiles i n tile)
+      (if (and (< i n) (not (= tile (bytevector-u8-ref tiles i))))
+          (next-tile tiles (+ i 1) n tile)
+          i))
 
     ;; Light pools
 
     ;; tint is (r g b), each in [0, 1].
     (define (make-light x y tint) (vector x y tint))
 
+    ;; Each row is a vector of the lights reaching each cell, or #f if none reaches any.
     (define-record-type <light-grid>
-      (%make-light-grid world cells)
+      (%make-light-grid world rows)
       light-grid?
       (world grid-world)
-      (cells grid-cells))
+      (rows grid-rows))
 
     ;; Records which lights reach each open cell, so sampling needs no sight tests.
     ;; ponytail: a door opened later does not let light through until the grid is rebuilt.
     (define (make-light-grid w lights)
-      (let ((cells (make-vector (* (world-w w) (world-h w)) '()))
+      (let ((rows (make-vector (world-h w) #f))
             (reach (exact (ceiling light-radius))))
         (for-each
           (lambda (l)
@@ -125,10 +142,12 @@
                 (do ((x (max 0 (- cx reach)) (+ x 1))) ((> x (min (- (world-w w) 1) (+ cx reach))))
                   (when (and (not (solid? w x y))
                              (line-of-sight? w lx ly (+ x 0.5) (+ y 0.5)))
-                    (let ((i (+ x (* y (world-w w)))))
-                      (vector-set! cells i (cons l (vector-ref cells i)))))))))
+                    (unless (vector-ref rows y)
+                      (vector-set! rows y (make-vector (world-w w) '())))
+                    (let ((cells (vector-ref rows y)))
+                      (vector-set! cells x (cons l (vector-ref cells x)))))))))
           lights)
-        (%make-light-grid w cells)))
+        (%make-light-grid w rows)))
 
     ;; Each light wavers on its own phase, in [0.76, 1].
     (define (flicker l time)
@@ -139,9 +158,10 @@
     ;; the brighter one, so clustered lights never wash out.
     (define (light-at grid x y time)
       (let* ((w (grid-world grid)) (cx (exact (floor x))) (cy (exact (floor y))))
-        (if (or (< cx 0) (< cy 0) (>= cx (world-w w)) (>= cy (world-h w)))
+        (if (or (< cx 0) (< cy 0) (>= cx (world-w w)) (>= cy (world-h w))
+                (not (vector-ref (grid-rows grid) cy)))
             '(0 0 0)
-            (let loop ((ls (vector-ref (grid-cells grid) (+ cx (* cy (world-w w))))) (acc '(0 0 0)))
+            (let loop ((ls (vector-ref (vector-ref (grid-rows grid) cy) cx)) (acc '(0 0 0)))
               (if (null? ls)
                   acc
                   (let* ((l (car ls))

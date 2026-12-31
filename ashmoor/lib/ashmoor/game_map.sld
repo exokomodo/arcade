@@ -11,14 +11,15 @@
 ;;                locked; key-id is that of the key that fits, which in a dungeon's doors is the
 ;;                level's own unless given; the rest is the loot
 ;;   weapon, armor, organ, clutter, key    a loose thing, named by its id; z is the height it lies at
+;;   arrow        amount of them lying loose, named by their id
 ;;   table, shelf, bed
 ;;   secret       on its tile, with the hint it gives when found
 ;; A locked door, a secret, and a dungeon's stairs down need both the tile and the entity.
 ;; An interior's doors and stairs are tiles alone: (ashmoor place) says where they lead.
 (define-library (ashmoor game_map)
   (export level->world world->level maps-dir map-path load-level run-levels run-level)
-  (import (scheme base) (scheme cxr) (scheme inexact) (scheme process-context) (prefix (komodo world) km:)
-          (ashmoor world) (ashmoor place) (ashmoor creature) (ashmoor dungeon_interact) (ashmoor weapons)
+  (import (scheme base) (scheme cxr) (scheme inexact) (prefix (komodo world) km:)
+          (ashmoor world) (only (ashmoor moor) maps-dir) (ashmoor place) (ashmoor creature) (ashmoor dungeon_interact) (ashmoor weapons)
           (ashmoor alchemy) (ashmoor items) (ashmoor game_crypt))
   (begin
     (define pi (* 4 (atan 1)))
@@ -34,7 +35,7 @@
     (define (paired-tiles w)
       (list (cons (if (eq? (world-kind w) 'interior) #f tile:stairs-down) 'stairs-down) (cons tile:locked-door 'locked-door) (cons tile:secret 'secret)))
 
-    (define item-kinds '(reliquary gold potion crypt-key weapon armor organ clutter key))
+    (define item-kinds '(reliquary gold potion crypt-key weapon armor organ clutter key arrow))
     (define furniture-kinds '(table shelf bed))
     (define loot-kinds '(gold organ potion armor clutter key))
 
@@ -52,6 +53,7 @@
             ((armor) (find-armor id))
             ((organ) (and (or (find-organ-part id) (organ->alchemical-id id)) id))
             ((key) (find-key id))
+            ((arrow) (find-arrow id))
             (else (find-clutter id)))
           (error "the map names an unknown thing" kind id)))
 
@@ -63,7 +65,10 @@
           ((weapon) (list 'weapon (cons 'id (weapon-id thing))))
           ((armor) (list 'armor (cons 'id (armor-id thing))))
           ((organ) (list 'organ (cons 'id thing)))
-          ((misc) (list (cdr (assq 'kind thing)) (cons 'id (cdr (assq 'id thing)))))
+          ((misc)
+           (if (arrow? thing)
+               (list 'arrow (cons 'id (cdr (assq 'id thing))) (cons 'amount (item-amount it)))
+               (list (cdr (assq 'kind thing)) (cons 'id (cdr (assq 'id thing))))))
           ((reliquary crypt-key) (list (item-kind it)))
           (else (error "a map cannot hold this item" (item-kind it))))))
 
@@ -82,7 +87,7 @@
                      (km:world-add-entity! m kind (inexact x) (inexact y) 0.0 angle props)))
              (degrees (lambda (radians) (inexact (/ (* 180 radians) pi)))))
         (do ((i 0 (+ i 1))) ((= i (* ww wh)))
-          (km:world-cell-set! m 'tiles (modulo i ww) (quotient i ww) (tile->byte (vector-ref (world-tiles w) i))))
+          (km:world-cell-set! m 'tiles (modulo i ww) (quotient i ww) (tile->byte (bytevector-u8-ref (world-tiles w) i))))
         (add! 'spawn (world-spawn-x w) (world-spawn-y w) (degrees (world-spawn-angle w))
               (list (cons 'name (world-name w))))
         (let ((ds (level-down-spot level)))
@@ -123,13 +128,13 @@
     ;; Loading
 
     (define (map-tiles m)
-      (let* ((bytes (km:world-layer m 'tiles)) (n (bytevector-length bytes)) (tiles (make-vector n tile:floor)))
+      (let* ((bytes (km:world-layer m 'tiles)) (n (bytevector-length bytes)) (tiles (make-bytevector n tile:floor)))
         (do ((i 0 (+ i 1))) ((= i n) tiles)
           (let ((known (assv (integer->char (bytevector-u8-ref bytes i)) tile-chars)))
             (unless known
               (error "unknown tile in the map" (integer->char (bytevector-u8-ref bytes i))
                      (modulo i (km:world-width m)) (quotient i (km:world-width m))))
-            (vector-set! tiles i (cdr known))))))
+            (bytevector-u8-set! tiles i (cdr known))))))
 
     (define (check-paired-tiles w entities)
       (let* ((pairs (paired-tiles w))
@@ -171,7 +176,7 @@
                (w (make-world kind (need spawn 'name) (km:world-width m) (km:world-height m) (map-tiles m)
                               (km:entity-x spawn) (km:entity-y spawn) (radians spawn) '())))
           (check-paired-tiles w entities)
-          (make-crypt-level
+          (make-level
             depth w
             (map (lambda (e)
                    (let ((kind (km:entity-kind e)) (x (km:entity-x e)) (y (km:entity-y e))
@@ -182,7 +187,7 @@
                        ((reliquary) (make-item kind x y 1 z #f))
                        (else
                         (let ((thing (find-thing kind (need e 'id))))
-                          (make-item (thing-kind thing) x y 1 z thing))))))
+                          (make-item (thing-kind thing) x y (if (eq? kind 'arrow) (need e 'amount) 1) z thing))))))
                  (of-kind item-kinds))
             (map (lambda (e) (make-creature (km:entity-kind e) (km:entity-x e) (km:entity-y e)))
                  (of-kind (map car creature-kinds)))
@@ -210,10 +215,6 @@
                  (of-kind furniture-kinds))))))
 
     ;; Files
-
-    ;; The Bazel rules say where the cartridge is; without them, look from the repository's root.
-    (define maps-dir
-      (string-append (or (get-environment-variable "KOMODO_CARTRIDGE_DIR") "ashmoor") "/maps"))
 
     (define (map-path dir location)
       (string-append dir "/" (symbol->string (car location)) "-" (number->string (cdr location)) ".dron"))

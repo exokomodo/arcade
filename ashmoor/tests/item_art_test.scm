@@ -25,8 +25,8 @@
 (for-each (lambda (w) (check-true (list (weapon-id w) 'art) (even-rows? (item-art w) weapon-palette)))
           weapons)
 (for-each (lambda (thing) (check-true (list thing 'art) (even-rows? (item-art thing) palette)))
-          (append (list brew) organs clutter-catalog armor-catalog))
-(let ((arts (map item-art (append clutter-catalog organs))))
+          (append (list brew) organs clutter-catalog arrow-catalog armor-catalog))
+(let ((arts (map item-art (append clutter-catalog organs arrow-catalog))))
   (let loop ((as arts))
     (when (pair? as)
       (check-false "each is drawn as itself" (member (car as) (cdr as)))
@@ -49,7 +49,7 @@
 (game-teleport! game 18.5 13.5 0)
 (define things
   (list (find-weapon 'maw-hilt-dirk) (find-armor 'iron-plate-helm) brew 'mending 'ichor-sac
-        (find-clutter 'candle) '((id . k) (name . "Old Key") (kind . key) (weight . 0.1))))
+        (find-clutter 'candle) (find-arrow 'iron-arrow) '((id . k) (name . "Old Key") (kind . key) (weight . 0.1))))
 (for-each (lambda (thing)
             (game-carry! game thing 1)
             (check-equal (list thing 'drops) 1 (game-drop-item! game thing)))

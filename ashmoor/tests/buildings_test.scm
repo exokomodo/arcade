@@ -21,8 +21,7 @@
 ;; Someone at home on each kind of floor.
 (define (add-dweller! id home)
   (add-person! (list id '(name . "Dweller") '(species . tide-born) '(guild . #f) '(rank . 0) (cons 'home home)
-                     '(services) '(lessons) '(level . 3) '(disposition . 50) '(response . fight) '(carries (gold . 3))
-                     '(look . orlo))))
+                     '(services) '(lessons) '(level . 3) '(disposition . 50) '(response . fight) '(carries (gold . 3)))))
 (add-dweller! 'cook '((ilsa-house . 1) 2.5 5.5 0.0))
 (add-dweller! 'lodger '((barnaby-house . 2) 2.5 2.5 0.0))
 (add-dweller! 'prisoner '((orlo-house . 2) 5.5 3.5 0.0))
@@ -65,7 +64,7 @@
   (let* ((w (level-world (level-at location))) (n (* (world-w w) (world-h w))))
     (let loop ((i 0) (acc '()))
       (cond ((= i n) acc)
-            ((memv (vector-ref (world-tiles w) i) portal-tiles)
+            ((memv (bytevector-u8-ref (world-tiles w) i) portal-tiles)
              (loop (+ i 1) (cons (list location (modulo i (world-w w)) (quotient i (world-w w))) acc)))
             (else (loop (+ i 1) acc))))))
 (define floors
@@ -175,7 +174,7 @@
       (let ((door? (lambda (le) (eq? 'door (lock-kind (lock-entry-lock le))))))
         (append (filter door? (game-locks g)) (filter (lambda (le) (not (door? le))) (game-locks g)))))
     (do ((i 0 (+ i 1))) ((= i (vector-length reached)))
-      (when (= (vector-ref (world-tiles (game-world g)) i) tile:floor)
+      (when (= (bytevector-u8-ref (world-tiles (game-world g)) i) tile:floor)
         (check-true (list loc "floor cut off at" i) (>= (vector-ref reached i) 0))))
     (for-each (lambda (f) (check-true (list loc "furniture in reach") (walkable? g (furnishing-x f) (furnishing-y f))))
               (game-furniture g))

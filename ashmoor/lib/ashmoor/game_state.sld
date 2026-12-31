@@ -9,7 +9,7 @@
           %race-index-set! game-birthsign-index %birthsign-index-set! game-chargen-column
           %chargen-column-set! game-seed %seed-set! %rng %rng-set! game-character
           %character-set! game-town game-dungeon game-world game-projectiles
-          %projectiles-set! game-stuck-arrows %stuck-arrows-set! %pitch game-set-pitch!
+          %projectiles-set! %arrow-choice %arrow-choice-set! flying-arrows %pitch game-set-pitch!
           game-px %px-set! game-py %py-set! game-angle %angle-set!
           game-quest-stage %stage-set! game-journal %journal-set! game-messages
           %messages-set! game-callouts %callouts-set! game-hours %hours-set! game-potions
@@ -57,17 +57,18 @@
           make-game emit-cue! game-drain-audio-cues! game-organs game-brewed-potions
           game-spells game-active-spell game-select-spell! indoors? in-dungeon? current-level
           game-crypt-tier game-crypt-tier-name game-tier-hp-scale
-          game-creature-effective-max-hp game-creatures game-items set-items! game-furniture
-          game-locks
+          game-creature-effective-max-hp game-creatures creatures-near near-creatures
+          settle-creatures! game-items items-near near-items add-items! remove-item!
+          game-furniture game-locks
           game-traps game-secrets game-quest-sites set-state! say! callout-duration
           callout-text callout-kind callout-time callout! callout-damage! tick-callouts!
-          clamp hours->clock game-everyone %everyone-set! game-people game-person
-          service-provider enter-world! add-journal! set-stage!
+          clamp hours->clock game-everyone %everyone-set! game-people people-near near-people
+          game-person service-provider enter-world! add-journal! set-stage!
           cycle step-in type-name title-words remove-eq exercise-and-tell! spend-fatigue!
           buff-mag)
   (import (scheme base) (scheme char) (scheme cxr) (ashmoor world) (ashmoor character)
           (ashmoor creature) (ashmoor dialogue) (ashmoor people) (ashmoor weapons) (ashmoor magic)
-          (ashmoor alchemy) (ashmoor factions) (ashmoor dungeon_interact)
+          (ashmoor alchemy) (ashmoor factions) (ashmoor grid) (ashmoor dungeon_interact)
           (ashmoor place) (ashmoor game_crypt))
   (begin
     (define (projectile-x p) (vector-ref p 0))
@@ -108,7 +109,7 @@
                   step-acc audio-cues
                   custom-spells swift-time buff-mags class-draft blessed-at
                   list-top site-picked topics transcript transcript-top likings offer
-                  stuck-arrows pitch everyone)
+                  arrow-choice pitch everyone people-index)
       game?
       (state game-state %state-set!)
       (seed-input game-seed-input %seed-input-set!)
@@ -121,7 +122,7 @@
       (character game-character %character-set!)
       (world game-world %world-set!)
       (projectiles game-projectiles %projectiles-set!)
-      (stuck-arrows game-stuck-arrows %stuck-arrows-set!) ; (x y z) where each landed, newest first
+      (arrow-choice %arrow-choice %arrow-choice-set!) ; ID of the arrow picked to shoot, or #f
       (px game-px %px-set!)
       (py game-py %py-set!)
       (angle game-angle %angle-set!)
@@ -225,7 +226,8 @@
       (transcript-top game-transcript-top %transcript-top-set!) ; first line the wheel left on screen, or #f for the newest
       (likings %likings %likings-set!) ; what persuasion added to dispositions, as (npc . points)
       (offer %offer %offer-set!) ; marks offered for the item being traded, or #f for the asking price
-      (everyone game-everyone %everyone-set!)) ; people everywhere, dead or alive
+      (everyone game-everyone %everyone-set!) ; people everywhere, dead or alive
+      (people-index %people-index %people-index-set!)) ; see people-grid
 
     (define (make-starter-inventory weapon)
       (let ((inv (make-inventory))
@@ -256,7 +258,7 @@
                   '() 0.0 '()
                   (make-class-draft "Oath-Stitcher" 'combat '() '() '() 'name 0) #f
                   #f #f '() '() #f '() #f
-                  '() 0.0 '()))
+                  #f 0.0 '() #f))
 
     (define (emit-cue! g cue)
       (%audio-cues-set! g (cons cue (%audio-cues g))))
@@ -315,8 +317,39 @@
       (let ((lvl (current-level g)))
         (if lvl (level-items lvl) '())))
 
-    (define (set-items! g items)
-      (%level-items-set! (current-level g) items))
+    ;; What is within radius of (x, y) on this level, with some a little beyond. Each frame
+    ;; uses these, so that its cost does not grow with the map.
+    (define (creatures-near g x y radius)
+      (let ((lvl (current-level g)))
+        (if lvl (grid-near (level-creature-grid lvl) x y radius) '())))
+
+    (define (items-near g x y radius)
+      (let ((lvl (current-level g)))
+        (if lvl (grid-near (level-item-grid lvl) x y radius) '())))
+
+    ;; The same around the player.
+    (define (near-creatures g radius) (creatures-near g (game-px g) (game-py g) radius))
+    (define (near-items g radius) (items-near g (game-px g) (game-py g) radius))
+
+    ;; Call after creatures or people within radius of the player move.
+    (define (settle-creatures! g radius)
+      (let ((lvl (current-level g)))
+        (when lvl
+          (grid-settle! (level-creature-grid lvl) (game-px g) (game-py g) radius)
+          (grid-settle! (people-grid g lvl) (game-px g) (game-py g) radius))))
+
+    (define (add-items! g items)
+      (for-each (lambda (it) (grid-add! (level-item-grid (current-level g)) it)) items))
+
+    (define (remove-item! g it)
+      (grid-remove! (level-item-grid (current-level g)) it))
+
+    ;; The player's arrows in the air, as items on the ground below them.
+    (define (flying-arrows g)
+      (filter (lambda (it) it)
+              (map (lambda (p)
+                     (arrow-item (game-world g) (cdr (vector-ref p 6)) (projectile-x p) (projectile-y p) 0))
+                   (filter (lambda (p) (eq? (projectile-kind p) 'arrow)) (game-projectiles g)))))
 
     (define (game-furniture g)
       (let ((lvl (current-level g)))
@@ -402,6 +435,27 @@
     (define (game-people g)
       (filter (lambda (p) (equal? (person-location p) (game-location g))) (game-everyone g)))
 
+    ;; The same people, by area. Made anew when the player changes levels, and when a run
+    ;; begins or is loaded; people-index is #(level everyone grid), or #f.
+    (define (people-grid g lvl)
+      (let ((index (%people-index g)))
+        (if (and index (eq? lvl (vector-ref index 0)) (eq? (game-everyone g) (vector-ref index 1)))
+            (vector-ref index 2)
+            (let* ((w (level-world lvl))
+                   (grid (make-grid (world-w w) (world-h w)
+                                    (lambda (p) (creature-x (person-body p)))
+                                    (lambda (p) (creature-y (person-body p)))
+                                    (game-people g))))
+              (%people-index-set! g (vector lvl (game-everyone g) grid))
+              grid))))
+
+    ;; As creatures-near and near-creatures.
+    (define (people-near g x y radius)
+      (let ((lvl (current-level g)))
+        (if lvl (grid-near (people-grid g lvl) x y radius) '())))
+
+    (define (near-people g radius) (people-near g (game-px g) (game-py g) radius))
+
     (define (game-person g id)
       (let loop ((ps (game-everyone g)))
         (cond ((null? ps) #f)
@@ -433,7 +487,6 @@
         (%py-set! g (if stuck? (world-spawn-y w) y))
         (%angle-set! g (if stuck? (world-spawn-angle w) angle))
         (%projectiles-set! g '())
-        (%stuck-arrows-set! g '())
         (halt! g)
         (%hit-pause-set! g 0.0)
         (%down-set! g 0.0)

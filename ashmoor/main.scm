@@ -66,14 +66,16 @@
 
 ;; Note: 'b' (98) and mouse button 2 handle hold-to-block in explore mode;
 ;; 'space' (32) jumps in explore mode and confirms in menus.
-;; 'm' (109) toggles automap; 'v' (118) toggles audio mute; 'o' saves; 'l' loads.
+;; 'm' (109) toggles automap; 't' (116) readies the next arrow; 'v' (118) toggles audio mute; 'o' saves; 'l' loads.
+;; '-' (45) and '=' (61) zoom the open automap.
 (define key-codes
   (append
     '((13 . return) (27 . escape) (8 . backspace) (32 . space) (9 . tab)
       (128 . left) (129 . right) (130 . up) (131 . down)
-      (91 . prev-spell) (93 . next-spell) (118 . toggle-mute))
+      (91 . prev-spell) (93 . next-spell) (118 . toggle-mute)
+      (45 . zoom-out) (61 . zoom-in))
     (map (lambda (c) (cons (char->integer c) (string->symbol (string c))))
-         (string->list "wasdefhqrjcmxiol"))
+         (string->list "wasdefhqrjcmxiolt"))
     (map (lambda (c) (cons (char->integer c) c)) (string->list "0123456789"))))
 
 ;; While a class or spell name has focus, letters type instead of acting as hotkeys.
@@ -155,9 +157,11 @@
                 (let ((code (car k)) (sym (cdr k)))
                   (when (and (km/key-pressed? code)
                              (not (and uncaptured-by-esc? (= code 27))))
-                    (if (eq? sym 'toggle-mute)
-                        (mixer-toggle-mute! audio-mixer)
-                        (game-key! game sym)))))
+                    (case sym
+                      ((toggle-mute) (mixer-toggle-mute! audio-mixer))
+                      ((zoom-out) (zoom-map! 1))
+                      ((zoom-in) (zoom-map! -1))
+                      (else (game-key! game sym))))))
               (if (or (game-custom-naming? game) (game-spellmake-naming? game))
                   name-key-codes
                   key-codes))
@@ -259,52 +263,92 @@
     (#\w 225 220 200) (#\g 160 155 140) (#\e 255 140 40) (#\b 110 85 60) (#\B 70 55 40)
     (#\p 220 140 140) (#\y 240 200 60) (#\Y 170 130 30) (#\o 255 120 30) (#\O 255 220 120)
     (#\c 90 200 140) (#\C 190 230 220) (#\m 140 140 150) (#\M 80 80 90) (#\v 50 40 60)
-    (#\V 80 65 95) (#\G 150 255 170) (#\a 70 220 240)))
+    (#\V 80 65 95) (#\G 150 255 170) (#\a 70 220 240)
+    (#\l 130 160 70) (#\L 75 105 45) (#\t 200 95 55) (#\T 130 55 35)))
 
-(define art-ilsa
-  '("......hhhh......" ".....hhhhhh....." "....hhhhhhhh...." "....hhsssshh...."
-    "....hhksskhh...." "....hhsssshh...." ".....hssssh....." "......hssh......"
-    ".....RRRRRR....." "....RRRyyRRR...." "...RRRRyyRRRR..." "...RRRRRRRRRR..."
-    "..sRRRRRRRRRRs.." "..sRRRrRRrRRRs.." "...RRRrRRrRRR..." "...RRRrRRrRRR..."
-    "...RRRrRRrRRR..." "..RRRRrRRrRRRR.." "..RRRRrRRrRRRR.." "..RRRRrRRrRRRR.."
-    ".RRRRRrRRrRRRRR." ".RRRRRrRRrRRRRR." ".rrrrrrrrrrrrrr." "..kkk......kkk.."))
+;; A picture of each species, by ID. Heads fill rows 2 to 7 away from the edges, where
+;; from-behind looks for a face, and row 4 starts with the color of the back of the head.
+(define species-art
+  '((ashlander ; ash-red robe, dark hair
+     "......hhhh......" ".....hhhhhh....." "....hhhhhhhh...." "....hhsssshh...."
+     "....hhksskhh...." "....hhsssshh...." ".....hssssh....." "......hssh......"
+     ".....RRRRRR....." "....RRRyyRRR...." "...RRRRyyRRRR..." "...RRRRRRRRRR..."
+     "..sRRRRRRRRRRs.." "..sRRRrRRrRRRs.." "...RRRrRRrRRR..." "...RRRrRRrRRR..."
+     "...RRRrRRrRRR..." "..RRRRrRRrRRRR.." "..RRRRrRRrRRRR.." "..RRRRrRRrRRRR.."
+     ".RRRRRrRRrRRRRR." ".RRRRRrRRrRRRRR." ".rrrrrrrrrrrrrr." "..kkk......kkk..")
+    (tide-born ; finned teal head, gills, violet wraps
+     ".......cc......." "......cCCc......" "..c..cccccc..c.." "..cccccccccccc.."
+     "...ccwkcckwcc..." "..cccccccccccc.." ".....cGccGc....." "......cGGc......"
+     "....VVcGGcVV...." "...VVVVccVVVV..." "..cVVVVyyVVVVc.." "..cVVVVVVVVVVc.."
+     "..ccVVVVVVVVcc.." "...cVVcVVcVVc..." "...CVVcVVcVVC..." "....VVcVVcVV...."
+     "....VVcVVcVV...." "...VVVcVVcVVV..." "...VVVcVVcVVV..." "...vvvvVVvvvv..."
+     "....cc....cc...." "....cc....cc...." "..cccc....cccc.." ".CCCCC....CCCCC.")
+    (hollow-kin ; bone-white, narrow, ribs with holes
+     ".....wwww....." "....wwwwww...." "....wwwwww...." "....wkwwkw...."
+     "....wkwwkw...." "....wwwwww...." ".....wkkw....." "......ww......"
+     "......gg......" "...wwwwwwww..." "..ww.kwwk.ww.." "..w.wwwwww.w.."
+     "..w..kwwk..w.." "..w.wwwwww.w.." "..w..kwwk..w.." "..w..wwww..w.."
+     "..g...gg...g.." "..w..BBBB..w.." "..w.BBBBBB.w.." "....BB..BB...."
+     "....ww..ww...." "....gg..gg...." "....ww..ww...." "...www..www...")
+    (spore-folk ; a wide speckled cap on a pale stalk
+     "......RRRRRR......" "...RRRRwwRRRRRR..." "..RRwwRRRRRRwwRR.." ".RRRwwRRRwwRRwwRR."
+     "RRRRRRRRRwwRRRRRRR" "rrrrrrrrrrrrrrrrrr" "....ppsssssspp...." ".....sskssks......"
+     ".....ssssssss....." "......ssssss......" ".....LLllllLL....." "....LLllllllLL...."
+     "...sLlllLLlllLs..." "...sLllllllllLs..." "...sLlLllllLlLs..." "....LlllllllLL...."
+     "....LLllLLllLL...." "....LLLLLLLLLL...." "......ss..ss......" ".....sss..sss.....")
+    (lantern-child ; moth antennae, amber eyes, folded wings
+     "...Y......Y..." "....Y....Y...." ".....V..V....." "....VVVVVV...."
+     "...VyyVVyyV..." "...VyOVVOyV..." "....VVVVVV...." ".....VwwV....."
+     "..YyVVVVVVyY.." ".YyYVvvvvVYyY." "YyyYVvyyvVYyyY" "YyOYVvyyvVYOyY"
+     "YyyYVvvvvVYyyY" ".YyYVvvvvVYyY." ".YyyVvvvvVyyY." "..YYVvvvvVYY.."
+     "....VV..VV...." "....vv..vv....")
+    (quarry-kin ; a slab with a small sunk head
+     "........mmmmmm........" ".......mmmmmmmm......." ".......mmmmmmmm......."
+     "...MmmmmaammaammmmM..." "..MmmmmmmmmmmmmmmmmM.." ".MmmmmmmkkkkkkmmmmmmM."
+     ".MmmMmmmmmmmmmmmmMmmM." "MmmmmmmmmMmmmmmmmmmmmM" "MmmmMmmmmmmmmmmMmmmmmM" "MmmmMmmmmmmMmmmMmmmmmM"
+     "MmmMMmmmMmmmmmmMMmmmmM" "MmmM.mmmmmmmmmmm.MmmmM" "MmmM.mmmmmmMmmmm.MmmmM" "MmmM.BBBBBBBBBBB.MmmmM"
+     "MmmM.bBBBBBBBBBb.MmmmM" "mmmm.bBBBBBBBBBb.mmmmm" "mmmm.mmmmm.mmmmm.mmmmm" ".mm..mmmmm.mmmmm..mmm."
+     ".....mmmmm.mmmmm......" ".....MmmmM.MmmmM......" ".....MmmmM.MmmmM......" "....MMMMMM.MMMMMM.....")
+    (thornback ; a round back bristling with quills
+     "...w....w..w....w..." ".w..b.w.bb.w.b..w..." "..b.bb.bbbb.bb.b..w." "w..bbbbbbbbbbbbb.b.."
+     ".b.bbBssssssBbbbb..w" "..bbbsskssksbbbb.b.." "w.bbbssssssssbbbbb.." ".bbbb.skkkks.bbbb.w."
+     "wbbbbpppppppppbbbbb." ".bbbppppppppppppbbbw" "bbbBppppppppppppBbb." "wbbBppppppppppppBbbw"
+     ".bbBppppppppppppBbb." ".sbBBppppppppppBBbs." ".ss.BBBBBBBBBBBB.ss." "....BBBBB..BBBBB...."
+     "....hhhh....hhhh...." "...kkkkk....kkkkk...")
+    (marsh-loper ; reed-thin, arms to the ankles
+     ".......LLLL......." "......LLLLLL......" "......LLLLLL......" "......LyLLyL......"
+     "......LLLLLL......" ".......LllL......." "........LL........" "........LL........"
+     "...LLLLLllLLLLL..." "..LL...LllL...LL.." ".LL....LllL....LL." ".LL....LllL....LL."
+     ".L.....tttt.....L." ".L.....tttt.....L." ".L.....tttt.....L." ".LL....LLLL....LL."
+     "..L....L..L....L.." "..L....L..L....L.." "..L...LL..LL...L.." "..L...L....L...L.."
+     ".lll..L....L..lll." ".l.l..L....L..l.l." "......LL..LL......" ".....LLL..LLL.....")
+    (harkener ; ears wider than the shoulders, blue shawl
+     "pp................pp" "ppp..............ppp" "pppp...ssssss...pppp" ".pppp.ssssssss.pppp."
+     ".ppppssssssssssppp.." "..pppsskkssskksspp.." "...ppssssssssss.pp.." "......sssppsss......"
+     ".......ssssss......." ".....aaaaaaaaaa....." "....aaaaaaaaaaaa...." "...aaaCaaaaaaCaaa..."
+     "...saaaCaaaaCaaas..." "...s.aaaaCCaaaa.s..." "...s.aaaaaaaaaa.s..." ".....CaaaaaaaaC....."
+     ".....vvvvvvvvvv....." ".....vvvv..vvvv....." "......ss....ss......" ".....sss....sss.....")
+    (kiln-born ; terracotta, cracks glowing, a chimney head
+     "......TkeekT......" ".......TooT......." ".....TttttttT....." "....TtttttttttT..."
+     "....TtOOtttOOtT..." "....TtttttttttT..." "....TttoOOOottT..." ".....TttttttT....."
+     "...TtttttttttttT.." "..TttttottttttttT." ".TtttttootttttotT." ".Ttt.ttttotttt.ttT"
+     ".Ttt.tttooottt.ttT" ".Ttt.tttoOotto.ttT" ".Ttt.tttooottt.ttT" ".Ttt.tttttttttttT."
+     "..oo.Tttttttt.oo.." ".....TTTTTTTT....." ".....ttt..ttt....." ".....tto..ttt....."
+     ".....ttt..ott....." "....TTTT..TTTT....")))
 
-(define art-orlo
-  '(".....kkkkkk....." "....kggggggk...." "....hssssssh...." "....hsksskeh...."
-    "....hssssssh...." ".....hBBBBh....." "...wwBBwwBBww..." "..wwgwwwwwwgww.."
-    "..sswwwwwwwwss.." ".mM.wwrwwrww.ww." ".mM.wwrwwrww.ss." ".mM.wwBBBBww...."
-    ".m..wwwwwwww...." "....wwgwwgww...." "....wwrwwrww...." "...wwwwwwwwww..."
-    "...gwwwwwwwwg..." "...gwwBBBBwwg..." "...BBBB..BBBB..." "...BBB....BBB..."
-    "...hh......hh..." "...hh......hh..." "..kkk......kkk.." "..kkk......kkk.."))
-
-(define art-mirella
-  '("....VVVVVVVV...." "..VVVyyyyyyVVV.." ".VVVVVVVVVVVVVV." "....VVssssVV...."
-    "....VskssksV...." "....VssssssV...." ".....VssssV....." "....cCCCCCCc...."
-    "...cCVVVVVVCc..." "..ccVVVyyVVVcc.." "..sVVVVVVVVVVs.." "..sVVVVVVVVcGs.."
-    "...VVVcVVcVcGc.." "...VVVcVVcVcCc.." "...VVVcVVcV.c..." "..VVVVcVVcVV...."
-    "..VVVVcVVcVV...." ".VVVVVcVVcVVV..." ".VVVVVcVVcVVV..." ".vvvvvvVVvvvvv.."
-    ".vvvvvYYYYvvvv.." "..vvv......vvv.." "..kkk......kkk.." "..kkk......kkk.."))
-
-(define art-barnaby
-  '(".....YYYYYY....." "....YvvvvvvY...." "....vyyyyyyv...." "....vssssssv...."
-    "....vskssksv...."  "....vwwwwwsv...." ".....wwwwww....." "......wwww......"
-    "...VVVyyyyVVV..." "..VVyVVVVVVyVV.." "..sVVVVyyVVVys.." "..sVVVyVVyVVyY.."
-    "...VVVVVVVVVyO.." "...VVyVVVVVVyY.." "...VVVVVVyVVY..." "..VVVVVVVVVVV..."
-    "..VVyVVVVVVyVV.." ".VVVVVVyyVVVVV.." ".VVyVVVVVVVVyV.." ".vvvvvyyyyvvvv.."
-    ".vvvvvvvvvvvvv.." "..vvv......vvv.." "..kkk......kkk.." "..kkk......kkk.."))
-
-;; Someone seen from behind: hair or hood, the color at the edge of the face, covers it.
+;; Someone seen from behind: the color at the edge of the head covers the face.
 (define (from-behind rows)
   (let ((back (let loop ((cs (string->list (list-ref rows 4))))
                 (if (char=? (car cs) #\.) (loop (cdr cs)) (car cs)))))
     (let loop ((rows rows) (y 0))
       (cond ((null? rows) '())
             ((<= 2 y 7)
-             (cons (string-append (substring (car rows) 0 5)
-                                  (string-map (lambda (c) (if (memv c '(#\s #\k #\e #\w #\B)) back c))
-                                              (substring (car rows) 5 11))
-                                  (substring (car rows) 11 16))
-                   (loop (cdr rows) (+ y 1))))
+             (let* ((row (car rows)) (w (string-length row)))
+               (cons (string-append (substring row 0 5)
+                                    (string-map (lambda (c) (if (memv c '(#\s #\k #\w #\y #\o #\O #\a)) back c))
+                                                (substring row 5 (- w 5)))
+                                    (substring row (- w 5) w))
+                     (loop (cdr rows) (+ y 1)))))
             (else (cons (car rows) (loop (cdr rows) (+ y 1))))))))
 
 ;; Someone on the ground: the picture turned on its side.
@@ -348,11 +392,6 @@
 ;; Seen from behind: pale fletching around a dark nock.
 (define art-arrow
   '("...ww..." "...ww..." "...gg..." "wwgkkgww" "wwgkkgww" "...gg..." "...ww..." "...ww..."))
-
-;; Standing in the ground, fletching up.
-(define art-arrow-planted
-  '("w.w....." "wgw....." "wgww...." ".wgw...." "..bb...." "...b...." "...bb..." "....b..."
-    "....bb.." ".....b.." ".....bb." "......b."))
 
 ;; A floating cyan and gold diamond over a cold brazier.
 (define art-quest-site
@@ -559,10 +598,10 @@
                (set! creature-arts (cons entry creature-arts))
                entry)))))
 
-;; ((look (view . art) ...) ...), where a view is front, back, or down.
+;; ((species (view . art) ...) ...), where a view is front, back, or down.
 (define person-arts '())
-(define (person-art look view)
-  (cdr (assq view (cdr (assq look person-arts)))))
+(define (person-art species view)
+  (cdr (assq view (cdr (assq species person-arts)))))
 
 ;; Art for loose things and furniture, painted on first use: ((kind . id) . art).
 (define item-arts '())
@@ -597,12 +636,11 @@
             (paint-texture house-door-stories)))
   (set! window-glow-tex (paint-window-glow))
   (set! person-arts
-    (map (lambda (look)
-           (cons (car look)
-                 (map (lambda (view) (cons (car view) (art->texture ((cdr view) (cdr look)))))
+    (map (lambda (entry)
+           (cons (car entry)
+                 (map (lambda (view) (cons (car view) (art->texture ((cdr view) (cdr entry)))))
                       (list (cons 'front values) (cons 'back from-behind) (cons 'down lying)))))
-         (list (cons 'ilsa art-ilsa) (cons 'orlo art-orlo)
-               (cons 'mirella art-mirella) (cons 'barnaby art-barnaby))))
+         species-art))
   (set! sprites
     (list (cons 'reliquary (art->texture art-reliquary))
           (cons 'gold (art->texture art-gold))
@@ -611,7 +649,6 @@
           (cons 'dart (art->texture art-dart))
           (cons 'bile (art->texture art-bile))
           (cons 'arrow (art->texture art-arrow))
-          (cons 'arrow-planted (art->texture art-arrow-planted))
           (cons 'enemy-bile (art->texture art-enemy-bile))
           (cons 'gaze-orb (art->texture art-gaze-orb))
           (cons 'quest-site (art->texture art-quest-site))
@@ -769,21 +806,36 @@
 (define light-reliquary #f)
 (define sconces '())
 
+;; Kept while the player is in a dungeon, since finding the shrines of a large map is slow.
+(define open-world #f)
+(define open-light-grid #f)
+
 (define (sync-lights!)
   (let* ((w (game-world game))
-         (found (filter (lambda (it) (eq? (item-kind it) 'reliquary)) (game-items game)))
+         (found (if (outdoors?)
+                    '()
+                    (filter (lambda (it) (eq? (item-kind it) 'reliquary)) (game-items game))))
          (reliquary (and (pair? found) (car found))))
+    (define (shrine-glows) (map (lambda (s) (make-light (car s) (cadr s) ember-tint)) (shrine-lights w)))
     (unless (and (eq? w light-world) (eq? reliquary light-reliquary))
       (set! light-world w)
       (set! light-reliquary reliquary)
-      (set! sconces (if (outdoors?) '() (wall-sconces w)))
-      (set! light-grid
-        (make-light-grid w
-          (append
-            (if reliquary (list (make-light (item-x reliquary) (item-y reliquary) ember-tint)) '())
-            (map (lambda (s) (make-light (car s) (cadr s) ember-tint)) (shrine-lights w))
-            (let ((tint (sconce-tint)))
-              (map (lambda (s) (make-light (car s) (cadr s) tint)) sconces))))))))
+      (cond
+        ((outdoors?)
+         (unless (eq? w open-world)
+           (set! open-world w)
+           (set! open-light-grid (make-light-grid w (shrine-glows))))
+         (set! sconces '())
+         (set! light-grid open-light-grid))
+        (else
+         (set! sconces (wall-sconces w))
+         (set! light-grid
+           (make-light-grid w
+             (append
+               (if reliquary (list (make-light (item-x reliquary) (item-y reliquary) ember-tint)) '())
+               (shrine-glows)
+               (let ((tint (sconce-tint)))
+                 (map (lambda (s) (make-light (car s) (cadr s) tint)) sconces))))))))))
 
 ;; Brightness added to a 0-255 color channel by nearby lights.
 (define (light-boost x y)
@@ -895,8 +947,11 @@
 
 ;; People breathe and, while calm, shift from foot to foot. Only the picture moves;
 ;; the game keeps them in place. Whole cycles per day put them exactly there at 9:00.
-(define (person-billboard p n)
+(define (person-billboard p)
   (let* ((b (person-body p))
+         (home (person-home (person-id p)))
+         (n (modulo (+ (int (cadr home)) (* 2 (int (caddr home)))) 7)) ; sets neighbors apart
+         (species (person-species (person-id p)))
          (up? (not (eq? (creature-frame b) 'corpse)))
          (calm? (and up? (not (person-hostile? p))))
          (t (* 2 pi (/ (- (game-hours game) 9.0) 24)))
@@ -907,10 +962,11 @@
                      (else 'front))))
     (body-billboard b 'person
                     (sway (+ 60 (* 14 n))) (sway (+ 46 (* 10 n)))
-                    (cond ((not up?) (/ 16 24))
+                    (cond ((not up?) (/ (vector-ref (person-art species 'down) 2)
+                                        (vector-ref (person-art species 'front) 2)))
                           (calm? (+ 1 (* 0.012 (sin (+ (* 1.7 n) (* 2 (km/time)))))))
                           (else 1.0))
-                    (person-art (person-look (person-id p)) view))))
+                    (person-art species view))))
 
 ;; A creature or a person's body, moved by (ox, oy) and sized by stretch.
 (define (body-billboard cr kind ox oy stretch art)
@@ -926,21 +982,32 @@
           (creature-staggered? cr) (creature-alive? cr) (creature-harvested? cr) (creature-frenzied? cr)
           art)))
 
+;; How far off the corners of the view are.
+(define (view-radius) (* view-limit (sqrt (+ 1 (square plane-len)))))
+
 (define (in-view? x y)
   (< (+ (square (- x (game-px game))) (square (- y (game-py game))))
-     (square (* view-limit (sqrt (+ 1 (square plane-len)))))))
+     (square (view-radius))))
+
+;; Whether an item is an arrow in a wall or ceiling, which is seen from behind.
+(define (stuck-arrow? it)
+  (and (arrow? (item-thing it))
+       (> (item-z it) 0)
+       (not (= (item-z it) (surface-height (game-furniture game) (item-x it) (item-y it))))))
 
 (define (billboards)
   (append
     (map (lambda (it)
-           (let ((art (and (item-thing it) (thing-art! (item-thing it)))))
-             (list (or art (item-kind it)) (item-x it) (item-y it)
+           (let* ((thing (item-thing it)) (art (and thing (not (stuck-arrow? it)) (thing-art! thing))))
+             (list (or art (if thing 'arrow (item-kind it))) (item-x it) (item-y it)
                    (cond (art (* item-pixel (vector-ref art 2)))
+                         (thing 0.2)
                          ((eq? (item-kind it) 'reliquary) 0.35)
                          ((eq? (item-kind it) 'gold) 0.22)
                          (else 0.3))
-                   (item-z it) 0 0.0 #f #t #t #f)))
-         (filter (lambda (it) (in-view? (item-x it) (item-y it))) (game-items game)))
+                   (if (or art (not thing)) (item-z it) (- (item-z it) 0.1))
+                   0 0.0 #f #t #t #f)))
+         (filter (lambda (it) (in-view? (item-x it) (item-y it))) (near-items game (view-radius))))
     ;; ponytail: furniture turns to face the viewer like everything else; give it sides
     ;; when the view can draw solid shapes.
     (map (lambda (f)
@@ -949,10 +1016,9 @@
              (list art (furnishing-x f) (furnishing-y f) (* item-pixel (vector-ref art 2))
                    0 0 0.0 #f #t #t #f)))
          (filter (lambda (f) (in-view? (furnishing-x f) (furnishing-y f))) (game-furniture game)))
-    (let loop ((ps (game-people game)) (n 0))
-      (if (null? ps)
-          '()
-          (cons (person-billboard (car ps) n) (loop (cdr ps) (+ n 1)))))
+    (map person-billboard
+         (filter (lambda (p) (in-view? (creature-x (person-body p)) (creature-y (person-body p))))
+                 (near-people game (view-radius))))
     (map (lambda (cr)
            (let* ((frame (creature-frame cr)) (art (creature-art! (creature-kind cr) frame)))
              (body-billboard cr (creature-kind cr) 0 0
@@ -963,18 +1029,14 @@
                                    ((eq? (creature-special cr) 'pounce) 0.65) ; crouched
                                    (else 1.0))
                              art)))
-         (filter (lambda (cr) (in-view? (creature-x cr) (creature-y cr))) (game-creatures game)))
+         (filter (lambda (cr) (in-view? (creature-x cr) (creature-y cr)))
+                 (near-creatures game (view-radius))))
     (map (lambda (p) (list (projectile-kind p) (projectile-x p) (projectile-y p)
                            (if (eq? (projectile-kind p) 'gaze-orb) 0.32 0.2)
                            ;; Arrows are drawn around where they are.
                            (if (eq? (projectile-kind p) 'arrow) (- (projectile-z p) 0.1) 0.35)
                            0 0.0 #f #t #t #f))
          (game-projectiles game))
-    (map (lambda (at)
-           (if (= (caddr at) 0)
-               (list 'arrow-planted (car at) (cadr at) 0.3 0 0 0.0 #f #t #t #f)
-               (list 'arrow (car at) (cadr at) 0.2 (- (caddr at) 0.1) 0 0.0 #f #t #t #f)))
-         (game-stuck-arrows game))
     (map (lambda (st) (list 'quest-site (quest-site-x st) (quest-site-y st)
                             0.7 0 0 0.0 #f #t #t #f))
          (game-quest-sites game))
@@ -1032,7 +1094,7 @@
          (dz (eye-z))
          (outside? (outdoors?))
          (light (if outside? (daylight) 1.0))
-         (sense-range (if (> (game-detect-time game) 0.0) (game-detect-range game) 0))
+         (sense-range (max (game-hearing game) (if (> (game-detect-time game) 0.0) (game-detect-range game) 0)))
          (true-sight? (weapon-has-trait? (game-weapon game) 'true-sight))
          ;; Depth and offset to the side, then the billboard, for each that may be on screen.
          (placed
@@ -1413,7 +1475,8 @@
           x (- by (* 18 s)) (* 1.15 s) 230 210 160 220)
     (let* ((w (game-weapon game))
            (sp (game-active-spell game))
-           (wline (string-append (weapon-name w) " [" (title-case (game-strike-kind game)) "]"))
+           (wline (string-append (weapon-name w) " [" (title-case (game-strike-kind game)) "]"
+                                 (if (weapon-bow? w) (string-append "  " (arrow-line)) "")))
            (sline (string-append "[" (number->string (+ 1 (game-spell-index game))) "] "
                                  (magic-spell-name sp)
                                  " (" (number->string (game-spell-cost game sp)) "M "
@@ -1447,56 +1510,172 @@
   (draw-buff-badges)
   (when (game-show-map? game) (draw-automap)))
 
+;; The automap. A map too large to fit is drawn tile by tile around the player, or from
+;; further out as a picture with a pixel for each block of tiles.
+
+(define map-ground '(170 150 115 255))
+(define map-wall '(70 58 45 255))
+(define map-tiles 55) ; across the automap, zoomed all the way in
+
+(define map-zoom 0) ; index into map-spans
+
+;; How many tiles the automap can show across, from the closest view to the whole map.
+(define (map-spans w)
+  (let ((whole (max (world-w w) (world-h w))))
+    (let loop ((span map-tiles))
+      (cond ((<= whole span) (list whole))
+            ((< (* 2 span) whole) (cons span (loop (* 4 span))))
+            (else (list whole))))))
+
+(define (map-span w)
+  (let ((spans (map-spans w)))
+    (list-ref spans (min map-zoom (- (length spans) 1)))))
+
+(define (zoom-map! delta)
+  (when (and (eq? (game-state game) 'explore) (game-show-map? game))
+    (set! map-zoom (clamp (+ (min map-zoom (- (length (map-spans (game-world game))) 1)) delta)
+                          0 (- (length (map-spans (game-world game))) 1)))))
+
+;; The pictures of map-world, as (tiles to a pixel . texture). They are painted once,
+;; and then only around the player.
+(define map-world #f)
+(define map-textures '())
+(define map-x 0) ; where the player was when last painted
+(define map-y 0)
+(define fine-block 4)
+(define coarse-block 16)
+
+;; What the size x size block of tiles at column bx and row by looks like, or #f if unexplored.
+;; ponytail: looks at one tile in 16, which no trail slips between, but a lone thin wall can.
+(define (block-color w size bx by)
+  (let* ((ww (world-w w)) (row (* size by ww))
+         (n (tally-rows (world-explored w) (world-tiles w) ww
+                        (+ row (* 2 ww) (* size bx) 2)
+                        (min (+ row (* size ww)) (* ww (world-h w)))
+                        (- (min size (- ww (* size bx))) 2) 0)))
+    (cond ((= n 0) #f)
+          ((> (* 2 (quotient n 256)) (modulo n 256)) map-wall)
+          (else map-ground))))
+
+;; The explored tiles looked at, plus 256 for each that is a wall, in the rows of a block
+;; whose first tile is i. These two are loops of their own because the runtime compiles
+;; such loops well, and a large map has hundreds of thousands of blocks.
+(define (tally-rows explored tiles ww i end width n)
+  (if (< i end)
+      (tally-rows explored tiles ww (+ i (* fine-block ww)) end width
+                  (tally-row explored tiles i (+ i width) n))
+      n))
+
+(define (tally-row explored tiles i end n)
+  (cond ((>= i end) n)
+        ((= 0 (bytevector-u8-ref explored i)) (tally-row explored tiles (+ i fine-block) end n))
+        ((= tile:floor (bytevector-u8-ref tiles i)) (tally-row explored tiles (+ i fine-block) end (+ n 1)))
+        (else (tally-row explored tiles (+ i fine-block) end (+ n 257)))))
+
+;; Paints the blocks that hold tiles from (x0, y0) to (x1, y1).
+(define (paint-map! x0 y0 x1 y1)
+  (let ((w map-world))
+    (for-each
+      (lambda (entry)
+        (let* ((size (car entry))
+               (bx0 (quotient (max x0 0) size)) (bx1 (quotient (min x1 (- (world-w w) 1)) size))
+               (by1 (quotient (min y1 (- (world-h w) 1)) size)))
+          (let rows ((by (quotient (max y0 0) size)))
+            (when (<= by by1)
+              (paint-blocks! w (cdr entry) size bx0 bx1 by)
+              (rows (+ by 1))))))
+      map-textures)))
+
+(define (paint-blocks! w tex size bx bx1 by)
+  (when (<= bx bx1)
+    (let ((c (block-color w size bx by)))
+      (if c
+          (km/texture-set-pixel! tex bx by (car c) (cadr c) (caddr c) 255)
+          (km/texture-set-pixel! tex bx by 0 0 0 0)))
+    (paint-blocks! w tex size (+ bx 1) bx1 by)))
+
+(define (sync-map!)
+  (let ((w (game-world game)) (x (int (game-px game))) (y (int (game-py game))))
+    (when (pair? (cdr (map-spans w)))
+      (cond
+        ((not (eq? w map-world))
+         ;; Textures cannot be freed, so a map of the same size reuses them.
+         (unless (and map-world (= (world-w w) (world-w map-world)) (= (world-h w) (world-h map-world)))
+           (set! map-textures
+             (map (lambda (size)
+                    (cons size (km/create-texture (quotient (+ (world-w w) (- size 1)) size)
+                                                  (quotient (+ (world-h w) (- size 1)) size)
+                                                  "nearest")))
+                  (list fine-block coarse-block))))
+         (set! map-world w)
+         (paint-map! 0 0 (world-w w) (world-h w)))
+        ((not (and (= x map-x) (= y map-y)))
+         (paint-map! (- x 3) (- y 3) (+ x 3) (+ y 3)))) ; as far as explore! reaches
+      (set! map-x x)
+      (set! map-y y))))
+
 (define (draw-automap)
   (let* ((s (ui-scale))
          (w (game-world game)) (ww (world-w w)) (wh (world-h w))
          (map-max (* 220 s))
-         (cell (max (* 4 s) (floor (min (/ map-max ww) (/ map-max wh)))))
+         (span (map-span w))
+         (picture ; and how many tiles each of its pixels covers, or #f to draw tile by tile
+           (and (> span map-tiles)
+                (assv (if (> span (* 8 map-tiles)) coarse-block fine-block) map-textures)))
+         (cell (if picture (/ map-max span) (max (* 4 s) (floor (/ map-max span)))))
          ;; The part shown: all of a map that fits, else what surrounds the player.
-         (shown-w (min ww (int (/ map-max cell)))) (shown-h (min wh (int (/ map-max cell))))
-         (x1 (clamp (- (int (game-px game)) (quotient shown-w 2)) 0 (- ww shown-w)))
-         (y1 (clamp (- (int (game-py game)) (quotient shown-h 2)) 0 (- wh shown-h)))
+         (shown-w (min ww span)) (shown-h (min wh span))
+         (corner (lambda (at shown size)
+                   (let ((c (clamp (- (int at) (quotient shown 2)) 0 (- size shown))))
+                     (if picture (- c (modulo c (car picture))) c))))
+         (x1 (corner (game-px game) shown-w ww))
+         (y1 (corner (game-py game) shown-h wh))
          (left (- screen-w (* 20 s) (* cell shown-w))) (top (* 40 s))
          ;; Where the map's own corner would be.
          (x0 (- left (* x1 cell))) (y0 (- top (* y1 cell)))
          (detect? (> (game-detect-time game) 0.0))
+         (sense-range (max (game-hearing game) (if detect? (game-detect-range game) 0)))
          (true-sight? (weapon-has-trait? (game-weapon game) 'true-sight)))
     (define (shown? x y)
       (and (<= x1 x) (< x (+ x1 shown-w)) (<= y1 y) (< y (+ y1 shown-h))))
     (define (color-at x y)
       (and (explored? w x y)
            (let ((t (tile-at w x y)))
-             (cond ((= t tile:floor) '(170 150 115 255))
+             (cond ((= t tile:floor) map-ground)
                    ((or (= t tile:door) (= t tile:house-door) (= t tile:stairs)) '(230 140 40 255))
                    ((= t tile:stairs-down) '(70 215 225 255))
                    ((= t tile:locked-door) '(235 195 60 255))
                    ((and (= t tile:secret) detect?) '(180 105 235 255))
-                   (else '(70 58 45 255))))))
+                   (else map-wall)))))
     (km/rect (- left 6) (- top 6) (+ 12 (* cell shown-w)) (+ 12 (* cell shown-h)) 30 24 18 220)
     (km/rect-lines (- left 6) (- top 6) (+ 12 (* cell shown-w)) (+ 12 (* cell shown-h)) 1 200 170 120 220)
     (let ((label (if (> (dungeon-depth) 0)
                      (string-append (game-crypt-tier-name game)
                                     " (D" (number->string (dungeon-depth)) ")")
-                     (world-name w))))
+                     (string-append (world-name w) (if (pair? (cdr (map-spans w))) "   - = zoom" "")))))
       (text label (- left 4) (- top (* 16 s)) (* 1.0 s) 235 215 170 235))
-    (km/draw-rects-instanced
-      (let rows ((y y1) (acc '()))
-        (if (= y (+ y1 shown-h))
-            acc
-            ;; Neighbors of one color share a rectangle, which starts at x-from.
-            (let cells ((x x1) (x-from x1) (run #f) (acc acc))
-              (let ((c (and (< x (+ x1 shown-w)) (color-at x y))))
-                (if (and (eq? c run) (< x (+ x1 shown-w)))
-                    (cells (+ x 1) x-from run acc)
-                    (let ((acc (if run
-                                   (cons (append (list (+ x0 (* x-from cell)) (+ y0 (* y cell))
-                                                      (* (- x x-from) cell) cell)
-                                                run)
-                                         acc)
-                                   acc)))
-                      (if (< x (+ x1 shown-w))
-                          (cells (+ x 1) x c acc)
-                          (rows (+ y 1) acc)))))))))
+    (if picture
+        (let ((n (car picture)))
+          (km/sprite (cdr picture) (/ x1 n) (/ y1 n) (/ shown-w n) (/ shown-h n)
+                     left top (* cell shown-w) (* cell shown-h) 0 #f #f 255 255 255 255))
+        (km/draw-rects-instanced
+          (let rows ((y y1) (acc '()))
+            (if (= y (+ y1 shown-h))
+                acc
+                ;; Neighbors of one color share a rectangle, which starts at x-from.
+                (let cells ((x x1) (x-from x1) (run #f) (acc acc))
+                  (let ((c (and (< x (+ x1 shown-w)) (color-at x y))))
+                    (if (and (eq? c run) (< x (+ x1 shown-w)))
+                        (cells (+ x 1) x-from run acc)
+                        (let ((acc (if run
+                                       (cons (append (list (+ x0 (* x-from cell)) (+ y0 (* y cell))
+                                                          (* (- x x-from) cell) cell)
+                                                    run)
+                                             acc)
+                                       acc)))
+                          (if (< x (+ x1 shown-w))
+                              (cells (+ x 1) x c acc)
+                              (rows (+ y 1) acc))))))))))
     ;; Explored chests and barrels not yet opened, and detected active traps
     (for-each
       (lambda (le)
@@ -1533,21 +1712,21 @@
             (let ((r (max 5.0 (* 0.8 cell))))
               (list (list r 70 225 235) (list (* 0.5 r) 255 205 70))))))
       (filter (lambda (st) (shown? (quest-site-x st) (quest-site-y st))) (game-quest-sites game)))
-    ;; Detect Horrors / true-sight enemy markers
-    (when (or detect? true-sight?)
+    ;; Creatures heard by keen ears, or shown by Detect Horrors or true-sight
+    (when (or (> sense-range 0) true-sight?)
       (for-each
         (lambda (cr)
           (when (and (creature-alive? cr) (shown? (creature-x cr) (creature-y cr)))
             (let* ((dx (- (creature-x cr) (game-px game)))
                    (dy (- (creature-y cr) (game-py game)))
                    (dist (sqrt (+ (* dx dx) (* dy dy)))))
-              (when (or (and detect? (<= dist (game-detect-range game)))
+              (when (or (<= dist sense-range)
                         (and true-sight? (<= dist 10.0)))
                 (km/circle (+ x0 (* cell (creature-x cr)))
                            (+ y0 (* cell (creature-y cr)))
                            (max 2.5 (* 0.4 cell))
                            255 95 220 240)))))
-        (game-creatures game)))
+        (near-creatures game (max 10.0 sense-range))))
     (let ((px (+ x0 (* cell (game-px game)))) (py (+ y0 (* cell (game-py game))))
           (a (game-angle game)))
       (km/triangle (+ px (* 6 (cos a))) (+ py (* 6 (sin a)))
@@ -1557,13 +1736,14 @@
 
 (define (draw-key-hints)
   (let ((s (ui-scale)))
-    (text-center "WASD move  SHIFT sprint  SPACE jump  CLICK attack  B block  1-9/0/[] spell  F cast  E use  I inv  M map  J journal  C self  O save  L load  V mute  ~ console"
+    (text-center "WASD move  SHIFT sprint  SPACE jump  CLICK attack  B block  T arrow  1-9/0/[] spell  F cast  E use  I inv  M map  J journal  C self  O save  L load  V mute  ~ console"
                  (- screen-h (* 14 s)) (* 0.85 s) 180 160 130 200)))
 
 ;; The world view
 
 (define (draw-world)
   (sync-lights!)
+  (sync-map!)
   (if (outdoors?)
       (let ((light (daylight)))
         (gradient 0 horizon (sky-top light) (sky-horizon light) 16)
@@ -1641,10 +1821,11 @@
       (text (car ls) x y scale r g b 255)
       (loop (cdr ls) (+ y (* 11 scale))))))
 
-(define (fmt-wt v)
-  (if (= v (floor v))
-      (number->string (int v))
-      (number->string (inexact v))))
+(define (fmt-wt weight)
+  (let ((v (/ (round (* 100 weight)) 100)))
+    (if (= v (floor v))
+        (number->string (int v))
+        (number->string (inexact v)))))
 
 (define (clip-str str max-len)
   (if (<= (string-length str) max-len)
@@ -1828,6 +2009,29 @@
                      (else "Different skill, but your level is the same."))
                    12 y 255 200 110))))))
 
+;; One line of a weapon's skill, ranges, and traits, and one of an arrow's.
+(define (weapon-text w)
+  (define (range label r)
+    (string-append label (number->string (car r)) "-" (number->string (cdr r))))
+  (string-append (title-case (weapon-skill w))
+                 (range "  C:" (weapon-chop-range w))
+                 (range " S:" (weapon-slash-range w))
+                 (range " T:" (weapon-thrust-range w))
+                 (traits-text (weapon-traits w))))
+
+(define (arrow-text arrow)
+  (string-append "Damage +" (number->string (arrow-damage arrow)) (traits-text (arrow-traits arrow))))
+
+(define (traits-text traits)
+  (if (null? traits) "" (string-append "  [" (join (map title-case traits)) "]")))
+
+;; The arrow the bow would shoot, and how many there are.
+(define (arrow-line)
+  (let ((ready (game-arrow game)))
+    (if ready
+        (string-append (thing-name (car ready)) ": " (number->string (cdr ready)))
+        "No arrows")))
+
 (define (draw-graft)
   (let* ((s (ui-scale))
          (c (game-character game))
@@ -1873,32 +2077,24 @@
                         (+ px (* 16 s)) (+ py (* 296 s)) (* 1.15 s) 210 200 175))
           (draw-graft-comparison preview)))
       ((shop)
-        (let loop ((ws shop-weapons) (i 0))
-          (when (pair? ws)
-            (let* ((w (car ws))
-                   (r (menu-row-rect game screen-w screen-h i))
-                   (y (cadr r))
-                   (sel? (= i (game-shop-index game)))
-                   (price (game-weapon-price game w))
-                   (ch (weapon-chop-range w))
-                   (sl (weapon-slash-range w))
-                   (th (weapon-thrust-range w)))
-              (draw-row-box r sel?)
-              (text (weapon-name w) (+ px (* 26 s)) (+ y (* 5 s)) (* 1.25 s)
-                    (if sel? 255 225) (if sel? 225 200) 155 255)
-              (text (string-append (title-case (weapon-skill w))
-                                   "  C:" (number->string (car ch)) "-" (number->string (cdr ch))
-                                   " S:" (number->string (car sl)) "-" (number->string (cdr sl))
-                                   " T:" (number->string (car th)) "-" (number->string (cdr th))
-                                   (if (null? (weapon-traits w))
-                                       ""
-                                       (string-append "  [" (join (map title-case (weapon-traits w))) "]")))
-                    (+ px (* 26 s)) (+ y (* 20 s)) (* 1.0 s) 195 205 180 255)
-              (text (string-append (number->string price) " marks")
-                    (+ px pw (* -130 s)) (+ y (* 11 s)) (* 1.2 s)
-                    (if (>= (character-gold c) price) 245 200)
-                    (if (>= (character-gold c) price) 215 110) 105 255))
-            (loop (cdr ws) (+ i 1)))))
+        (let* ((win (menu-window game)) (start (cadr win)) (end (caddr win)))
+          (let loop ((i start))
+            (when (< i end)
+              (let* ((item (list-ref shop-stock i))
+                     (r (menu-row-rect game screen-w screen-h (- i start)))
+                     (y (cadr r))
+                     (sel? (= i (car win)))
+                     (price (game-stock-price game item)))
+                (draw-row-box r sel?)
+                (text (stack-name item (if (arrow? item) arrow-bundle 1)) (+ px (* 26 s)) (+ y (* 5 s)) (* 1.25 s)
+                      (if sel? 255 225) (if sel? 225 200) 155 255)
+                (text (if (arrow? item) (arrow-text item) (weapon-text item))
+                      (+ px (* 26 s)) (+ y (* 20 s)) (* 1.0 s) 195 205 180 255)
+                (text (string-append (number->string price) " marks")
+                      (+ px pw (* -130 s)) (+ y (* 11 s)) (* 1.2 s)
+                      (if (>= (character-gold c) price) 245 200)
+                      (if (>= (character-gold c) price) 215 110) 105 255))
+              (loop (+ i 1))))))
       ((armor)
         (let* ((win (menu-window game))
                (sel (car win)) (start (cadr win)) (end (caddr win))
@@ -1948,7 +2144,7 @@
                                     (case (thing-kind thing)
                                       ((organ) "[Organ] ") ((weapon) "[Weapon] ")
                                       ((armor) "[Armor] ") (else "[Misc] "))
-                                    (thing-name thing)))
+                                    (stack-name thing (if (arrow? thing) (game-arrow-count game thing) 1))))
                            (price (game-item-sell-price game thing)))
                       (draw-row-box r sel?)
                       (text label (+ px (* 26 s)) (+ y (* 11 s)) (* 1.2 s)
@@ -2181,23 +2377,12 @@
                      (equipped? (eq? (weapon-id w) (weapon-id (game-weapon game))))
                      (r (menu-row-rect game screen-w screen-h (- i start)))
                      (y (cadr r))
-                     (sel? (= i sel))
-                     (ch (weapon-chop-range w))
-                     (sl (weapon-slash-range w))
-                     (th (weapon-thrust-range w)))
+                     (sel? (= i sel)))
                 (draw-row-box r sel?)
                 (text (string-append (if equipped? "[E] " "[ ] ") (weapon-name w))
                       (+ px (* 26 s)) (+ y (* 5 s)) (* 1.2 s)
                       (if sel? 255 225) (if sel? 225 200) 155 255)
-                (text (clip-str
-                        (string-append (title-case (weapon-skill w))
-                                       "  C:" (number->string (car ch)) "-" (number->string (cdr ch))
-                                       " S:" (number->string (car sl)) "-" (number->string (cdr sl))
-                                       " T:" (number->string (car th)) "-" (number->string (cdr th))
-                                       (if (null? (weapon-traits w))
-                                           ""
-                                           (string-append "  [" (join (map title-case (weapon-traits w))) "]")))
-                        88)
+                (text (clip-str (weapon-text w) 88)
                       (+ px (* 26 s)) (+ y (* 20 s)) (* 1.0 s) 195 205 180 255))
               (loop (+ i 1))))))
       ((potions)
@@ -2238,11 +2423,17 @@
                      (y (cadr r))
                      (sel? (= i sel)))
                 (draw-row-box r sel?)
-                (text (stack-name thing n) (+ px (* 26 s)) (+ y (* 5 s)) (* 1.2 s)
+                (text (string-append
+                        (cond ((not (arrow? thing)) "")
+                              ((eq? thing (car (game-arrow game))) "[E] ")
+                              (else "[ ] "))
+                        (stack-name thing n))
+                      (+ px (* 26 s)) (+ y (* 5 s)) (* 1.2 s)
                       (if sel? 255 225) (if sel? 225 200) 155 255)
                 (text (string-append (if (symbol? thing) "Organ" (title-case (cdr (assq 'kind thing))))
                                      "   Wt " (fmt-wt (* n (thing-weight thing)))
-                                     "   Value " (number->string (* n (thing-value thing))))
+                                     "   Value " (number->string (* n (thing-value thing)))
+                                     (if (arrow? thing) (string-append "   " (arrow-text thing)) ""))
                       (+ px (* 26 s)) (+ y (* 20 s)) (* 1.0 s) 195 205 180 255))
               (loop (+ i 1))))))
       ((alchemy)
@@ -2532,7 +2723,7 @@
                               (if sel? (if active? 48 34) 22) 245)
                      (km/rect-lines rx ry rw rh
                                     (if sel? 2 1) 200 170 120 220)
-                     (text (name-fn (car xs)) (+ cx (* 18 s)) (+ ry (* 11 s)) (* 1.35 s)
+                     (text (name-fn (car xs)) (+ cx (* 18 s)) (+ ry (* 7 s)) (* 1.35 s)
                            (if sel? 255 210) (if sel? 225 185) 145 255))
                    (loop (cdr xs) (+ i 1))))))))
     (gradient 0 screen-h '(30 20 18) '(10 8 8) 12)
@@ -2547,8 +2738,8 @@
            (race (list-ref races (game-race-index game)))
            (sign (list-ref birthsigns (game-birthsign-index game)))
            (preview (if custom? (game-custom-preview game) (make-character cls race sign)))
-           (sy (* 394 s))
-           (sh (* 98 s)))
+           (sy (* 390 s))
+           (sh (* 116 s)))
       (km/rect x0 sy total-w sh 32 24 19 240)
       (km/rect-lines x0 sy total-w sh 1 200 170 120 255)
       (text (string-append (race-name race) " " (if custom? (game-custom-name game) (class-name cls))
@@ -2558,14 +2749,15 @@
                 "Press ENTER to name your own calling and choose its attributes and skills."
                 (class-desc cls))
             (+ x0 (* 14 s)) (+ sy (* 30 s)) (* 1.05 s) 220 205 180 255)
+      (text (race-desc race) (+ x0 (* 14 s)) (+ sy (* 48 s)) (* 1.05 s) 235 195 150 255)
       (text (string-append "Sign: " (birthsign-power sign) "  |  Drawback: " (birthsign-drawback sign))
-            (+ x0 (* 14 s)) (+ sy (* 48 s)) (* 1.05 s) 190 220 190 255)
+            (+ x0 (* 14 s)) (+ sy (* 66 s)) (* 1.05 s) 190 220 190 255)
       (unless custom?
         (text (string-append "Major: " (join (map title-case (class-majors cls)))
-                             "   Minor: " (join (map title-case (class-minors cls)))
-                             "   Traits: " (if (null? (character-traits preview)) "None"
-                                               (join (map title-case (character-traits preview)))))
-              (+ x0 (* 14 s)) (+ sy (* 68 s)) (* 1.0 s) 175 205 235 255)))
+                             "   Minor: " (join (map title-case (class-minors cls))))
+              (+ x0 (* 14 s)) (+ sy (* 84 s)) (* 1.0 s) 175 205 235 255)
+        (text (string-append "Traits: " (join (map title-case (character-traits preview))))
+              (+ x0 (* 14 s)) (+ sy (* 100 s)) (* 1.0 s) 175 205 235 255)))
     (text-center "A/D or Left/Right column   W/S choose   ENTER begin   ESC back"
                  (- screen-h (* 24 s)) (* 1.3 s) 170 150 120 255)))
 

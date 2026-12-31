@@ -1,6 +1,6 @@
 # Kaiju (prototype)
 
-A small prototype for the kaiju game that is being remade as described in [`DESIGN.md`](DESIGN.md). Walk around small round planets seen from a tilted overhead camera, eat and grow through six stages, customize your kaiju, pick Molt Perks, explore landmarks on a globe minimap, and launch across a five-body solar system to confront cosmic rivals.
+A small prototype for the kaiju game that is being remade as described in [`DESIGN.md`](DESIGN.md). Walk around small round planets seen from behind the kaiju, eat and grow through six stages, customize your kaiju, pick Molt Perks, explore landmarks on a globe minimap, and launch across a five-body solar system to confront cosmic rivals.
 
 ```bash
 bazel run -c opt //kaiju
@@ -12,11 +12,12 @@ Pass `-- --seed 3` for a different solar system seed. The default build works to
 
 | Key | Action |
 | --- | --- |
-| `W` `A` `S` `D` | Walk on the planet (or steer, speed up, and brake in space) |
+| Mouse | Look around, from near the ground to almost overhead |
+| `W` `A` `S` `D` | Walk the way the camera faces (or steer, speed up, and brake in space) |
 | `Shift` | Run on the ground / boost in space |
 | `Q` / `R` | Turn the view (scaled by Comfort turn speed) |
 | `Space` | Jump (tap for a hop, hold up to 1s for higher; hold in midair with wings to glide; dodge in space) |
-| Click or `F` | Attack: claw, claw, tail spin. In the air, slam down |
+| Click or `F` | Attack where the camera points: claw, claw, tail spin. In the air, slam down |
 | Right click or `E` | Breathe fire/frost/plasma/acid while the gauge lasts. Let go to recharge |
 | `C` or `Tab` | Open the Kaiju Editor (shape, parts, paint, presets, build codes) |
 | `P` | Open Molt Perks & Progression (perks, skill mastery, world quests, planet affinity) |
@@ -75,9 +76,10 @@ Everything in it is also a command, listed by `(help)`. A bad argument gets a me
 
 | Tab | Commands |
 | --- | --- |
+| Start | `(start! 'skyline)` begins at a stage; `(snapshot! "name")` and `(restore! "name")`, with a box and buttons in the menu |
 | Size | `(height! 900)` in meters |
 | Place | `(go! 'ember)` for a planet, a landmark such as `'magma-well`, or `'start`; `(town! 3)` for a town on this planet |
-| Player | `(god! #t)`, `(breath! #t)`, `(unlock! #t)`, `(growth! 10)` from 1 to 100, `(load-dev!)` |
+| Kaiju | `(god! #t)`, `(breath! #t)`, `(unlock! #t)`, `(growth! 10)` from 1 to 100, `(load-dev!)` |
 | World | `(freeze-enemies! #t)`, `(alert! 5)`, `(spawn! 'tank 50)`, `(spawn-distance! 50)` for the menu's spawn buttons |
 | Time | `(pause! #t)` stays paused with the menu closed, `(step! 1)`, `(speed! 0.5)` from 0.1 to 8 |
 | View | `(free-camera! #t)`, `(shapes! #t)`, `(hit-areas! #t)`, `(frame-time! #t)`, `(draw-count! #t)` |
@@ -86,7 +88,17 @@ With the free camera on and the menu open, drag the view to move the camera, rig
 
 The first change marks the run, and `DEV RUN` shows in the bottom left corner. A marked run saves to `~/.kaiju-dev-save.scm` and never to your three slots, and hatching again keeps the mark. Loading one of your slots, or starting over with an old save's body, goes back to an unmarked run with everything switched off, and `(load-dev!)` returns to the marked one.
 
-To add an entry, add a `dev-entry` to the list in [`overlays/dev.scm`](overlays/dev.scm).
+### Starts & Snapshots
+
+`(starts)` lists the stages you can begin at: `street`, `rooftops`, `skyline`, `giant`, and `space`. Each starts a new run in the same solar system, just as tall as that stage begins, with a body, perks, and skill mastery to match. The other four arrive with their worlds in [#232](https://github.com/exokomodo/arcade/issues/232). To launch straight into one:
+
+```bash
+bazel run -c opt //kaiju -- --eval "(start! 'skyline)"
+```
+
+A snapshot keeps the exact moment: where you are and how you are moving, attacks under way, enemies and shells, a trip through space, and everything knocked down or eaten on the planet you are on. Only dust, debris, and marks on the ground are left out, and what happens next still depends on luck. Using a name again replaces its snapshot, and `(snapshots)` lists them. They are kept in `~/.kaiju-snapshots.scm`, in the save format with an extra `moment` section. Taking one doesn't mark the run, but going back to one does.
+
+To add a start, add it to [`lib/kaiju/starts.sld`](lib/kaiju/starts.sld). A new variable that a snapshot should keep goes in both [`lib/kaiju/moment.sld`](lib/kaiju/moment.sld) and `moment-table` in `main.scm`. To add an entry to the menu, add a `dev-entry` to the list in [`overlays/dev.scm`](overlays/dev.scm).
 
 ## Kaiju Editor (`C` / `Tab`)
 
@@ -127,7 +139,9 @@ During interplanetary flights, eat golden pebbles, smash small asteroids, dodge 
 Press `K` to open Comfort & Accessibility settings (also accessible in space):
 - **Shake Scale** (`0%–100%`) and **Flash Scale** (`0%–100%`)
 - **Turn Speed** (`0.4x–2.0x`) for `Q`/`R` camera turning
-- **Camera Tilt** (`20°–50°`, default `30°`)
+- **Mouse Sensitivity** (`0.2x–3.0x`) and **Invert Look**
+- **Field of View** (`45°–90°`, default `60°`) on the ground
+- **Camera Sway** (`0%–100%`): how much the camera bobs with your steps. Reduced Motion turns it off
 - **Mute Audio** (synced with `M`)
 - **SFX Subtitles** (diegetic captions like `[ROAR]`, `[SMASH]`, `[FROST BREATH]`, `[WHOOSH]`, `[ASTEROID]`)
 - **Reduced Motion** (zeroes shake & flash and hides speed lines in space, while remembering your previous values)
@@ -149,7 +163,9 @@ Saves from versions 1 and 2 can't continue. Press `L` on one and the game says s
 
 ## Code
 
-- [`lib/kaiju/sphere.sld`](lib/kaiju/sphere.sld): height limits, planet radius and gravity, tangent frames, the sprint speed table, jumping and time in the air, and tilted camera (optional tilt angle).
+- [`lib/kaiju/sphere.sld`](lib/kaiju/sphere.sld): height limits, planet radius and gravity, tangent frames, the sprint speed table, and jumping and time in the air.
+- [`lib/kaiju/camera.sld`](lib/kaiju/camera.sld): the camera's angle and distance, keeping it out of walls and the ground, and how far the haze lets it see.
+- [`lib/kaiju/view.sld`](lib/kaiju/view.sld): the shapes of the ground, buildings, and props, as triangles for meshes.
 - [`lib/kaiju/world.sld`](lib/kaiju/world.sld): seeded planet, terrain quadtree, and standing objects.
 - [`lib/kaiju/attack.sld`](lib/kaiju/attack.sld): fire/element gauge, flame cone, reach, jump strength, and aiming.
 - [`lib/kaiju/army.sld`](lib/kaiju/army.sld): growth digestion limits, alert, military units, and damage.
@@ -167,11 +183,13 @@ Saves from versions 1 and 2 can't continue. Press `L` on one and the game says s
 - [`lib/kaiju/juice.sld`](lib/kaiju/juice.sld): hitstop length, and the capped pools of flying debris and ground decals.
 - [`lib/kaiju/sizes.sld`](lib/kaiju/sizes.sld): familiar heights, from a man to Earth's moon, and the scale comparison chart's zoom.
 - [`lib/kaiju/dev.sld`](lib/kaiju/dev.sld): what the dev menu's entries accept, and how their sliders scale.
+- [`lib/kaiju/starts.sld`](lib/kaiju/starts.sld): the height, body, perks, and practice that each `(start!)` begins with.
+- [`lib/kaiju/moment.sld`](lib/kaiju/moment.sld): what a snapshot holds beyond an ordinary save, and how it is checked.
 - [`lib/kaiju/ui_layout.sld`](lib/kaiju/ui_layout.sld): rects and number formats for the editor, star map, molt, and comfort overlays.
-- [`lib/kaiju/pose.sld`](lib/kaiju/pose.sld): the kaiju's body parts for a pose and build, projected and sorted for drawing.
+- [`lib/kaiju/pose.sld`](lib/kaiju/pose.sld): the kaiju's body parts for a pose and build, placed for drawing.
 - [`lib/kaiju/math_util.sld`](lib/kaiju/math_util.sld): clamping, easing, number formatting, and projected-point helpers.
 - [`main.scm`](main.scm): state, input, rules, audio hooks, and the frame loop. It includes the files below, which share its state.
-- [`render/`](render/): drawing for the scene, the kaiju and its enemies, space trips, and the HUD and minimap.
+- [`render/`](render/): drawing for the meshes, the scene, the kaiju and its enemies, space trips, and the HUD and minimap.
 - [`overlays/`](overlays/): input and drawing for the editor, star map, molt, comfort, victory, and pause screens, and the dev menu.
 
 The sounds come from [`sounds/make_sounds.py`](sounds/make_sounds.py).

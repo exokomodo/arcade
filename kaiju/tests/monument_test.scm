@@ -40,10 +40,9 @@
 
 ;; -- Drawing -------------------------------------------------------------------------------
 (define calls 0)
-(define (count-calls draw) (lambda args (set! calls (+ calls 1)) (apply draw args)))
-(set! km/triangle (count-calls km/triangle))
-(set! km/line (count-calls km/line))
-(set! km/circle (count-calls km/circle))
+(define draw-mesh km/draw-mesh)
+;; Everything but the ground has a color of its own.
+(set! km/draw-mesh (lambda args (when (> (length args) 2) (set! calls (+ calls 1))) (apply draw-mesh args)))
 (define (calls-to-draw)
   (set! calls 0)
   (km-draw)
@@ -75,16 +74,16 @@
         (for-each
          (lambda (awake?)
            (only! kind (near-spot (* 1.5 h)) awake?)
-           (check-equal "in view" 1 (length (place-monuments '())))
+           (check-equal "in view" 1 (length (monuments-in-view)))
            (check-true "drawn" (> (calls-to-draw) (+ bare 2))))
          '(#f #t)))
       kinds)
      (only! 'monolith (scale spot -1.0) #f)
-     (check-equal "the far side is culled" 0 (length (place-monuments '())))
+     (check-equal "the far side is culled" 0 (length (monuments-in-view)))
      (check-equal "and costs nothing to draw" bare (calls-to-draw))
      (when (< h 100.0) ; giants see most of the planet at once
-       (only! 'monolith (near-spot (* 20.0 h)) #f)
-       (check-equal "far off screen is culled" 0 (length (place-monuments '()))))))
+       (only! 'monolith (near-spot (* -20.0 h)) #f)
+       (check-equal "far off screen is culled" 0 (length (monuments-in-view))))))
  '(8.0 60.0 600.0))
 (grow-to! 20.0)
 
@@ -150,6 +149,6 @@
 ;; Walking straight through one is never blocked.
 (let ((lm (sited! 'citadel 30.0)))
   (set! things '())
-  (check-true "walks through" (try-walk! 0.0 1.0 (/ 30.0 (planet-radius)))))
+  (check-false "nothing in the way" (try-walk! 0.0 1.0 (/ 30.0 (planet-radius)))))
 
 (check-done)

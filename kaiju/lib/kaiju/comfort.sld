@@ -2,11 +2,12 @@
 (define-library (kaiju comfort)
   (export make-comfort comfort?
           comfort-shake-scale comfort-flash-scale comfort-turn-speed
-          comfort-camera-tilt comfort-muted? comfort-subtitles?
-          comfort-set-shake! comfort-set-flash! comfort-set-turn-speed! comfort-set-tilt!
+          comfort-look-speed comfort-field-of-view comfort-sway comfort-invert-look? comfort-muted? comfort-subtitles?
+          comfort-set-shake! comfort-set-flash! comfort-set-turn-speed!
+          comfort-set-look-speed! comfort-set-field-of-view! comfort-set-sway!
           comfort-toggle-mute! comfort-toggle-subtitles! toggle-reduced-motion!
           comfort-sprint-toggle? comfort-breath-toggle?
-          comfort-toggle-sprint! comfort-toggle-breath! latch-step
+          comfort-toggle-sprint! comfort-toggle-breath! comfort-toggle-invert-look! latch-step
           apply-shake apply-flash
           comfort->sexp sexp->comfort
          )
@@ -17,24 +18,27 @@
         (if (= v v) (max lo (min hi v)) fallback)))
 
     (define-record-type <comfort>
-      (%make-comfort shake-scale flash-scale turn-speed camera-tilt
+      (%make-comfort shake-scale flash-scale turn-speed look-speed field-of-view sway
                      muted? subtitles? reduced? saved-shake saved-flash
-                     sprint-toggle? breath-toggle?)
+                     sprint-toggle? breath-toggle? invert-look?)
       comfort?
       (shake-scale comfort-shake-scale comfort-shake-scale-set!)
       (flash-scale comfort-flash-scale comfort-flash-scale-set!)
       (turn-speed comfort-turn-speed comfort-turn-speed-set!)
-      (camera-tilt comfort-camera-tilt comfort-camera-tilt-set!)
+      (look-speed comfort-look-speed comfort-look-speed-set!) ; of the mouse
+      (field-of-view comfort-field-of-view comfort-field-of-view-set!) ; degrees, top to bottom
+      (sway comfort-sway comfort-sway-set!)
       (muted? comfort-muted? comfort-muted?-set!)
       (subtitles? comfort-subtitles? comfort-subtitles?-set!)
       (reduced? comfort-reduced? comfort-reduced?-set!)
       (saved-shake comfort-saved-shake comfort-saved-shake-set!)
       (saved-flash comfort-saved-flash comfort-saved-flash-set!)
       (sprint-toggle? comfort-sprint-toggle? comfort-sprint-toggle?-set!)
-      (breath-toggle? comfort-breath-toggle? comfort-breath-toggle?-set!))
+      (breath-toggle? comfort-breath-toggle? comfort-breath-toggle?-set!)
+      (invert-look? comfort-invert-look? comfort-invert-look?-set!))
 
     (define (make-comfort)
-      (%make-comfort 1.0 1.0 1.0 30.0 #f #f #f 1.0 1.0 #f #f))
+      (%make-comfort 1.0 1.0 1.0 1.0 60.0 1.0 #f #f #f 1.0 1.0 #f #f #f))
 
     (define (comfort-set-shake! c v)
       (let ((clamped (clamp-or v 0.0 1.0 1.0)))
@@ -55,9 +59,20 @@
         (comfort-turn-speed-set! c clamped)
         clamped))
 
-    (define (comfort-set-tilt! c deg)
-      (let ((clamped (clamp-or deg 20.0 50.0 30.0)))
-        (comfort-camera-tilt-set! c clamped)
+    (define (comfort-set-look-speed! c v)
+      (let ((clamped (clamp-or v 0.2 3.0 1.0)))
+        (comfort-look-speed-set! c clamped)
+        clamped))
+
+    (define (comfort-set-field-of-view! c deg)
+      (let ((clamped (clamp-or deg 45.0 90.0 60.0)))
+        (comfort-field-of-view-set! c clamped)
+        clamped))
+
+    ;; How much the camera sways with each step.
+    (define (comfort-set-sway! c v)
+      (let ((clamped (clamp-or v 0.0 1.0 1.0)))
+        (comfort-sway-set! c clamped)
         clamped))
 
     (define (comfort-toggle-mute! c)
@@ -78,6 +93,11 @@
     (define (comfort-toggle-breath! c)
       (let ((next (not (comfort-breath-toggle? c))))
         (comfort-breath-toggle?-set! c next)
+        next))
+
+    (define (comfort-toggle-invert-look! c)
+      (let ((next (not (comfort-invert-look? c))))
+        (comfort-invert-look?-set! c next)
         next))
 
     ;; Whether a toggled action is on after this frame. Each fresh press flips it; holding does nothing.
@@ -117,7 +137,10 @@
       (list (list 'shake (comfort-shake-scale c))
             (list 'flash (comfort-flash-scale c))
             (list 'turn-speed (comfort-turn-speed c))
-            (list 'camera-tilt (comfort-camera-tilt c))
+            (list 'look-speed (comfort-look-speed c))
+            (list 'field-of-view (comfort-field-of-view c))
+            (list 'sway (comfort-sway c))
+            (list 'invert-look? (comfort-invert-look? c))
             (list 'muted? (comfort-muted? c))
             (list 'subtitles? (comfort-subtitles? c))
             (list 'reduced-motion (comfort-reduced? c))
@@ -132,20 +155,24 @@
         (or (null? xs)
             (and (list? (car xs)) (= (length (car xs)) 2) (pairs? (cdr xs)))))
       (define (value key) (let ((e (assq key sexp))) (if e (cadr e) 'missing)))
-      ;; Saves from before these toggles don't have them.
-      (define (toggle key) (let ((v (value key))) (if (eq? v 'missing) #f v)))
-      (define (within? key lo hi)
-        (let ((v (value key))) (and (real? v) (finite? v) (<= lo v hi))))
+      ;; Older saves lack the later settings.
+      (define (value-or key default) (let ((v (value key))) (if (eq? v 'missing) default v)))
+      (define (toggle key) (value-or key #f))
+      (define (in-range? v lo hi) (and (real? v) (finite? v) (<= lo v hi)))
+      (define (within? key lo hi) (in-range? (value key) lo hi))
       (and (list? sexp)
            (pairs? sexp)
            (within? 'shake 0.0 1.0) (within? 'flash 0.0 1.0)
            (within? 'saved-shake 0.0 1.0) (within? 'saved-flash 0.0 1.0)
-           (within? 'turn-speed 0.4 2.0) (within? 'camera-tilt 20.0 50.0)
+           (within? 'turn-speed 0.4 2.0) (in-range? (value-or 'look-speed 1.0) 0.2 3.0)
+           (in-range? (value-or 'field-of-view 60.0) 45.0 90.0) (in-range? (value-or 'sway 1.0) 0.0 1.0)
+           (boolean? (toggle 'invert-look?))
            (boolean? (value 'muted?)) (boolean? (value 'subtitles?)) (boolean? (value 'reduced-motion))
            (boolean? (toggle 'sprint-toggle?)) (boolean? (toggle 'breath-toggle?))
            (or (not (value 'reduced-motion)) (and (= (value 'shake) 0.0) (= (value 'flash) 0.0)))
            (%make-comfort (inexact (value 'shake)) (inexact (value 'flash))
-                          (inexact (value 'turn-speed)) (inexact (value 'camera-tilt))
+                          (inexact (value 'turn-speed)) (inexact (value-or 'look-speed 1.0))
+                          (inexact (value-or 'field-of-view 60.0)) (inexact (value-or 'sway 1.0))
                           (value 'muted?) (value 'subtitles?) (value 'reduced-motion)
                           (inexact (value 'saved-shake)) (inexact (value 'saved-flash))
-                          (toggle 'sprint-toggle?) (toggle 'breath-toggle?))))))
+                          (toggle 'sprint-toggle?) (toggle 'breath-toggle?) (toggle 'invert-look?))))))

@@ -458,5 +458,17 @@
       :angle 0.0
       :props {:hint "Scratch marks circle a loose keystone; faint humming leaks from the gap behind."}
     }
+    {
+      :id 48
+      :kind arrow
+      :x 9.5
+      :y 19.5
+      :z 0.0
+      :angle 0.0
+      :props {
+        :id bile-arrow
+        :amount 4
+      }
+    }
   )
 }
