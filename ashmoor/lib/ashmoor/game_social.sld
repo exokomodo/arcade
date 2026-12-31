@@ -2,8 +2,9 @@
 ;; whether a merchant takes an offer, and paid trainers.
 (define-library (ashmoor game_social)
   (export game-disposition game-liking game-favor change-liking! persuade-approaches persuade-chance persuade!
-          haggle-chance merchant-agrees! lesson-hours lesson-price train! social-topics)
-  (import (scheme base) (ashmoor character) (ashmoor dialogue) (ashmoor factions)
+          haggle-chance merchant-agrees! lesson-hours lesson-price train! social-topics
+          game-standing change-standing! refuses-service? guild-admits? feelings game-quarter mutter! hush!)
+  (import (scheme base) (ashmoor attitudes) (ashmoor character) (ashmoor creature) (ashmoor dialogue) (ashmoor factions)
           (ashmoor people) (ashmoor rng) (ashmoor game_crypt) (ashmoor game_state))
   (begin
     ;; What persuasion, bad offers, and attacks have added to a person's disposition, -100 to 100.
@@ -14,9 +15,73 @@
       (%likings-set! g (cons (cons npc (clamp (+ (game-liking g npc) delta) -100 100))
                              (filter (lambda (p) (not (eq? (car p) npc))) (%likings g)))))
 
-    ;; What a person adds to their faction's view of the player: how they felt at first, and liking.
+    ;; What a species makes of the player's deeds, -100 to 100, wherever its people live.
+    (define (game-standing g species)
+      (let ((p (assq species (%standings g)))) (if p (cdr p) 0)))
+
+    (define (change-standing! g species delta)
+      (let* ((before (game-standing g species)) (after (clamp (+ before delta) -100 100)))
+        (unless (= before after)
+          (%standings-set! g (cons (cons species after)
+                                   (filter (lambda (p) (not (eq? (car p) species))) (%standings g))))
+          (say! g (string-append (race-name (find-race species)) " folk think "
+                                 (if (> after before) "better" "less") " of you.")))))
+
+    (define (player-species g) (race-id (character-race (game-character g))))
+
+    ;; What someone makes of the player's species, and their own species of the player.
+    (define (species-view g npc)
+      (+ (person-attitude npc (player-species g))
+         (floor-quotient (game-standing g (person-species npc)) 2)))
+
+    ;; What a person adds to their faction's view of the player: how they felt at first, their
+    ;; view of the player's species, their people's of the player, and liking.
     (define (game-favor g npc)
-      (+ (person-disposition npc) -50 (game-liking g npc)))
+      (+ (person-disposition npc) -50 (species-view g npc) (game-liking g npc)))
+
+    ;; Whether someone will not trade with the player or teach them. Being liked can win them
+    ;; over; being disliked only costs more.
+    (define (refuses-service? g npc)
+      (<= (+ (species-view g npc) (max 0 (game-liking g npc))) refuses-at))
+
+    ;; Whether a member of a guild would swear the player in.
+    (define (guild-admits? g npc fid)
+      (>= (game-disposition g npc) (guild-asks fid (player-species g))))
+
+    ;; How someone feels about the player, for (ashmoor dialogue). There are no bounties until #196.
+    (define (feelings g npc) (list (game-disposition g npc) 0 (player-species g)))
+
+    ;; The name of the quarter the player is in, or #f.
+    (define (game-quarter g)
+      (let ((q (and (not (in-dungeon? g)) (quarter-at (car (game-location g)) (game-px g) (game-py g)))))
+        (and q (quarter-name q))))
+
+    ;; Muttering
+
+    (define mutter-gap 20.0) ; seconds between one person and the next
+    (define mutter-range 4) ; tiles
+
+    ;; Starts over: nobody has been overheard yet.
+    (define (hush! g)
+      (%muttered-set! g '())
+      (%mutter-wait-set! g mutter-gap))
+
+    ;; Now and then someone calm and near says aloud what they think of the neighbors, once each.
+    (define (mutter! g dt)
+      (%mutter-wait-set! g (- (%mutter-wait g) dt))
+      (when (<= (%mutter-wait g) 0)
+        (let ((ps (filter (lambda (p)
+                            (let ((dx (- (creature-x (person-body p)) (game-px g)))
+                                  (dy (- (creature-y (person-body p)) (game-py g))))
+                              (and (person-alive? p) (not (person-hostile? p))
+                                   (not (memq (person-id p) (%muttered g)))
+                                   (<= (+ (* dx dx) (* dy dy)) (* mutter-range mutter-range)))))
+                          (near-people g mutter-range))))
+          (when (pair? ps)
+            (let ((id (person-id (car ps))))
+              (%muttered-set! g (cons id (%muttered g)))
+              (%mutter-wait-set! g mutter-gap)
+              (say! g (string-append (person-name id) " mutters, \"" (shared-line id 'mutter (feelings g id)) "\"")))))))
 
     ;; 0 to 100: their faction's view of the player, Personality, and favor.
     (define (game-disposition g npc)
@@ -131,6 +196,8 @@
         (map (lambda (lesson)
                (cons (list 'train (car lesson))
                      (string-append "[Train " (title-words (car lesson)) ": "
-                                    (number->string (lesson-price g npc (car lesson)))
-                                    " marks, " (number->string lesson-hours) "h]")))
+                                    (if (refuses-service? g npc)
+                                        "refused]"
+                                        (string-append (number->string (lesson-price g npc (car lesson)))
+                                                       " marks, " (number->string lesson-hours) "h]")))))
              (person-lessons npc))))))
