@@ -96,6 +96,6 @@
         (check-true "dodges alternate sides" (< (* first (creature-lean cr)) 0)))
       (creature-hurt! cr 1000)
       (check-equal "corpses do not dodge" 0.0 (inexact (creature-lean cr)))))
-  (list starting-weapon (graft-weapon 'bow #f #f #f)))
+  (list starting-weapon (graft-weapon 'dirk #f #f #f)))
 
 (check-done)
