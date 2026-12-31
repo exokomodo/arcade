@@ -1,9 +1,10 @@
 ;; The planet: seeded terrain on a cube split into quadtrees and pushed out to a sphere.
 ;; Nodes are made the first time they are visited and kept, so what stands on them is remembered.
-;; Planets come in any size, set by use-planet-radius! before making or visiting a world. Everything
-;; on them keeps its real size, so bigger planets have more of it, not bigger versions.
+;; Planets come in any size, set by use-planet-radius! before making or visiting a world. Up to Home's
+;; size, everything on them keeps its real size, so bigger planets have more of it. Past that, everything
+;; is (natural-size) times as big. Lengths in this file are in those units unless they say meters.
 (define-library (kaiju world)
-  (export sea-radius node? hash home-look make-world world-start town-count town-frame terrain-radius town-near? thing-taper
+  (export sea-radius node? hash home-look make-world world-start town-count town-frame terrain-radius town-near? thing-taper thing-round?
           ground-level cell-size max-level visit-world world-roots
           node-level node-center node-corners node-radius node-thing node-full? node-key
           node-children node-children! node-drop-children! node-direction node-grid node-path ground-kind ground-color world-theme
@@ -19,12 +20,14 @@
   (import (scheme base) (scheme inexact) (kaiju sphere) (kaiju math_util) (kaiju city))
   (begin
     ;; How many times wider this planet is than the 2 km one that cells and things were tuned on.
-    (define (breadth) (/ (planet-radius) 2000.0))
+    (define (breadth) (/ (planet-radius) (* 2000.0 (natural-size))))
+    (define (big?) (> (natural-size) 1.0))
     ;; Extra levels it takes for a bigger planet's cells to get as small as that one's.
     (define (deeper) (exact (ceiling (/ (log (breadth)) (log 2.0)))))
     ;; How much wider this planet's cells are than the tuned one's of about the same size.
     (define (wider) (/ (expt 2.0 (deeper)) (breadth)))
-    (define (max-level) (+ 9 (deeper))) ; cells 3 to 6 m across
+    (define (max-level) (+ 9 (deeper))) ; cells 3 to 6 across, half as wide as a kaiju is tall when it arrives
+    ;; In meters:
     (define (face-size) (* (planet-radius) (/ pi 2.0)))
     (define (cell-size level) (/ (face-size) (expt 2.0 level)))
 
@@ -66,7 +69,7 @@
       world?
       (seed world-seed)
       (look world-look)
-      (theme world-theme) ; moon, temperate, ocean, volcanic, glacial, or yard
+      (theme world-theme) ; moon, temperate, ocean, volcanic, glacial, living, or yard
       (hills world-hills)
       (relief world-relief) ; craters on the moon, calderas on volcanic planets, ridge waves on glacial ones
       (climate world-climate)
@@ -75,26 +78,26 @@
       (town-map world-town-map)) ; towns with a plan, by where they are
 
     (define sea -20.0)
-    (define (sea-radius) (+ (planet-radius) sea))
+    (define (sea-radius) (+ (planet-radius) (* sea (natural-size)))) ; in meters
     ;; Every theme starts from the same rolling hills. Temperate planets leave them as they are.
     (define (land-height world d)
       (let ((h (waves-at (world-hills world) d)) (relief (world-relief world)))
         (case (world-theme world)
           ((moon) (max (+ sea 1.0) (+ (* 0.45 h) (craters-at relief d)))) ; never down to the sea
           ((volcanic) (+ h (craters-at relief d)))
-          ((ocean) (- h 36.0)) ; only the hilltops stay dry
+          ((ocean) (- h 40.0)) ; only the hilltops stay dry
           ((glacial) (+ h 12.0 (* 16.0 (max 0.0 (- 1.0 (abs (waves-at relief d)))))))
           ((yard) 0.0) ; flat, for the test yard
           (else h))))
 
-    ;; Craters are #(direction 1/radius^2 depth), from `lo` to `hi` meters in radius.
+    ;; Craters are #(direction 1/radius^2 depth), from `lo` to `hi` in radius.
     (define (make-craters seed base count lo hi steepness)
       (let loop ((n 0) (out '()))
         (if (= n count)
             out
             (let ((r (+ lo (* (- hi lo) (square (hash seed base n 3))))))
               (loop (+ n 1)
-                    (cons (vector (random-direction seed (+ base n)) (square (/ (planet-radius) r)) (* steepness r))
+                    (cons (vector (random-direction seed (+ base n)) (square (/ (across) r)) (* steepness r))
                           out))))))
     ;; A bowl, up to a rim a quarter as high as the bowl is deep, and down again outside it.
     (define (craters-at craters d)
@@ -107,21 +110,22 @@
                     (cond ((>= s 1.8) sum)
                           ((< s 1.0) (+ sum (* (vector-ref c 2) (- (* 1.25 s) 1.0))))
                           (else (+ sum (* (vector-ref c 2) 0.3125 (- 1.8 s))))))))))
+    (define (across) (/ (planet-radius) (natural-size))) ; the planet's radius
     (define (make-relief seed theme)
       (case theme
-        ((moon) (make-craters seed 500 18 (* 0.08 (planet-radius)) (* 0.28 (planet-radius)) 0.15))
-        ((volcanic) (make-craters seed 500 10 400.0 1000.0 0.08))
+        ((moon) (make-craters seed 500 18 (* 0.08 (across)) (* 0.28 (across)) 0.15))
+        ((volcanic) (make-craters seed 500 10 (min 400.0 (* 0.1 (across))) (min 1000.0 (* 0.25 (across))) 0.08))
         ((glacial) (make-waves seed 500 3 (* 4.0 (breadth)) (* 9.0 (breadth)) 1.0))
         (else '())))
 
-    ;; The ground as it is drawn, with towns leveled. Pavement lies on top of it.
+    ;; The ground as it is drawn, in meters, with towns leveled. Pavement lies on top of it.
     (define (bare-radius world d)
       (let ((town (town-around world d)))
         (+ (planet-radius)
-           (max sea (if town
+           (* (natural-size) (max sea (if town
                         (call-with-values (lambda () (town-spot town d))
                           (lambda (x y) (town-height world town d x y)))
-                        (land-height world d))))))
+                        (land-height world d)))))))
     ;; The ground as it is walked on.
     (define (terrain-radius world d)
       (let ((town (town-around world d)))
@@ -131,11 +135,13 @@
                 (if (plan-block-at (town-plan! town) x y)
                     (+ (planet-radius) (town-level town) kerb)
                     (+ (planet-radius) (max sea (town-height world town d x y))))))
-            (+ (planet-radius) (max sea (land-height world d))))))
+            (+ (planet-radius) (* (natural-size) (max sea (land-height world d)))))))
 
     ;; -- Towns ---------------------------------------------------------------------------------------
-    ;; Each has a middle and a circle around it. All but those on the moon are also laid out by a plan from
-    ;; (kaiju city), on ground that is leveled for it and blends into the hills around.
+    ;; Each has a middle and a circle around it. Those that people live in are also laid out by a plan from
+    ;; (kaiju city), on ground that is leveled for it and blends into the hills around. The bases on the moon
+    ;; and the towns of planets past Home's size have none.
+    (define (plans? world) (not (or (big?) (eq? (world-theme world) 'moon))))
     (define-record-type <town>
       (%make-town up cosine seed radius level east north plan)
       town?
@@ -213,9 +219,9 @@
                                 '() #f (make-vector (* cubes cubes cubes) '()))))
         ;; Towns go on dry land, apart from each other. The first is the biggest, and is where the kaiju
         ;; hatches. On a temperate planet with room for it, that is the capital.
-        ;; ponytail: capped, so planets past 10 km have fewer towns for their size. #232 places them by cell.
-        (let ((capital (and (eq? theme 'temperate) (>= (planet-radius) 8000.0) (capital-site world seed)))
-              (most (if (eq? theme 'yard) 0 (min 300.0 (round (* 12.0 (square (breadth))))))))
+        ;; Planets past Home's size only keep the first here. The rest are found by place.
+        (let ((capital (and (eq? theme 'temperate) (not (big?)) (>= (planet-radius) 8000.0) (capital-site world seed)))
+              (most (cond ((eq? theme 'yard) 0) ((big?) 1) (else (min 300.0 (round (* 12.0 (square (breadth)))))))))
           (define (add-town! t)
             (%world-towns-set! world (cons t (world-towns world)))
             (when (planned? t) (map-town! (world-town-map world) t)))
@@ -223,7 +229,7 @@
           (let loop ((n 0) (count (if capital 1 0)))
             (if (= count most)
                 (%world-towns-set! world (reverse (world-towns world)))
-                (let* ((d (random-direction seed (+ 1000 n))) (first? (= count 0)) (radius (if first? 380.0 (+ 120.0 (* 160.0 (hash seed n 5))))))
+                (let* ((d (random-direction seed (+ 1000 n))) (first? (= count 0)) (radius (if first? (first-size) (+ 120.0 (* 160.0 (hash seed n 5))))))
                   (if (and (if first? (good-start? world d) (town-site? world d))
                            (or (eq? theme 'moon) (apart? (world-towns world) d radius)))
                       (begin (add-town! (new-town world d radius (+ (* 1000 seed) n) #(0.0 1.0 0.0))) (loop (+ n 1) (+ count 1)))
@@ -232,10 +238,10 @@
         world))
 
     (define (new-town world d radius seed north)
-      (let* ((fr (make-frame d north)) (moon? (eq? (world-theme world) 'moon)))
-        (%make-town d (cos (/ (if moon? radius (reach-of radius)) (planet-radius))) seed radius
+      (let* ((fr (make-frame d north)) (plan? (plans? world)))
+        (%make-town d (cos (/ (if plan? (reach-of radius) radius) (across))) seed radius
                     (if (= radius capital-radius) (+ sea 3.0) (max (+ sea 3.0) (land-height world d)))
-                    (frame-right fr) (frame-ahead fr) (if moon? 'none #f))))
+                    (frame-right fr) (frame-ahead fr) (if plan? #f 'none))))
     (define (apart? towns d radius)
       (let loop ((ts towns))
         (or (null? ts)
@@ -260,6 +266,49 @@
                                 (loop (+ n 1) (new-town world d capital-radius (+ (* 1000 seed) n) (frame-ahead (frame-turn fr (+ pi (or sea-way 0.0))))) score)
                                 (loop (+ n 1) best most)))))))))))
 
+    ;; -- Towns by place ----------------------------------------------------------------------------
+    ;; Planets past Home's size are split into cells about `town-gap` wide, each with a town of its own or
+    ;; none, which depends only on the seed and the cell. So it takes as long to find those around a
+    ;; spot on any of them, however many there are.
+    (define town-gap 1800.0)
+    (define (town-depth) (max 1 (exact (round (/ (log (/ (face-size) (natural-size) town-gap)) (log 2.0))))))
+    (define (first-size) (min 380.0 (* 0.2 (across))))
+    (define outskirts 40.0) ; how far outside a town its start is
+    ;; The town in a cell of that level, or #f.
+    (define (cell-town world face i j)
+      (let* ((level (town-depth)) (wide (/ (cell-size level) (natural-size))) (roll (lambda (n) (hash (world-seed world) 4000 face i j n)))
+             (size (min (+ 120.0 (* 160.0 (roll 1))) (* 0.25 wide))) (capital (car (world-towns world))))
+        (and (< (roll 0) (max 0.5 (min 0.95 (square (/ wide 2047.0)))))
+             (let loop ((n 2)) ; a few tries at finding land
+               (and (< n 10)
+                    (let ((d (cell-direction level face i j (roll n) (roll (+ n 1)))))
+                      (if (and (town-site? world d)
+                               (< (dot d (town-up capital)) (cos (+ (acos (town-cosine capital)) (/ (+ size outskirts outskirts) (across))))))
+                          (new-town world d size 0 #(0.0 1.0 0.0))
+                          (loop (+ n 2)))))))))
+    ;; Every town that can reach into a cell at most as fine as those: the ones inside it, and one row around.
+    (define (towns-over world level face i j)
+      (let* ((fine (town-depth)) (n (expt 2 (- fine level))))
+        ;; Just past the edge of a cell, which can be on another face of the cube.
+        (define (inside k) (cond ((< k 0) 0.95) ((= k n) 0.05) (else 0.5)))
+        (let loop ((a -1) (b -1) (out '()))
+          (cond ((> b n) out)
+                ((> a n) (loop -1 (+ b 1) out))
+                (else
+                 (let* ((cell (cell-at fine (cell-direction fine face (+ (* n i) a) (+ (* n j) b) (inside a) (inside b))))
+                        (town (cell-town world (vector-ref cell 0) (vector-ref cell 1) (vector-ref cell 2))))
+                   (loop (+ a 1) b (if town (cons town out) out))))))))
+    ;; Every town that could be at `d`.
+    (define (towns-at world d)
+      (let ((cell (cell-at (town-depth) d)))
+        (cons (car (world-towns world)) (towns-over world (town-depth) (vector-ref cell 0) (vector-ref cell 1) (vector-ref cell 2)))))
+    ;; The towns that reach into a cell, so the cells inside it needn't look at the rest. A cell much bigger than the
+    ;; ones towns are found by only knows the capital: from where it is seen whole, they are specks.
+    (define town-specks 3) ; levels
+    (define (node-towns-in world level face i j center parent-towns)
+      (let ((first (max 0 (- (town-depth) town-specks))))
+        (towns-in (if (and (big?) (pair? (world-towns world)) (= level first)) (cons (car (world-towns world)) (towns-over world level face i j)) parent-towns) center level)))
+
     ;; Dry land. On ocean planets that is the low ground by the water, for harbors.
     (define (town-site? world d)
       (let ((h (land-height world d)))
@@ -269,18 +318,19 @@
     (define (good-start? world d)
       (and (< (abs (vector-ref d 1)) 0.6)
            (let* ((fr (make-frame d #(0.0 1.0 0.0)))
-                  (dry? (lambda (x y meters)
-                          (> (land-height world (frame-up (frame-walk fr x y (/ meters (planet-radius))))) sea))))
+                  (dry? (lambda (x y far)
+                          (> (land-height world (frame-up (frame-walk fr x y (/ far (across))))) sea))))
              ;; Off temperate planets, a shore can slip between the ring and the hatching spot.
-             (and (or (eq? (world-theme world) 'temperate) (dry? 0.0 -1.0 420.0))
+             (and (or (eq? (world-theme world) 'temperate) (dry? 0.0 -1.0 (+ (first-size) outskirts)))
                   (let loop ((a 0.0))
                     (or (> a 6.0)
-                        (and (dry? (cos a) (sin a) 400.0) (loop (+ a 0.7)))))))))
+                        (and (dry? (cos a) (sin a) (+ (first-size) 20.0)) (loop (+ a 0.7)))))))))
 
     (define (town-near? world d)
-      (if (eq? (world-theme world) 'moon)
-          (in-town? (world-towns world) d 0.0)
-          (let ((town (town-around world d))) (and town (in-town? (list town) d 0.0)))))
+      (cond ((null? (world-towns world)) #f)
+            ((big?) (in-town? (towns-at world d) d 0.0))
+            ((plans? world) (let ((town (town-around world d))) (and town (in-town? (list town) d 0.0))))
+            (else (in-town? (world-towns world) d 0.0))))
     ;; Within `margin` meters of one.
     (define (in-town? towns d margin)
       (let loop ((ts towns))
@@ -289,7 +339,6 @@
                       (or (not (planned? (car ts)))
                           (call-with-values (lambda () (town-spot (car ts) d)) (lambda (x y) (<= (outside (car ts) x y) margin)))))
                  (loop (cdr ts))))))
-    ;; The towns that reach into a cell, so the cells inside it needn't look at the rest.
     (define (towns-in towns center level)
       (let ((reach (cell-reach level)))
         (let loop ((ts towns) (out '()))
@@ -301,16 +350,23 @@
 
     ;; Hatch in an alley of the capital, or in the fields just outside the first town, facing it.
     (define (world-start world) (town-frame world 0))
-    ;; The same spot in any other town.
-    (define (town-count world) (length (world-towns world)))
+    ;; The same spot in any other town. Those found by place are numbered by their cells, and a cell
+    ;; without one passes on to the next.
+    (define (town-count world) (if (big?) (+ 1 (* 6 (expt 4 (town-depth)))) (length (world-towns world))))
+    (define (town-numbered world i)
+      (if (or (= i 0) (not (big?)))
+          (list-ref (world-towns world) i)
+          (let* ((side (expt 2 (town-depth))) (cell (- i 1)))
+            (or (cell-town world (quotient cell (* side side)) (modulo cell side) (modulo (quotient cell side) side))
+                (town-numbered world (modulo (+ i 1) (town-count world)))))))
     (define (town-frame world i)
-      (let ((town (list-ref (world-towns world) i)))
+      (let ((town (town-numbered world i)))
         (if (planned? town)
             (let ((s (plan-start (town-plan! town)))) (plan-frame town (vector-ref s 0) (vector-ref s 1) (vector-ref s 2) (vector-ref s 3)))
-            (frame-walk (make-frame (town-up town) #(0.0 1.0 0.0)) 0.0 -1.0 (+ (acos (town-cosine town)) (/ 40.0 (planet-radius)))))))
+            (frame-walk (make-frame (town-up town) #(0.0 1.0 0.0)) 0.0 -1.0 (+ (acos (town-cosine town)) (/ outskirts (across)))))))
     ;; Its busiest crossing.
     (define (town-middle world i)
-      (let ((town (list-ref (world-towns world) i)))
+      (let ((town (town-numbered world i)))
         (if (planned? town)
             (let ((m (plan-middle (town-plan! town)))) (plan-frame town (vector-ref m 0) (vector-ref m 1) 0.0 1.0))
             (make-frame (town-up town) #(0.0 1.0 0.0)))))
@@ -411,31 +467,36 @@
 
     ;; No kind of thing stands on more than this share of the tuned planet's cells.
     (define most-things 0.46)
+    ;; And nothing fills a cell wider than this, or a kaiju that lands in one has nothing to eat for miles.
+    (define (widest-things) (if (big?) 3 4))
     (define (make-node world level face i j parent-full? parent-towns)
       (let* ((center (cell-direction level face i j 0.5 0.5))
-             (towns (towns-in parent-towns center level))
+             (towns (node-towns-in world level face i j center parent-towns))
              (roll (hash (world-seed world) level face i j))
-             (moon? (eq? (world-theme world) 'moon))
-             (height (if (and (not parent-full?) (>= level 4) (< roll (/ most-things (square (wider))))
-                              ;; A town's own things come from its plan. Nothing else reaches into it.
-                              (or moon? (null? towns) (not (in-town? towns center (* 0.45 (cell-size level))))))
-                         (if (null? towns) (land-height world center) (- (terrain-radius world center) (planet-radius)))
-                         sea))
-             (thing (and (> height (+ sea 3.0))
-                         (make-thing world level roll (and moon? (in-town? towns center 0.0)) (waves-at (world-climate world) center)
-                                     (hash (world-seed world) level face i j 9)))))
+             (plans? (plans? world))
+             (height (and (not parent-full?) (>= level (widest-things)) (< roll (/ most-things (square (wider))))
+                          ;; A planned town's own things come from its plan. Nothing else reaches into it.
+                          (or (not plans?) (null? towns) (not (in-town? towns center (* 0.45 (cell-size level)))))
+                          (if (or (not plans?) (null? towns)) (land-height world center) (- (terrain-radius world center) (planet-radius)))))
+             (vary (lambda () (hash (world-seed world) level face i j 9)))
+             (thing (cond ((or (not height) (eq? (world-theme world) 'yard)) #f) ; the yard brings its own
+                          ((> height (+ sea 3.0))
+                           (make-thing world level roll (and (not plans?) (in-town? towns center 0.0)) (waves-at (world-climate world) center) (vary)))
+                          ;; Kaiju wade in the seas of bigger planets, so there is food in them too.
+                          ((big?) (make-sea-thing world level roll (vary)))
+                          (else #f))))
         (%make-node world level face i j center #f #f thing (or parent-full? (and thing #t)) towns #f #f #f)))
 
     ;; What the ground is in direction `d`, `radius` from the planet's center, in a cell of `node`: 0 is
-    ;; sea, 1 a base on the moon, 2 snow, 3 beach, 4 bare rock, 5 desert, 6 forest, 7 grass, and 8 a town's roads.
+    ;; sea, 1 a town without a plan, 2 snow, 3 beach, 4 bare rock, 5 desert, 6 forest, 7 grass, and 8 a town's roads.
     (define (ground-kind world node d radius)
-      (let* ((height (- radius (planet-radius)))
+      (let* ((height (/ (- radius (planet-radius)) (natural-size)))
              (land (lambda ()
                      (let ((climate (waves-at (world-climate world) d)))
                        (cond ((> climate 0.55) 5) ((< climate -0.45) 6) (else 7))))))
         (cond ((eq? (world-theme world) 'yard) 7)
               ((<= height sea) 0)
-              ((in-town? (node-towns node) d 0.0) (if (eq? (world-theme world) 'moon) 1 8))
+              ((in-town? (node-towns node) d 0.0) (if (plans? world) 8 1))
               ((> (abs (vector-ref d 1)) 0.9) 2)
               ((< height (+ sea 4.0)) 3)
               ((> height 42.0) 4)
@@ -574,7 +635,7 @@
       (let ((t (node-thing node)))
         (case (thing-kind t)
           ((tree) (* 0.4 (thing-width t)))
-          ((cow) (thing-width t))
+          ((cow beast) (thing-width t))
           (else (* 0.5 (thing-width t) (node-size node))))))
     ;; How wide a thing's place is: its cell, or the longer side of its plot. And the area it covers.
     (define (node-size node)
@@ -592,14 +653,14 @@
     (define (footprint node i w)
       (let ((center (scale (node-center node) (node-radius node))))
         (add center (scale (add (vector-ref (node-corners node) i) (scale center -1.0)) w))))
-    (define (boxy? t) (not (memq (thing-kind t) '(tree cow))))
+    (define (thing-round? t) (and (memq (thing-kind t) '(tree cow beast)) #t))
 
     ;; How deep `up` is inside a thing's footprint grown by `margin` meters, and the unit direction
     ;; that is the shortest way out. The depth is negative outside.
     (define (barrier node up margin) (barrier-at node up margin (thing-width (node-thing node))))
     (define (barrier-at node up margin w)
       (let ((t (node-thing node)))
-        (if (boxy? t)
+        (if (not (thing-round? t))
             (let loop ((i 0) (depth 1e30) (out #f))
               (if (= i 4)
                   (values depth out)
@@ -648,7 +709,7 @@
             best
             (let* ((node (car ns)) (t (node-thing node)))
               (loop (cdr ns)
-                    (if (and (not (memq (thing-kind t) '(tree cow car lamp bin antenna)))
+                    (if (and (not (memq (thing-kind t) '(tree cow beast car lamp bin antenna hair)))
                              ;; Nothing gets under a ramp, so its slope counts however fast it was climbed.
                              (< best (roof-radius node)) (or (<= (roof-radius node) limit) (eq? (thing-kind t) 'ramp)) (solid? t)
                              (over-roof? node up margin))
@@ -752,7 +813,7 @@
 
     ;; Could a town have something to draw in this cell?
     (define (city-cell? world node)
-      (and (pair? (node-towns node)) (not (eq? (world-theme world) 'moon)) (<= (node-level node) (detail-level))))
+      (and (pair? (node-towns node)) (plans? world) (<= (node-level node) (detail-level))))
     ;; What to draw in a cell, as a list of standing nodes for each of these: its own things, which stay when
     ;; it splits; those of the cells in it; small ones, which come and go; and blocks to draw as a whole.
     ;; Cells at least `whole` levels bigger than blocks show those as a whole.
@@ -823,7 +884,7 @@
                                 (when small? (take! (block-nodes world town block block-details)))))))
                  ;; Piers and ships reach out of their blocks.
                  (plan-blocks-near (town-plan! town) x0 y0 x1 y1 (+ reach (if (< (min y0 y1) -1060.0) 110.0 2.0)))))))))
-      (cond ((eq? (world-theme world) 'moon) #f)
+      (cond ((not (plans? world)) #f)
             ((< reach 150.0) (let ((town (town-around world from))) (when town (look-in! town))))
             (else
              (for-each (lambda (town) (when (> (dot from (town-up town)) (cos (min pi (/ (+ reach (reach-of (town-radius town))) (planet-radius))))) (look-in! town)))
@@ -834,7 +895,7 @@
     ;; unit direction the wall faces and `roof` is how far its roof is from the planet's center. The distance
     ;; is negative inside. Returns #f if there is none. What has been eaten has no walls.
     (define (wall-near world up reach)
-      (let ((town (and (not (eq? (world-theme world) 'moon)) (town-around world up))))
+      (let ((town (and (plans? world) (town-around world up))))
         (and town
              (call-with-values (lambda () (town-spot town up))
                (lambda (x y)
@@ -851,81 +912,138 @@
 
     ;; How wide a thing's top is, compared with its foot.
     (define (thing-taper t)
-      (case (thing-kind t) ((rock) 0.45) ((dome) 0.5) ((spire) 0.3) ((antenna crystal mast) 0.15) (else 1.0)))
+      (case (thing-kind t) ((rock) 0.45) ((dome) 0.5) ((spire) 0.3) ((antenna crystal mast hair) 0.15) ((ruin) 0.7) (else 1.0)))
 
     (define domes '#(#(226 230 236) #(198 206 216) #(214 206 190)))
     (define coats '#(#(240 236 226) #(120 78 52) #(48 44 44)))
 
-    (define (make-thing world level roll town? climate vary)
-      (define (between lo hi) (+ lo (* vary (- hi lo))))
-      ;; The tuned planet's level with cells about this size.
-      (define size (- level (deeper)))
-      (define spread (wider))
-      (define (thing kind chance width height color)
-        (and (< roll (/ chance (square spread)))
-             (%make-thing kind (if (memq kind '(tree cow)) width (* spread width)) height height color #f)))
-      (define (pick colors) (vector-ref colors (exact (floor (* vary (vector-length colors))))))
+    ;; What stands on a cell: (thing kind chance width height color) is #f unless `roll` is under `chance`, which is for
+    ;; the tuned planet. Widths are as in the record above.
+    (define (thing-maker roll)
+      (let ((spread (wider)) (size (natural-size)))
+        (lambda (kind chance width height color)
+          (and (< roll (/ chance (square spread)))
+               (%make-thing kind (* width (if (memq kind '(tree cow beast)) size spread)) (* size height) (* size height) color #f)))))
+    ;; `vary`, from 0 to 1, picks sizes and colors.
+    (define (between vary lo hi) (+ lo (* vary (- hi lo))))
+    (define (pick vary colors) (vector-ref colors (exact (floor (* vary (vector-length colors))))))
+    ;; The tuned planet's level with cells about this size.
+    (define (tuned-size level) (- level (deeper)))
+
+    ;; The animals of bigger planets, from as small as a cow is on Home to as tall as the trees. `share` multiplies
+    ;; how many there are.
+    (define hides '#(#(150 104 84) #(108 96 128) #(176 148 96) #(92 124 116)))
+    (define (beast level roll vary share)
+      (define (one chance lo hi)
+        (let ((tall (between vary lo hi))) ((thing-maker roll) 'beast (* share chance) (* 0.45 tall) tall (pick vary hides))))
+      (case (tuned-size level)
+        ((5) (one 0.02 25.0 45.0)) ((6) (one 0.035 12.0 22.0)) ((7) (one 0.05 6.0 11.0)) ((8) (one 0.07 3.0 5.5)) ((9) (one 0.16 1.5 2.6))
+        (else #f)))
+    ;; In the water: more of them, and on ocean planets reefs that break the surface.
+    (define corals '#(#(232 120 110) #(238 178 92) #(168 108 190) #(96 196 178)))
+    (define (make-sea-thing world level roll vary)
+      (define (reef chance lo hi) ((thing-maker roll) 'crystal chance 0.5 (between vary lo hi) (pick vary corals)))
+      (or (beast level roll vary 1.3)
+          (and (eq? (world-theme world) 'ocean)
+               (case (tuned-size level)
+                 ((4) (reef 0.06 60.0 140.0)) ((5) (reef 0.10 36.0 80.0))
+                 ((6) (reef 0.14 16.0 36.0)) ((7) (reef 0.18 7.0 15.0)) ((8) (reef 0.22 3.0 7.0))
+                 (else #f)))))
+
+    (define (make-thing world level roll town? climate varying)
+      (define size (tuned-size level))
+      (define thing (thing-maker roll))
+      (define (vary lo hi) (between varying lo hi))
       (define (look i) (vector-ref (world-look world) i))
       (define theme (world-theme world))
-      (define (boulder chance) (thing 'rock chance 0.55 (* 0.4 (between 0.6 1.2) (cell-size level)) (look 14)))
-      (cond
-       ((eq? theme 'yard) #f) ; it brings its own
-       (town? ; a research base, on the moon
-        (case size
-          ((5) (thing 'antenna 0.20 0.16 (between 60.0 110.0) (pick domes)))
-          ((6) (or (thing 'antenna 0.10 0.14 (between 30.0 55.0) (pick domes))
-                   (thing 'dome 0.40 0.7 (between 16.0 26.0) (pick domes))))
-          ((7) (thing 'dome 0.45 0.7 (between 8.0 13.0) (pick domes)))
-          ((8) (thing 'dome 0.40 0.65 (between 4.0 6.5) (pick domes)))
-          ((9) (thing 'car 0.14 0.32 1.7 (pick domes)))
-          (else #f)))
-       ((eq? theme 'moon)
-        (case size
-          ((5 6 7 8) (boulder 0.08))
-          ((9) (boulder 0.15))
-          (else #f)))
-       ((eq? theme 'ocean) ; a few palms and rocks
-        (case size
-          ((2 3 4 5) (boulder 0.05))
-          ((6) (thing 'tree 0.06 9.0 (between 18.0 28.0) (look 11)))
-          ((7) (or (boulder 0.05) (thing 'tree 0.14 4.6 (between 10.0 15.0) (look 10))))
-          ((8) (or (boulder 0.05) (thing 'tree 0.14 2.6 (between 4.0 7.0) (look 9))))
-          ((9) (boulder 0.10))
-          (else #f)))
-       ((memq theme '(volcanic glacial))
-        ;; Spires crowd together where a temperate planet has forest: ashfields and ice.
-        (let* ((bare? (< climate -0.45)) (more (if bare? 2.0 1.0))
-               (spike (lambda (chance lo hi)
-                        (if (eq? theme 'volcanic)
-                            (thing 'spire (* more chance) 0.34 (between lo hi) (look 14))
-                            (thing 'crystal (* more chance) 0.3 (between lo hi) (look 13)))))
-               (tree (lambda (chance width lo hi i)
-                       (and (not bare?) (thing 'tree chance width (between lo hi) (look i))))))
-          (case size
-            ((2 3) (boulder 0.07))
-            ((4) (or (spike 0.05 80.0 170.0) (boulder 0.10)))
-            ((5) (or (spike 0.05 40.0 90.0) (tree 0.12 17.0 34.0 50.0 12)))
-            ((6) (or (spike 0.06 20.0 45.0) (tree 0.14 9.0 18.0 28.0 11)))
-            ((7) (or (spike 0.07 9.0 20.0) (tree 0.17 4.6 10.0 15.0 10)))
-            ((8) (or (spike 0.07 4.0 9.0) (tree 0.18 2.6 4.0 7.0 9)))
-            ((9) (boulder 0.12))
-            (else #f))))
-       ((> climate 0.55) ; desert
-        (case size
-          ((4) (thing 'rock 0.10 0.6 (between 60.0 150.0) (look 13)))
-          ((2 3 5 6 7) (thing 'rock 0.10 0.55 (* 0.4 (between 0.6 1.2) (cell-size level)) (look 13)))
-          ((8) (thing 'tree 0.15 1.6 (between 3.0 6.0) (look 8)))
-          ((9) (thing 'cow 0.16 1.3 2.2 #(214 170 110)))
-          (else #f)))
-       (else
-        (let ((forest (if (< climate -0.45) 2.2 1.0)))
-          (case size
-            ;; Only planets wider than 2 km have the first of these.
-            ((2 3) (thing 'rock 0.07 0.55 (* 0.4 (between 0.6 1.2) (cell-size level)) (look 14)))
-            ((4) (thing 'rock 0.07 0.6 (between 60.0 150.0) (look 14)))
-            ((5) (thing 'tree (* forest 0.10) 17.0 (between 34.0 50.0) (look 12)))
-            ((6) (thing 'tree (* forest 0.13) 9.0 (between 18.0 28.0) (look 11)))
-            ((7) (thing 'tree (* forest 0.17) 4.6 (between 10.0 15.0) (look 10)))
-            ((8) (thing 'tree (* forest 0.18) 2.6 (between 4.0 7.0) (look 9)))
-            ((9) (thing 'cow 0.20 1.3 2.2 (pick coats)))
-            (else #f))))))))
+      (define big (big?))
+      (define across-cell (/ (cell-size level) (natural-size)))
+      (define (boulder chance) (thing 'rock chance 0.55 (* 0.4 (vary 0.6 1.2) across-cell) (look 14)))
+      (or
+       (and big (not town?) (beast level roll varying 1.0))
+       (cond
+        ((and town? big (eq? theme 'ocean)) ; a city of domes and masts, for others to find older than it looks
+         (case size
+           ((4) (thing 'dome 0.10 0.7 (vary 60.0 110.0) (pick varying domes)))
+           ((5) (or (thing 'antenna 0.16 0.16 (vary 60.0 130.0) (pick varying domes)) (thing 'dome 0.30 0.7 (vary 30.0 50.0) (pick varying domes))))
+           ((6) (thing 'dome 0.40 0.7 (vary 16.0 26.0) (pick varying domes)))
+           ((7) (thing 'dome 0.45 0.7 (vary 8.0 13.0) (pick varying domes)))
+           ((8) (thing 'dome 0.40 0.65 (vary 4.0 6.5) (pick varying domes)))
+           (else (beast level roll varying 1.0))))
+        ((and town? big) ; nobody has lived here for a long time
+         (let ((ruin (lambda (chance lo hi) (thing 'ruin chance 0.5 (vary lo hi) (look 1)))))
+           (case size
+             ((4) (ruin 0.12 80.0 160.0))
+             ((5) (ruin 0.22 50.0 120.0))
+             ((6) (ruin 0.32 20.0 55.0))
+             ((7) (ruin 0.36 8.0 20.0))
+             ((8) (ruin 0.36 4.0 8.0))
+             (else (beast level roll varying 1.0)))))
+        (town? ; a research base, on the moon
+         (case size
+           ((5) (thing 'antenna 0.20 0.16 (vary 60.0 110.0) (pick varying domes)))
+           ((6) (or (thing 'antenna 0.10 0.14 (vary 30.0 55.0) (pick varying domes))
+                    (thing 'dome 0.40 0.7 (vary 16.0 26.0) (pick varying domes))))
+           ((7) (thing 'dome 0.45 0.7 (vary 8.0 13.0) (pick varying domes)))
+           ((8) (thing 'dome 0.40 0.65 (vary 4.0 6.5) (pick varying domes)))
+           ((9) (thing 'car 0.14 0.32 1.7 (pick varying domes)))
+           (else #f)))
+        ((eq? theme 'moon)
+         (case size
+           ((5 6 7 8) (boulder 0.08))
+           ((9) (boulder 0.15))
+           (else #f)))
+        ((eq? theme 'ocean) ; a few palms and rocks
+         (case size
+           ((4 5) (boulder 0.05))
+           ((6) (thing 'tree 0.06 9.0 (vary 18.0 28.0) (look 11)))
+           ((7) (or (boulder 0.05) (thing 'tree 0.14 4.6 (vary 10.0 15.0) (look 10))))
+           ((8) (or (boulder 0.05) (thing 'tree 0.14 2.6 (vary 4.0 7.0) (look 9))))
+           ((9) (boulder 0.10))
+           (else #f)))
+        ((eq? theme 'living) ; hair, and lumps in the skin
+         (let ((hair (lambda (chance width lo hi) (thing 'hair (* (if (< climate -0.45) 2.0 1.0) chance) width (vary lo hi) (look 10)))))
+           (case size
+             ((4) (or (hair 0.06 0.10 90.0 180.0) (boulder 0.12)))
+             ((5) (or (hair 0.12 0.12 45.0 95.0) (boulder 0.16)))
+             ((6) (or (hair 0.14 0.14 20.0 45.0) (boulder 0.18)))
+             ((7) (or (hair 0.16 0.16 9.0 20.0) (boulder 0.20)))
+             ((8) (or (hair 0.18 0.18 4.0 9.0) (boulder 0.22)))
+             ((9) (boulder 0.12))
+             (else #f))))
+        ((memq theme '(volcanic glacial))
+         ;; Spires crowd together where a temperate planet has forest: ashfields and ice.
+         (let* ((bare? (< climate -0.45)) (more (if bare? 2.0 1.0))
+                (spike (lambda (chance lo hi)
+                         (if (eq? theme 'volcanic)
+                             (thing 'spire (* more chance) 0.34 (vary lo hi) (look 14))
+                             (thing 'crystal (* more chance) 0.3 (vary lo hi) (look 13)))))
+                (tree (lambda (chance width lo hi i)
+                        (and (not bare?) (thing 'tree chance width (vary lo hi) (look i))))))
+           (case size
+             ((4) (or (spike 0.05 80.0 170.0) (boulder 0.10)))
+             ((5) (or (spike 0.05 40.0 90.0) (tree 0.12 17.0 34.0 50.0 12)))
+             ((6) (or (spike 0.06 20.0 45.0) (tree 0.14 9.0 18.0 28.0 11)))
+             ((7) (or (spike 0.07 9.0 20.0) (tree 0.17 4.6 10.0 15.0 10)))
+             ((8) (or (spike 0.07 4.0 9.0) (tree 0.18 2.6 4.0 7.0 9)))
+             ((9) (boulder 0.12))
+             (else #f))))
+        ((> climate 0.55) ; desert
+         (case size
+           ((4) (thing 'rock 0.10 0.6 (vary 60.0 150.0) (look 13)))
+           ((2 3 5 6 7) (thing 'rock 0.10 0.55 (* 0.4 (vary 0.6 1.2) across-cell) (look 13)))
+           ((8) (thing 'tree 0.15 1.6 (vary 3.0 6.0) (look 8)))
+           ((9) (and (not big) (thing 'cow 0.16 1.3 2.2 #(214 170 110))))
+           (else #f)))
+        (else
+         (let ((forest (if (< climate -0.45) 2.2 1.0)))
+           (case size
+             ;; Only planets wider than 2 km have the first of these.
+             ((2 3) (boulder 0.07))
+             ((4) (thing 'rock 0.07 0.6 (vary 60.0 150.0) (look 14)))
+             ((5) (thing 'tree (* forest 0.10) 17.0 (vary 34.0 50.0) (look 12)))
+             ((6) (thing 'tree (* forest 0.13) 9.0 (vary 18.0 28.0) (look 11)))
+             ((7) (thing 'tree (* forest 0.17) 4.6 (vary 10.0 15.0) (look 10)))
+             ((8) (thing 'tree (* forest 0.18) 2.6 (vary 4.0 7.0) (look 9)))
+             ((9) (and (not big) (thing 'cow 0.20 1.3 2.2 (pick varying coats))))
+             (else #f)))))))))

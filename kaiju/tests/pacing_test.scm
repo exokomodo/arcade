@@ -93,7 +93,7 @@
                   (lambda (n) #f)
                   (lambda (n) (set! tallest (max tallest (thing-full-height (node-thing n))))))
      (check-true (string-append (symbol->string name) " has food that tall") (<= (stage-food s) tallest (* 1.6 (stage-food s))))))
- '(street pelagia ember frost))
+ '(street pelagia ember frost sleeper))
 
 ;; -- The rules it shares with the game ----------------------------------------------------------------
 (check-near "a meal at 8 m" (/ (* 0.4 100.0) (* 3.0 512.0)) (meal-growth 8.0 100.0 1.0))

@@ -99,7 +99,8 @@
     ("Obsidian Gate" "Magma Well" "Ash Citadel" "Glass Arch" "Rival Ridge" "Basalt Basin")
     ("Frozen Citadel" "Glacier Vault" "Aurora Spire" "Ice Trench" "Polar Beacon" "Rim Overlook")
     ("Tranquility Crater" "Helios Array" "Dust Monolith" "Rim Observatory" "Basalt Trench" "Seed Lander")
-    ("Coral Citadel" "Trench Gate" "Archipelago Spire" "Salt Basin" "Beacon Atoll" "Pelagic Vault")))
+    ("Coral Citadel" "Trench Gate" "Archipelago Spire" "Salt Basin" "Beacon Atoll" "Pelagic Vault")
+    ("First Lid" "Second Lid" "Slow Pulse" "Long Tooth" "Open Pore" "Empty Shells")))
 
 (define (landmark-positions-equal? a b)
   (and (= (length a) (length b))
@@ -128,7 +129,7 @@
         (check-near "landmark-up is unit vector" 1.0 (dot (landmark-up lm) (landmark-up lm)))
         (check-false "starts undiscovered" (landmark-discovered? lm)))
       lms)))
- '(0 1 2 3 4))
+ '(0 1 2 3 4 5))
 
 ;; Determinism across seeds and planets.
 (for-each
@@ -138,7 +139,7 @@
       (let ((a (planet-landmarks seed p-idx 2000.0))
             (b (planet-landmarks seed p-idx 2000.0)))
         (check-true "same seed and planet gives same landmarks" (landmark-positions-equal? a b))))
-    '(0 1 2 3 4)))
+    '(0 1 2 3 4 5)))
  '(1 7 42))
 
 ;; Different seeds produce different placements on every planet.
@@ -147,7 +148,7 @@
    (let ((a (planet-landmarks 7 p-idx 2000.0))
          (b (planet-landmarks 8 p-idx 2000.0)))
      (check-false "different seeds vary placement" (landmark-positions-equal? a b))))
- '(0 1 2 3 4))
+ '(0 1 2 3 4 5))
 
 ;; Same seed across planets 0/1/2 yields distinct names and placements.
 (let ((h (planet-landmarks 7 0 2000.0))
@@ -157,7 +158,7 @@
   (check-false "ember and frost differ" (landmark-positions-equal? e f))
   (check-false "home and frost differ" (landmark-positions-equal? h f)))
 
-;; Minimum pairwise spacing across seeds 1..10 and planets 0..4.
+;; Minimum pairwise spacing across seeds 1..10 and planets 0..5.
 (do ((seed 1 (+ seed 1))) ((> seed 10))
   (for-each
    (lambda (p-idx)
@@ -173,7 +174,7 @@
                   (check-true "pairwise distance >= radius" (>= (surface-distance a b radius) radius))))
               (cdr xs)))
            (outer (cdr xs))))))
-   '(0 1 2 3 4)))
+   '(0 1 2 3 4 5)))
 
 ;; -- Discovery transitions and nearest-landmark ----------------------------------------------
 
@@ -262,7 +263,7 @@
             (check-true "channel is exact integer" (and (integer? ch) (exact? ch)))
             (check-true "channel in [0, 255]" (<= 0 ch 255))))))
     valid-biomes))
- '(0 1 2 3 4))
+ '(0 1 2 3 4 5))
 
 (check-false "home and ember ocean colors differ" (equal? (biome-color 'ocean 0) (biome-color 'ocean 1)))
 (check-false "ember and frost ocean colors differ" (equal? (biome-color 'ocean 1) (biome-color 'ocean 2)))

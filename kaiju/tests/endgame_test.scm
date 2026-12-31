@@ -239,7 +239,7 @@
 
 ;; -- Saves ------------------------------------------------------------------------------------
 (define test-path (string-append (or (get-environment-variable "TEST_TMPDIR") "/tmp") "/kaiju-endgame-save.scm"))
-(settle! 2 2500.0)
+(settle! 2 250e3)
 (set! campaign (campaign-mark campaign 'visited here))
 (define at-save campaign)
 (check-true "saves" (save-state! test-path))
@@ -250,9 +250,14 @@
 (check-false "overlay closed by loading" victory-open?)
 (update-rival! dt)
 (check-false "a beaten Progenitor stays beaten" (boss?))
-;; Saved in the middle of the fight, it starts over.
+;; It waits for Frost's own ruler to fall.
 (set! campaign (new-campaign))
-(settle! 2 2500.0)
+(settle! 2 250e3)
+(update-rival! dt)
+(check-false "not before the ruler" (boss?))
+;; Saved in the middle of the fight, it starts over.
+(set! campaign (campaign-mark campaign 'rulers 2))
+(settle! 2 250e3)
 (update-rival! dt)
 (face-off! 1.0)
 (drain-to! 40.0)
@@ -267,7 +272,7 @@
 (when (file-exists? test-path) (delete-file test-path))
 
 ;; -- New Game+ --------------------------------------------------------------------------------
-(settle! 2 2500.0)
+(settle! 2 250e3)
 (set-player-build! stock-build)
 (set! campaign (campaign-win campaign))
 (pick-perk! prog 6 'world-eater)
