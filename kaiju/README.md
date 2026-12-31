@@ -88,6 +88,8 @@ Everything in it is also a command, listed by `(help)`. A bad argument gets a me
 
 With the free camera on and the menu open, drag the view to move the camera, right-drag to turn and tilt it, and scroll to zoom. It stays there when the menu closes.
 
+While the menu is open or pinned, its readouts list the time played in each stage next to what the [pacing tool](#pacing) expects of a typical player. The estimate follows the `GROWTH` numbers in the Tune tab.
+
 The first change marks the run, and `DEV RUN` shows in the bottom left corner. A marked run saves to `~/.kaiju-dev-save.scm` and never to your three slots, and hatching again keeps the mark. Loading one of your slots, or starting over with an old save's body, goes back to an unmarked run with everything switched off, and `(load-dev!)` returns to the marked one.
 
 ### Starts & Snapshots
@@ -179,6 +181,16 @@ A save holds your seed, planet, height, health, build, eaten-object log, skill m
 
 Saves from versions 1 and 2 can't continue. Press `L` on one and the game says so, and pressing `L` again starts a new run with its body. The old file is kept until you press `O` to save over it. Until then nothing autosaves to that slot, and New Game+ asks you to save first.
 
+## Pacing
+
+```bash
+bazel run //kaiju:pacing
+```
+
+This prints how many hours each stage takes and the total, without opening a window. It plays through the stages with the game's own rules for food, digestion, rewards, perks, and quests, for three players: one who only follows the story, a typical one, and one who does everything.
+
+How fast they eat, fight, travel, and finish missions is guesswork, and all of it sits in the `assumptions` table in [`lib/kaiju/pacing.sld`](lib/kaiju/pacing.sld). Correct it from the play times that the dev menu shows. `game-stages` in the same file lists what there is to do in each stage. There are no missions yet, no world past Frost, and defeats aren't counted.
+
 ## Code
 
 - [`lib/kaiju/sphere.sld`](lib/kaiju/sphere.sld): height limits, planet radius and gravity, tangent frames, the sprint speed table, and jumping and time in the air.
@@ -186,7 +198,9 @@ Saves from versions 1 and 2 can't continue. Press `L` on one and the game says s
 - [`lib/kaiju/view.sld`](lib/kaiju/view.sld): the shapes of the ground, buildings, and props, as triangles for meshes.
 - [`lib/kaiju/world.sld`](lib/kaiju/world.sld): seeded planet, terrain quadtree, and standing objects.
 - [`lib/kaiju/attack.sld`](lib/kaiju/attack.sld): fire/element gauge, flame cone, reach, jump strength, and aiming.
-- [`lib/kaiju/army.sld`](lib/kaiju/army.sld): growth digestion limits, alert, military units, and damage.
+- [`lib/kaiju/growth.sld`](lib/kaiju/growth.sld): what food and big rewards are worth, and how fast food is digested.
+- [`lib/kaiju/pacing.sld`](lib/kaiju/pacing.sld): how long the campaign takes, and the assumptions behind that.
+- [`lib/kaiju/army.sld`](lib/kaiju/army.sld): alert, military units, and damage.
 - [`lib/kaiju/rival.sld`](lib/kaiju/rival.sld): rival kaiju AI, planetary rulers, the Prime Progenitor's phases, telegraphed attacks, and damage.
 - [`lib/kaiju/campaign.sld`](lib/kaiju/campaign.sld): what a run has done so far, for the victory summary, saves, and New Game+.
 - [`lib/kaiju/space.sld`](lib/kaiju/space.sld): flight plane steering, dodging, slipstream rings, and asteroid belt.
@@ -208,6 +222,7 @@ Saves from versions 1 and 2 can't continue. Press `L` on one and the game says s
 - [`lib/kaiju/ui_layout.sld`](lib/kaiju/ui_layout.sld): rects and number formats for the editor, star map, molt, and comfort overlays.
 - [`lib/kaiju/pose.sld`](lib/kaiju/pose.sld): the kaiju's body parts for a pose and build, placed for drawing.
 - [`lib/kaiju/math_util.sld`](lib/kaiju/math_util.sld): clamping, easing, number formatting, and projected-point helpers.
+- [`pacing.scm`](pacing.scm): entry point of the pacing tool.
 - [`main.scm`](main.scm): state, input, rules, audio hooks, and the frame loop. It includes the files below, which share its state.
 - [`render/`](render/): drawing for the meshes, the scene, the kaiju and its enemies, space trips, and the HUD and minimap.
 - [`overlays/`](overlays/): input and drawing for the editor, star map, molt, comfort, victory, and pause screens, the dev menu, and the test yard.

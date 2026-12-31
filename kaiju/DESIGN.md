@@ -37,7 +37,7 @@ Each pillar exists to rule features in or out.
 
 ### Session Shape & Scope
 
-- **Length:** 31 hours for a typical player, and never less than 30 ([#216](https://github.com/exokomodo/arcade/issues/216) measures it).
+- **Length:** 31 hours for a typical player, and never less than 30 (`bazel run //kaiju:pacing` estimates it).
 - **First 15 minutes:** hatch, eat, run up a wall, cross the rooftops, and escape the police, with no page of instructions.
 - **A sitting:** something new about every 45 minutes on Home, and a mission or activity that fits in a few minutes whenever you want one.
 - **Build order:** one good hour at human size, then all of Home, then leaving it, then the rest. Play each step before starting the next.
@@ -395,7 +395,7 @@ Orientation is never stored as latitude/longitude. Instead, a **frame** is an or
 
 ## Eating & Growth
 
-### Eating & Digestion Pacing (`(kaiju army)`, `main.scm`)
+### Eating & Digestion Pacing (`(kaiju growth)`)
 
 > **Current game.** Replaced by [#226](https://github.com/exokomodo/arcade/issues/226).
 
@@ -403,7 +403,7 @@ Growth is buffered so a single crowded town never explodes height in seconds, wh
 
 - **Stomach buffer:** `stomach = 0.10` (pending fractional height gain).
 - **Digestion rate:** `digestion = 0.011 / s` — nonstop eating roughly triples height every ~100 s.
-- **Volume-based nutrition (`feed!`):**
+- **Volume-based nutrition (`meal-growth`):**
   $$\text{gain} = \frac{0.4 \cdot (h/8)^{0.35} \cdot \max(1, h/80)^{1.9} \cdot \text{volume}}{3 h^3}$$
 - **Healing from meals:** Eating restores `min(3.0, 150.0 × gain)` health immediately.
 - **No hunger meter:** Eating is purely rewarding momentum, never punitive upkeep.
@@ -672,13 +672,15 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 | `(kaiju view)` | Live | Ground, building, and prop shapes as mesh triangles |
 | `(kaiju world)` | Live | Seeded hash, cube-sphere quadtree terrain, climate/towns, props, roof collision |
 | `(kaiju attack)` | Live | Breath gauge state machine, claw/tail/flame hit volumes, jump charge, ray aim |
-| `(kaiju army)` | Live | Stomach/digestion cap, alert scaling, tank/helicopter/jet/destroyer/mech AI, damage fade, defeat floor |
+| `(kaiju army)` | Live | Alert scaling, tank/helicopter/jet/destroyer/mech AI, damage fade, defeat floor |
 | `(kaiju rival)` | Live | Surface rival AI, telegraphed moves, size-scaled combat, defeat & devour reward |
 | `(kaiju campaign)` | Live | Run record for the victory summary, saves, and New Game+ |
 | `(kaiju space)` | Live | Flight plane steering/boost/dodge, seeded slipstream rings and asteroid belt, bumps, arrival |
 | `(kaiju encounter)` | Live | Space kaiju species, deterministic per-trip spawning, telegraphed attacks, recoil, escape, rewards |
 | `(kaiju build)` | Live | Body proportions, parts, budgets, palettes, and stats |
 | `(kaiju map)`, `(kaiju monument)` | Live | Globe minimap, biomes, and landmark monuments |
+| `(kaiju growth)` | Live | What food and big rewards are worth, and digestion |
+| `(kaiju pacing)` | Live | Estimated hours per stage, and the assumptions behind them |
 | `(kaiju progression)` | Live | Skill mastery, molt perks, world quests, and planet affinity |
 | `(kaiju save)` | Live | Atomic saves and share codes |
 | `(kaiju solar)` | Live | Five-body catalog, orbits, and routes |
