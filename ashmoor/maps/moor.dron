@@ -873,6 +873,60 @@
     }
     {
       :id 70
+      :kind person
+      :x 121.5
+      :y 111.5
+      :z 0.0
+      :angle 180.0
+      :props {:id bosk}
+    }
+    {
+      :id 71
+      :kind person
+      :x 102.5
+      :y 114.5
+      :z 0.0
+      :angle 0.0
+      :props {:id dolm}
+    }
+    {
+      :id 72
+      :kind person
+      :x 102.5
+      :y 107.5
+      :z 0.0
+      :angle 0.0
+      :props {:id tansy}
+    }
+    {
+      :id 73
+      :kind person
+      :x 117.5
+      :y 114.5
+      :z 0.0
+      :angle 90.0
+      :props {:id yarrick}
+    }
+    {
+      :id 74
+      :kind person
+      :x 113.5
+      :y 105.5
+      :z 0.0
+      :angle 90.0
+      :props {:id pell}
+    }
+    {
+      :id 75
+      :kind person
+      :x 107.5
+      :y 107.5
+      :z 0.0
+      :angle 90.0
+      :props {:id cinna}
+    }
+    {
+      :id 76
       :kind dungeon-entrance
       :x 57.5
       :y 184.5
@@ -881,7 +935,7 @@
       :props {:to anvil-delve}
     }
     {
-      :id 71
+      :id 77
       :kind dungeon-entrance
       :x 124.5
       :y 190.5
@@ -890,7 +944,7 @@
       :props {:to mossback-den}
     }
     {
-      :id 72
+      :id 78
       :kind dungeon-entrance
       :x 188.5
       :y 179.5
@@ -899,7 +953,7 @@
       :props {:to tollhouse}
     }
     {
-      :id 73
+      :id 79
       :kind dungeon-entrance
       :x 227.5
       :y 137.5
@@ -908,7 +962,7 @@
       :props {:to gullet}
     }
     {
-      :id 74
+      :id 80
       :kind dungeon-entrance
       :x 71.5
       :y 104.5
@@ -917,7 +971,7 @@
       :props {:to fourth-sister}
     }
     {
-      :id 75
+      :id 81
       :kind dungeon-entrance
       :x 151.5
       :y 88.5
@@ -926,7 +980,7 @@
       :props {:to marrow-stair}
     }
     {
-      :id 76
+      :id 82
       :kind dungeon-entrance
       :x 223.5
       :y 213.5

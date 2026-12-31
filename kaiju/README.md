@@ -32,7 +32,7 @@ Pass `-- --seed 3` for a different solar system seed. The default build works to
 | `B` | Reset the [test yard](#test-yard-yard), while in it |
 | `~` | Open / close the [console](../README.md#console). `(editor)` there opens the [dev menu](#dev-menu-editor) |
 
-You hatch at 1.8 m, and can grow to 267,000 km. Sprinting covers 12 body heights a second at first and eases down to 1 by 250 m. Full jumps last 3 to 10 seconds unless they escape.
+You hatch at 1.8 m in an alley of Home's capital, and can grow to 267,000 km. Sprinting covers 12 body heights a second at first and eases down to 1 by 250 m. Full jumps last 3 to 10 seconds unless they escape.
 
 Walk into anything shorter than about three quarters of your height to eat it and grow. Taller things block you until you knock them down to size. Eating is digested over time, so growth has a top speed. Wrecking towns raises an alert that brings tanks, then helicopters and jets as you grow, destroyers wherever there's sea, and past 250 m a giant defense mech that takes many hits to bring down; red chevrons at the screen edge show where they are. Shells take about a second to land, so keep moving. Eating or staying out of trouble restores health. If you're beaten, you wake at the egg having lost some growth, but never a stage.
 
@@ -79,7 +79,7 @@ Everything in it is also a command, listed by `(help)`. A bad argument gets a me
 | --- | --- |
 | Start | `(start! 'skyline)` begins at a stage; `(snapshot! "name")` and `(restore! "name")`, with a box and buttons in the menu |
 | Size | `(height! 900)` in meters |
-| Place | `(go! 'ember)` for a planet, a landmark such as `'magma-well`, or `'start`; `(town! 3)` for a town on this planet; `(yard!)` for the [test yard](#test-yard-yard) |
+| Place | `(go! 'ember)` for a planet, a part of the capital such as `'downtown` or `'long-dock`, a landmark such as `'magma-well`, or `'start`; `(town! 3)` for a town on this planet; `(yard!)` for the [test yard](#test-yard-yard) |
 | Kaiju | `(god! #t)`, `(breath! #t)`, `(unlock! #t)`, `(growth! 10)` from 1 to 100, `(load-dev!)` |
 | World | `(freeze-enemies! #t)`, `(alert! 5)`, `(spawn! 'tank 50)`, `(spawn-distance! 50)` for the menu's spawn buttons |
 | Time | `(pause! #t)` stays paused with the menu closed, `(step! 1)`, `(speed! 0.5)` from 0.1 to 8 |
@@ -196,7 +196,8 @@ How fast they eat, fight, travel, and finish missions is guesswork, and all of i
 - [`lib/kaiju/sphere.sld`](lib/kaiju/sphere.sld): height limits, planet radius and gravity, tangent frames, the sprint speed table, and jumping and time in the air.
 - [`lib/kaiju/camera.sld`](lib/kaiju/camera.sld): the camera's angle and distance, keeping it out of walls and the ground, and how far the haze lets it see.
 - [`lib/kaiju/view.sld`](lib/kaiju/view.sld): the shapes of the ground, buildings, and props, as triangles for meshes.
-- [`lib/kaiju/world.sld`](lib/kaiju/world.sld): seeded planet, terrain quadtree, and standing objects.
+- [`lib/kaiju/city.sld`](lib/kaiju/city.sld): plans of the capital and smaller towns, with roads, blocks, buildings, and where the walls are.
+- [`lib/kaiju/world.sld`](lib/kaiju/world.sld): seeded planet, terrain quadtree, towns, and standing objects.
 - [`lib/kaiju/attack.sld`](lib/kaiju/attack.sld): fire/element gauge, flame cone, reach, jump strength, and aiming.
 - [`lib/kaiju/growth.sld`](lib/kaiju/growth.sld): what food and big rewards are worth, and how fast food is digested.
 - [`lib/kaiju/pacing.sld`](lib/kaiju/pacing.sld): how long the campaign takes, and the assumptions behind that.
