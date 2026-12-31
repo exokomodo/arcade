@@ -66,7 +66,7 @@
 
 ;; Note: 'b' (98) and mouse button 2 handle hold-to-block in explore mode;
 ;; 'space' (32) jumps in explore mode and confirms in menus.
-;; 'm' (109) toggles automap; 'v' (118) toggles audio mute; 'o' saves; 'l' loads.
+;; 'm' (109) toggles automap; 't' (116) readies the next arrow; 'v' (118) toggles audio mute; 'o' saves; 'l' loads.
 ;; '-' (45) and '=' (61) zoom the open automap.
 (define key-codes
   (append
@@ -75,7 +75,7 @@
       (91 . prev-spell) (93 . next-spell) (118 . toggle-mute)
       (45 . zoom-out) (61 . zoom-in))
     (map (lambda (c) (cons (char->integer c) (string->symbol (string c))))
-         (string->list "wasdefhqrjcmxiol"))
+         (string->list "wasdefhqrjcmxiolt"))
     (map (lambda (c) (cons (char->integer c) c)) (string->list "0123456789"))))
 
 ;; While a class or spell name has focus, letters type instead of acting as hotkeys.
@@ -353,11 +353,6 @@
 (define art-arrow
   '("...ww..." "...ww..." "...gg..." "wwgkkgww" "wwgkkgww" "...gg..." "...ww..." "...ww..."))
 
-;; Standing in the ground, fletching up.
-(define art-arrow-planted
-  '("w.w....." "wgw....." "wgww...." ".wgw...." "..bb...." "...b...." "...bb..." "....b..."
-    "....bb.." ".....b.." ".....bb." "......b."))
-
 ;; A floating cyan and gold diamond over a cold brazier.
 (define art-quest-site
   '(".......aa......." "......aCCa......" ".....aCwwCa....." "....aCwOOwCa...."
@@ -597,7 +592,6 @@
           (cons 'dart (art->texture art-dart))
           (cons 'bile (art->texture art-bile))
           (cons 'arrow (art->texture art-arrow))
-          (cons 'arrow-planted (art->texture art-arrow-planted))
           (cons 'enemy-bile (art->texture art-enemy-bile))
           (cons 'gaze-orb (art->texture art-gaze-orb))
           (cons 'quest-site (art->texture art-quest-site))
@@ -931,16 +925,24 @@
   (< (+ (square (- x (game-px game))) (square (- y (game-py game))))
      (square (view-radius))))
 
+;; Whether an item is an arrow in a wall or ceiling, which is seen from behind.
+(define (stuck-arrow? it)
+  (and (arrow? (item-thing it))
+       (> (item-z it) 0)
+       (not (= (item-z it) (surface-height (game-furniture game) (item-x it) (item-y it))))))
+
 (define (billboards)
   (append
     (map (lambda (it)
-           (let ((art (and (item-thing it) (thing-art! (item-thing it)))))
-             (list (or art (item-kind it)) (item-x it) (item-y it)
+           (let* ((thing (item-thing it)) (art (and thing (not (stuck-arrow? it)) (thing-art! thing))))
+             (list (or art (if thing 'arrow (item-kind it))) (item-x it) (item-y it)
                    (cond (art (* item-pixel (vector-ref art 2)))
+                         (thing 0.2)
                          ((eq? (item-kind it) 'reliquary) 0.35)
                          ((eq? (item-kind it) 'gold) 0.22)
                          (else 0.3))
-                   (item-z it) 0 0.0 #f #t #t #f)))
+                   (if (or art (not thing)) (item-z it) (- (item-z it) 0.1))
+                   0 0.0 #f #t #t #f)))
          (filter (lambda (it) (in-view? (item-x it) (item-y it))) (near-items game (view-radius))))
     ;; ponytail: furniture turns to face the viewer like everything else; give it sides
     ;; when the view can draw solid shapes.
@@ -971,11 +973,6 @@
                            (if (eq? (projectile-kind p) 'arrow) (- (projectile-z p) 0.1) 0.35)
                            0 0.0 #f #t #t #f))
          (game-projectiles game))
-    (map (lambda (at)
-           (if (= (caddr at) 0)
-               (list 'arrow-planted (car at) (cadr at) 0.3 0 0 0.0 #f #t #t #f)
-               (list 'arrow (car at) (cadr at) 0.2 (- (caddr at) 0.1) 0 0.0 #f #t #t #f)))
-         (game-stuck-arrows game))
     (map (lambda (st) (list 'quest-site (quest-site-x st) (quest-site-y st)
                             0.7 0 0 0.0 #f #t #t #f))
          (game-quest-sites game))
@@ -1412,7 +1409,8 @@
           x (- by (* 18 s)) (* 1.15 s) 230 210 160 220)
     (let* ((w (game-weapon game))
            (sp (game-active-spell game))
-           (wline (string-append (weapon-name w) " [" (title-case (game-strike-kind game)) "]"))
+           (wline (string-append (weapon-name w) " [" (title-case (game-strike-kind game)) "]"
+                                 (if (weapon-bow? w) (string-append "  " (arrow-line)) "")))
            (sline (string-append "[" (number->string (+ 1 (game-spell-index game))) "] "
                                  (magic-spell-name sp)
                                  " (" (number->string (game-spell-cost game sp)) "M "
@@ -1671,7 +1669,7 @@
 
 (define (draw-key-hints)
   (let ((s (ui-scale)))
-    (text-center "WASD move  SHIFT sprint  SPACE jump  CLICK attack  B block  1-9/0/[] spell  F cast  E use  I inv  M map  J journal  C self  O save  L load  V mute  ~ console"
+    (text-center "WASD move  SHIFT sprint  SPACE jump  CLICK attack  B block  T arrow  1-9/0/[] spell  F cast  E use  I inv  M map  J journal  C self  O save  L load  V mute  ~ console"
                  (- screen-h (* 14 s)) (* 0.85 s) 180 160 130 200)))
 
 ;; The world view
@@ -1756,10 +1754,11 @@
       (text (car ls) x y scale r g b 255)
       (loop (cdr ls) (+ y (* 11 scale))))))
 
-(define (fmt-wt v)
-  (if (= v (floor v))
-      (number->string (int v))
-      (number->string (inexact v))))
+(define (fmt-wt weight)
+  (let ((v (/ (round (* 100 weight)) 100)))
+    (if (= v (floor v))
+        (number->string (int v))
+        (number->string (inexact v)))))
 
 (define (clip-str str max-len)
   (if (<= (string-length str) max-len)
@@ -1943,6 +1942,29 @@
                      (else "Different skill, but your level is the same."))
                    12 y 255 200 110))))))
 
+;; One line of a weapon's skill, ranges, and traits, and one of an arrow's.
+(define (weapon-text w)
+  (define (range label r)
+    (string-append label (number->string (car r)) "-" (number->string (cdr r))))
+  (string-append (title-case (weapon-skill w))
+                 (range "  C:" (weapon-chop-range w))
+                 (range " S:" (weapon-slash-range w))
+                 (range " T:" (weapon-thrust-range w))
+                 (traits-text (weapon-traits w))))
+
+(define (arrow-text arrow)
+  (string-append "Damage +" (number->string (arrow-damage arrow)) (traits-text (arrow-traits arrow))))
+
+(define (traits-text traits)
+  (if (null? traits) "" (string-append "  [" (join (map title-case traits)) "]")))
+
+;; The arrow the bow would shoot, and how many there are.
+(define (arrow-line)
+  (let ((ready (game-arrow game)))
+    (if ready
+        (string-append (thing-name (car ready)) ": " (number->string (cdr ready)))
+        "No arrows")))
+
 (define (draw-graft)
   (let* ((s (ui-scale))
          (c (game-character game))
@@ -1988,32 +2010,24 @@
                         (+ px (* 16 s)) (+ py (* 296 s)) (* 1.15 s) 210 200 175))
           (draw-graft-comparison preview)))
       ((shop)
-        (let loop ((ws shop-weapons) (i 0))
-          (when (pair? ws)
-            (let* ((w (car ws))
-                   (r (menu-row-rect game screen-w screen-h i))
-                   (y (cadr r))
-                   (sel? (= i (game-shop-index game)))
-                   (price (game-weapon-price game w))
-                   (ch (weapon-chop-range w))
-                   (sl (weapon-slash-range w))
-                   (th (weapon-thrust-range w)))
-              (draw-row-box r sel?)
-              (text (weapon-name w) (+ px (* 26 s)) (+ y (* 5 s)) (* 1.25 s)
-                    (if sel? 255 225) (if sel? 225 200) 155 255)
-              (text (string-append (title-case (weapon-skill w))
-                                   "  C:" (number->string (car ch)) "-" (number->string (cdr ch))
-                                   " S:" (number->string (car sl)) "-" (number->string (cdr sl))
-                                   " T:" (number->string (car th)) "-" (number->string (cdr th))
-                                   (if (null? (weapon-traits w))
-                                       ""
-                                       (string-append "  [" (join (map title-case (weapon-traits w))) "]")))
-                    (+ px (* 26 s)) (+ y (* 20 s)) (* 1.0 s) 195 205 180 255)
-              (text (string-append (number->string price) " marks")
-                    (+ px pw (* -130 s)) (+ y (* 11 s)) (* 1.2 s)
-                    (if (>= (character-gold c) price) 245 200)
-                    (if (>= (character-gold c) price) 215 110) 105 255))
-            (loop (cdr ws) (+ i 1)))))
+        (let* ((win (menu-window game)) (start (cadr win)) (end (caddr win)))
+          (let loop ((i start))
+            (when (< i end)
+              (let* ((item (list-ref shop-stock i))
+                     (r (menu-row-rect game screen-w screen-h (- i start)))
+                     (y (cadr r))
+                     (sel? (= i (car win)))
+                     (price (game-stock-price game item)))
+                (draw-row-box r sel?)
+                (text (stack-name item (if (arrow? item) arrow-bundle 1)) (+ px (* 26 s)) (+ y (* 5 s)) (* 1.25 s)
+                      (if sel? 255 225) (if sel? 225 200) 155 255)
+                (text (if (arrow? item) (arrow-text item) (weapon-text item))
+                      (+ px (* 26 s)) (+ y (* 20 s)) (* 1.0 s) 195 205 180 255)
+                (text (string-append (number->string price) " marks")
+                      (+ px pw (* -130 s)) (+ y (* 11 s)) (* 1.2 s)
+                      (if (>= (character-gold c) price) 245 200)
+                      (if (>= (character-gold c) price) 215 110) 105 255))
+              (loop (+ i 1))))))
       ((armor)
         (let* ((win (menu-window game))
                (sel (car win)) (start (cadr win)) (end (caddr win))
@@ -2063,7 +2077,7 @@
                                     (case (thing-kind thing)
                                       ((organ) "[Organ] ") ((weapon) "[Weapon] ")
                                       ((armor) "[Armor] ") (else "[Misc] "))
-                                    (thing-name thing)))
+                                    (stack-name thing (if (arrow? thing) (game-arrow-count game thing) 1))))
                            (price (game-item-sell-price game thing)))
                       (draw-row-box r sel?)
                       (text label (+ px (* 26 s)) (+ y (* 11 s)) (* 1.2 s)
@@ -2296,23 +2310,12 @@
                      (equipped? (eq? (weapon-id w) (weapon-id (game-weapon game))))
                      (r (menu-row-rect game screen-w screen-h (- i start)))
                      (y (cadr r))
-                     (sel? (= i sel))
-                     (ch (weapon-chop-range w))
-                     (sl (weapon-slash-range w))
-                     (th (weapon-thrust-range w)))
+                     (sel? (= i sel)))
                 (draw-row-box r sel?)
                 (text (string-append (if equipped? "[E] " "[ ] ") (weapon-name w))
                       (+ px (* 26 s)) (+ y (* 5 s)) (* 1.2 s)
                       (if sel? 255 225) (if sel? 225 200) 155 255)
-                (text (clip-str
-                        (string-append (title-case (weapon-skill w))
-                                       "  C:" (number->string (car ch)) "-" (number->string (cdr ch))
-                                       " S:" (number->string (car sl)) "-" (number->string (cdr sl))
-                                       " T:" (number->string (car th)) "-" (number->string (cdr th))
-                                       (if (null? (weapon-traits w))
-                                           ""
-                                           (string-append "  [" (join (map title-case (weapon-traits w))) "]")))
-                        88)
+                (text (clip-str (weapon-text w) 88)
                       (+ px (* 26 s)) (+ y (* 20 s)) (* 1.0 s) 195 205 180 255))
               (loop (+ i 1))))))
       ((potions)
@@ -2353,11 +2356,17 @@
                      (y (cadr r))
                      (sel? (= i sel)))
                 (draw-row-box r sel?)
-                (text (stack-name thing n) (+ px (* 26 s)) (+ y (* 5 s)) (* 1.2 s)
+                (text (string-append
+                        (cond ((not (arrow? thing)) "")
+                              ((eq? thing (car (game-arrow game))) "[E] ")
+                              (else "[ ] "))
+                        (stack-name thing n))
+                      (+ px (* 26 s)) (+ y (* 5 s)) (* 1.2 s)
                       (if sel? 255 225) (if sel? 225 200) 155 255)
                 (text (string-append (if (symbol? thing) "Organ" (title-case (cdr (assq 'kind thing))))
                                      "   Wt " (fmt-wt (* n (thing-weight thing)))
-                                     "   Value " (number->string (* n (thing-value thing))))
+                                     "   Value " (number->string (* n (thing-value thing)))
+                                     (if (arrow? thing) (string-append "   " (arrow-text thing)) ""))
                       (+ px (* 26 s)) (+ y (* 20 s)) (* 1.0 s) 195 205 180 255))
               (loop (+ i 1))))))
       ((alchemy)

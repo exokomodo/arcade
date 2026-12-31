@@ -10,7 +10,7 @@
           game-custom-naming? game-custom-problem game-custom-preview
           game-character game-world game-town game-dungeon game-px game-py game-angle
           game-creatures near-creatures game-people near-people game-person service-provider
-          game-items near-items game-furniture game-projectiles game-stuck-arrows game-messages game-journal
+          game-items near-items game-furniture game-projectiles game-messages game-journal
           game-quest-stage game-hours game-potions game-has-reliquary? game-kills
           game-swing-time game-swing-progress game-pace game-stride
           game-down? game-down-time player-down-seconds game-hurt-time game-shake-time game-show-map?
@@ -22,6 +22,7 @@
           game-equip-armor! game-unequip-slot!
           game-armor-shop-index game-sell-index game-sell-entries
           game-buy-armor! game-sell-organ! game-sell-weapon!
+          shop-stock arrow-bundle game-stock-price game-buy-arrows! quiver-size game-arrow-count game-arrow
           game-carry! game-drop-item! game-misc-stacks game-sell-item! game-item-sell-price stack-name
           game-inv-tab game-inv-index game-alchemy-row
           game-brewable-organs game-alchemy-slot-1 game-alchemy-slot-2
@@ -78,8 +79,8 @@
     ;; A projectile is a vector: #(x y dx dy kind speed cargo charge z vz).
     ;; speed is along the ground, z is its height, and vz how fast it rises. kind is
     ;; 'dart, 'bile, or 'arrow from the player, 'enemy-bile or 'gaze-orb from a
-    ;; horror. An arrow's cargo is its weapon; a spell's, its effects; a horror's
-    ;; shot's, the horror.
+    ;; horror. An arrow's cargo is (weapon . arrow); a spell's, its effects; a
+    ;; horror's shot's, the horror.
     (define spell-projectile-speed 8)
 
     ;; Heights in tiles: the eye of someone standing, and crypt ceilings.
@@ -103,7 +104,8 @@
 
     ;; Moves the player to a location, at (x y angle) or else where it is entered.
     (define (go-to! g location . spot)
-      (let ((w (level-world (ensure-level! g location))))
+      (let ((w (level-world (ensure-level! g location))) (falling (flying-arrows g)))
+        (when (pair? falling) (add-items! g falling))
         (%location-set! g location)
         (apply enter-world! g w
                (if (pair? spot)
@@ -175,7 +177,9 @@
         (let ((weapon (plain-weapon (best-weapon-skill (game-character g)))))
           (%inventory-set! g (make-starter-inventory weapon))
           (%weapon-set! g weapon)
-          (%weapons-set! g (list weapon)))
+          (%weapons-set! g (list weapon))
+          (%arrow-choice-set! g #f)
+          (fill-quiver! g))
         (%factions-set! g (make-faction-state))
         (%last-forward-set! g 0)
         (%last-strafe-set! g 0)
@@ -445,6 +449,7 @@
            ((space) (jump! g))
            ((b) (game-set-block! g (not (game-blocking? g))))
            ((x) (cycle-weapon! g))
+           ((t) (cycle-arrow! g))
            ((prev-spell) (%spell-index-set! g (cycle (game-spell-index g) -1 (length (game-spells g)))))
            ((next-spell) (%spell-index-set! g (cycle (game-spell-index g) 1 (length (game-spells g)))))
            ((f) (game-cast-spell! g (game-active-spell g)))
@@ -922,12 +927,17 @@
     ;; Starts charging, or while recovering or knocked down remembers the press.
     (define (game-begin-charge! g)
       (when (and (eq? (game-state g) 'explore) (not (game-charging? g)))
-        (if (or (> (%cooldown g) 0.0) (game-down? g))
-            (%queued-attack-set! g 'held)
-            (begin
-              (%charging-set! g #t)
-              (%charge-set! g 0.0)
-              (%strike-kind-set! g (weapon-strike-kind g))))))
+        (cond ((or (> (%cooldown g) 0.0) (game-down? g)) (%queued-attack-set! g 'held))
+              ((can-attack? g)
+               (%charging-set! g #t)
+               (%charge-set! g 0.0)
+               (%strike-kind-set! g (weapon-strike-kind g))))))
+
+    ;; #f, having said so, for a bow with no arrows.
+    (define (can-attack? g)
+      (or (not (weapon-bow? (game-weapon g)))
+          (and (game-arrow g) #t)
+          (begin (say! g "You have no arrows left.") #f)))
 
     (define (game-release-charge! g)
       (cond ((game-charging? g)
@@ -1005,7 +1015,7 @@
           (strike-kind (%last-forward g) (%last-strafe g))))
 
     (define (game-swing! g charge)
-      (when (and (eq? (game-state g) 'explore) (<= (%cooldown g) 0.0) (not (game-down? g)))
+      (when (and (eq? (game-state g) 'explore) (<= (%cooldown g) 0.0) (not (game-down? g)) (can-attack? g))
         (let* ((c (game-character g))
                (w (game-weapon g))
                (ch (clamp charge 0.0 1.0))
@@ -1017,7 +1027,9 @@
           (%swing-set! g (%swing-length g))
           (emit-cue! g kind)
           (if (weapon-bow? w)
-              (launch! g 'arrow (+ 6.0 (* 12.0 ch)) w ch (%pitch g))
+              (let ((arrow (car (game-arrow g))))
+                (inv-remove-item! (game-inventory g) arrow)
+                (launch! g 'arrow (+ 6.0 (* 12.0 ch)) (cons w arrow) ch (%pitch g)))
               (%strike-set! g (cons w (cons kind ch))))
           (spend-fatigue! c (charge-fatigue w ch)))))
 
@@ -1031,7 +1043,7 @@
                                                         (weapon-reach w) cone)))
                                       (combatants-near g (game-px g) (game-py g) (weapon-reach w)))
                               gap)))
-        (when target (resolve-weapon-strike! g w target kind ch))))
+        (when target (resolve-weapon-strike! g w target kind ch #f))))
 
     (define hit-pause-seconds 0.06)
     (define knock-tiles 0.02) ; per point of force
@@ -1049,13 +1061,13 @@
                            (* push (/ (- (creature-y cr) (game-py g)) d))))))
 
     ;; Resolves a blade or arrow that has reached its target. Blades still roll to
-    ;; hit; an arrow that touches its target has hit.
-    (define (resolve-weapon-strike! g w target kind ch)
+    ;; hit; an arrow that touches its target has hit. arrow is #f for a blade.
+    (define (resolve-weapon-strike! g w target kind ch arrow)
       (let ((c (game-character g)))
-        (if (or (weapon-bow? w)
+        (if (or arrow
                 (roll! (%rng g) (weapon-hit-chance c w (creature-defense target))))
-            (let* ((base-damage (if (weapon-bow? w)
-                                    (bow-damage c w ch (%rng g))
+            (let* ((base-damage (if arrow
+                                    (bow-damage c w ch (%rng g) (arrow-damage arrow))
                                     (weapon-damage c w kind ch (%rng g))))
                    (damage (+ base-damage
                               (if (> (game-fortify-time g) 0.0)
@@ -1082,7 +1094,7 @@
                  (callout! g 'stagger "STAGGER!")
                  (emit-cue! g 'stagger)
                  (say! g (string-append (the-name g target "The") " staggers!"))))
-              (apply-weapon-traits! g w target damage))
+              (apply-weapon-traits! g (strike-traits w arrow) target damage))
             (begin
               (provoke! g target)
               (creature-dodge! target)
@@ -1100,7 +1112,14 @@
                                          (* speed (sin pitch)))
                                  (game-projectiles g))))
 
-    (define (apply-weapon-traits! g w target damage)
+    ;; A trait shared by bow and arrow works once.
+    (define (strike-traits w arrow)
+      (append (weapon-traits w)
+              (if arrow
+                  (filter (lambda (t) (not (weapon-has-trait? w t))) (arrow-traits arrow))
+                  '())))
+
+    (define (apply-weapon-traits! g traits target damage)
       (let ((c (game-character g)))
         (for-each
           (lambda (trait)
@@ -1132,7 +1151,7 @@
                  (creature-stagger! target 1.2)
                  (say! g (string-append "Whispers unhinge " (the-name g target) "."))))
               (else #f)))
-          (weapon-traits w))))
+          traits)))
 
     (define (effective-tier-damage g damage)
       (let ((s (game-tier-hp-scale g)))
@@ -1539,7 +1558,7 @@
              (ly (lock-entry-y le)))
         (when (eq? (lock-kind lock) 'door)
           (tile-set! (game-world g) (exact (floor lx)) (exact (floor ly)) tile:floor))
-        (let ((loot (collect-loot! g (lock-entry-loot le))))
+        (let ((loot (join-strings (collect-loot! g (lock-entry-loot le)))))
           (say! g (string-append "Opened "
                                  (if (eq? (lock-kind lock) 'door) "the locked door" "the locked chest")
                                  (if (string=? loot "") "." (string-append " (" loot ").")))))))
@@ -1567,7 +1586,14 @@
                  (inv-add-item! inv a)
                  (set! parts (cons (armor-name a) parts))))))
           loot)
-        (join-strings (reverse parts))))
+        (reverse parts)))
+
+    ;; Takes the arrows out of a body. Returns what to call them.
+    (define (take-arrows! g body)
+      (let ((arrows (creature-pull-arrows! body)))
+        (for-each (lambda (a) (game-carry! g a 1)) arrows)
+        (map (lambda (a) (stack-name a (length (filter (lambda (b) (eq? a b)) arrows))))
+             (filter (lambda (a) (memq a arrows)) arrow-catalog))))
 
     (define (reveal-secret-wall! g sw)
       (unless (secret-wall-revealed? sw)
@@ -1819,23 +1845,26 @@
             ((take) (take! g (cdr target)))
             ((search)
              (let* ((b (person-body (cdr target)))
-                    (loot (collect-loot! g (creature-harvest! b))))
+                    (loot (join-strings (append (collect-loot! g (creature-harvest! b)) (take-arrows! g b)))))
                (say! g (if (string=? loot "")
                            (string-append (creature-name b) " carried nothing.")
                            (string-append "You take " loot " from " (creature-name b) ".")))))
             ((harvest)
              (let* ((cr (cdr target))
-                    (drops (creature-harvest! cr)))
+                    (drops (creature-harvest! cr))
+                    (arrows (take-arrows! g cr)))
                (when (pair? drops)
                  (for-each (lambda (id) (game-add-organ! g id)) drops)
                  (emit-cue! g 'harvest)
                  (exercise-and-tell! g 'grafting 6)
                  (say! g (string-append "Harvested "
                                         (join-strings
-                                          (map (lambda (id)
-                                                 (let ((p (find-organ-part id)))
-                                                   (if p (organ-part-name p) (symbol->string id))))
-                                               drops))
+                                          (append
+                                            (map (lambda (id)
+                                                   (let ((p (find-organ-part id)))
+                                                     (if p (organ-part-name p) (symbol->string id))))
+                                                 drops)
+                                            arrows))
                                         ".")))))
             ((lock)
              (let* ((le (cdr target))
@@ -2138,23 +2167,19 @@
       (%projectiles-set! g (filter (lambda (p) (fly-projectile! g p dt))
                                    (game-projectiles g))))
 
-    (define max-stuck-arrows 30)
+    ;; Leaves an arrow where it landed, to be picked up.
+    (define (stick-arrow! g p x y z)
+      (let ((it (arrow-item (game-world g) (cdr (vector-ref p 6)) x y z)))
+        (when it (add-items! g (list it)))))
 
-    ;; Leaves an arrow where it landed until the player leaves or newer ones crowd it out.
-    (define (stick-arrow! g x y z)
-      (%stuck-arrows-set!
-        g
-        (let take ((as (cons (list x y z) (game-stuck-arrows g))) (n max-stuck-arrows))
-          (if (or (null? as) (= n 0))
-              '()
-              (cons (car as) (take (cdr as) (- n 1)))))))
+    (define arrow-survival 60) ; percent of arrows that hit and do not break
 
     ;; Flies one projectile for dt, in steps short enough that a slow frame cannot
     ;; carry it through its target or a wall, and that 30 and 60 frames per second
     ;; give the same path. Horrors' shots pass other horrors and strike only the
     ;; player. Only arrows drop, and only they pass over things: spells strike
-    ;; whatever stands in their way. False once it has struck something
-    ;; or left the active creatures.
+    ;; whatever stands in their way. False once it has struck something. Past the active
+    ;; creatures a spell is spent, and an arrow flies on but strikes only the ground.
     (define (fly-projectile! g p dt)
       (let* ((arrow? (eq? (projectile-kind p) 'arrow))
              (steps (max 1 (exact (ceiling (- (* 120 dt) 0.01)))))
@@ -2169,7 +2194,7 @@
                      (z (if arrow? (+ z0 (* h (- vz (* 0.5 gravity h)))) z0))
                      (victim (if (enemy-projectile? p)
                                  (and (< (distance g x y) 0.4) 'player)
-                                 (let find ((cs (combatants-near g x y 0.5)))
+                                 (let find ((cs (if (active? g x y) (combatants-near g x y 0.5) '())))
                                    (cond ((null? cs) #f)
                                          ((and (creature-alive? (car cs))
                                                (< (+ (square (- x (creature-x (car cs))))
@@ -2185,17 +2210,19 @@
                 (cond (victim (projectile-hit! g p victim) #f)
                       ((and (solid? (game-world g) x y)
                             (or (not arrow?) (in-dungeon? g) (< z (tile-height (game-world g) x y))))
-                       (when arrow? (stick-arrow! g x0 y0 (max 0 z0)))
+                       (when arrow? (stick-arrow! g p x0 y0 (max 0 z0)))
                        #f)
-                      ((and arrow? (<= z 0)) (stick-arrow! g x y 0) #f)
-                      ((and arrow? (in-dungeon? g) (>= z crypt-height)) (stick-arrow! g x y crypt-height) #f)
-                      ((not (active? g x y)) #f)
+                      ((and arrow? (<= z 0)) (stick-arrow! g p x y 0) #f)
+                      ((and arrow? (in-dungeon? g) (>= z crypt-height)) (stick-arrow! g p x y crypt-height) #f)
+                      ((not (or arrow? (active? g x y))) #f)
                       (else (loop (+ i 1)))))))))
 
     (define (projectile-hit! g p victim)
       (case (projectile-kind p)
         ((arrow)
-         (resolve-weapon-strike! g (vector-ref p 6) victim 'thrust (vector-ref p 7)))
+         (let ((bow (car (vector-ref p 6))) (arrow (cdr (vector-ref p 6))))
+           (resolve-weapon-strike! g bow victim 'thrust (vector-ref p 7) arrow)
+           (when (roll! (%rng g) arrow-survival) (creature-lodge! victim arrow))))
         ((enemy-bile)
          (when (take-blow! g (vector-ref p 6)
                            (absorb-damage (rng-int! (%rng g) 4 8) (game-total-armor-rating g))

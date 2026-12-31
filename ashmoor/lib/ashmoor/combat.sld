@@ -73,10 +73,10 @@
              (jitter (+ 0.9 (* 0.2 (rng-float! rng)))))
         (* base str-mult jitter)))
 
-    ;; Damage of an arrow loosed at the given draw in [0.0, 1.0]. Arrows never roll
-    ;; to hit, so Marksman counts here instead.
-    (define (bow-damage c weapon draw rng)
-      (max 1 (exact (round (* (raw-damage c weapon 'thrust draw rng)
+    ;; Damage of an arrow loosed at the given draw in [0.0, 1.0]; arrow-damage is what
+    ;; the arrow itself adds. Arrows never roll to hit, so Marksman counts here instead.
+    (define (bow-damage c weapon draw rng arrow-damage)
+      (max 1 (exact (round (* (+ arrow-damage (raw-damage c weapon 'thrust draw rng))
                               (clamp draw 0.0 1.0)
                               (+ 0.5 (/ (character-skill c 'marksman) 100))
                               (+ 0.8 (/ (weapon-weight weapon) 22.5)))))))
