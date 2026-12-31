@@ -1,6 +1,6 @@
 ;; Drives the dev menu in the real cartridge, with fake widgets.
 (import (scheme base) (scheme inexact) (scheme load) (check)
-        (kaiju dev))
+        (kaiju dev) (kaiju campaign) (kaiju pacing) (kaiju tuning))
 (load "kaiju/tests/driver.scm")
 
 ;; -- Fake widgets: `press` names the one being used, and `value` is what it is set to -------------
@@ -41,6 +41,16 @@
   (check-equal "the game waits" then now)
   (check-false "and the mouse is free" (km/mouse-captured?))
   (use! "dev-pin")
+  (set! campaign (campaign-play (campaign-play campaign 'street (- 75.0 (stage-seconds campaign 'street))) 'giant 3723.0))
+  (let ((shown (lambda (name) (let loop ((ls (dev-readouts))) (cond ((null? ls) "") ((has? (car ls) name) (car ls)) (else (loop (cdr ls))))))))
+    (check-true "play time per stage" (and (has? (shown "STREET") " 1:15 ") (has? (shown "GIANT") " 1:02:03 ")))
+    (check-true "next to the estimate" (has? (shown "STREET") (format-time (cdr (assq 'street (game-estimate 'typical))))))
+    (check-true "and in total" (has? (shown "TOTAL") " 1:03:18 "))
+    (let ((before (shown "STREET")))
+      (tune! 'nutrition 0.1)
+      (check-false "tuning growth changes the estimate" (equal? before (shown "STREET")))
+      (reset-tuning!)
+      (check-equal "and so does going back" before (shown "STREET"))))
   (check-equal "opening and pinning don't mark the run" '(#f #t) (list dev-marked? dev-pinned?))
   (tap! 27)
   (check-false "Esc closes it" dev-open?)

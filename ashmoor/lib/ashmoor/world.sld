@@ -2,9 +2,9 @@
 ;; Cell (x, y) spans [x, x+1) x [y, y+1); y grows southward.
 (define-library (ashmoor world)
   (export tile:floor tile:stone tile:house tile:cliff tile:door tile:stairs tile:shrine tile:moss
-          tile:locked-door tile:secret tile:stairs-down tile:house-door tile-set!
+          tile:locked-door tile:secret tile:stairs-down tile:house-door tile:road tile:water tile:marsh tile-set!
           make-world world? world-kind world-indoors? world-name world-w world-h world-spawn-x world-spawn-y world-spawn-angle
-          world-placements world-tiles tile-at solid? edge-height cell-height tile-height height-set!
+          world-placements world-tiles tile-at solid? ground-tile? ground-height edge-height cell-height tile-height height-set!
           world-max-height char->tile parse-world generate-dungeon
           flood-distances reachable? world-explored explore! explored?)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor crypt))
@@ -21,6 +21,10 @@
     (define tile:secret 9)
     (define tile:stairs-down 10)
     (define tile:house-door 11) ; seen from either side
+    ;; Ground to walk on, besides tile:floor. Every tile from here up is ground.
+    (define tile:road 16)
+    (define tile:water 17) ; ponytail: shallow everywhere; swimming needs rules of its own
+    (define tile:marsh 18)
 
     (define pi (* 4 (atan 1)))
 
@@ -91,8 +95,17 @@
           (bytevector-u8-set! (%heights w) (+ cx (* cy (world-w w))) height)
           (%max-height-set! w (max height (world-max-height w))))))
 
+    (define (ground-tile? t) (or (= t tile:floor) (>= t tile:road)))
+
     (define (solid? w x y)
-      (not (= (tile-at w x y) tile:floor)))
+      (not (ground-tile? (tile-at w x y))))
+
+    ;; How high up someone stands at (x, y): on the ground, or on top of a wall or roof.
+    ;; Nobody can stand on walls indoors, which reach the ceiling, or off the map.
+    (define (ground-height w x y)
+      (cond ((not (solid? w x y)) 0.0)
+            ((or (world-indoors? w) (not (in-bounds? w (cell x) (cell y)))) 1e30)
+            (else (inexact (tile-height w x y)))))
 
     ;; Automap memory: marks cells within radius of (x, y).
     (define (explore! w x y radius)
@@ -116,6 +129,9 @@
         ((#\w) tile:shrine)
         ((#\B) tile:door)
         ((#\S) tile:stone)
+        ((#\=) tile:road)
+        ((#\~) tile:water)
+        ((#\,) tile:marsh)
         (else #f)))
 
     ;; A map from rows of such characters, where any other is floor.

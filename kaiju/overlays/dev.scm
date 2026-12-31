@@ -463,6 +463,20 @@
         (draw-outline! (flame-outline at (stats-breath-length rival-stats) (stats-breath-width rival-stats)) 255 80 70)))
     (for-each (lambda (u) (when (mech? u) (draw-ground-ring! (unit-up u) (terrain-radius world (unit-up u)) (stomp-radius u) 255 80 70))) units)))
 
+;; Time played in each stage, next to what the pacing tool expects of a typical player.
+(define typical-times #f) ; worked out when it shows, and again when one of
+(define typical-growth #f) ; the numbers for growth has changed
+(define (pacing-lines)
+  (define (row name played expected) (string-append (pad name 10) (pad played -9) (pad expected -11)))
+  (define (time-text seconds) (if seconds (format-time seconds) "NEVER"))
+  (let ((growth (map (lambda (k) (if (string=? (knob-group k) "GROWTH") (tuned (knob-name k)) 0)) knobs)))
+    (unless (equal? growth typical-growth)
+      (set! typical-growth growth)
+      (set! typical-times (game-estimate 'typical))))
+  (append (list (row "STAGE" "PLAYED" "ESTIMATED"))
+          (map (lambda (e) (row (id-label (car e)) (time-text (stage-seconds campaign (car e))) (time-text (cdr e)))) typical-times)
+          (list (row "TOTAL" (time-text (campaign-ref campaign 'time)) (time-text (total-seconds typical-times))))))
+
 (define (dev-readouts)
   (append
    (if yard (yard-readouts) '())
@@ -475,6 +489,7 @@
                             (if rival (string-append "  RIVAL " (whole (rival-health rival)) "%") ""))
              (string-append "SPEED " (value-text (km/speed)) "x  GROWTH " (value-text growth-rate) "x"))
        '())
+   (if (or dev-open? dev-pinned?) (pacing-lines) '())
    (let ((stat (lambda (key) (cdr (assq key (km/stats))))))
      (append
       (if show-frame-time?

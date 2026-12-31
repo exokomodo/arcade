@@ -1,6 +1,6 @@
 ;; Floor band geometry, wall sconce placement, and localized light pools.
 (define-library (ashmoor lighting)
-  (export floor-bands wall-sconces shrine-lights make-light make-light-grid light-at)
+  (export floor-bands wall-sconces shrine-lights make-light make-light-grid light-at unlit)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor world) (ashmoor raycast))
   (begin
     ;; Floor bands
@@ -154,14 +154,16 @@
       (let ((phase (+ (* 5 (vector-ref l 0)) (* 3 (vector-ref l 1)))))
         (+ 0.88 (* 0.08 (sin (+ phase (* 9 time)))) (* 0.04 (sin (+ phase (* 23 time)))))))
 
-    ;; Light reaching (x, y) as (r g b), each in [0, 1]. Overlapping pools take
+    (define unlit '(0 0 0))
+
+    ;; Light reaching (x, y) as (r g b), each in [0, 1], or unlit itself if none does. Overlapping pools take
     ;; the brighter one, so clustered lights never wash out.
     (define (light-at grid x y time)
       (let* ((w (grid-world grid)) (cx (exact (floor x))) (cy (exact (floor y))))
         (if (or (< cx 0) (< cy 0) (>= cx (world-w w)) (>= cy (world-h w))
                 (not (vector-ref (grid-rows grid) cy)))
-            '(0 0 0)
-            (let loop ((ls (vector-ref (vector-ref (grid-rows grid) cy) cx)) (acc '(0 0 0)))
+            unlit
+            (let loop ((ls (vector-ref (vector-ref (grid-rows grid) cy) cx)) (acc unlit))
               (if (null? ls)
                   acc
                   (let* ((l (car ls))
