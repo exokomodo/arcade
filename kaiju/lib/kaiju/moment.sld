@@ -43,6 +43,9 @@
       (row (apply one-of encounter-species-list) point? point? positive? number? positive? (one-of 'approach 'stalk 'attack 'retreat 'dead)
            (one-of 'ram 'breath 'hurl #f) number? number? number? number? positive? point? boolean?))
     (define eaten? (row planet? (whole 20) number? number? number?))
+    ;; The step a mission is at, when it tries again or #f, when more foes come, and which of the units are its foes.
+    (define mission?
+      (row symbol? (whole 99) (whole 99999) (from 0.0 1e9) (from 0.0 1.0) (maybe number?) number? (list-of (lambda (x) (or (eq? x 'rival) ((whole 9999) x))))))
     (define town-change? (row (one-of 'town) (whole 299) (whole 9999) (maybe (whole 9999)) number? (maybe number?)))
     (define hunt? (row (one-of 'unseen 'searched 'seen) (maybe direction?) number? (list-of (row symbol? number? number?))))
     (define (change? x)
@@ -85,6 +88,7 @@
         (cons 'units (list-of unit?))
         (cons 'shells (list-of shell?))
         (cons 'rival (maybe rival?))
+        (cons 'mission (maybe mission?))
         (cons 'rival-build list?) ; checked by the caller
         (cons 'flight (maybe flight?))
         (cons 'trip-from planet?)

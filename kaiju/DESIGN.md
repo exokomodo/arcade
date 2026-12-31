@@ -436,11 +436,11 @@ One table in `lib/kaiju/stages.sld` holds each stage's starting height, target h
   $$\text{meals} = \left(\frac{\text{volume}}{0.3\,(0.35\,h)^3}\right)^{2/3}$$
 - **Outgrown worlds:** once a usual meal would be taller than anything in the world, the largest things there still count as one. When the kaiju is more than half as tall as the planet's radius, eaten things also grow back underneath it. Nobody runs out of food.
 - **Digestion:** the stomach holds 5% of a stage, and digesting fills a stage at most 1.1 times as fast as its target. That is the limit on rushing.
-- **Big rewards** are growth at once, on top of a full stomach: a ruler or the Prime Progenitor 15% of the stage, a world quest 8% (missions will give this from [#228](https://github.com/exokomodo/arcade/issues/228)), and the first visit to a landmark 2%. Each counts once. Rivals and space kaiju give about 2% and mechs 1%, as they can be beaten again.
+- **Big rewards** are growth at once, on top of a full stomach: a ruler or the Prime Progenitor 15% of the stage, a world quest or a mission 8%, and the first visit to a landmark 2%. Each counts once. Rivals and space kaiju give about 2% and mechs 1%, as they can be beaten again.
 - **Molts:** a new stage bursts the old skin off with a flash, a roar, a shake, and a short freeze, heals the kaiju, and offers a perk. Flash Scale and Shake Scale apply.
 - **Healing from meals:** half a point of health for each usual meal, and at most 3 from one thing.
 - **No hunger meter:** Eating is purely rewarding momentum, never punitive upkeep.
-- **Players who only follow the story** take much longer than 31 hours for now, about 97 by the tool's guesses, because there are no missions yet.
+- **Players who only follow the story** take much longer than 31 hours for now, about 97 by the tool's guesses, because there are only two missions yet.
 
 ---
 
@@ -488,8 +488,6 @@ The editor (`C` / `Tab`) runs on an interactive turntable preview with unlimited
 
 ### Player Combat Kit (`(kaiju combat)`, `(kaiju attack)`, `#224`)
 
-> **Current game.** Losing a mission returns to its checkpoint with [#228](https://github.com/exokomodo/arcade/issues/228).
-
 - **Combos:** Light attacks (left click or `F`) run through the style's string, and a heavy one (right click or `Y`) ends it with a move picked by how many light ones came before. The next has to come within `combo-seconds = 0.45`. The moves are a claw (`0.26 s`, `claw-ahead = 0.7 h`, `claw-reach = 0.42 h`, power `0.3`), a tail spin (`0.45 s`, all around `tail-reach = 0.8 h`, power `0.45`), a smash (`0.48 s`, power `0.72`), and a launch (`0.42 s`, 0.6 of a smash).
 - **Styles** scale those numbers and have a string of their own. Keys `1` – `5` swap them at any time, mid-combo included:
 
@@ -533,6 +531,15 @@ The editor (`C` / `Tab`) runs on an interactive turntable preview with unlimited
 - **Raids:** Knocking 12 wall cells out of a station or base, or eating one of its buildings, puts it out of action for 300 s. Its district then gets half the units, less often, from the next one.
 - **Special hunters** stand `1.1×` the kaiju's height, one at a time, from alert 2.5 while it is below 40 m. They run at 0.8 of a sprint for their size, climb at half of that, and warn 0.7 s before a swipe.
 - **Kept:** Snapshots hold the hunt and the raids. Ordinary saves start from rest with nobody looking, like the alert before.
+
+### Missions (`(kaiju mission)`, `#228`)
+
+- **Data:** A mission has a place where it starts, the stage it opens in, the mission that comes before it, points, and steps. A step has a goal and its text, and may name a place, a count, a time, enemies, an alert level, and lines. The seven goals are reach, eat, destroy, beat, protect, survive, and escape.
+- **Checkpoints:** Every step starts at one, which autosaves. Going down, running out of time, or losing what is protected goes back there in about 3 s, with full health and no growth lost.
+- **Enemies** of a step come from a set distance and stay until it is over. More come 4 s after the last falls, if the step still needs them. When something is protected they go for it, and each one within 45 m wears it down.
+- **Story:** Lines come over the radio, in the news, or as shouts, one after another. The kaiju has none, and a retry doesn't repeat them.
+- **Reward:** Growth of 8% of the stage and points for moves, once per mission. The points are added up from the finished missions, so saves only list those.
+- **Later missions** come with [#230](https://github.com/exokomodo/arcade/issues/230) and after. `mission_walk_test` plays every mission in the list and needs no changes for new ones.
 
 ### Army Escalation (`(kaiju army)`, `#25`)
 
@@ -658,7 +665,7 @@ One may come along on every stretch of `encounter-gap = 400` heights, one at a t
 
 ## Molt Perks, Skill Mastery & World Quests (`#20`, `#69`)
 
-> **Current game.** Parts and mastery are extended to nine stages by [#227](https://github.com/exokomodo/arcade/issues/227). World quests are replaced by missions in [#228](https://github.com/exokomodo/arcade/issues/228).
+> **Current game.** Parts and mastery are extended to nine stages by [#227](https://github.com/exokomodo/arcade/issues/227). World quests stay until the story's missions replace them, from [#230](https://github.com/exokomodo/arcade/issues/230) on.
 
 Each system owns exactly one job so progression never collapses into redundant numbers:
 
@@ -680,7 +687,7 @@ Each system owns exactly one job so progression never collapses into redundant n
 - **Location & slots:** Three slots stored under `$HOME` with autosave at mission checkpoints, molts, and landings.
 - **Atomic writes:** Always write to a temporary file and rename into place so a crash never corrupts the prior save.
 - **Schema & recovery:** Every file starts with an explicit format version number. This is version 3 ([#212](https://github.com/exokomodo/arcade/issues/212)). Versions 1 and 2 cannot continue, but offer their body for a new run, and only a manual save replaces them. Damaged files are refused and leave the current game as it was.
-- **Campaign:** Height with its stage, play time per stage, finished missions, the last checkpoint, learned moves, city damage, and eaten planets. IDs are checked only for shape until their tickets add catalogs.
+- **Campaign:** Height with its stage, play time per stage, finished missions, the last checkpoint, learned moves, city damage, and eaten planets. IDs are checked only for shape. A checkpoint in a mission that the game no longer has is dropped on loading.
 - **Compact planet deltas:** Each planet stores only its `seed` plus a bounded delta log (destroyed landmarks/buildings, craters, defeated rivals, quest flags). Oldest small changes drop first if a size limit is hit. Away planets advance in one coarse catch-up step upon return rather than simulating off-screen.
 
 ### Creature Build Sharing Codes (`#21`, `#67`)
@@ -763,6 +770,7 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 | `(kaiju attack)` | Live | Breath gauge state machine, claw/tail/flame hit volumes, jump charge, ray aim |
 | `(kaiju army)` | Live | Alert scaling, AI for police, soldiers, vehicles, aircraft, ships, mechs, and special hunters, damage fade |
 | `(kaiju hunt)` | Live | What the hunters know, how far they see, stations and bases, raids |
+| `(kaiju mission)` | Live | Missions as data, their goals, checkpoints, and waves of enemies |
 | `(kaiju rival)` | Live | Surface rival AI, telegraphed moves, size-scaled combat, defeat & devour reward |
 | `(kaiju campaign)` | Live | Run record for the victory summary, saves, and New Game+ |
 | `(kaiju space)` | Live | Swimming in 3D, pull and swings, rolls, kicks, bumps, seeded asteroids and moons, views without an up |

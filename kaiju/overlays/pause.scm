@@ -9,6 +9,7 @@
     #(comfort 107 "COMFORT" #f)
     #(save 111 "SAVE" #t)
     #(load 108 "LOAD" #t)
+    #(mission 113 "LEAVE MISSION" #f)
     #(reset 114 "RESET RUN" #f)))
 
 (define (open-pause!)
@@ -22,7 +23,7 @@
                 (if (eq? id (vector-ref (car items) 0)) i (loop (cdr items) (+ i 1))))))
     (vector 24.0 (+ 64.0 (* row pitch)) 200.0 (- pitch 10.0))))
 
-(define (pause-item-works? item) (not (and flight (vector-ref item 3))))
+(define (pause-item-works? item) (and (not (and flight (vector-ref item 3))) (or mission (not (eq? 'mission (vector-ref item 0))))))
 
 (define (pause-action! id)
   (define confirmed? (and (eq? id 'reset) pause-reset-armed?))
@@ -36,6 +37,7 @@
     ((comfort) (leave-for! open-comfort!))
     ((save) (save-game!))
     ((load) (load-game!))
+    ((mission) (leave-for! leave-mission!))
     ((reset) (if confirmed? (reset-run!) (set! pause-reset-armed? #t)))))
 
 (define (update-pause!)
@@ -113,6 +115,6 @@
     (if (> message-until now)
         (km/text message 16 (- h 21.0) 1.35 255 236 190)
         (km/text (cond (pause-reset-armed? "Press R again to start over from the egg. Your save file is kept.")
-                       (flight "Click or press a key  ESC/ENTER resume  Gray buttons work on the ground only")
+                       (flight "Click or press a key  ESC/ENTER resume  Gray buttons don't work here")
                        (else "Click or press a key  ESC/ENTER resume  Striped bars go on past the top"))
                  16 (- h 21.0) 1.35 200 208 222))))

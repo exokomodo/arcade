@@ -56,7 +56,7 @@
       (kind activity-kind) (count activity-count) (growth activity-growth) (quest activity-quest))
 
     ;; -- The game's campaign ---------------------------------------------------------------------
-    ;; There are no missions yet, so world quests give what missions will.
+    ;; There are only two missions yet, so world quests give as much as one until #230 and later write the rest.
     (define home 0)
     (define ember 1)
     (define frost 2)
@@ -74,6 +74,7 @@
     (define (mechs count) (make-activity 'mech count (once 'mech) #f))
     (define (space-kaiju count)
       (make-activity 'space-kaiju count (beaten 'space-kaiju (encounter-reward (make-encounter 'nebula-leviathan #(0.0 0.0 0.0) 1.0))) 'orbital-signal))
+    (define (missions-of count) (make-activity 'mission count (once 'mission) #f))
     (define trip (make-activity 'trip 1 nothing 'orbital-signal))
     ;; A planet's landmarks, from one place in its catalog up to another.
     (define (landmarks planet from to)
@@ -88,7 +89,7 @@
       (let ((later (cdr (memq name stage-names))))
         (make-stage name (if (pair? later) (stage-start (car later)) max-height) planet (stage-food-at (stage-start name)) meal activities)))
     (define game-stages
-      (list (game-stage 'street home meal-growth (landmarks home 0 1))
+      (list (game-stage 'street home meal-growth (cons (missions-of 2) (landmarks home 0 1)))
             (game-stage 'rooftops home meal-growth (landmarks home 1 3))
             (game-stage 'skyline home meal-growth (cons (rivals 2) (landmarks home 3 5)))
             (game-stage 'giant home meal-growth (append (list (rivals 2) (mechs 2)) (landmarks home 5 6) (list ruler)))

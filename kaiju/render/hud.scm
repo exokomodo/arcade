@@ -205,7 +205,7 @@
          (ocean (biome-color 'ocean here))
          (atmo (planet here 2))
          (lms (current-landmarks))
-         (markers (minimap-markers frame lms (and rival (rival-up rival)) (map unit-up units)))
+         (markers (minimap-markers frame lms (and rival (rival-up rival)) (map unit-up units) (mission-marks)))
          (center-biome (if (pair? minimap-cache-samples) (list-ref (car minimap-cache-samples) 3) 'plains))
          (near (nearest-landmark lms (frame-up frame))))
     (km/rect card-x card-y card-w card-h 8 12 22 190)
@@ -232,6 +232,10 @@
            ((rival)
             (km/circle mx my (if clamped? 4.0 4.8) 206 110 255 al)
             (km/circle-lines mx my (if clamped? 5.0 6.0) 1.2 255 232 255 al))
+           ((mission) ; close by, only the way there shows
+            (let* ((out (sqrt (+ (square (marker-x m)) (square (marker-y m))))) (k (if (< 1e-6 out 0.27) (/ 0.27 out) 1.0)) (mx (+ cx (* mr k (marker-x m)))) (my (- cy (* mr k (marker-y m)))))
+              (km/rect (- mx 4.0) (- my 4.0) 8 8 8 12 22 al)
+              (km/rect (- mx 3.0) (- my 3.0) 6 6 255 150 60 al)))
            (else
             (if (marker-discovered? m)
                 (km/circle mx my (if clamped? 3.2 4.0) 255 214 90 al)
