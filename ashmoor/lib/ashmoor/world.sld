@@ -4,7 +4,8 @@
   (export tile:floor tile:stone tile:house tile:cliff tile:door tile:stairs tile:shrine tile:moss
           tile:locked-door tile:secret tile:stairs-down tile-set!
           world? world-kind world-name world-w world-h world-spawn-x world-spawn-y world-spawn-angle
-          world-placements tile-at solid? parse-world make-town generate-dungeon
+          world-placements world-tiles tile-at solid? edge-height cell-height tile-height height-set!
+          world-max-height parse-world make-town generate-dungeon
           flood-distances reachable? world-explored explore! explored?)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor crypt))
   (begin
@@ -23,13 +24,15 @@
     (define pi (* 4 (atan 1)))
 
     (define-record-type <world>
-      (%make-world kind name w h tiles explored spawn-x spawn-y spawn-angle placements)
+      (%make-world kind name w h tiles heights max-height explored spawn-x spawn-y spawn-angle placements)
       world?
       (kind world-kind)
       (name world-name)
       (w world-w)
       (h world-h)
-      (tiles %tiles)
+      (tiles world-tiles) ; row by row
+      (heights %heights) ; of the walls, in stories
+      (max-height world-max-height %max-height-set!)
       (explored world-explored)
       (spawn-x world-spawn-x)
       (spawn-y world-spawn-y)
@@ -38,7 +41,11 @@
       (placements world-placements))
 
     (define (make-world kind name w h tiles sx sy angle placements)
-      (%make-world kind name w h tiles (make-vector (* w h) #f) sx sy angle placements))
+      (let ((stories (default-height kind)))
+        (%make-world kind name w h tiles (make-bytevector (* w h) stories) stories
+                     (make-vector (* w h) #f) sx sy angle placements)))
+
+    (define (default-height kind) (if (eq? kind 'dungeon) 1 2))
 
     (define (cell v) (exact (floor v)))
 
@@ -48,13 +55,33 @@
     (define (tile-at w x y)
       (let ((cx (cell x)) (cy (cell y)))
         (if (in-bounds? w cx cy)
-            (vector-ref (%tiles w) (+ cx (* cy (world-w w))))
+            (vector-ref (world-tiles w) (+ cx (* cy (world-w w))))
             tile:cliff)))
 
     (define (tile-set! w x y t)
       (let ((cx (cell x)) (cy (cell y)))
         (when (in-bounds? w cx cy)
-          (vector-set! (%tiles w) (+ cx (* cy (world-w w))) t))))
+          (vector-set! (world-tiles w) (+ cx (* cy (world-w w))) t))))
+
+    ;; How tall the wall at a cell is, in stories of one tile. Open floor has a height too,
+    ;; which a wall built there takes.
+    (define (tile-height w x y)
+      (let ((cx (cell x)) (cy (cell y)))
+        (if (in-bounds? w cx cy)
+            (cell-height w (+ cx (* cy (world-w w))))
+            (edge-height w))))
+
+    (define (cell-height w i) (bytevector-u8-ref (%heights w) i))
+
+    ;; Of the cliff around the map.
+    (define (edge-height w) (default-height (world-kind w)))
+
+    ;; Sets a wall's height, from 1 to 255.
+    (define (height-set! w x y height)
+      (let ((cx (cell x)) (cy (cell y)))
+        (when (in-bounds? w cx cy)
+          (bytevector-u8-set! (%heights w) (+ cx (* cy (world-w w))) height)
+          (%max-height-set! w (max height (world-max-height w))))))
 
     (define (solid? w x y)
       (not (= (tile-at w x y) tile:floor)))
@@ -210,9 +237,9 @@
              (w (make-world 'dungeon dname ww wh tiles 0 0 0 '())))
         ;; Lightly weather plain stone walls with moss before placing stairs.
         (do ((i 0 (+ i 1))) ((= i (* ww wh)))
-          (when (and (= (vector-ref (%tiles w) i) tile:stone)
+          (when (and (= (vector-ref (world-tiles w) i) tile:stone)
                      (< (rng-float! rng) 0.12))
-            (vector-set! (%tiles w) i tile:moss)))
+            (vector-set! (world-tiles w) i tile:moss)))
         (let* ((entrance (crypt-entrance-room crypt))
                (boss (crypt-boss-room crypt))
                (spot (pick-stairs-spot entrance))
@@ -221,7 +248,8 @@
                (dx (list-ref spot 4)) (dy (list-ref spot 5)))
           (tile-set! w sx sy tile:stairs)
           (let ((placements (populate rng w (crypt-rooms crypt) entrance boss)))
-            (%make-world 'dungeon dname ww wh (%tiles w) (world-explored w)
+            (%make-world 'dungeon dname ww wh (world-tiles w) (%heights w) (world-max-height w)
+                         (world-explored w)
                          (+ fx 0.5) (+ fy 0.5)
                          (atan dy dx)
                          placements)))))

@@ -1308,9 +1308,18 @@
            (train! 'restoration 8))
           (else (error "unhandled spell effect" id)))))
 
+    ;; Creatures farther off than this many tiles keep their state until the player nears.
+    ;; It is well past the 14 at which they give up a chase.
+    (define active-radius 24)
+
+    (define (active? g x y) (< (distance g x y) active-radius))
+
+    (define (active-creatures g)
+      (filter (lambda (cr) (active? g (creature-x cr) (creature-y cr))) (game-creatures g)))
+
     (define (enemies-near? g)
       (let ((radius (if (> (game-veil-time g) 0.0) (stealth-aggro-radius g) 8.0)))
-        (let loop ((cs (game-creatures g)))
+        (let loop ((cs (active-creatures g)))
           (and (pair? cs)
                (or (let ((cr (car cs)))
                      (and (creature-alive? cr)
@@ -1814,8 +1823,9 @@
           (update-dots! g dt)
           (update-bile-burn! g dt)
           (when (> live 0)
-            (update-creatures! g live)
-            (space-creatures! g live))
+            (let ((creatures (active-creatures g)))
+              (update-creatures! g creatures live)
+              (space-creatures! g creatures live)))
           (unless (alive? c)
             (say! g "You have died.")
             (set-state! g 'dead)))))
@@ -1974,7 +1984,7 @@
 
     ;; Flies one projectile for dt, in short steps so that a slow frame cannot
     ;; carry it through its target or a wall. Horrors' shots pass other horrors and
-    ;; strike only the player. False once it has struck something.
+    ;; strike only the player. False once it has struck something or left the active creatures.
     (define (fly-projectile! g p dt)
       (let* ((travel (* (vector-ref p 5) dt))
              (steps (max 1 (exact (ceiling (/ travel 0.4)))))
@@ -1996,7 +2006,7 @@
                                             (car cs))
                                            (else (find (cdr cs))))))))
                   (cond (victim (projectile-hit! g p victim) #f)
-                        ((solid? (game-world g) x y) #f)
+                        ((or (solid? (game-world g) x y) (not (active? g x y))) #f)
                         (else (loop (+ i 1))))))))))
 
     (define (projectile-hit! g p victim)
@@ -2157,6 +2167,7 @@
                   (label (vector-ref d 5)))
               (cond
                 ((or (not (living? cr)) (<= ticks 0)) #f)
+                ((and (creature? cr) (not (active? g (creature-x cr) (creature-y cr)))) #t)
                 ((<= timer 0.0)
                  (if (eq? label 'mend)
                      (mend! g cr dmg)
@@ -2191,7 +2202,7 @@
 
     ;; Eases waking creatures apart from one another, and off the player.
     ;; ponytail: checks every waking pair; use a grid if packs reach dozens.
-    (define (space-creatures! g dt)
+    (define (space-creatures! g creatures dt)
       (define w (game-world g))
       (define step (* 3.0 dt))
       ;; Slides cr away from (x, y) by up to amount.
@@ -2202,7 +2213,7 @@
               (creature-push! cr w amount 0)
               (creature-push! cr w (* amount (/ dx d)) (* amount (/ dy d))))))
       (let loop ((cs (filter (lambda (cr) (and (creature-alive? cr) (creature-aggro? cr)))
-                             (game-creatures g))))
+                             creatures)))
         (when (pair? cs)
           (let* ((a (car cs))
                  (near (- player-gap (distance g (creature-x a) (creature-y a)))))
@@ -2219,7 +2230,7 @@
               (part! a (game-px g) (game-py g) (min (* 2 step) near))))
           (loop (cdr cs)))))
 
-    (define (update-creatures! g dt)
+    (define (update-creatures! g creatures dt)
       (let* ((c (game-character g))
              (veil? (> (game-veil-time g) 0.0))
              (stealth-r (stealth-aggro-radius g)))
@@ -2251,4 +2262,4 @@
               (when (and (not singing?) (eq? (creature-special cr) 'hymn))
                 (say! g "A discordant hymn swells! Stagger the singer or fall back!"))
               (resolve-creature-event! g cr)))
-          (game-creatures g))))))
+          creatures)))))
