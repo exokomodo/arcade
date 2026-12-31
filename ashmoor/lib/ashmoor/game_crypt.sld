@@ -3,12 +3,14 @@
 (define-library (ashmoor game_crypt)
   (export lock-entry? lock-entry-lock lock-entry-x lock-entry-y lock-entry-loot trap-entry?
           trap-entry-trap trap-entry-x trap-entry-y make-quest-site quest-site-quest quest-site-x
-          quest-site-y game-site-choices make-level level-world level-items
-          %level-items-set! level-item-grid level-creatures %level-creatures-set! level-creature-grid level-locks level-traps level-secrets
-          level-down-spot level-anchors make-item item-kind item-x item-y item-amount
-          crypt-key-id crypt-key-name start-levels build-crypt-level filter)
+          quest-site-y game-site-choices make-level level-world
+          level-items %level-items-set! level-item-grid level-creatures %level-creatures-set!
+          level-creature-grid level-locks level-traps level-secrets
+          level-down-spot level-anchors level-furniture make-item item-kind item-x item-y
+          item-amount item-z item-thing crypt-key-id crypt-key-name crypt-key start-levels build-crypt-level filter)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor world)
-          (ashmoor creature) (ashmoor grid) (ashmoor place) (ashmoor dungeon_interact))
+          (ashmoor creature) (ashmoor grid) (ashmoor place) (ashmoor dungeon_interact) (ashmoor weapons)
+          (ashmoor alchemy) (ashmoor items))
   (begin
     (define-record-type <lock-entry>
       (make-lock-entry lock x y loot)
@@ -38,7 +40,7 @@
     ;; One level of a dungeon, or all of a town. Quests find their spots by name in
     ;; anchors, which is ((name x y) ...).
     (define-record-type <crypt-level>
-      (%make-level depth world item-grid creatures creature-grid locks traps secrets down-spot anchors)
+      (%make-level depth world item-grid creatures creature-grid locks traps secrets down-spot anchors furniture)
       crypt-level?
       (depth level-depth)
       (world level-world)
@@ -49,20 +51,30 @@
       (traps level-traps %level-traps-set!)
       (secrets level-secrets %level-secrets-set!)
       (down-spot level-down-spot)
-      (anchors level-anchors))
+      (anchors level-anchors)
+      (furniture level-furniture))
 
+    ;; Something lying in the world. kind is weapon, armor, organ, brew, or misc for
+    ;; amount copies of a thing (see (ashmoor items)); gold, potion, reliquary, and
+    ;; crypt-key have no thing. A townsperson is an item too. z is the height it lies at.
     (define-record-type <item>
-      (make-item kind x y amount)
+      (%make-item kind x y amount z thing)
       item?
       (kind item-kind)
       (x item-x)
       (y item-y)
-      (amount item-amount))
+      (amount item-amount)
+      (z item-z)
+      (thing item-thing))
 
-    (define (make-level depth world items creatures locks traps secrets down-spot anchors)
+    (define (make-item kind x y amount . z+thing)
+      (let ((given (append z+thing (list-tail '(0 #f) (length z+thing)))))
+        (%make-item kind x y amount (car given) (cadr given))))
+
+    (define (make-level depth world items creatures locks traps secrets down-spot anchors furniture)
       (%make-level depth world (grid-of world item-x item-y items)
                    creatures (grid-of world creature-x creature-y creatures)
-                   locks traps secrets down-spot anchors))
+                   locks traps secrets down-spot anchors furniture))
 
     (define (grid-of world x-of y-of things)
       (make-grid (world-w world) (world-h world) x-of y-of things))
@@ -206,18 +218,71 @@
     (define (crypt-key-name depth)
       (string-append (tier-name (tier-for-depth depth)) " Crypt Key"))
 
+    (define (crypt-key depth)
+      (list (cons 'id (crypt-key-id depth))
+            (cons 'name (crypt-key-name depth))
+            (cons 'kind 'key)
+            (cons 'weight 0.1)))
+
+    (define (tier-organs depth)
+      (case depth
+        ((1) '(gaping-maw rib-knuckle ichor-sac))
+        ((2) '(serrated-mandible coiled-tendril chitin-shard vitreous-eye))
+        (else '(vitreous-eye hollow-bell whispering-tendril pale-chitin))))
+
+    ;; Weapons and armor left lying on each tier.
+    (define (tier-gear depth)
+      (case depth
+        ((1) (append (map plain-weapon '(short-blade blunt spear))
+                     (map find-armor '(moor-hide-cuirass moor-hide-shield))))
+        ((2) (append (map find-weapon '(maw-hilt-dirk iron-claw-mace))
+                     (map find-armor '(ash-scale-cuirass iron-plate-shield))))
+        (else (append (map find-weapon '(whalers-bone-spear chitin-longblade))
+                      (map find-armor '(iron-plate-cuirass pale-chitin-cuirass))))))
+
+    ;; Furniture, and the things on it. Tables take things about their middle; shelves
+    ;; stand (dx . dy) from the wall behind them and take things along it, board by board.
+
+    (define (set-table x y things)
+      (let loop ((ts things) (spots '((-0.2 . -0.1) (0.2 . -0.08) (0.0 . 0.12) (0.22 . 0.14))) (acc '()))
+        (if (null? ts)
+            (reverse acc)
+            (loop (cdr ts) (cdr spots)
+                  (cons (thing-item (car ts) (+ x (caar spots)) (+ y (cdar spots))
+                                    (car (furnishing-heights 'table)))
+                        acc)))))
+
+    (define (stock-shelf x y dx dy things)
+      (let ((boards (furnishing-heights 'shelf)))
+        (let loop ((ts things) (i 0) (acc '()))
+          (if (null? ts)
+              (reverse acc)
+              (let ((along (- (* 0.18 i) 0.27)))
+                (loop (cdr ts) (+ i 1)
+                      (cons (thing-item (car ts)
+                                        (+ x (* 0.1 dx) (* along dy)) (+ y (* 0.1 dy) (* along dx))
+                                        (list-ref boards (modulo i 2)))
+                            acc)))))))
+
+    (define (thing-item thing x y z)
+      (make-item (thing-kind thing) x y 1 z thing))
+
+    (define town-furniture
+      (list (make-furnishing 'shelf 9.15 9.3) (make-furnishing 'table 17.6 10.4)))
+
+    (define (town-clutter)
+      (append (stock-shelf 9.15 9.3 1 0 (map find-clutter '(hammer bottle tongs candle)))
+              (set-table 17.6 10.4 (map find-clutter '(plate candle cup)))
+              (list (thing-item (find-clutter 'bottle) 18.4 10.8 0))))
+
     (define (tier-lock-loot depth rng)
       (let* ((scale (tier-loot-scale (tier-for-depth depth)))
              (gold (exact (round (* (rng-int! rng 20 45) scale))))
-             (organs (case depth
-                       ((1) '(gaping-maw rib-knuckle ichor-sac))
-                       ((2) '(serrated-mandible coiled-tendril chitin-shard vitreous-eye))
-                       (else '(vitreous-eye hollow-bell whispering-tendril pale-chitin))))
              (armors (case depth
                        ((1) '(moor-hide-helm moor-hide-greaves))
                        ((2) '(ash-scale-helm ash-scale-greaves ash-scale-shield))
                        (else '(pale-chitin-helm pale-chitin-greaves pale-chitin-shield))))
-             (organ (rng-pick! rng organs))
+             (organ (rng-pick! rng (tier-organs depth)))
              (loot (list (cons 'gold gold) (cons 'organ organ))))
         (if (< (rng-float! rng) 0.55)
             (cons (cons 'potion 1) loot)
@@ -379,7 +444,8 @@
                     (mark-used! tx ty)
                     (set! traps (cons (make-trap-entry tr (+ tx 0.5) (+ ty 0.5)) traps))
                     (loop (+ i 1))))))))
-        ;; 6. Anchor the shrines, preferring deep, open floor, then place the Crypt Key.
+        ;; 6. Anchor the shrines, preferring deep, open floor, then place the Crypt Key, and
+        ;; last the furniture and loose things.
         ;; New rolls go last, so they never disturb the ones above.
         (let* ((pick-far-cell!
                  (lambda (spots)
@@ -402,12 +468,46 @@
                (key-spot (pick-far-cell! (list shrine-1 shrine-2)))
                (key (make-item 'crypt-key (car key-spot) (cadr key-spot) depth))
                ;; The reliquary's pedestal stands in the middle of every boss room.
-               (boss-room (cdr (assq 'reliquary (world-placements world)))))
-          (make-level depth world (append items (list key)) creatures
+               (boss-room (cdr (assq 'reliquary (world-placements world))))
+               (pick-cell! (lambda (fits?)
+                             (let* ((cands (find-floor-candidates 2))
+                                    (cands (if (pair? cands) cands (any-floor-candidates)))
+                                    (fitting (filter fits? cands))
+                                    (p (rng-pick! rng (if (pair? fitting) fitting cands))))
+                               (mark-used! (car p) (cdr p))
+                               p)))
+               (wall-by (lambda (c) ; the side of a cell with a wall on it, or #f
+                          (let loop ((ds dirs))
+                            (cond ((null? ds) #f)
+                                  ((wall-tile-replaceable?
+                                     (tile-at world (+ (car c) (caar ds)) (+ (cdr c) (cdar ds))))
+                                   (car ds))
+                                  (else (loop (cdr ds)))))))
+               (any-clutter (lambda (n)
+                              (let loop ((i 0) (acc '()))
+                                (if (= i n) acc (loop (+ i 1) (cons (rng-pick! rng clutter-catalog) acc))))))
+               (on-floor (lambda (thing)
+                           (let ((c (pick-cell! (lambda (c) #t))))
+                             (thing-item thing (+ (car c) 0.5) (+ (cdr c) 0.5) 0))))
+               (table-cell (pick-cell! (lambda (c) #t)))
+               (table-x (+ (car table-cell) 0.5))
+               (table-y (+ (cdr table-cell) 0.5))
+               (on-table (set-table table-x table-y (any-clutter 3)))
+               (shelf-cell (pick-cell! wall-by))
+               (side (or (wall-by shelf-cell) '(0 . 1)))
+               (shelf-x (+ (car shelf-cell) 0.5 (* 0.35 (car side))))
+               (shelf-y (+ (cdr shelf-cell) 0.5 (* 0.35 (cdr side))))
+               (on-shelf (stock-shelf shelf-x shelf-y (- (car side)) (- (cdr side)) (any-clutter 4)))
+               (gear (on-floor (rng-pick! rng (tier-gear depth))))
+               (organ (on-floor (rng-pick! rng (tier-organs depth)))))
+          (make-level depth world
+                      (append items on-table on-shelf (list gear organ key)) creatures
                       (reverse locks) (reverse traps) (reverse secrets) down-spot
                       (list (cons 'boss-room boss-room)
                             (cons 'shrine-1 shrine-1)
-                            (cons 'shrine-2 shrine-2))))))
+                            (cons 'shrine-2 shrine-2))
+                      (list (make-furnishing 'table table-x table-y)
+                            (make-furnishing 'shelf shelf-x shelf-y))))))
 
     ;; ponytail: every dungeon shares Vel Aruun's tiers and seeds; #165 gives each its own maps.
     (define (build-crypt-level seed location)
@@ -428,8 +528,9 @@
              (creatures (placements->creatures rng (world-placements dungeon))))
         (list (cons '(cinderfell . 0)
                     (make-level 0 town
-                                (append (placements->items (world-placements town)) (extra-town-npcs))
-                                '() '() '() '() #f '()))
+                                (append (placements->items (world-placements town))
+                                        (extra-town-npcs) (town-clutter))
+                                '() '() '() '() #f '() town-furniture))
               (cons '(vel-aruun . 1)
                     (decorate-crypt-level! '(vel-aruun . 1) dungeon items creatures
                                            (make-rng (+ (* seed 31) 1013)))))))

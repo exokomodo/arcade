@@ -12,17 +12,17 @@
     make-inventory inventory?
     inv-items inv-organs inv-weapons inv-potions inv-equipped
     inv-add-organ! inv-remove-organ!
-    inv-add-weapon!
+    inv-add-weapon! inv-remove-weapon!
     inv-add-potion! inv-remove-potion!
-    inv-add-item!
+    inv-add-item! inv-remove-item!
     inv-equip! inv-unequip!
-    inv-weight inv-capacity
+    inv-weight inv-capacity entry-weight
     ;; Organ-brewing alchemy
     alchemical-organs organ-alchemical-props
     brew-chance brew-organ-potion organ-potion
     make-potion potion? potion-name potion-effects potion-side-effects
     potion-potency potion-value potion-weight potion-ingredients)
-  (import (scheme base) (ashmoor character) (ashmoor rng))
+  (import (scheme base) (ashmoor character) (ashmoor rng) (ashmoor weapons))
   (begin
     ;; Helpers (avoid (scheme cxr) beyond car/cdr/cadr/cddr/caar/cdar)
 
@@ -326,6 +326,15 @@
       (%inv-weapons-set! inv (append (%inv-weapons inv) (list weapon)))
       weapon)
 
+    ;; Takes one weapon out of the pack, not out of the hand. #f if it is not there.
+    (define (inv-remove-weapon! inv weapon)
+      (assert-inventory inv)
+      (let-values (((removed rest)
+                    (remove-first (lambda (w) (same-entry? w weapon)) (%inv-weapons inv))))
+        (when removed
+          (%inv-weapons-set! inv rest))
+        removed))
+
     (define (inv-add-potion! inv potion)
       (assert-inventory inv)
       (when (not (potion? potion))
@@ -360,6 +369,15 @@
         (error "item cannot be #f" item))
       (%inv-items-set! inv (append (%inv-items inv) (list item)))
       item)
+
+    ;; Takes one item out of the pack, not off the body. #f if it is not there.
+    (define (inv-remove-item! inv item)
+      (assert-inventory inv)
+      (let-values (((removed rest)
+                    (remove-first (lambda (it) (same-entry? it item)) (%inv-items inv))))
+        (when removed
+          (%inv-items-set! inv rest))
+        removed))
 
     (define (same-entry? a b)
       (or (eq? a b) (equal? a b)))
@@ -446,6 +464,7 @@
 
     (define (entry-weight x default)
       (cond ((armor? x) (armor-weight x))
+            ((weapon? x) (weapon-weight x))
             ((potion? x) (potion-weight x))
             ((and (pair? x) (number? (cdr x))) (cdr x))
             ((alist-ref 'weight x)

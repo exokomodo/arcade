@@ -58,7 +58,7 @@
     (make-level 0 w
                 (map (lambda (s) (apply make-item s)) item-spots)
                 (map (lambda (s) (apply make-creature s)) creature-spots)
-                '() '() '() #f '())))
+                '() '() '() #f '() '())))
 
 (km-init)
 (start-run! game 42 (car classes))
@@ -96,7 +96,7 @@
 
 ;; A creature is found again after a long walk.
 (let ((cr (make-creature 'wight 1290.5 1280.5)))
-  (define lvl (make-level 0 moor '() (list cr) '() '() '() #f '()))
+  (define lvl (make-level 0 moor '() (list cr) '() '() '() #f '() '()))
   (install! lvl)
   (go! 1280.5 1280.5 0.0)
   (creature-wake! cr)
@@ -155,7 +155,7 @@
 (check-equal "a fully explored map is one run" (list 0 (* size size)) (cdr (assq 'explored delta)))
 (define again
   (timed "building the map and applying the save" 2000
-    (let ((lvl (load-moor))) (apply-level-delta! lvl delta) lvl)))
+    (let ((lvl (load-moor))) (apply-level-delta! (game-character game) lvl delta) lvl)))
 (check-true "all still explored" (equal? (world-explored moor) (world-explored (level-world again))))
 (check-equal "the dead stay dead" 1000
              (length (filter (lambda (cr) (not (creature-alive? cr))) (level-creatures again))))
@@ -169,7 +169,7 @@
     (bytevector-copy! (world-explored moor) (+ x (* y size)) (make-bytevector 7 1))))
 (check-true "saves in part" (timed "saving with ten trails explored" 500 (game-save! game path)))
 (let ((lvl (load-moor)))
-  (apply-level-delta! lvl (cdr (assoc '(cinderfell . 0) (save-data-crypts (read-save-file path)))))
+  (apply-level-delta! (game-character game) lvl (cdr (assoc '(cinderfell . 0) (save-data-crypts (read-save-file path)))))
   (check-true "each trail is remembered" (equal? (world-explored moor) (world-explored (level-world lvl)))))
 
 ;; Cinderfell remembers too, and keeps its people.

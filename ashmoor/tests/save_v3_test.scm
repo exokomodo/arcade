@@ -57,7 +57,9 @@
   (check-equal "Recall returns to town" '(cinderfell . 0) (game-location g2))
   (check-true "in the town's world" (eq? (game-world g2) (game-town g2)))
   (check-equal "at the marked spot" '(5.5 6.25) (list (game-px g2) (game-py g2)))
-  (check-equal "town items, not the crypt's" 4 (length (game-items g2)))
+  (check-equal "town items, not the crypt's"
+               (map item-kind (game-items (let ((g (make-game))) (start-run! g 42 (car classes)) g)))
+               (map item-kind (game-items g2)))
   (check-equal "no creatures in town" '() (game-creatures g2)))
 
 ;; ---- 2. Every old name for a location ----

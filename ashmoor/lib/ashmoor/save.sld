@@ -301,7 +301,10 @@
     ;;   opened   (x y) cells of opened locks
     ;;   traps    (x y detected? disarmed? triggered?)
     ;;   secrets  (x y) cells of revealed secret walls
-    ;;   items    (kind x y amount), everything still lying there but the people
+    ;;   items    everything lying there but the people: (kind x y amount) on the floor, or
+    ;;            (kind x y amount z thing) with its height and, for what is not gold,
+    ;;            a mending potion, the reliquary, or a generated key, the thing as saved
+    ;;            in the inventory or weapons, or an organ's symbol
     ;;   explored alternating run lengths over the row-major automap, unexplored first
     (define crypt-keys '(slain opened traps secrets items explored))
 
@@ -316,8 +319,27 @@
     (define valid-cell? (row-of? nonneg-int? nonneg-int?))
     (define valid-slain? (row-of? nonneg-int? nonneg-real? nonneg-real? boolean?))
     (define valid-trap? (row-of? nonneg-int? nonneg-int? boolean? boolean? boolean?))
-    (define valid-item?
-      (row-of? (lambda (k) (memq k '(gold potion reliquary crypt-key))) nonneg-real? nonneg-real? nonneg-int?))
+    (define (plain-kind? k) (memq k '(gold potion reliquary crypt-key)))
+    (define valid-plain-item? (row-of? plain-kind? nonneg-real? nonneg-real? nonneg-int?))
+    (define valid-placed-item?
+      (row-of? symbol? nonneg-real? nonneg-real? pos-int? nonneg-real? (lambda (thing) #t)))
+
+    (define (valid-item? row)
+      (or (valid-plain-item? row)
+          (and (valid-placed-item? row)
+               (valid-thing? (car row) (list-ref row 5)))))
+
+    (define (valid-thing? kind thing)
+      (define (entry? ok-kind?)
+        (and (list? thing) (valid-inventory-entry? thing) (ok-kind? (alist-ref thing 'kind))))
+      (case kind
+        ((gold potion reliquary crypt-key) (not thing))
+        ((weapon) (valid-weapon? thing))
+        ((armor) (entry? (lambda (k) (eq? k 'armor))))
+        ((brew) (and (entry? (lambda (k) (eq? k 'brewed-potion))) (alist-has? thing 'effects)))
+        ((organ) (symbol? thing))
+        ((misc) (entry? (lambda (k) (not (memq k '(armor brewed-potion))))))
+        (else #f)))
 
     (define (valid-crypts? crypts)
       (and (list? crypts)

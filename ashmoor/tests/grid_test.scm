@@ -53,5 +53,7 @@
 (check-equal "removed" '() (grid-near g 8.5 8.5 2))
 (grid-add! g b)
 (check-equal "added" '(b) (names (grid-near g 8.5 8.5 2)))
+(grid-add! g (thing 'newest 7.5 8.5))
+(check-equal "after what was there" '(b newest) (names (grid-near g 8.5 8.5 2)))
 
 (check-done)

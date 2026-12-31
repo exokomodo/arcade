@@ -22,7 +22,10 @@
     (define (make-grid w h x-of y-of things)
       (let* ((wide (+ 1 (quotient w bucket-size))) (high (+ 1 (quotient h bucket-size)))
              (g (%make-grid wide high (make-vector (* wide high) '()) x-of y-of)))
-        (for-each (lambda (t) (grid-add! g t)) (reverse things))
+        (for-each (lambda (t)
+                    (let ((i (bucket-of g t)))
+                      (vector-set! (grid-buckets g) i (cons t (vector-ref (grid-buckets g) i)))))
+                  (reverse things))
         g))
 
     ;; The row or column of buckets v is in. Those at the edge hold all that lies past it.
@@ -38,9 +41,10 @@
             ((eq? (car things) thing) (cdr things))
             (else (cons (car things) (without thing (cdr things))))))
 
+    ;; Adds a thing after those already there.
     (define (grid-add! g thing)
       (let ((i (bucket-of g thing)) (buckets (grid-buckets g)))
-        (vector-set! buckets i (cons thing (vector-ref buckets i)))))
+        (vector-set! buckets i (append (vector-ref buckets i) (list thing)))))
 
     ;; Removes a thing that has not moved since the grid last settled.
     (define (grid-remove! g thing)
