@@ -973,6 +973,7 @@
           (%weapons-set! g (append (game-weapons g) (list target))))
         (unless (and cur (weapon? (cdr cur)) (eq? (weapon-id (cdr cur)) wid))
           (inv-equip! inv 'weapon target))
+        (%charge-set! g 0.0)
         (%weapon-set! g target)))
 
     (define (game-equip-weapon! g weapon-or-id)

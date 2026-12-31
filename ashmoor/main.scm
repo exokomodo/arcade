@@ -195,6 +195,7 @@
       (km/mouse-capture! #t)
       (set! recapture? #f))
     (set! horizon (+ base-horizon look-pitch))
+    (game-set-pitch! game (atan look-pitch focal))
     (game-update! game dt
                   (axis (any-down? 115 131) (any-down? 119 130))
                   (axis (km/key-down? 97) (km/key-down? 100))
@@ -210,6 +211,9 @@
         (when dc (play-audio-cue! dc))))
     (for-each (lambda (s) (ash-update! s dt)) ash)
     (publish-state!)))
+
+;; The crosshair stays in the middle of the view, apart from bob and shake.
+(define (crosshair-y) (- horizon look-pitch))
 
 ;; Pixels the horizon rocks by, once per stride. The crosshair moves with it, so
 ;; aim is unaffected.
@@ -344,6 +348,11 @@
 ;; Seen from behind: pale fletching around a dark nock.
 (define art-arrow
   '("...ww..." "...ww..." "...gg..." "wwgkkgww" "wwgkkgww" "...gg..." "...ww..." "...ww..."))
+
+;; Standing in the ground, fletching up.
+(define art-arrow-planted
+  '("w.w....." "wgw....." "wgww...." ".wgw...." "..bb...." "...b...." "...bb..." "....b..."
+    "....bb.." ".....b.." ".....bb." "......b."))
 
 ;; A floating cyan and gold diamond over a cold brazier.
 (define art-quest-site
@@ -503,17 +512,17 @@
 (define wall-textures #f)
 (define window-glow-tex #f)
 (define sprites #f)
-(define weapon-texs (make-vector 4 #f)) ; one per hilt frame x catalyst frame
+(define weapon-texs (make-vector 16 #f)) ; one per bow frame x hilt frame x catalyst frame
 (define graft-preview-tex #f)
-(define cached-weapon-ids (make-vector 4 #f))
+(define cached-weapon-ids (make-vector 16 #f))
 (define cached-preview-id #f)
 
-;; The texture for a (hilt . catalyst) frame pair, painted on first use.
-(define (weapon-tex! w frames)
-  (let* ((i (+ (* 2 (car frames)) (cdr frames)))
+;; The texture for a (hilt . catalyst) frame pair and a bow frame, painted on first use.
+(define (weapon-tex! w frames bow)
+  (let* ((i (+ (* 4 bow) (* 2 (car frames)) (cdr frames)))
          (tex (vector-ref weapon-texs i)))
     (unless (eq? (weapon-id w) (vector-ref cached-weapon-ids i))
-      (paint-rows! tex (weapon-sprite-rows w (car frames) (cdr frames)) weapon-palette)
+      (paint-rows! tex (weapon-sprite-rows w (car frames) (cdr frames) bow) weapon-palette)
       (vector-set! cached-weapon-ids i (weapon-id w)))
     tex))
 
@@ -564,6 +573,7 @@
           (cons 'dart (art->texture art-dart))
           (cons 'bile (art->texture art-bile))
           (cons 'arrow (art->texture art-arrow))
+          (cons 'arrow-planted (art->texture art-arrow-planted))
           (cons 'enemy-bile (art->texture art-enemy-bile))
           (cons 'gaze-orb (art->texture art-gaze-orb))
           (cons 'quest-site (art->texture art-quest-site))
@@ -573,7 +583,7 @@
           (cons 'trap-maw-snare (art->texture art-trap-maw-snare))
           (cons 'trap-ichor-vent (art->texture art-trap-ichor-vent))
           (cons 'trap-whisper-eye (art->texture art-trap-whisper-eye))))
-  (do ((i 0 (+ i 1))) ((= i 4))
+  (do ((i 0 (+ i 1))) ((= i (vector-length weapon-texs)))
     (vector-set! weapon-texs i (km/create-texture 16 24 "nearest")))
   (set! graft-preview-tex (km/create-texture 16 24 "nearest"))
   (vector-fill! cached-weapon-ids #f)
@@ -901,8 +911,15 @@
          (filter (lambda (cr) (in-view? (creature-x cr) (creature-y cr))) (game-creatures game)))
     (map (lambda (p) (list (projectile-kind p) (projectile-x p) (projectile-y p)
                            (if (eq? (projectile-kind p) 'gaze-orb) 0.32 0.2)
-                           0.35 0 0.0 #f #t #t #f))
+                           ;; Arrows are drawn around where they are.
+                           (if (eq? (projectile-kind p) 'arrow) (- (projectile-z p) 0.1) 0.35)
+                           0 0.0 #f #t #t #f))
          (game-projectiles game))
+    (map (lambda (at)
+           (if (= (caddr at) 0)
+               (list 'arrow-planted (car at) (cadr at) 0.3 0 0 0.0 #f #t #t #f)
+               (list 'arrow (car at) (cadr at) 0.2 (- (caddr at) 0.1) 0 0.0 #f #t #t #f)))
+         (game-stuck-arrows game))
     (map (lambda (st) (list 'quest-site (quest-site-x st) (quest-site-y st)
                             0.7 0 0 0.0 #f #t #t #f))
          (game-quest-sites game))
@@ -1064,6 +1081,15 @@
                 (km/rect-lines bx by bw 5 1 255 210 140 230))))))
       (sort-by car placed))))
 
+;; What the string of a bow is doing, for weapon-sprite-rows.
+(define (bow-frame)
+  (cond ((not (weapon-bow? (game-weapon game))) 0)
+        ((game-charging? game)
+         (let ((ch (game-charge game)))
+           (cond ((< ch 0.25) 0) ((< ch 0.85) 1) (else 2))))
+        ((> (game-swing-time game) 0.0) 3)
+        (else 0)))
+
 ;; Where the weapon is drawn: (x y w h rotation), turning about its center.
 (define (weapon-pose)
   (let* ((w (game-weapon game))
@@ -1075,8 +1101,10 @@
          (blocking? (game-blocking? game))
          (block-flash? (> (game-block-time game) 0.0))
          (ch (game-charge game))
-         ;; A bow is drawn up toward the crosshair and kicks on release.
-         (kind (if (eq? (weapon-skill w) 'marksman) 'draw (game-strike-kind game)))
+         ;; A bow is drawn up toward the crosshair, trembles while held there, and
+         ;; kicks on release.
+         (kind (if (weapon-bow? w) 'draw (game-strike-kind game)))
+         (tremble (if (>= ch 1.0) (* 1.5 s (sin (* 23 (km/time)))) 0))
          (arc (sin (* pi p)))
          (bob (* 5 s (sin (* 4 (km/time)))))
          (base-w (* 180 s))
@@ -1102,7 +1130,7 @@
                     (case kind
                       ((chop) (- (- screen-h (* 260 s)) (* 55 s ch)))
                       ((thrust) (+ (- screen-h (* 240 s)) (* 38 s ch)))
-                      ((draw) (- (- screen-h (* 250 s)) (* 20 s ch)))
+                      ((draw) (+ (- (- screen-h (* 250 s)) (* 20 s ch)) tremble))
                       (else (- screen-h (* 240 s)))))
                    (swinging?
                     (case kind
@@ -1134,7 +1162,7 @@
          (sway (* s (- 1 pull))))
     (list (+ dx (* pull (- (/ screen-w 2) tip-x))
              (* sway (+ turn-sway (* 8 (game-pace game) stride))))
-          (+ dy (* pull (- horizon tip-y)) (* sway 6 (game-pace game) (abs stride))
+          (+ dy (* pull (- (crosshair-y) tip-y)) (* sway 6 (game-pace game) (abs stride))
              (* 220 s (fall-amount)))
           dw dh rot)))
 
@@ -1150,14 +1178,14 @@
          (tint-r (if block-flash? 255 255))
          (tint-g (if block-flash? 245 255))
          (tint-b (if block-flash? 150 255)))
-    (km/sprite (weapon-tex! w (game-weapon-frames game (km/time)))
+    (km/sprite (weapon-tex! w (game-weapon-frames game (km/time)) (bow-frame))
                0 0 16 24 (list-ref pose 0) (list-ref pose 1) (list-ref pose 2) (list-ref pose 3)
                (list-ref pose 4) #f #f tint-r tint-g tint-b alpha)
     ;; Charge gauge below the crosshair while holding attack.
     (when charging?
       (let* ((gw (* 120 s)) (gh (* 7 s))
              (gx (- (/ screen-w 2) (/ gw 2)))
-             (gy (+ horizon (* 44 s))))
+             (gy (+ (crosshair-y) (* 44 s))))
         (km/rect gx gy gw gh 24 18 14 210)
         (km/rect gx gy (* gw ch) gh
                  (int (lerp 210 255 ch)) (int (lerp 180 75 ch)) 45 255)
@@ -1233,7 +1261,7 @@
     (let loop ((cs (game-callouts game)) (i 0))
       (when (pair? cs)
         (let* ((left (clamp (/ (callout-time (car cs)) callout-duration) 0 1))
-               (y (- horizon (* s (+ 32 (* 17 i) (* 18 (- 1 left))))))
+               (y (- (crosshair-y) (* s (+ 32 (* 17 i) (* 18 (- 1 left))))))
                (alpha (int (* 255 left)))
                (rgb (callout-color (callout-kind (car cs))))
                (str (callout-text (car cs))))
@@ -1347,10 +1375,10 @@
               (* 12 s) (* 1.2 s) 245 140 120 240))))
   (draw-compass)
   (let ((s (ui-scale)))
-    (km/rect (- (/ screen-w 2) 1) (- horizon (* 6 s)) 2 (* 12 s) 255 240 210 160)
-    (km/rect (- (/ screen-w 2) (* 6 s)) (- horizon 1) (* 12 s) 2 255 240 210 160)
+    (km/rect (- (/ screen-w 2) 1) (- (crosshair-y) (* 6 s)) 2 (* 12 s) 255 240 210 160)
+    (km/rect (- (/ screen-w 2) (* 6 s)) (- (crosshair-y) 1) (* 12 s) 2 255 240 210 160)
     (let ((prompt (game-prompt game)))
-      (when prompt (text-center prompt (+ horizon (* 20 s)) (* 1.5 s) 255 235 180 255))))
+      (when prompt (text-center prompt (+ (crosshair-y) (* 20 s)) (* 1.5 s) 255 235 180 255))))
   (when (game-down? game)
     (text-center "KNOCKED DOWN" (* 0.36 screen-h) (* 3 (ui-scale)) 255 170 60 255))
   (draw-callouts)
