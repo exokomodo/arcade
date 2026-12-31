@@ -64,7 +64,7 @@ komodo_command(
 # Grows the kaiju from the console, then holds W, so it walks up the screen.
 komodo_smoke_test(
     name = "smoke_test",
-    size = "small",
+    size = "medium",
     srcs = [
         ":glue",
         ":lib",
@@ -86,7 +86,7 @@ komodo_smoke_test(
 # Launches straight into a later stage, as in the README, and walks on from there.
 komodo_smoke_test(
     name = "start_smoke_test",
-    size = "small",
+    size = "medium",
     srcs = [
         ":glue",
         ":lib",
@@ -111,7 +111,7 @@ komodo_smoke_test(
 [
     komodo_smoke_test(
         name = name,
-        size = "small",
+        size = "medium",
         srcs = [
             ":glue",
             ":lib",
