@@ -312,7 +312,8 @@
       (map (lambda (e)
              (let ((thing (find-clutter (entity-prop e 'id))))
                (make-item (thing-kind thing) (entity-x e) (entity-y e) 1
-                          (if (= (entity-z e) 0) 0 (entity-z e)) thing (entity-id e) (entity-prop e 'owner))))
+                          (if (= (entity-z e) 0) 0 (entity-z e)) thing (entity-id e)
+                          (let ((owner (entity-prop e 'owner))) (and (not (eq? owner 'none)) owner)))))
            (moor-entities 'clutter)))
 
     (define (town-furniture)

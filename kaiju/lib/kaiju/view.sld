@@ -54,7 +54,7 @@
              (skirt (scale (node-center node) (* -0.5 (/ (cell-size (node-level node)) n)))))
         (do ((j -1 (+ j 1))) ((> j (+ n 1)))
           (do ((i -1 (+ i 1))) ((> i (+ n 1)))
-            (let* ((d (direction i j)) (r (terrain-radius world d)) (k (+ i 1 (* wide (+ j 1)))))
+            (let* ((d (direction i j)) (r (bare-radius world d)) (k (+ i 1 (* wide (+ j 1)))))
               (vector-set! xs k (- (* r (vector-ref d 0)) cx))
               (vector-set! ys k (- (* r (vector-ref d 1)) cy))
               (vector-set! zs k (- (* r (vector-ref d 2)) cz))
@@ -88,7 +88,7 @@
     ;; horizon. A chunk splits once the four inside it are (ready? node), so there is never a gap.
     ;; Calls (on-chunk node grown) for each, where `grown` rises from 0 to 1 as it nears after replacing
     ;; a bigger one, and (on-split node) for each cell around them.
-    (define tallest 250.0) ; of hills and what stands on them, above the sea
+    (define tallest 275.0) ; of hills and what stands on them, above the sea
     (define (visit-view world eye reach ready? on-chunk on-split)
       (let* ((out (sqrt (dot eye eye))) (eye-up (scale eye (/ 1.0 out))) (sea (sea-radius)) (deepest (deepest-chunk))
              (over (+ (acos (min 1.0 (/ sea out))) (acos (/ sea (+ sea tallest)))))
