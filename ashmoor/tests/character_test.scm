@@ -51,8 +51,8 @@
   (heal! c 500)
   (check-equal "health caps at max" 50 (character-health c)))
 
-;; 17 skills, governors, specializations, and misc skill advancement.
-(check-equal "17 skills total" 17 (length skills))
+;; 18 skills, governors, specializations, and misc skill advancement.
+(check-equal "18 skills total" 18 (length skills))
 (check-equal "specializations list" '(combat magic stealth) specializations)
 (for-each (lambda (s)
             (check-true "skill governor is valid attribute"

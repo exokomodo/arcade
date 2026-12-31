@@ -107,7 +107,7 @@
   ;; Take the hammer and drop it elsewhere; leave the plate alone.
   (let ((it (car (named g 'hammer))))
     (game-teleport! g (+ (item-x it) 0.3) (item-y it) (* 4 (atan 1)))
-    (check-equal "aimed at" "E: Take Iron Hammer" (game-prompt g))
+    (check-equal "aimed at" "E: Steal Iron Hammer" (game-prompt g))
     (game-key! g 'e))
   (game-teleport! g 118.5 113.5 0)
   (game-drop-item! g (find-clutter 'hammer))

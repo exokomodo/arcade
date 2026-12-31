@@ -24,6 +24,7 @@
           game-buy-armor! game-sell-organ! game-sell-weapon!
           shop-stock arrow-bundle game-stock-price game-buy-arrows! quiver-size game-arrow-count game-arrow
           game-carry! game-drop-item! game-misc-stacks game-sell-item! game-item-sell-price stack-name
+          game-stolen-count game-stolen-note
           game-inv-tab game-inv-index game-alchemy-row
           game-brewable-organs game-alchemy-slot-1 game-alchemy-slot-2
           game-brew-potion! game-drink-brewed-potion! organ->alchemical-id
@@ -38,7 +39,7 @@
           game-organ-sell-price game-weapon-sell-price
           game-strike-kind game-charge game-charging? game-blocking? game-block-time
           game-begin-charge! game-release-charge! game-swing! game-set-block!
-          game-set-sprint! game-sprinting?
+          game-set-sprint! game-sprinting? game-sneaking? game-seen?
           game-add-organ! game-equip-weapon!
           mirella-potion-price weapon-shop-price
           game-graft-tab game-graft-row game-graft-base-index
@@ -72,7 +73,7 @@
           (ashmoor character) (ashmoor combat) (ashmoor creature) (ashmoor dialogue)
           (ashmoor people) (ashmoor weapons) (ashmoor magic) (ashmoor alchemy) (ashmoor factions)
           (ashmoor dungeon_interact) (ashmoor moor) (ashmoor place) (ashmoor items) (ashmoor game_crypt) (ashmoor game_map) (ashmoor game_state) (ashmoor game_body)
-          (ashmoor game_trade) (ashmoor game_social) (ashmoor game_save))
+          (ashmoor game_trade) (ashmoor game_social) (ashmoor game_theft) (ashmoor game_save))
   (begin
     (define pi (* 4 (atan 1)))
     (define timescale 30) ; game seconds per real second
@@ -170,6 +171,8 @@
         (%charge-set! g 0.0)
         (%blocking-set! g #f)
         (%sprint-set! g #f)
+        (%sneaking-set! g #f)
+        (%stolen-set! g '())
         (%block-time-set! g 0.0)
         (%strike-kind-set! g 'chop)
         (%vault-z-set! g 0.0)
@@ -266,6 +269,7 @@
     ;; Input. Keys are symbols, or characters for digits.
 
     (define (game-key! g key)
+      (settle-stolen! g)
       (when (memq key '(up down w s)) (%list-top-set! g #f)) ; lists follow the selection again
       (case (game-state g)
         ((title) (title-key! g key))
@@ -469,6 +473,7 @@
            ((space) (jump! g))
            ((b) (game-set-block! g (not (game-blocking? g))))
            ((x) (cycle-weapon! g))
+           ((z) (%sneaking-set! g (not (game-sneaking? g))))
            ((t) (cycle-arrow! g))
            ((prev-spell) (%spell-index-set! g (cycle (game-spell-index g) -1 (length (game-spells g)))))
            ((next-spell) (%spell-index-set! g (cycle (game-spell-index g) 1 (length (game-spells g)))))
@@ -960,11 +965,6 @@
                 ((ichor-sac hollow-bell) (if (or (< phase 0.5) (<= 1.0 phase 1.5)) 1 0))
                 (else 0)))))
 
-    ;; How near a veiled player may come unseen; unveiled, beasts wake at 8.
-    (define (stealth-aggro-radius g)
-      (min 8.0 (* (if (character-has-trait? (game-character g) 'bright-aura) 4.0 2.5)
-                  (/ 35.0 (buff-mag g game-veil-time)))))
-
     ;; Combat: directional attacks, hold-to-charge, bows, blocking, living weapon traits.
 
     ;; A swing connects halfway through its animation, then recovers until the
@@ -1053,6 +1053,7 @@
     ;; Whether the player is sprinting: forward, unhindered, and not out of breath.
     (define (game-sprinting? g)
       (and (eq? (%sprint g) 'held)
+           (not (game-sneaking? g))
            (> (%last-forward g) 0)
            (not (game-down? g))
            (not (game-blocking? g))
@@ -1512,7 +1513,7 @@
         (or (not p) (and (person-hostile? p) (not (person-coward? p))))))
 
     (define (enemies-near? g)
-      (let ((radius (if (> (game-veil-time g) 0.0) (stealth-aggro-radius g) 8.0)))
+      (let ((radius (stealth-range g wake-range)))
         (let loop ((cs (active-creatures g)))
           (and (pair? cs)
                (or (let ((cr (car cs)))
@@ -1632,41 +1633,14 @@
     (define (open-lock-entry! g le)
       (let* ((lock (lock-entry-lock le))
              (lx (lock-entry-x le))
-             (ly (lock-entry-y le)))
+             (ly (lock-entry-y le))
+             (owner (container-owner g le)))
         (when (= (tile-at (game-world g) lx ly) tile:locked-door)
           (tile-set! (game-world g) lx ly tile:floor))
-        (let ((loot (join-strings (collect-loot! g (lock-entry-loot le)))))
+        (let ((loot (join-strings (collect-loot! g (lock-entry-loot le) owner))))
           (say! g (string-append "Opened the " (string-downcase (lock-title le))
-                                 (if (string=? loot "") "." (string-append " (" loot ").")))))))
-
-    ;; Gives the player (kind . what) entries and lists them in words.
-    (define (collect-loot! g loot)
-      (let ((c (game-character g))
-            (inv (game-inventory g))
-            (parts '()))
-        (for-each
-          (lambda (entry)
-            (case (car entry)
-              ((gold)
-               (let ((amt (cdr entry)))
-                 (character-gold-set! c (+ (character-gold c) amt))
-                 (set! parts (cons (string-append (number->string amt) " marks") parts))))
-              ((organ)
-               (game-add-organ! g (cdr entry))
-               (set! parts (cons (title-words (cdr entry)) parts)))
-              ((potion)
-               (%potions-set! g (+ (game-potions g) (cdr entry)))
-               (set! parts (cons "a mending potion" parts)))
-              ((armor)
-               (let ((a (find-armor (cdr entry))))
-                 (inv-add-item! inv a)
-                 (set! parts (cons (armor-name a) parts))))
-              ((clutter key)
-               (let ((thing ((if (eq? (car entry) 'key) find-key find-clutter) (cdr entry))))
-                 (game-carry! g thing 1)
-                 (set! parts (cons (thing-name thing) parts))))))
-          loot)
-        (reverse parts)))
+                                 (if (string=? loot "") "." (string-append " (" loot ").")))))
+        (when owner (commit-theft! g owner))))
 
     ;; Takes the arrows out of a body. Returns what to call them.
     (define (take-arrows! g body)
@@ -1763,7 +1737,7 @@
     ;; anything else in reach, so litter does not block a door, a lock, or a corpse.
     (define square-on 0.35)
 
-    ;; What E would act on: (talk . person), (search . person), (site . quest-site), (take . item), (harvest . creature),
+    ;; What E would act on: (talk . person), (pick . person) while sneaking, (search . person), (site . quest-site), (take . item), (harvest . creature),
     ;; (lock . lock-entry), (trap . trap-entry), (secret . secret-wall), (passage . its far end),
     ;; (door . place), (stairs), (stairs-down), (shrine), (read . signpost), or #f.
     (define (activation-target g)
@@ -1777,7 +1751,8 @@
                           (lambda (p) (distance g (creature-x (person-body p)) (creature-y (person-body p)))))))
              (npc (nearest-person (lambda (p) (and (person-alive? p) (not (person-hostile? p)))) 2.0 0.6))
              (body (nearest-person (lambda (p) (and (not (person-alive? p))
-                                                    (not (creature-harvested? (person-body p)))))
+                                                    (or (not (creature-harvested? (person-body p))) ; or picked while alive
+                                                        (pair? (creature-arrows (person-body p))))))
                                    1.8 0.75))
              (site (nearest (filter (lambda (s)
                                       (in-front? g (quest-site-x s) (quest-site-y s) 1.8 0.75))
@@ -1839,7 +1814,7 @@
                       (let ((le (find-lock-at g cx cy)))
                         (and le (cons 'lock le))))
                      (else #f))))
-        (cond (npc (cons 'talk npc))
+        (cond (npc (cons (if (game-sneaking? g) 'pick 'talk) npc))
               (site (cons 'site site))
               ((and loot (or (not fixture)
                              (<= (facing-delta g (item-x loot) (item-y loot)) square-on)))
@@ -1851,18 +1826,22 @@
         (and target
              (case (car target)
                ((talk) (string-append "E: Talk to " (npc-title (person-id (cdr target)))))
+               ((pick) (string-append "E: Pick " (npc-title (person-id (cdr target))) "'s Pocket"))
                ((search) (string-append "E: Search " (npc-title (person-id (cdr target)))))
                ((site)
                 (string-append "E: Examine "
                                (faction-quest-title (find-faction-quest (quest-site-quest (cdr target))))))
-               ((take) (string-append "E: Take " (item-title g (cdr target))))
+               ((take)
+                (string-append (if (owner-now g (item-owner (cdr target))) "E: Steal " "E: Take ")
+                               (item-title g (cdr target))))
                ((harvest) (string-append "E: Harvest " (creature-name (cdr target))))
                ((lock)
-                (let* ((le (cdr target)) (l (lock-entry-lock le)))
+                (let* ((le (cdr target)) (l (lock-entry-lock le)) (owned? (container-owner g le)))
                   (if (eq? (game-lock-state g le) 'closed)
-                      (string-append "E: Open " (lock-title le))
+                      (string-append (if owned? "E: Steal from " "E: Open ") (lock-title le))
                       (string-append (if (matching-key-in-inventory g (lock-key-id l)) "E: Unlock " "E: Pick ")
-                                     (lock-title le) " (Lv " (number->string (lock-level l)) ")"))))
+                                     (lock-title le) " (Lv " (number->string (lock-level l)) ")"
+                                     (if owned? " to Steal" "")))))
                ((trap)
                 (string-append "E: Disarm " (title-words (trap-kind (trap-entry-trap (cdr target))))))
                ((secret) "E: Inspect Cracked Wall")
@@ -1944,11 +1923,6 @@
                   (string-append "Weight " (number->string (hundredths (* n (thing-weight thing))))
                                  "   Value " (number->string (* n (thing-value thing))))))))))
 
-    (define (join-strings strs)
-      (cond ((null? strs) "")
-            ((null? (cdr strs)) (car strs))
-            (else (string-append (car strs) ", " (join-strings (cdr strs))))))
-
     (define (activate! g)
       (let ((target (activation-target g)))
         (when target
@@ -1967,10 +1941,11 @@
              (%site-index-set! g 0)
              (%site-picked-set! g #f)
              (set-state! g 'quest-site))
+            ((pick) (pick-pocket! g (cdr target)))
             ((take) (take! g (cdr target)))
             ((search)
              (let* ((b (person-body (cdr target)))
-                    (loot (join-strings (append (collect-loot! g (creature-harvest! b)) (take-arrows! g b)))))
+                    (loot (join-strings (append (collect-loot! g (creature-harvest! b) #f) (take-arrows! g b)))))
                (say! g (if (string=? loot "")
                            (string-append (creature-name b) " carried nothing.")
                            (string-append "You take " loot " from " (creature-name b) ".")))))
@@ -2034,8 +2009,9 @@
             ((stairs) (game-ascend-crypt! g))))))
 
     (define (take! g it)
+      (define owner (owner-now g (item-owner it)))
       (remove-item! g it)
-      (say! g (string-append "You take " (item-title g it) "."))
+      (say! g (string-append (if owner "You steal " "You take ") (item-title g it) "."))
       (case (item-kind it)
         ((gold)
          (let ((c (game-character g)))
@@ -2043,7 +2019,8 @@
         ((reliquary)
          (%reliquary-set! g #t)
          (when (< (game-quest-stage g) 20) (set-stage! g 20)))
-        (else (game-carry! g (item->thing g it) (item-count it)))))
+        (else (game-carry! g (item->thing g it) (item-count it) owner)))
+      (when owner (commit-theft! g owner)))
 
     ;; Simulation. forward and strafe are -1, 0, or 1; turn is radians.
 
@@ -2214,6 +2191,7 @@
     (define stride-tiles 0.85) ; between footfalls
 
     (define sprint-speed 1.6)   ; times walking speed
+    (define sneak-pace 0.5)     ; the same
     (define sprint-practice 2)  ; Athletics taught per tile, for each one walked
     (define sprint-noise 10)    ; tiles at which sprinting footfalls wake creatures, through walls
 
@@ -2230,7 +2208,7 @@
     ;; input only nudges it.
     (define (walk! g dt forward strafe)
       (unless (and (= forward 0) (= strafe 0) (= (%vx g) 0) (= (%vy g) 0) (not (airborne? g)))
-        (let* ((walk (* (game-walk-speed g) (if (drawing-bow? g) draw-pace 1)))
+        (let* ((walk (* (game-walk-speed g) (if (drawing-bow? g) draw-pace 1) (if (game-sneaking? g) sneak-pace 1)))
                (sprinting? (game-sprinting? g))
                (f (if (< forward 0) (* 0.6 forward) forward))
                (len (sqrt (+ (* f f) (* strafe strafe))))
@@ -2275,12 +2253,12 @@
               (if (>= next-acc stride-tiles)
                   (begin
                     (%step-acc-set! g (- next-acc (* stride-tiles (floor (/ next-acc stride-tiles)))))
-                    (emit-cue! g (if (indoors? g) 'step-stone 'step-ash))
+                    (unless (game-sneaking? g) (emit-cue! g (if (indoors? g) 'step-stone 'step-ash)))
                     (when (game-sprinting? g) (wake-in-earshot! g sprint-noise)))
                   (%step-acc-set! g next-acc))))
           (when (>= (%walked g) 1)
             (%walked-set! g (- (%walked g) 1))
-            (exercise-and-tell! g 'athletics 1)))))
+            (exercise-and-tell! g (if (creeping? g) 'sneak 'athletics) 1)))))
 
     ;; Pays for h seconds of sprinting. #f once out of breath.
     (define (sprint-step! g h)
@@ -2626,8 +2604,7 @@
     ;; to whatever they are fighting, or away from what they flee.
     (define (update-creatures! g creatures dt)
       (let* ((c (game-character g))
-             (veil? (> (game-veil-time g) 0.0))
-             (stealth-r (stealth-aggro-radius g)))
+             (stealth-r (stealth-range g wake-range)))
         (for-each
           (lambda (cr)
             (let* ((person (body-owner g cr))
@@ -2638,7 +2615,7 @@
                                   (not (creature-frenzied? cr))))
                    (hidden? (and (not (creature-aggro? cr))
                                  (or person
-                                     (and veil?
+                                     (and (< stealth-r wake-range)
                                           (> (distance g (creature-x cr) (creature-y cr)) stealth-r)))))
                    (lost? (and person
                                (> (distance g (creature-x cr) (creature-y cr))

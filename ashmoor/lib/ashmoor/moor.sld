@@ -25,7 +25,8 @@
             '(signpost (text . text)) ; "Skarn Kiln east, Cinderfell west"
             '(shelf)
             '(table)
-            (list 'clutter (cons 'id (map (lambda (c) (cdr (assq 'id c))) clutter-catalog))))
+            (list 'clutter (cons 'id (map (lambda (c) (cdr (assq 'id c))) clutter-catalog))
+                  '(owner #f ilsa orlo mirella barnaby hearth-keepers graft-guild deep-watchers))) ; #f: may be left out
        ;; A creature lives where it is put; see roam in (ashmoor creature).
        (map (lambda (k) (list (car k))) creature-kinds)))
 
@@ -95,11 +96,11 @@
                     (unless (assq (car p) (cdr kind)) (bad "has the unknown property " (car p))))
                   (entity-props e))
         (for-each (lambda (known)
-                    (let ((p (assq (car known) (entity-props e))))
-                      (unless (and p (case (cdr known)
-                                     ((text) (string? (cdr p)))
-                                     ((number) (real? (cdr p)))
-                                     (else (memq (cdr p) (cdr known)))))
+                    (let ((v (entity-prop e (car known)))) ; #f if it lacks one
+                      (unless (case (cdr known)
+                                ((text) (string? v))
+                                ((number) (real? v))
+                                (else (memq v (cdr known))))
                         (bad "has no valid " (car known)))))
                   (cdr kind))))
 

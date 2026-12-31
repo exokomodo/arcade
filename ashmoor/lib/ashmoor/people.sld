@@ -34,7 +34,7 @@
     ;;   level       sets their health and fighting skill
     ;;   disposition toward the player at first, from 0 to 100; 50 is neutral
     ;;   response    fight or flee, when attacked
-    ;;   carries     what their corpse holds: (gold . marks), (potion . count), (organ . id), (armor . id)
+    ;;   carries     what their pockets or corpse hold: (gold . marks), (potion . count), (organ . id), (armor . id)
     (define table '())
 
     (define person-fields
@@ -175,7 +175,7 @@
     (define (person-hostile? p) (and (person-alive? p) (creature-aggro? (person-body p))))
     (define (person-coward? p) (eq? (person-response (person-id p)) 'flee))
 
-    ;; Saves: (id location x y angle health hostile? searched?), then the IDs of arrows in them.
+    ;; Saves: (id location x y angle health hostile? emptied?), then the IDs of arrows in them.
     (define (person->row p)
       (let ((b (person-body p)))
         (append (list (person-id p) (person-location p) (creature-x b) (creature-y b) (person-angle p)
@@ -197,5 +197,5 @@
         (person-face! p (field 4))
         (restore-arrows! b (list-tail row 8))
         (if (> (field 5) 0)
-            (creature-restore! b (field 2) (field 3) (field 5) (field 6))
+            (creature-restore! b (field 2) (field 3) (field 5) (field 6) (field 7))
             (creature-restore-slain! b (field 2) (field 3) (field 7)))))))

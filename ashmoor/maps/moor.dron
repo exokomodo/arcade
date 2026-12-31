@@ -337,7 +337,7 @@
       :y 109.03
       :z 0.45
       :angle 0.0
-      :props {:id hammer}
+      :props {:id hammer :owner orlo}
     }
     {
       :id 10
@@ -346,7 +346,7 @@
       :y 109.21000000000001
       :z 0.2
       :angle 0.0
-      :props {:id bottle}
+      :props {:id bottle :owner orlo}
     }
     {
       :id 11
@@ -355,7 +355,7 @@
       :y 109.39
       :z 0.45
       :angle 0.0
-      :props {:id tongs}
+      :props {:id tongs :owner orlo}
     }
     {
       :id 12
@@ -364,7 +364,7 @@
       :y 109.57
       :z 0.2
       :angle 0.0
-      :props {:id candle}
+      :props {:id candle :owner orlo}
     }
     {
       :id 13
@@ -373,7 +373,7 @@
       :y 110.3
       :z 0.35
       :angle 0.0
-      :props {:id plate}
+      :props {:id plate :owner mirella}
     }
     {
       :id 14
@@ -382,7 +382,7 @@
       :y 110.32
       :z 0.35
       :angle 0.0
-      :props {:id candle}
+      :props {:id candle :owner mirella}
     }
     {
       :id 15
@@ -391,7 +391,7 @@
       :y 110.52
       :z 0.35
       :angle 0.0
-      :props {:id cup}
+      :props {:id cup :owner mirella}
     }
     {
       :id 16

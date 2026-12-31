@@ -1,4 +1,4 @@
-;; Attributes, weird races, trade-off birthsigns, 17 skills that improve by use,
+;; Attributes, weird races, trade-off birthsigns, 18 skills that improve by use,
 ;; preset and custom classes, and leveling.
 ;; Ten major or minor skill increases earn a level, taken by resting; each
 ;; attribute's bonus grows with the increases of the skills it governs.
@@ -29,7 +29,7 @@
     (define skills
       '(blade armor athletics destruction restoration
         short-blade blunt spear marksman block acrobatics
-        alteration illusion mysticism alchemy mercantile grafting))
+        alteration illusion mysticism alchemy mercantile grafting sneak))
 
     (define specializations '(combat magic stealth))
 
@@ -38,7 +38,7 @@
         ((blade blunt acrobatics) 'strength)
         ((alchemy grafting) 'intelligence)
         ((destruction restoration alteration mysticism) 'willpower)
-        ((marksman block) 'agility)
+        ((marksman block sneak) 'agility)
         ((athletics short-blade) 'speed)
         ((armor spear) 'endurance)
         ((illusion mercantile) 'personality)
@@ -48,7 +48,7 @@
       (case skill
         ((blade armor athletics blunt spear block) 'combat)
         ((destruction restoration alteration illusion mysticism alchemy grafting) 'magic)
-        ((short-blade marksman acrobatics mercantile) 'stealth)
+        ((short-blade marksman acrobatics mercantile sneak) 'stealth)
         (else (error "unknown skill" skill))))
 
     (define (index-of x xs)
