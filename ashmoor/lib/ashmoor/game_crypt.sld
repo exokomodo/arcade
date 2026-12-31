@@ -7,10 +7,11 @@
           level-items %level-items-set! level-item-grid level-creatures %level-creatures-set!
           level-creature-grid level-locks level-traps level-secrets
           level-down-spot level-anchors level-furniture make-item item-kind item-x item-y
-          item-amount item-z item-thing arrow-item crypt-key-id crypt-key-name crypt-key town-level start-levels build-crypt-level filter)
+          item-amount item-z item-thing item-id level-taken arrow-item crypt-key-id crypt-key-name crypt-key town-level start-levels build-crypt-level filter)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor world)
           (ashmoor creature) (ashmoor grid) (ashmoor place) (ashmoor dungeon_interact) (ashmoor weapons)
-          (ashmoor alchemy) (ashmoor items))
+          (ashmoor alchemy) (ashmoor items) (ashmoor moor)
+          (only (komodo world) entity-id entity-kind entity-x entity-y entity-z entity-prop))
   (begin
     (define-record-type <lock-entry>
       (make-lock-entry lock x y loot)
@@ -57,19 +58,21 @@
     ;; Something lying in the world. kind is weapon, armor, organ, brew, or misc for
     ;; amount copies of a thing (see (ashmoor items)); gold, potion, reliquary, and
     ;; crypt-key have no thing. A townsperson is an item too. z is the height it lies at.
+    ;; id is that of its entity in the outdoor world file, or #f for anything else.
     (define-record-type <item>
-      (%make-item kind x y amount z thing)
+      (%make-item kind x y amount z thing id)
       item?
       (kind item-kind)
       (x item-x)
       (y item-y)
       (amount item-amount)
       (z item-z)
-      (thing item-thing))
+      (thing item-thing)
+      (id item-id))
 
-    (define (make-item kind x y amount . z+thing)
-      (let ((given (append z+thing (list-tail '(0 #f) (length z+thing)))))
-        (%make-item kind x y amount (car given) (cadr given))))
+    (define (make-item kind x y amount . z+thing+id)
+      (let ((given (append z+thing+id (list-tail '(0 #f #f) (length z+thing+id)))))
+        (%make-item kind x y amount (car given) (cadr given) (caddr given))))
 
     (define (make-level depth world items creatures locks traps secrets down-spot anchors furniture)
       (%make-level depth world (grid-of world item-x item-y items)
@@ -272,13 +275,24 @@
       (and (< 0 x (world-w w)) (< 0 y (world-h w))
            (thing-item arrow x y z)))
 
-    (define town-furniture
-      (list (make-furnishing 'shelf 9.15 9.3) (make-furnishing 'table 17.6 10.4)))
+    ;; The loose things that the world file puts in the open. The floor is an exact 0.
+    (define (town-items)
+      (map (lambda (e)
+             (let ((thing (find-clutter (entity-prop e 'id))))
+               (make-item (thing-kind thing) (entity-x e) (entity-y e) 1
+                          (if (= (entity-z e) 0) 0 (entity-z e)) thing (entity-id e))))
+           (moor-entities 'clutter)))
 
-    (define (town-clutter)
-      (append (stock-shelf 9.15 9.3 1 0 (map find-clutter '(hammer bottle tongs candle)))
-              (set-table 17.6 10.4 (map find-clutter '(plate candle cup)))
-              (list (thing-item (find-clutter 'bottle) 18.4 10.8 0))))
+    (define (town-furniture)
+      (map (lambda (e) (make-furnishing (entity-kind e) (entity-x e) (entity-y e)))
+           (moor-entities 'shelf 'table)))
+
+    ;; The entity IDs of what the world file put on a level and someone has since taken.
+    (define (level-taken lvl)
+      (if (= (level-depth lvl) 0)
+          (let ((left (filter (lambda (id) id) (map item-id (level-items lvl)))))
+            (filter (lambda (id) (not (memv id left))) (map item-id (town-items))))
+          '()))
 
     (define (tier-lock-loot depth rng)
       (let* ((scale (tier-loot-scale (tier-for-depth depth)))
@@ -539,10 +553,7 @@
                                (make-rng (+ (* seed 31) 1013)))))
 
     (define (town-level)
-      (let ((town (make-town)))
-        (make-level 0 town
-                    (append (placements->items (world-placements town)) (town-clutter))
-                    '() '() '() '() #f '() town-furniture)))
+      (make-level 0 (make-town) (town-items) '() '() '() '() #f '() (town-furniture)))
 
     ;; The levels a run with generated dungeons begins with, as (location . level). rng is the
     ;; run's own: the barrow's first level comes from it, and play continues from where that

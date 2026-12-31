@@ -68,6 +68,17 @@ In Cinderfell, seek out **Ilsa Marrow** (north, *The Ember Reliquary*), **Orlo t
 | `Esc` | Release mouse; pause / close panel |
 | `~` | Open / close the [console](../README.md#console) |
 
+## Edit the outdoors
+
+The outdoors is in [`maps/moor.dronb`](maps/moor.dronb), in the engine's [world format](../third_party/summa/komodo/DOCS.md#worlds): the ground, the player's start, where people stand, dungeon entrances, furniture, and loose items. The game loads this binary file. [`maps/moor.dron`](maps/moor.dron) is a text copy for reading diffs, and `world_file_test` fails when the two differ. After changing one, make the other from it:
+
+```bash
+bazel run //:komodo -- dron "$PWD/ashmoor/maps/moor.dron" "$PWD/ashmoor/maps/moor.dronb" # text to binary
+bazel run //:komodo -- dron "$PWD/ashmoor/maps/moor.dronb" "$PWD/ashmoor/maps/moor.dron" # binary to text
+```
+
+[`moor.sld`](lib/ashmoor/moor.sld) lists the kinds of entity and their properties. Saves refer to an entity by its `:id`, so move things freely, but never change an ID or give an old one to something new.
+
 ## Edit the dungeons
 
 Each dungeon level is a text map in [`maps/`](maps/), the same for every player. To replace one with a newly generated level, give the dungeon's ID, a seed, and a depth:

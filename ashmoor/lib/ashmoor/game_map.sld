@@ -14,8 +14,8 @@
 ;; A door, a secret, and the stairs down need both the tile and the entity.
 (define-library (ashmoor game_map)
   (export level->world world->level maps-dir map-path load-level run-levels run-level)
-  (import (scheme base) (scheme cxr) (scheme inexact) (scheme process-context) (prefix (komodo world) km:)
-          (ashmoor world) (ashmoor creature) (ashmoor dungeon_interact) (ashmoor weapons)
+  (import (scheme base) (scheme cxr) (scheme inexact) (prefix (komodo world) km:)
+          (ashmoor world) (only (ashmoor moor) maps-dir) (ashmoor creature) (ashmoor dungeon_interact) (ashmoor weapons)
           (ashmoor alchemy) (ashmoor items) (ashmoor game_crypt))
   (begin
     (define pi (* 4 (atan 1)))
@@ -198,10 +198,6 @@
                  (of-kind furniture-kinds))))))
 
     ;; Files
-
-    ;; The Bazel rules say where the cartridge is; without them, look from the repository's root.
-    (define maps-dir
-      (string-append (or (get-environment-variable "KOMODO_CARTRIDGE_DIR") "ashmoor") "/maps"))
 
     (define (map-path dir location)
       (string-append dir "/" (symbol->string (car location)) "-" (number->string (cdr location)) ".dron"))

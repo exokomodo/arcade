@@ -1,4 +1,4 @@
-(import (scheme base) (scheme cxr) (scheme inexact) (check) (ashmoor rng) (ashmoor world))
+(import (scheme base) (scheme cxr) (scheme inexact) (check) (ashmoor rng) (ashmoor world) (ashmoor moor))
 
 (define town (make-town))
 
