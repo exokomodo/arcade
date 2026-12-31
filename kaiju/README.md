@@ -13,17 +13,17 @@ Pass `-- --seed 3` for a different solar system seed. The default build works to
 | Key | Action |
 | --- | --- |
 | Mouse | Look around, from near the ground to almost overhead |
-| `W` `A` `S` `D` | Walk the way the camera faces (or steer, speed up, and brake in space) |
-| `Shift` | Run on the ground, and up walls / boost in space |
-| `Q` / `R` | Turn the view (scaled by Comfort turn speed) |
-| `Space` | Jump (tap for a hop, hold up to 1s for higher, even at a run; hold in midair to glide; on a wall, jump off it; dodge in space) |
-| `X` | Dodge on the ground, or dash in midair, once a jump, the way you steer. On a wall, dash sideways along it with `A` or `D`, or else away from it |
+| `W` `A` `S` `D` | Walk the way the camera faces (or swim where you look, brake, and swim sideways in space) |
+| `Shift` | Run on the ground, and up walls / stroke hard in space, from Pelagia on |
+| `Q` / `R` | Turn the view (scaled by Comfort turn speed), or bank it in space |
+| `Space` | Jump (tap for a hop, hold up to 1s for higher, even at a run; hold in midair to glide; on a wall, jump off it; roll or kick off a rock in space) |
+| `X` | Dodge on the ground, or dash in midair, once a jump, the way you steer. On a wall, dash sideways along it with `A` or `D`, or else away from it. In space, dive to the spot on a world you look at |
 | `Z` or middle click | [Lock on](#fighting) to an enemy, or stop. On a wall, `Z` lets go of it |
 | Click or `F` | [Light attack](#fighting) where the camera points |
 | Right click or `Y` | Heavy attack. In the air, slam down. In space, right click breathes |
 | `1` – `5` | Change arms: claws, crushers, scythes, whip, twin pairs |
 | `E` | Breathe fire/frost/plasma/acid where the camera points, while the gauge lasts. Let go to recharge |
-| `T` | [Pick up](#picking-things-up) what is in front of you, devour a rival that is nearly beaten, or throw what you hold where the camera points |
+| `T` | [Pick up](#picking-things-up) what is in front of you, devour a rival that is nearly beaten, or throw what you hold where the camera points, in space too |
 | `H` | Wear the car you hold as fists, or ride the bus, tram, or train. Again to pull the fists apart, or pick the ride back up |
 | `C` or `Tab` | Open the Kaiju Editor (shape, parts, paint, presets, build codes) |
 | `P` | Open Molt Perks & Progression (perks, skill mastery, world quests, planet affinity) |
@@ -132,7 +132,7 @@ If it beats you, or you load a save, the fight starts over. Devour it to win. Th
 | Button | Key | In space |
 | --- | --- | --- |
 | Kaiju Editor | `C` | Yes |
-| Star Map | `N` | No |
+| Star Map | `N` | Yes |
 | Molt Perks | `P` | No |
 | Comfort | `K` | Yes |
 | Save / Load | `O` / `L` | No |
@@ -226,9 +226,19 @@ Every world pulls at 10 m/s², so a full jump beats escape velocity once you're 
 
 Past Home, everything on a world grows with it: trees, beasts, ruins, reefs, and armies are ten times as big on each world as on the last. The Star Map says how tall you have to be before the next one has anything small enough to eat. You always are by the time you can leave the one before it. When you land, a sprint around any of them takes about 8 minutes.
 
-Trips take longer the further apart two orbits are: Home to the Moon is about half as far as the Moon to Frost. Fly through the golden slipstream rings along the way for a short burst of speed, a little health, and an instant dodge. Ember and Frost have rings of their own, which you can see from space.
+### Swimming Through Space
 
-During interplanetary flights, eat golden pebbles, smash small asteroids, dodge big gray ones, and confront roaming space kaiju (`Void Stalker`, `Nebula Leviathan`, `Moon Wurm`). Defeat and devour space kaiju for bonus growth, or boost past them to trigger a retreat.
+One open space holds every world, and you swim through it in any direction. Nothing is up out there: the mouse turns the view all the way around, and `Q` / `R` bank it. **Level Horizon in Space** in the Comfort menu keeps the horizon level instead.
+
+- **Strokes:** hold `W` to swim where you look, `A` / `D` to swim sideways, and `S` to brake. Let go and you glide.
+- **Rolls:** `Space` rolls aside, and nothing hits you for a moment. Next to a rock or a moon it kicks off instead, toward where you look.
+- **Swings:** worlds and moons pull on you. Pass close by one and you come out faster than you went in.
+- **Rocks:** eat the golden pebbles, smash the small ones, and keep clear of the big gray ones. `T` takes hold of a rock or a moon up to your own size and throws it where you look. Claws, tail, and breath work as on the ground, and an attack eats a small rock you hold.
+- **Space kaiju:** the `Void Stalker`, `Nebula Leviathan`, and `Moon Wurm` roam between worlds. Beat one and swim into it to devour it, or outswim it with hard strokes, kicks, and swings. None of them follows you to a world.
+
+The first trip is clumsy. Every stage from Pelagia on teaches a move: hard strokes with `Shift`, steering while you glide, surging ahead out of a roll with `W` held, and then plain speed. The first trip to a world takes two to five minutes, and later ones go faster as you grow.
+
+To land, look at a world and press `X` once you are close. You dive to the marked spot, and `W` `A` `S` `D` still move it on the way down. Swimming into a world lands too. A world that is too big for you holds you off and says when to come back.
 
 ## Comfort, Accessibility & Audio (`K`, `M`)
 
@@ -236,18 +246,19 @@ Press `K` to open Comfort & Accessibility settings (also accessible in space):
 - **Shake Scale** (`0%–100%`) and **Flash Scale** (`0%–100%`)
 - **Turn Speed** (`0.4x–2.0x`) for `Q`/`R` camera turning
 - **Mouse Sensitivity** (`0.2x–3.0x`) and **Invert Look**
-- **Field of View** (`45°–90°`, default `60°`) on the ground
+- **Field of View** (`45°–90°`, default `60°`) 
 - **Camera Sway** (`0%–100%`): how much the camera bobs with your steps. Reduced Motion turns it off
 - **Mute Audio** (synced with `M`)
 - **SFX Subtitles** (diegetic captions like `[ROAR]`, `[SMASH]`, `[FROST BREATH]`, `[WHOOSH]`, `[ASTEROID]`)
 - **Reduced Motion** (zeroes shake & flash and hides speed lines in space, while remembering your previous values)
+- **Level Horizon in Space** (off by default: the view has no fixed up out there)
 - **Toggle Sprint** and **Toggle Breath** (off by default: hold the key. On: press once to start and again to stop; breath also stops when the gauge runs out)
 
 Slams, a rival's claws and tail, and beating a rival or space kaiju freeze the action for a few hundredths of a second. Shake Scale shortens that freeze, down to none at `0%`, and Flash Scale thins out flying debris and fades the marks that breath and slams leave on the ground.
 
 Markers at the screen edge differ by shape and label as well as color: a chevron for the army, a horned diamond for the rival, a four-point star for space kaiju, and a ringed circle for your destination.
 
-Audio includes element-matched breath sounds (`fire`, `frost`, `plasma`, `acid`), `roar` (rivals & space kaiju), `asteroid` (impacts & smashes), `chime` (waking a monument), and `whoosh` (dodges, slipstream rings, slam start, and planet escape), alongside `step`, `eat`, `smash`, `land`, `jump`, `swing`, `shot`, and `boom`. Quiet looping beds play underneath: `wind` on the ground, blending into `space_amb` as you leave the planet.
+Audio includes element-matched breath sounds (`fire`, `frost`, `plasma`, `acid`), `roar` (rivals & space kaiju), `asteroid` (impacts & smashes), `chime` (waking a monument), and `whoosh` (rolls, swings, throws, slam start, and planet escape), alongside `step`, `eat`, `smash`, `land`, `jump`, `swing`, `shot`, and `boom`. Quiet looping beds play underneath: `wind` on the ground, blending into `space_amb` as you leave the planet.
 
 ## Save & Load (`O` / `L`)
 
@@ -290,10 +301,10 @@ To make a stage longer or shorter, change its row in [`lib/kaiju/stages.sld`](li
 - [`lib/kaiju/army.sld`](lib/kaiju/army.sld): alert, military units, and damage.
 - [`lib/kaiju/rival.sld`](lib/kaiju/rival.sld): rival kaiju AI, planetary rulers, the Prime Progenitor's phases, telegraphed attacks, and damage.
 - [`lib/kaiju/campaign.sld`](lib/kaiju/campaign.sld): what a run has done so far, for the victory summary, saves, and New Game+.
-- [`lib/kaiju/space.sld`](lib/kaiju/space.sld): flight plane steering, dodging, slipstream rings, and asteroid belt.
+- [`lib/kaiju/space.sld`](lib/kaiju/space.sld): swimming through open space, the pull of worlds, rolls, kicks, asteroids, and moons.
 - [`lib/kaiju/build.sld`](lib/kaiju/build.sld): body proportions, stage-gated parts, budgets, palettes, presets, and stats.
 - [`lib/kaiju/save.sld`](lib/kaiju/save.sld): atomic save/load serialization, `KJ1-...` build sharing codes, and the local rival pool.
-- [`lib/kaiju/solar.sld`](lib/kaiju/solar.sld): 6-body solar system catalog, nutrition, orbital positions, planetary ring colors, and route helpers.
+- [`lib/kaiju/solar.sld`](lib/kaiju/solar.sld): 6-body solar system catalog, nutrition, orbital positions, where the worlds are in open space, planetary ring colors, and route helpers.
 - [`lib/kaiju/encounter.sld`](lib/kaiju/encounter.sld): cosmic space kaiju encounters (`Void Stalker`, `Nebula Leviathan`, `Moon Wurm`).
 - [`lib/kaiju/progression.sld`](lib/kaiju/progression.sld): skill mastery, Stage 2–6 Molt Perks, world quests, and planet affinity.
 - [`lib/kaiju/map.sld`](lib/kaiju/map.sld): orthographic globe projection, biomes, seeded landmarks, and minimap markers.

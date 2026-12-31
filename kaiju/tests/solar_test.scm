@@ -116,29 +116,13 @@
 (check-equal "invalid negative index reachable empty" '() (reachable-destinations -1 5000.0 1.0))
 (check-equal "invalid high index reachable empty" '() (reachable-destinations 6 5000.0 1.0))
 
-;; 5. route-trip-length: positive, deterministic, symmetric, scales with orbital distance.
-(do ((a 0 (+ a 1)))
-    ((= a 6))
-  (do ((b 0 (+ b 1)))
-      ((= b 6))
-    (let ((len (route-trip-length a b)))
-      (check-true "trip length positive" (> len 0.0))
-      (check-near "trip length deterministic" len (route-trip-length a b))
-      (check-near "trip length symmetric" len (route-trip-length b a)))))
-(check-true "0->1 < 0->2 < 0->3 < 0->4"
-            (< (route-trip-length 0 1)
-               (route-trip-length 0 2)
-               (route-trip-length 0 3)
-               (route-trip-length 0 4)))
-(check-true "1->2 < 1->3 < 1->4"
-            (< (route-trip-length 1 2)
-               (route-trip-length 1 3)
-               (route-trip-length 1 4)))
-(check-true "3->4 < 2->4 < 1->4 < 0->4"
-            (< (route-trip-length 3 4)
-               (route-trip-length 2 4)
-               (route-trip-length 1 4)
-               (route-trip-length 0 4)))
+;; 5. body-place: Home is in the middle, and bodies keep well apart, more so for bigger ones.
+(define (gap a b) (let ((d (add (body-place a) (scale (body-place b) -1.0)))) (sqrt (dot d d))))
+(check-equal "HOME is in the middle" '#(0.0 0.0 0.0) (body-place 1))
+(do ((a 0 (+ a 1))) ((= a 6))
+  (do ((b 0 (+ b 1))) ((= b a))
+    (check-true "worlds are far apart" (> (gap a b) (* 10.0 (max (body-radius (solar-body-ref a)) (body-radius (solar-body-ref b))))))))
+(check-true "bigger worlds are further out" (< (gap 1 0) (gap 1 2) (gap 1 3) (gap 1 4) (gap 1 5)))
 
 ;; 6. route-seed: deterministic exact non-negative integers, distinct per directed route & world seed.
 (for-each

@@ -47,7 +47,7 @@
   (define sr (vector-ref lay 6))
   (define cur-s (planet->solar-idx here))
   (define tgt-s (planet->solar-idx (destination)))
-  (define can-go? (can-leave-body? cur-s height (effective-jump-mult)))
+  (define can-go? (or flight (can-leave-body? cur-s height (effective-jump-mult))))
   (km/clear 6 9 20)
   ;; Background stars.
   (do ((i 0 (+ i 1))) ((= i 75))
@@ -104,11 +104,11 @@
   (km/rect map-w 0 panel-w h 16 20 34 242)
   (km/rect map-w 0 2 h 72 92 128 255)
   (km/text "STAR MAP" (+ map-w 16.0) 18.0 2.0 255 232 180)
-  (km/text (if can-go?
+  (km/text (if flight "IN SPACE: SWIM TO YOUR TARGET" (if can-go?
                (string-append "READY TO LAUNCH (" (meters-text height) ")")
                (string-append "NEED " (meters-text (/ (body-leave-height (solar-body-ref cur-s))
                                                               (effective-jump-mult)))
-                              " TO ESCAPE"))
+                              " TO ESCAPE")))
            (+ map-w 16.0) 48.0 1.2
            (if can-go? 140 240) (if can-go? 236 164) (if can-go? 176 120))
   (do ((s 0 (+ s 1))) ((= s (solar-body-count)))
@@ -133,7 +133,7 @@
                  (tint atmo 0 1.1) (tint atmo 1 1.1) (tint atmo 2 1.1) 255)
       (km/text (string-append "[" (number->string (+ s 1)) "] " (starmap-name s))
                (+ rx 38.0) (+ ry 12.0) 1.4 240 240 246)
-      (if (or here? (destination? (solar->planet-idx s)))
+      (if (or here? (welcome? (solar->planet-idx s)))
           (km/text (string-append "r " (meters-text (solar-body-radius b)) "  leave " (meters-text (body-leave-height b)))
                    (+ rx 38.0) (+ ry 34.0) 1.0 176 192 214)
           (km/text (string-append "TOO BIG YET: COME BACK AT " (meters-text (/ (body-arrive-height b) (effective-jump-mult))))

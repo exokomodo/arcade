@@ -105,7 +105,7 @@
 (leave-planet! 100.0)
 (check-true "no tanks in space" (has? (complaint (lambda () (spawn! 'tank 50))) "void-stalker"))
 (spawn! 'void-stalker 9000)
-(check-near "3 body heights ahead" 3.0 (- (encounter-y space-enc) (flight-y flight)))
+(check-near "3 body heights ahead" 3.0 (/ (length-of (minus (encounter-at space-enc) (flight-at flight))) height))
 (shapes! #t)
 (hit-areas! #t)
 (km-draw)

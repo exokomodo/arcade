@@ -1,7 +1,7 @@
 ;; Attack rules shared by every kaiju: distances are in body heights.
 (define-library (kaiju attack)
   (export full-gauge gauge-level gauge-burning? gauge-step gauge-step-scaled
-          claw-ahead claw-reach tail-reach flame-length in-flames? in-flames-scaled? jump-bodies aim-angle)
+          claw-ahead claw-reach tail-reach flame-length in-flames? in-flames-scaled? jump-bodies)
   (import (scheme base) (scheme inexact) (kaiju sphere) (kaiju tuning))
   (begin
     ;; The fire gauge is #(level burning? released? rest). It refills only after letting go.
@@ -34,18 +34,4 @@
 
     ;; Charge from 0 to 1 gives jump height. A tap is a hop, and most of the range is at the top.
     (define (jump-bodies charge)
-      (let ((tap (tuned 'jump-tap))) (+ tap (* (- (tuned 'jump-full) tap) charge charge))))
-
-    ;; Which way to face, clockwise from the top of the screen, to look at a screen point on the
-    ;; ground around a kaiju at radius r.
-    (define (aim-angle cam fr r mx my)
-      (let* ((axis (lambda (i) (vector (vector-ref cam i) (vector-ref cam (+ i 1)) (vector-ref cam (+ i 2)))))
-             (k (vector-ref cam 12))
-             (ray (add (axis 9) (add (scale (axis 3) (/ (- mx (vector-ref cam 13)) k))
-                                     (scale (axis 6) (/ (- (vector-ref cam 14) my) k)))))
-             (eye (camera-eye cam)) (up (frame-up fr))
-             (fall (- (dot ray up)))
-             ;; A cursor above the horizon still has a direction: far away.
-             (t (/ (- (dot eye up) r) (max fall 0.05)))
-             (hit (add eye (scale ray t))))
-        (atan (dot hit (frame-right fr)) (dot hit (frame-ahead fr)))))))
+      (let ((tap (tuned 'jump-tap))) (+ tap (* (- (tuned 'jump-full) tap) charge charge))))))

@@ -26,13 +26,4 @@
 (check-true "half charge is modest" (< 1.0 (jump-bodies 0.5) 4.0))
 (check-near "full charge" 8.0 (jump-bodies 1.0))
 
-;; Aiming at a point on the ground gives the direction the kaiju has to face.
-(let* ((fr (make-frame #(0.0 1.0 0.0) #(0.0 0.0 1.0))) (r (planet-radius)) (cam (make-camera fr r 48.0 1280.0 720.0 60.0 40.0)))
-  (for-each
-   (lambda (angle)
-     (let* ((up (frame-up (frame-walk fr (sin angle) (cos angle) (/ 10.0 r)))) (p (project cam (scale up r)))
-            (got (aim-angle cam fr r (vector-ref p 0) (vector-ref p 1))))
-       (check-true "aims at the cursor" (< (abs (- (cos got) (cos angle))) 0.01))
-       (check-true "on the right side" (< (abs (- (sin got) (sin angle))) 0.01))))
-   '(0.0 0.8 1.6 2.6 -0.8 -2.0)))
 (check-done)

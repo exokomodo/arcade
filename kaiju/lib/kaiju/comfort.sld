@@ -2,12 +2,12 @@
 (define-library (kaiju comfort)
   (export make-comfort comfort?
           comfort-shake-scale comfort-flash-scale comfort-turn-speed
-          comfort-look-speed comfort-field-of-view comfort-sway comfort-invert-look? comfort-muted? comfort-subtitles?
+          comfort-look-speed comfort-field-of-view comfort-sway comfort-invert-look? comfort-level-horizon? comfort-muted? comfort-subtitles?
           comfort-set-shake! comfort-set-flash! comfort-set-turn-speed!
           comfort-set-look-speed! comfort-set-field-of-view! comfort-set-sway!
           comfort-toggle-mute! comfort-toggle-subtitles! toggle-reduced-motion!
           comfort-sprint-toggle? comfort-breath-toggle?
-          comfort-toggle-sprint! comfort-toggle-breath! comfort-toggle-invert-look! latch-step
+          comfort-toggle-sprint! comfort-toggle-breath! comfort-toggle-invert-look! comfort-toggle-level-horizon! latch-step
           apply-shake apply-flash
           comfort->sexp sexp->comfort
          )
@@ -20,7 +20,7 @@
     (define-record-type <comfort>
       (%make-comfort shake-scale flash-scale turn-speed look-speed field-of-view sway
                      muted? subtitles? reduced? saved-shake saved-flash
-                     sprint-toggle? breath-toggle? invert-look?)
+                     sprint-toggle? breath-toggle? invert-look? level-horizon?)
       comfort?
       (shake-scale comfort-shake-scale comfort-shake-scale-set!)
       (flash-scale comfort-flash-scale comfort-flash-scale-set!)
@@ -35,10 +35,11 @@
       (saved-flash comfort-saved-flash comfort-saved-flash-set!)
       (sprint-toggle? comfort-sprint-toggle? comfort-sprint-toggle?-set!)
       (breath-toggle? comfort-breath-toggle? comfort-breath-toggle?-set!)
-      (invert-look? comfort-invert-look? comfort-invert-look?-set!))
+      (invert-look? comfort-invert-look? comfort-invert-look?-set!)
+      (level-horizon? comfort-level-horizon? comfort-level-horizon?-set!)) ; in space, where nothing else is up
 
     (define (make-comfort)
-      (%make-comfort 1.0 1.0 1.0 1.0 60.0 1.0 #f #f #f 1.0 1.0 #f #f #f))
+      (%make-comfort 1.0 1.0 1.0 1.0 60.0 1.0 #f #f #f 1.0 1.0 #f #f #f #f))
 
     (define (comfort-set-shake! c v)
       (let ((clamped (clamp-or v 0.0 1.0 1.0)))
@@ -100,6 +101,11 @@
         (comfort-invert-look?-set! c next)
         next))
 
+    (define (comfort-toggle-level-horizon! c)
+      (let ((next (not (comfort-level-horizon? c))))
+        (comfort-level-horizon?-set! c next)
+        next))
+
     ;; Whether a toggled action is on after this frame. Each fresh press flips it; holding does nothing.
     (define (latch-step on? toggle? down? was-down?)
       (and toggle? (if (and down? (not was-down?)) (not on?) on?)))
@@ -141,6 +147,7 @@
             (list 'field-of-view (comfort-field-of-view c))
             (list 'sway (comfort-sway c))
             (list 'invert-look? (comfort-invert-look? c))
+            (list 'level-horizon? (comfort-level-horizon? c))
             (list 'muted? (comfort-muted? c))
             (list 'subtitles? (comfort-subtitles? c))
             (list 'reduced-motion (comfort-reduced? c))
@@ -166,7 +173,7 @@
            (within? 'saved-shake 0.0 1.0) (within? 'saved-flash 0.0 1.0)
            (within? 'turn-speed 0.4 2.0) (in-range? (value-or 'look-speed 1.0) 0.2 3.0)
            (in-range? (value-or 'field-of-view 60.0) 45.0 90.0) (in-range? (value-or 'sway 1.0) 0.0 1.0)
-           (boolean? (toggle 'invert-look?))
+           (boolean? (toggle 'invert-look?)) (boolean? (toggle 'level-horizon?))
            (boolean? (value 'muted?)) (boolean? (value 'subtitles?)) (boolean? (value 'reduced-motion))
            (boolean? (toggle 'sprint-toggle?)) (boolean? (toggle 'breath-toggle?))
            (or (not (value 'reduced-motion)) (and (= (value 'shake) 0.0) (= (value 'flash) 0.0)))
@@ -175,4 +182,4 @@
                           (inexact (value-or 'field-of-view 60.0)) (inexact (value-or 'sway 1.0))
                           (value 'muted?) (value 'subtitles?) (value 'reduced-motion)
                           (inexact (value 'saved-shake)) (inexact (value 'saved-flash))
-                          (toggle 'sprint-toggle?) (toggle 'breath-toggle?) (toggle 'invert-look?))))))
+                          (toggle 'sprint-toggle?) (toggle 'breath-toggle?) (toggle 'invert-look?) (toggle 'level-horizon?))))))

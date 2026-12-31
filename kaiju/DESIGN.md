@@ -105,7 +105,7 @@ The moves on the ground and in the air are built ([#217](https://github.com/exok
 
 The camera sits behind and above the kaiju and turns with the mouse, from near the ground to almost overhead. Movement follows its direction. It pulls back with speed and size, and never goes through a wall or the ground. In space no direction is fixed as up, though a Comfort setting keeps the horizon level.
 
-The world is drawn with depth through Komodo's 3D meshes (exokomodo/summa#443) and the HUD stays 2D on top. [#214](https://github.com/exokomodo/arcade/issues/214) built this on the ground. [#233](https://github.com/exokomodo/arcade/issues/233) does the same in space, where trips still use an overhead view.
+The world is drawn with depth through Komodo's 3D meshes (exokomodo/summa#443) and the HUD stays 2D on top. [#214](https://github.com/exokomodo/arcade/issues/214) built this on the ground. [#233](https://github.com/exokomodo/arcade/issues/233) did the same in space, where the camera has no fixed up. A Comfort setting keeps the horizon level.
 
 ---
 
@@ -319,7 +319,7 @@ In every ending an egg leaves you. New Game+ is what hatches from it: 1.8 m tall
 
 # Part 2: The Game Today
 
-The current game runs from 1.8 m to 267,000 km through the nine stages above, and is seen from behind the kaiju, or from overhead during space trips. Its six bodies are the Moon (4 km), Home (10 km), Pelagia (100 km), Ember (1,000 km), Frost (10,000 km), and the Sleeper (100,000 km). Sprinting speed comes from `sprint-curve` in `(kaiju sphere)`, and walking is 0.4 times that. The [README](README.md) has its controls and rules.
+The current game runs from 1.8 m to 267,000 km through the nine stages above, and is seen from behind the kaiju, on the ground and in space. Its six bodies are the Moon (4 km), Home (10 km), Pelagia (100 km), Ember (1,000 km), Frost (10,000 km), and the Sleeper (100,000 km). Sprinting speed comes from `sprint-curve` in `(kaiju sphere)`, and walking is 0.4 times that. The [README](README.md) has its controls and rules.
 
 ## Rendering
 
@@ -362,11 +362,11 @@ Orientation is never stored as latitude/longitude. Instead, a **frame** is an or
 
 ### Physics Split (`#10`)
 
-> **Current game.** Walking and jumping are replaced by [#217](https://github.com/exokomodo/arcade/issues/217). The dominant body rule is replaced by [#233](https://github.com/exokomodo/arcade/issues/233).
+> **Current game.** Walking and jumping are replaced by [#217](https://github.com/exokomodo/arcade/issues/217).
 
 - **Kaiju locomotion:** Kinematic surface follower anchored to `terrain-radius` or building/rock roofs via `floor-radius` (`step-up = 0.2 × height`). Walking off a roof triggers a free fall; standing on a tall building protects from ground level until damaged.
 - **Vertical flight / jumping:** Radial velocity-Verlet integrator (`fall-step`, $a = -GM/r^2$) played faster than real time once a jump would last too long. `fall-seconds` gives a fall's exact length, and `air-rate-for` sets one rate for the whole jump at takeoff: at most `6 s` for a full charge and `1.5 s` for a tap. A jump that doesn't escape turns back at the flight radius ($4R$).
-- **Dominant body rule:** One planet's gravity applies at a time; in space, the active body swaps cleanly at the halfway point while both planets are out of view.
+- **Dominant body rule:** One planet's gravity applies at a time on the ground. In space, every world and moon nearby pulls (see [Open Space](#space-travel--space-kaiju-encounters-28-29-63)).
 - **Future rigid bodies:** Loose debris, thrown boulders, and vehicles can adopt `spitball` rigid bodies with capped counts and per-body radial force if needed beyond analytic math.
 
 ### Seeded Cube-Sphere Quadtree Terrain (`(kaiju world)`, `#12`)
@@ -510,7 +510,7 @@ The editor (`C` / `Tab`) runs on an interactive turntable preview with unlimited
 ### Grabbing, Carrying & Throwing (`(kaiju grab)`, `#222`)
 
 - **One size rule:** Anything whose longest side is at most `grab-length = 1.5` body heights can be lifted, from a person to a moon. `T` reaches `grab-reach = 1.1` body heights, further than the jaws, and keeps trying for 0.25 s after a press. Of two things within reach it takes the longer one if that isn't much further off. What an enemy threw goes before anything else.
-- **Carrying** works at a run, in the air, and on walls. Being knocked out or leaving for space drops it. Nothing can be picked up during a flight yet, though the rules already work without gravity.
+- **Carrying** works at a run, in the air, and on walls. Being knocked out or leaving for space drops it. In space, asteroids and moons can be held and thrown.
 - **Throwing:** Speed is that of a jump `throw-bodies = 10` body heights high, times 1.35 for something tiny and down to 0.65 for something as big as the kaiju, plus half its running speed. The camera sets the angle, from 25° down to 45° up. The arc comes from the same steps the flight takes. The longest throws are sped up to land within about 4 s, and what goes higher than the flight limit is gone.
 - **Force:** A tenth of its size (the cube root of its volume) times its speed, against walls, units, traffic, and rivals. One throw takes at most as much from a rival as a blow of power 1. A thrown tank that survives the landing drives on. People vanish in a puff.
 - **Uses** go by what it is, or else by shape: clubs (long), fists (a car torn in two), shields (flat), boards (a bus, tram, or train, ridden at `board-speed = 1.35`), and plain things to bash with. A shield stops 80% of what comes from the front.
@@ -582,57 +582,60 @@ Wrecking buildings and cars raises `alert` (`0.0 → 5.0`, decaying after 6 s ca
 
 ## Space Travel & Space Kaiju Encounters (`#28`, `#29`, `#63`)
 
-### Space Flight Plane (`(kaiju space)`, `#28`)
+### Open Space (`(kaiju space)`, [#233](https://github.com/exokomodo/arcade/issues/233))
 
-> **Current game.** Replaced by [#233](https://github.com/exokomodo/arcade/issues/233).
+One space holds every world, at the fixed places in `body-place` in `(kaiju solar)`, and positions are meters from the middle of Home. Everything the kaiju does is counted in its own heights, so space feels the same at every size. Coming near another world makes that one `here`, which nothing on screen shows.
 
-Interplanetary trips remain playable from the tilted overhead camera on a flat 2D flight plane measured in **body heights at takeoff**:
-
-- **Corridor:** `x ∈ [-12.0, 12.0]` lateral lane, `y ∈ [0.0, length]`, where `length` is `(route-trip-length from to)` in `(kaiju solar)`, from ~`101` (Home ↔ Moon) to ~`197` (Moon ↔ the Sleeper); `130.0` is the default (`pull-in` draws the kaiju to center over the last `16` units).
-- **Pacing:** Steady forward drift `1.8 / s` (`W`/`S` throttle ±40%, `Shift` boost `2×`). Unboosted trip at the default length takes ~60–90 s; boosted ~25–50 s.
-- **Dodge:** `Space` dashes laterally (`9.0 / s` for `0.25 s`, `0.4 s` i-frames, `1.2 s` cooldown) and leaves fading afterimages.
-- **Slipstream rings:** Seeded from the route, about one every `26` units. Flying through one multiplies speed by `1.7` for `2.5 s`, resets the dodge cooldown, and restores `5` health.
-- **Speed lines:** Drawn while boosting or in a slipstream, except with reduced motion on.
+- **Strokes:** `W` pushes where the camera looks for 45% of each `0.9 s` stroke, up to `swim-speed`, and `A` / `D` push sideways. A stroke turns the kaiju but never slows it. `S` brakes.
+- **What it learns (`swim-level`):** on the first trip it swims `4` heights a second and turns slowly. Pelagia teaches hard strokes (`Shift`), Ember steering in a glide, Frost surging out of a roll, and the Sleeper top speed.
+- **Rolls:** `Space` rolls aside at `9` heights a second for `0.25 s`, with `0.4 s` in which nothing hits and `1.2 s` before the next.
+- **Kicks (`kick!`):** `Space` beside a rock or moon adds `4` heights a second toward where the camera looks. Loose rocks go the other way.
+- **Pull (`pull-of`):** out to eight radii, never more than `2.5` heights per second squared, so it can always be swum away from. It is set by feel and is far weaker than on the ground. Swinging closely around something adds speed as the angle grows. Swings and kicks top out at three times the swimming speed.
+- **Crossing times:** at the size a trip first becomes possible, each takes from 2 to 5 minutes. `space_test` swims all of them.
+- **Asteroids:** made row by row (`row-gap = 2.5`) from the seed ahead of the way it swims, and gone `36` heights behind. None appear within three radii of a world.
+  - `pebble` (gold): food.
+  - `small` (brown): claws, tail, or breath break it. `7` damage when hit at speed.
+  - `big` (gray): too tough to break, but it can be knocked away, kicked off, or thrown. `14` damage when hit at speed.
+- **Moons (`moons-of`):** four around each world, from 4% to 30% of its radius. They pull, and the smaller ones can be thrown.
+- **Grabbing and throwing:** `T` holds anything `graspable?` in `(kaiju grab)`. `space-throw-speed` adds the kaiju's own pace, and what it throws breaks rocks and hurts space kaiju.
+- **Landing:** `X`, or swimming close to a world, starts a dive to the spot the camera looks at. The view eases from space to the ground over `1.5 s`, and steering moves the spot until it lands. A world that is too big holds the kaiju off at three radii.
 - **Planetary rings:** Tilted ice rings around Frost and ash rings around Ember, fading in with `spaciness`.
-- **Seeded asteroid belt:** Generated row by row (`row-gap = 2.5`), thickest at trip midpoint:
-  - `pebble` (gold) — edible for growth (`0` damage).
-  - `small` (brown) — breakable with claws, tail, or breath; `7` damage on collision.
-  - `big` (gray) — indestructible hazard to dodge; `14` damage and `bump!` knockback.
-- **Seamless swap:** Destination planet replaces departure planet at `y > 0.5 × length` while neither planet is visible.
+- **Speed lines:** Drawn when it goes much faster than it can swim, except with reduced motion on.
 
 ### Space Kaiju Encounters (`(kaiju encounter)`, `#29`, `#63`)
 
-> **Current game.** The three species move to open space in [#233](https://github.com/exokomodo/arcade/issues/233), and their fights to the combat of [#224](https://github.com/exokomodo/arcade/issues/224). [#235](https://github.com/exokomodo/arcade/issues/235) adds the vast horrors.
+> **Current game.** Their fights move to the combat of [#224](https://github.com/exokomodo/arcade/issues/224). [#235](https://github.com/exokomodo/arcade/issues/235) adds the vast horrors.
 
-Deterministic encounters occur **at most once per trip** via `(encounter-spawn-for-trip seed from-idx to-idx height)`, keeping quiet trips in the mix and scaling species odds with player height.
+One may come along on every stretch of `encounter-gap = 400` heights, one at a time. `(encounter-roll seed n height)` decides from the seed which species it is, or that nothing comes. They turn back near a world.
 
 #### Ground-to-Space Ability Carryover
 
 | Ground Ability | In Space |
 | --- | --- |
 | Claw combo (`F` / Left click) | Carries over — smashes small rocks and strikes nearby space kaiju |
+| Grab and throw (`T`) | Carries over: asteroids and moons |
 | Tail spin | Carries over — 360° knockback / rock-clear sweep |
 | Breath cone (`E` / Right click) | Carries over — burns small rocks and damages space kaiju |
-| Jump (`Space`) | Replaced by lateral dodge dash with i-frames |
+| Jump (`Space`) | Replaced by a roll in which nothing hits, or a kick off a rock or moon |
 | Airborne slam & roof standing | Not applicable (no ground plane) |
 
 #### Three Space-Dwelling Species
 
-| Species | Body Radius (`size`) | Max HP | Max Speed (X / Y) | Signature Style |
+| Species | Body Radius (`size`) | Max HP | Top Speed | Signature Style |
 | --- | --- | --- | --- | --- |
-| `'void-stalker` | `1.1` | `80` | `5.2 / 3.1` | Agile ambush predator favoring fast `ram` lunges |
-| `'nebula-leviathan` | `1.75` | `130` | `3.4 / 2.6` | Heavy cruiser favoring sweeping `breath` arcs |
-| `'moon-wurm` | `3.2` (diameter `6.4`) | `200` | `2.1 / 2.2` | Colossal leviathan large enough to be mistaken for a moon; favors `hurl`ing asteroids and devastating rams |
+| `'void-stalker` | `1.1` | `80` | `1.2×` | Agile ambush predator favoring fast `ram` lunges |
+| `'nebula-leviathan` | `1.75` | `130` | `1.12×` | Heavy cruiser favoring sweeping `breath` arcs |
+| `'moon-wurm` | `3.2` (diameter `6.4`) | `200` | `1.05×` | Colossal leviathan large enough to be mistaken for a moon; favors `hurl`ing asteroids and devastating rams |
 
 #### Combat Rules, Recoil & Escape
 
 - **Mood state machine:** `'approach` → `'stalk` → `'attack` → `'retreat` / `'dead`.
 - **Telegraphed moves:** Every attack winds up cleanly (`0.55–1.05 s`) before triggering:
-  - `(ram dx dy dmg)` — one-shot high-speed lunge along unit direction `(dx, dy)`.
-  - `(breath dx dy range dmg)` — sweeping elemental cone across the active duration.
-  - `(hurl vx vy radius)` — leads and launches an asteroid boulder along the flight plane.
+  - `(ram direction dmg)` — one-shot high-speed lunge.
+  - `(breath direction range dps)` — sweeping elemental cone across the active duration.
+  - `(hurl velocity radius dmg)` — leads and launches a rock like any other: it can be smashed, dodged, or knocked away.
 - **Mutual recoil (`apply-recoil` / `encounter-recoil!`):** Collisions and heavy blows apply equal-and-opposite impulses along the contact axis, decaying smoothly with exponential drag.
-- **Outrunning:** All three species cap forward pursuit (`2.2–3.1 / s`) above unboosted flight (`1.8–2.52 / s`) yet below boosted flight (`3.6–5.04 / s`). Boosting through the asteroid belt pulls past the escape gap (`12.0 + 1.5 × size`) and forces `'retreat`.
+- **Outrunning:** All three species are a little faster than the kaiju swims without trying (top speed in the table, next to `swim-speed`), and slower than hard strokes, kicks, and swings. Left `22 + 1.5 × size` heights behind, they give up (`'retreat`).
 - **Defeat & devour reward (`encounter-reward`):** Reducing HP to `0` transitions to `'dead`. Devouring one gives 2% of the stage, times `clamp(size / 2, 0.5, 1.5)` and any rival feast bonus.
 
 ---
@@ -676,21 +679,21 @@ Each system owns exactly one job so progression never collapses into redundant n
 
 ### Controls
 
-> **Current game.** Movement is replaced by [#217](https://github.com/exokomodo/arcade/issues/217), and flight by [#233](https://github.com/exokomodo/arcade/issues/233).
+> **Current game.** Movement is replaced by [#217](https://github.com/exokomodo/arcade/issues/217).
 
 | Action | Ground | Space | Editor (`C` / `Tab`) |
 | --- | --- | --- | --- |
-| Move / Steer | `W` `A` `S` `D` (camera-relative) | `W` `A` `S` `D` (steer / throttle) | Mouse drag turntable |
-| Run / Boost | `Shift` | `Shift` | — |
-| Turn View | Mouse, or `Q` / `R` | Fixed forward | `Q` / `R` or drag |
-| Jump / Dodge | `Space` (hold to charge) | `Space` (lateral dodge) | — |
+| Move / Steer | `W` `A` `S` `D` (camera-relative) | `W` `A` `D` (swim), `S` (brake) | Mouse drag turntable |
+| Run / Hard strokes | `Shift` | `Shift`, from Pelagia on | — |
+| Turn View | Mouse, or `Q` / `R` | Mouse, and `Q` / `R` to bank | `Q` / `R` or drag |
+| Jump / Roll | `Space` (hold to charge) | `Space` (roll, or kick off a rock) | — |
 | Light Attack | Left click / `F` | Left click / `F` (smash / hit) | Live attack preview |
 | Heavy Attack | Right click / `Y` (air slam) | `Y` | — |
 | Change Arms | `1` – `5` | — | Parts tab |
-| Dodge | `X` (dash in the air) | `Space` | — |
+| Dodge / Dive | `X` (dash in the air) | `X` (dive to the spot in view) | — |
 | Lock On | `Z` / middle click | — | — |
 | Breath Attack | `E` | Right click / `E` | Live breath preview |
-| Grab / Throw | `T` | — | — |
+| Grab / Throw | `T` | `T` | — |
 | Wear or ride what is held | `H` | — | — |
 | Mute Audio | `M` | `M` | `M` |
 
@@ -745,8 +748,8 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 | `(kaiju army)` | Live | Alert scaling, tank/helicopter/jet/destroyer/mech AI, damage fade |
 | `(kaiju rival)` | Live | Surface rival AI, telegraphed moves, size-scaled combat, defeat & devour reward |
 | `(kaiju campaign)` | Live | Run record for the victory summary, saves, and New Game+ |
-| `(kaiju space)` | Live | Flight plane steering/boost/dodge, seeded slipstream rings and asteroid belt, bumps, arrival |
-| `(kaiju encounter)` | Live | Space kaiju species, deterministic per-trip spawning, telegraphed attacks, recoil, escape, rewards |
+| `(kaiju space)` | Live | Swimming in 3D, pull and swings, rolls, kicks, bumps, seeded asteroids and moons, views without an up |
+| `(kaiju encounter)` | Live | Space kaiju species, deterministic spawning, telegraphed attacks, recoil, escape, rewards |
 | `(kaiju build)` | Live | Body proportions, parts, budgets, palettes, and stats |
 | `(kaiju map)`, `(kaiju monument)` | Live | Globe minimap, biomes, and landmark monuments |
 | `(kaiju stages)` | Live | The nine stages, their target hours, and every number that paces growth |
@@ -764,7 +767,7 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 
 - **Target:** 60 FPS (`16.6 ms` frame budget) in `-c opt` builds.
 - **Terrain & visibility:** at most two ground meshes built and `split-budget = 12` newly allocated quadtree nodes per frame, horizon culling, shrinking/removing outgrown detail levels, and idling off-screen planets during spaceflight.
-- **Entity caps:** Bounded active army units (`≤ 8` at max alert), one ground rival per planet, at most one active space encounter per trip, expiring flame/puff particle pools.
+- **Entity caps:** Bounded active army units (`≤ 8` at max alert), one ground rival per planet, at most one active space encounter at a time, expiring flame/puff particle pools.
 - **C offload rule:** Keep policy and rules in Scheme; move inner per-vertex / per-triangle loops into Komodo C calls if profiling shows Scheme exceeding frame budget.
 
 ### Testing Strategy & Runtime Hygiene (`#39`)
@@ -777,5 +780,5 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 - **Core invariants:**
   - Full great-circle laps (equatorial, polar, diagonal) return to starting point and heading within tolerance.
   - Free-jump apex agrees with gravitational energy conservation and matches `height-to-leave = R / 8`.
-  - Identical seeds produce identical terrain, asteroid belts, and space encounters.
+  - Identical seeds produce identical terrain, moons, asteroids, and space encounters.
   - Defeat never drops a stage; encounters are always outrunnable at boost speed; imported creature codes are validated before use.

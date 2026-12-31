@@ -73,7 +73,7 @@
     (define (rivals count) (make-activity 'rival count (beaten 'rival (reward 1.0 1.0)) 'rival-challenge))
     (define (mechs count) (make-activity 'mech count (once 'mech) #f))
     (define (space-kaiju count)
-      (make-activity 'space-kaiju count (beaten 'space-kaiju (encounter-reward (make-encounter 'nebula-leviathan 0.0 0.0))) 'orbital-signal))
+      (make-activity 'space-kaiju count (beaten 'space-kaiju (encounter-reward (make-encounter 'nebula-leviathan #(0.0 0.0 0.0) 1.0))) 'orbital-signal))
     (define trip (make-activity 'trip 1 nothing 'orbital-signal))
     ;; A planet's landmarks, from one place in its catalog up to another.
     (define (landmarks planet from to)
