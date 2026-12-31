@@ -56,6 +56,10 @@
                (if ready? (vector-ref mid 1) 104)
                (if ready? (vector-ref mid 2) 104) 255))
     (let ((p (held-piece))) (when p (draw-held-panel! p)))
+    (unless flight (draw-styles!))
+    (when (> (current-streak) 1)
+      (let ((text (string-append (whole (current-streak)) " HITS")))
+        (km/text text (- w 20 (* 15 (string-length text))) 236 2.5 255 214 90 (exact (round (* 255 (min 1.0 (- streak-until now))))))))
     (when gliding?
       (km/rect (- (/ w 2) 58) (- h 98) 116 22 24 64 96 190)
       (km/text "GLIDING" (- (/ w 2) 32) (- h 93) 1.5 190 236 255))
@@ -76,17 +80,29 @@
         (ed-text-cx subtitle-text (/ w 2.0) (- h 46.0) 1.3 255 242 200)))
     (km/rect 0 (- h 30) w 30 8 12 22 170)
     (km/text (if flight
-                 "WASD steer  SHIFT boost  SPACE dodge  CLICK attack  R-CLICK breath  K comfort  M mute  ESC pause  ~ console"
-                 (string-append (if yard "B reset  " "") "WASD move  MOUSE look  SPACE jump  " (cond (wall "X dash  Z let go  ") ((or airborne? yard (campaign-ref campaign 'won)) "X dash  ") (else "T grab  ")) "CLICK/E attack  C edit  P perks  N stars  G globe  K comfort  O/L save  J slot "
+                 "WASD steer  SHIFT boost  SPACE dodge  CLICK/Y attack  R-CLICK breath  K comfort  M mute  ESC pause  ~ console"
+                 (string-append (if yard "B reset  " "") "WASD move  MOUSE look  SPACE jump  " (cond ((or airborne? yard (campaign-ref campaign 'won)) "") (else "T grab  ")) "C edit  P perks  N stars  G globe  K comfort  O/L save  J slot "
                                 (slot-name save-slot) "  M mute  ESC pause  ~ console"))
              16 (- h 21) 1.3 200 208 222)
     (when (and (campaign-ref campaign 'won) (not flight))
       (km/text "V ending" (- w 90) (- h 21) 1.35 255 214 90))))
 
+;; Its arms, each a way to fight, with the key for it. The ones still to come are dark.
+(define (draw-styles!)
+  (let loop ((ids fighting-styles) (i 0))
+    (when (pair? ids)
+      (let* ((id (car ids)) (x (+ 12 (* i 75))) (on? (eq? id (build-claws player-build))) (locked? (< (open-stage) (arms-stage id))))
+        (km/rect x 272 72 22 (if on? 92 8) (if on? 66 12) (if on? 24 22) (if on? 220 170))
+        (when on? (km/rect-lines x 272 72 22 1.2 255 214 90 230))
+        (ed-text-cx (string-append (whole (+ i 1)) " " (style-label id)) (+ x 36) 283 1.0 (cond (on? 255) (locked? 104) (else 200)) (cond (on? 236) (locked? 110) (else 208)) (cond (on? 190) (locked? 122) (else 222))))
+      (loop (cdr ids) (+ i 1))))
+  (km/rect 12 297 372 20 8 12 22 170)
+  (ed-text-cx (string-append "CLICK light  R-CLICK heavy  E breath  " (if airborne? "X dash" "X dodge") (cond (wall "  Z let go") (target "  Z unlock") (else "  Z lock on"))) 198 307 1.0 200 208 222))
+
 ;; What is in its hands, how much of it is left, and what can be done with it.
 (define (draw-held-panel! p)
   (let* ((form (rubble-form p)) (use (piece-use p)) (left (- 1.0 (rubble-wear p))) (worn? (< left 0.3))
-         (does (cond ((eq? form 'board) "H take it back") ((eq? form 'fists) "CLICK punch  H drop") ((alive-in-hand? p) (if (small-enough? (rubble-long p)) "CLICK eat" "CLICK shove"))
+         (does (cond ((and (unit? (rubble-cargo p)) (unit-weak? (rubble-cargo p))) "CLICK eat for health") ((eq? form 'board) "H take it back") ((eq? form 'fists) "CLICK punch  H drop") ((alive-in-hand? p) (if (small-enough? (rubble-long p)) "CLICK eat" "CLICK shove"))
                      (else (case use ((club) "CLICK swing") ((fists) "H wear as fists") ((board) "H ride") ((shield) "stops hits") (else "CLICK bash"))))))
     (km/rect 12 224 372 42 8 12 22 170)
     (km/text (string-append (if (eq? form 'board) "RIDING: " "HOLDING: ") (string-upcase (symbol->string (case (rubble-kind p) ((beast cow) 'animal) ((half) 'half-a-car) (else (rubble-kind p)))))) 24 231 1.5 255 214 90)

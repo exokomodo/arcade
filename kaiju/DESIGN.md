@@ -89,7 +89,7 @@ Each pillar exists to rule features in or out.
 | Glide | Air dash if unused, slam, wall run, landing |
 | Slam or long fall | Roll into a sprint, charged jump |
 
-The moves on the ground and in the air are built ([#217](https://github.com/exokomodo/arcade/issues/217)): sprint, vault, charged jump, air dash, slam, and roll. Their rules are in `lib/kaiju/moves.sld` and their numbers in the tuning panel. So are wall runs, climbing, and gliding for every body ([#221](https://github.com/exokomodo/arcade/issues/221)), with the rules for walls in `lib/kaiju/walls.sld`. Anything that can list its faces can be climbed, which is how cliffs and larger creatures will join in. Grabbing, carrying, and throwing are built too ([#222](https://github.com/exokomodo/arcade/issues/222)), with their rules in `lib/kaiju/grab.sld`.
+The moves on the ground and in the air are built ([#217](https://github.com/exokomodo/arcade/issues/217)): sprint, vault, charged jump, air dash, slam, and roll. Their rules are in `lib/kaiju/moves.sld` and their numbers in the tuning panel. So are wall runs, climbing, and gliding for every body ([#221](https://github.com/exokomodo/arcade/issues/221)), with the rules for walls in `lib/kaiju/walls.sld`. Anything that can list its faces can be climbed, which is how cliffs and larger creatures will join in. Grabbing, carrying, and throwing are built too ([#222](https://github.com/exokomodo/arcade/issues/222)), with their rules in `lib/kaiju/grab.sld`. Combos, launches, dodges, and arms that change in a fight are built ([#224](https://github.com/exokomodo/arcade/issues/224)), with their rules in `lib/kaiju/combat.sld`.
 
 ### What to Change
 
@@ -445,12 +445,12 @@ The editor (`C` / `Tab`) runs on an interactive turntable preview with unlimited
 
 ### Editing Surface
 
-> **Current game.** The editor stays. Unlocks are spread over the nine stages in [#227](https://github.com/exokomodo/arcade/issues/227), and arm parts become fighting styles in [#224](https://github.com/exokomodo/arcade/issues/224).
+> **Current game.** The editor stays. Unlocks are spread over the nine stages in [#227](https://github.com/exokomodo/arcade/issues/227), and arm parts are fighting styles since [#224](https://github.com/exokomodo/arcade/issues/224).
 
 - **Body proportion sliders (4):** `bulk`, `legs`, `tail`, and `jaw` reshape both silhouette and derived stats.
 - **Modular part slots (6 × 4 choices):**
   - `head` (jaws, horns, crests, armored skull)
-  - `arms` (claws, crushers, scythes, bladed forearms)
+  - `arms` (claws, crushers, scythes, twin pairs, whip), which cost nothing and can be swapped in a fight
   - `back` (dorsal plates, spines, **glide wings**, energy sails)
   - `tail` (whip, club, spiked, thruster fin)
   - `breath` (flame sac, frost core, plasma conduit, acid gland)
@@ -481,13 +481,29 @@ The editor (`C` / `Tab`) runs on an interactive turntable preview with unlimited
 
 ## Combat, Damage, Defeat & Opposition (`#23`, `#24`, `#25`, `#26`)
 
-### Player Combat Kit (`(kaiju attack)`)
+### Player Combat Kit (`(kaiju combat)`, `(kaiju attack)`, `#224`)
 
-> **Current game.** Replaced by [#224](https://github.com/exokomodo/arcade/issues/224). Losing a mission returns to its checkpoint with [#228](https://github.com/exokomodo/arcade/issues/228).
+> **Current game.** Losing a mission returns to its checkpoint with [#228](https://github.com/exokomodo/arcade/issues/228).
 
-- **3-hit melee combo** (Left click or `F`): `right` claw (`0.26 s`, `claw-ahead = 0.7 h`, `claw-reach = 0.42 h`) → `left` claw → `tail` spin (`0.45 s`, all-around `tail-reach = 0.8 h`).
-- **Airborne slam:** Attacking in mid-air dives at `5-body` jump speed, emitting a shockwave of radius `0.9–1.4 h` scaled by fall duration.
-- **Breath attack** (Right click or `E`): cone of length `2.4 h` (`in-flames-scaled?`), scaled by the build's breath length and width, as are the flames drawn. Gauge burns for `2.5 s`, pauses `0.5 s` after release, refills in `5.0 s`, and requires `0.2` level ("spark") to reignite.
+- **Combos:** Light attacks (left click or `F`) run through the style's string, and a heavy one (right click or `Y`) ends it with a move picked by how many light ones came before. The next has to come within `combo-seconds = 0.45`. The moves are a claw (`0.26 s`, `claw-ahead = 0.7 h`, `claw-reach = 0.42 h`, power `0.3`), a tail spin (`0.45 s`, all around `tail-reach = 0.8 h`, power `0.45`), a smash (`0.48 s`, power `0.72`), and a launch (`0.42 s`, 0.6 of a smash).
+- **Styles** scale those numbers and have a string of their own. Keys `1` – `5` swap them at any time, mid-combo included:
+
+| Style | Light string | Heavy after 0, 1, 2… light ones | Claw power, time, reach | Against armor |
+| --- | --- | --- | --- | --- |
+| Claws | claw, claw, spin | smash, spin, launch | `1.0`, `1.0`, `1.0` | `1.0×` |
+| Crushers | claw, claw, smash | smash, launch, smash | `1.6`, `1.7`, `1.05` | `1.6×` |
+| Scythes | claw, claw, spin, spin | spin, smash, launch, spin | `0.9`, `1.35`, `1.4` | `0.8×` |
+| Whip | claw, claw, claw, spin | smash, launch, launch, smash | `0.8`, `1.3`, `1.0`, at the nearest enemy ahead up to `whip-length = 2.6 h` | `0.8×` |
+| Twin pairs | claw ×4, spin | smash, spin, launch, launch, launch | `1.0`, `1.0`, `1.0`, on top of the part's own bonuses | `1.0×` |
+
+- **In the air:** A launch throws ground units and rivals up to `1.5 h` long `launch-bodies = 2` body heights up for `launch-seconds = 1.4`, at every size, and the kaiju leaps along. A light attack that hits up there holds both level for half a second, `air-hits = 5` times a jump. After landing, an enemy can't be launched again for 3 s.
+- **Streak:** Every hit on an enemy within 2 s of the last adds 3% damage, whatever it is made with, up to 30%.
+- **Dodge** (`X` on the ground): `dodge-length = 2.5` body heights in `0.25 s`, safe for `dodge-safe = 0.35 s`, and again after `0.6 s`. It cancels an attack but keeps the combo. The air dash is safe for as long.
+- **Lock-on** (`Z` or middle click): holds the camera, attacks, and throws on the nearest enemy within `40 m + 12 h`, and moves on when that one falls.
+- **Enemies take turns:** At most `attackers = 3` prepare an attack at once, and a fighting rival has one of those places. Every kind of unit shows its attack `0.7 s` ahead, and mechs `1.1 s`.
+- **Eating for health:** A unit at 35% health or less can be picked up and eaten for 6 to 30 HP by size. A rival at 15 HP or less is devoured with `T`.
+- **Airborne slam:** A heavy attack in mid-air dives at `5-body` jump speed, emitting a shockwave of radius `0.9–1.4 h` scaled by fall duration.
+- **Breath attack** (`E`, and right click in space): cone of length `2.4 h` (`in-flames-scaled?`), scaled by the build's breath length and width, as are the flames drawn. Gauge burns for `2.5 s`, pauses `0.5 s` after release, refills in `5.0 s`, and requires `0.2` level ("spark") to reignite.
 - **Health & recovery:** `100` HP baseline. Staying unhurt for `calm-seconds = 6.0` heals `+3.0 HP/s`; eating also heals.
 - **Defeat (`height-after-defeat`):** Loses 3% of the stage, never going below where the stage began — **never drops a stage**. Ground defeat wakes at the egg; space defeat wakes on the departure planet with full planet state preserved.
 
@@ -500,7 +516,7 @@ The editor (`C` / `Tab`) runs on an interactive turntable preview with unlimited
 - **Uses** go by what it is, or else by shape: clubs (long), fists (a car torn in two), shields (flat), boards (a bus, tram, or train, ridden at `board-speed = 1.35`), and plain things to bash with. A shield stops 80% of what comes from the front.
 - **Wear:** A club lasts about 15 hits, fists 20, and anything thrown 4 throws, except plain rubble. A shield wears by the damage it is hit with. All of it scales with `wear`.
 - **Enemies throw back:** A fighting rival or a giant mech picks up a loose piece near it, holds it up for 0.9 s with a red ring where it will land, and throws it. It costs up to 30 HP by size and speed, and can be shielded or caught.
-- **Rivals can't be grabbed.** That comes with [#224](https://github.com/exokomodo/arcade/issues/224). Giant mechs follow the size rule like any unit.
+- **Rivals can't be carried**, but a weak one can be devoured with the same key. Giant mechs follow the size rule once they are weak.
 
 ### Army Escalation (`(kaiju army)`, `#25`)
 
@@ -519,20 +535,23 @@ Wrecking buildings and cars raises `alert` (`0.0 → 5.0`, decaying after 6 s ca
 
 - Range and speed scale smoothly with kaiju height so units remain readable threats before tapering off.
 - **Destroyers** stay on water, cruise side-on once in range, and lob three-shell salvoes that bracket the target.
+- **Toughness:** A unit has `7 × (size / h)²` HP, against `40` times a blow's power, and none once it is under half the kaiju's height. So a tank takes several blows at 3 m and is trampled at 20 m.
 - **Giant mechs** stand `0.55×` the kaiju's height with `200` HP (a base claw does `12`). Every attack has a `1.1 s` telegraph: a twin-cannon salvo from range, or a stomp shockwave (radius `1.8×` its height) that jumping clears. Beating one gives 1% of the stage at once, and a meal.
 - Shells take ~0.7–1.2 s to arrive so moving players can dodge; impact damage falls off as $\sqrt{h_{\text{ref}} / h}$.
 - Off-screen threats display directional arrows at the viewport edge.
 
 ### Ground Rivals (`(kaiju rival)`, `#26`)
 
-> **Current game.** Fights are replaced by [#224](https://github.com/exokomodo/arcade/issues/224). Rivals in the city come with [#230](https://github.com/exokomodo/arcade/issues/230), and packs on Ember with [#238](https://github.com/exokomodo/arcade/issues/238).
+> **Current game.** Rivals in the city come with [#230](https://github.com/exokomodo/arcade/issues/230), and packs on Ember with [#238](https://github.com/exokomodo/arcade/issues/238).
 
 - Appear starting at `25 m` (strays at `0.8–1.25×` player height), marked by a **purple edge arrow**.
 - **Behavior:** Roam, slowly grow (`+0.1%/s`), and heal until approached (`< min(3.5 h, 1.75 R)`) or provoked by damage; walking far away breaks aggro.
 - **Telegraphed moves:** Ground highlights red before every strike:
   - `claw`: `0.65 s` wind-up, `1.0 s` total — cleared by hopping (`lift ≥ 0.15 h`) or sidestepping.
   - `tail`: `0.8 s` wind-up, `1.35 s` total — cleared by hopping (`lift ≥ 0.15 h`).
+  - `launch`: `0.85 s` wind-up, `1.3 s` total, over the same ground as the claw — knocks the player into the air.
   - `fire`: `1.0 s` wind-up, `2.3 s` total, `7.0 s` cooldown — cleared by jumping high (`lift ≥ 0.6 h`) or stepping out of the cone. The cone, its flames, and its warning all scale with the rival's breath length and width.
+- **Combos:** After a claw it carries on without a rest, with what its own arms do (`foe-chain`), a full wind-up before each blow. It can be launched and juggled like a unit, rulers and the Prime Progenitor included.
 - **Breath elements:** Frost breath slows the player's walk by `20%` for `1.5 s`. Rivals with stronger breath, such as acid, bring down buildings faster.
 - **Stray builds (`rival-build-for`):** Home a balanced fire breather, Ember a fire brute, Frost an armored frost flier, Moon a spring-legged plasma leaper, and Pelagia a gliding acid swimmer.
 - **Defeat & devour:** Falling rival stays devourable for `90 s`. Walking over it restores `100` HP and gives 2% of the stage, times `clamp(h_r / h_p, 0.1, 1.5)` and any rival feast bonus. A ruler gives 15% (next rival spawns `120 s` later).
@@ -657,7 +676,7 @@ Each system owns exactly one job so progression never collapses into redundant n
 
 ### Controls
 
-> **Current game.** Movement is replaced by [#217](https://github.com/exokomodo/arcade/issues/217), attacks by [#224](https://github.com/exokomodo/arcade/issues/224), and flight by [#233](https://github.com/exokomodo/arcade/issues/233).
+> **Current game.** Movement is replaced by [#217](https://github.com/exokomodo/arcade/issues/217), and flight by [#233](https://github.com/exokomodo/arcade/issues/233).
 
 | Action | Ground | Space | Editor (`C` / `Tab`) |
 | --- | --- | --- | --- |
@@ -665,8 +684,12 @@ Each system owns exactly one job so progression never collapses into redundant n
 | Run / Boost | `Shift` | `Shift` | — |
 | Turn View | Mouse, or `Q` / `R` | Fixed forward | `Q` / `R` or drag |
 | Jump / Dodge | `Space` (hold to charge) | `Space` (lateral dodge) | — |
-| Primary Attack | Left click / `F` (3-hit combo, air slam) | Left click / `F` (smash / hit) | Live attack preview |
-| Breath Attack | Right click / `E` | Right click / `E` | Live breath preview |
+| Light Attack | Left click / `F` | Left click / `F` (smash / hit) | Live attack preview |
+| Heavy Attack | Right click / `Y` (air slam) | `Y` | — |
+| Change Arms | `1` – `5` | — | Parts tab |
+| Dodge | `X` (dash in the air) | `Space` | — |
+| Lock On | `Z` / middle click | — | — |
+| Breath Attack | `E` | Right click / `E` | Live breath preview |
 | Grab / Throw | `T` | — | — |
 | Wear or ride what is held | `H` | — | — |
 | Mute Audio | `M` | `M` | `M` |
@@ -717,6 +740,7 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 | `(kaiju wreck)`, `(kaiju rubble)` | Live | Damage to buildings and what holds them up, loose pieces, and falling towers |
 | `(kaiju grab)` | Live | What can be lifted, throws and their arcs, and clubs, fists, shields, and boards |
 | `(kaiju world)` | Live | Cube-sphere quadtree terrain, climate, towns on the planet, props, wall and roof collision |
+| `(kaiju combat)` | Live | Fighting styles, combos, launches and juggles, attack turns, and eating for health |
 | `(kaiju attack)` | Live | Breath gauge state machine, claw/tail/flame hit volumes, jump charge, ray aim |
 | `(kaiju army)` | Live | Alert scaling, tank/helicopter/jet/destroyer/mech AI, damage fade |
 | `(kaiju rival)` | Live | Surface rival AI, telegraphed moves, size-scaled combat, defeat & devour reward |

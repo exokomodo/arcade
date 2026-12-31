@@ -210,7 +210,7 @@
 ;; If the window loses it, a click takes it back without attacking.
 (run! 1.0 '())
 (km/mouse-capture! #f)
-(set! queued? #f)
+(set! queued #f)
 (set! move #f)
 (run! (/ 1.0 60.0) '())
 (check-false "it isn't grabbed from another window" (km/mouse-captured?))

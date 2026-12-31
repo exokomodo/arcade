@@ -5,7 +5,7 @@
   (set! victory-age 0.0)
   (set! charge 0.0)
   (set! move #f)
-  (set! queued? #f))
+  (set! queued #f))
 (define (close-victory!) (set! victory-open? #f))
 
 (define (victory-lines)
