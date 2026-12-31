@@ -62,6 +62,14 @@
   (let* ((age (/ (- now (vector-ref p 1)) 0.6)) (r (* (vector-ref p 2) (+ 0.5 (* 1.1 (sqrt (max 0.0 age)))))))
     (ball! (vector-ref p 0) r (vector-ref p 3) 1.1 (exact (round (* 130 (max 0.0 (- 1.0 age))))))))
 
+;; A ring of dust around a slam, as far out as its shockwave has got.
+(define (draw-wave! w)
+  (let* ((out (wave-reached w now)) (share (/ out (vector-ref w 2))) (fr (level-frame (vector-ref w 0))) (r (* 0.3 height (+ 0.4 share))) (count 36)
+         (alpha (exact (round (* 150 (- 1.0 share))))))
+    (do ((i 0 (+ i 1))) ((= i count))
+      (let* ((a (/ (* 2.0 pi i) count)) (up (frame-up (frame-walk fr (sin a) (cos a) (/ out (planet-radius))))))
+        (ball! (scale up (terrain-radius world up)) (* r (+ 0.8 (* 0.3 (sin (* 5.0 i))))) dust 1.1 alpha)))))
+
 ;; A chunk that spins as it flies.
 (define (draw-shard! s)
   (let ((p (add space-shift (shard-point s))) (turn (* (shard-spin s) (- now (shard-born s)))) (r (* 0.55 (shard-size s))) (c (shard-color s)))

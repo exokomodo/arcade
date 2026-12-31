@@ -1,5 +1,5 @@
 ;; Drives the real cartridge at every size in the design's table of stages, on a world to match.
-(import (scheme base) (scheme inexact) (scheme load) (check) (kaiju sphere) (kaiju world) (kaiju army) (kaiju rival) (kaiju progression))
+(import (scheme base) (scheme inexact) (scheme load) (check) (kaiju sphere) (kaiju world) (kaiju army) (kaiju tuning) (kaiju rival) (kaiju progression))
 (load "kaiju/tests/driver.scm")
 
 (check-near "hatches at a man's height" 1.8 height)
@@ -62,7 +62,7 @@
   (set! blocked? (lambda (from) #f))
   (set! solids-near (lambda (focus meters) '()))
   (set! shift? #t)
-  (run! 1.0 '(119)) ; up to speed
+  (run! (+ 0.1 (by-height 'run-up h)) '(119)) ; up to speed
   (set! hurry 1.0) ; the camera has already pulled back
   (set! boom 100.0)
   (let ((least 1e9) (most 0.0) (total 0.0) (near 1e9) (far 0.0) (n 60))
@@ -78,7 +78,7 @@
     (check-true (note "the camera holds its distance") (< (- far near) 0.05)))
   ;; Standing still means still.
   (set! shift? #f)
-  (run! 0.5 '())
+  (run! (+ 0.1 (by-height 'stopping h)) '())
   (stroll! 20 '() (lambda (moved eye) (check-true (note "stands still") (< moved 1e-6))))
   (set! blocked? real-blocked?)
   (set! solids-near real-solids-near)

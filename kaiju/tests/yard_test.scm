@@ -1,5 +1,5 @@
 ;; The movement test yard: its layout and readouts, then running around it in the real cartridge.
-(import (scheme base) (scheme inexact) (scheme load) (check) (kaiju sphere) (kaiju world) (kaiju yard) (kaiju progression))
+(import (scheme base) (scheme inexact) (scheme load) (check) (kaiju sphere) (kaiju world) (kaiju yard) (kaiju tuning) (kaiju progression))
 (load "kaiju/tests/driver.scm")
 
 ;; -- Layout ------------------------------------------------------------------------------------------
@@ -57,7 +57,7 @@
   (put! 0.0 -4.0)
   (set! things '()) (set! look-around! (lambda () #f))
   (set! shift? #t)
-  (run! 1.0 '(119))
+  (run! (+ 0.1 (by-height 'run-up h)) '(119))
   (check-true (note "speed") (< 0.98 (/ (meter-speed yard-meter) (sprint-speed h)) 1.02))
   (run! 0.5 '())
   (run! 1.1 '(32))

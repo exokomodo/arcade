@@ -1,18 +1,17 @@
 ;; The numbers that are tuned by feel. Rules read them with (tuned 'name), so a change from the dev menu
-;; or the console works at once. Every run starts from `defaults`.
+;; or the console works at once. Every run starts from `defaults` and `table`. What changes as the body gets
+;; heavy is in `table`, which has a number for each of a few heights, and is read with (by-height 'name height).
 (define-library (kaiju tuning)
-  (export tuned tune! reset-tuning! changed-numbers tuning->scheme
+  (export tuned by-height tune! reset-tuning! changed-numbers tuning->scheme
           knobs knob-groups find-knob knob-name knob-group knob-label knob-low knob-high knob-default knob-takes?)
-  (import (scheme base) (scheme inexact) (scheme write))
+  (import (scheme base) (scheme cxr) (scheme inexact) (scheme write))
   (begin
-    ;; PRINT in the dev menu writes this definition with the numbers as they are now, to paste over it.
+    ;; PRINT in the dev menu writes both of these with the numbers as they are now, to paste over them.
+    ;; `table` starts with heights in meters, and each row has a number for each of them. Between two heights it
+    ;; changes evenly on a log scale, and past either end it stays.
     (define defaults
       '((sprint-scale . 1)
         (walk-share . 0.4)
-        (run-up . 0.9)
-        (stopping . 0.35)
-        (turn-rate . 10)
-        (step-up . 0.2)
         (vault-height . 1.1)
         (vault-speed . 0.6)
         (gravity . 10)
@@ -25,11 +24,7 @@
         (jump-late . 0.15)
         (air-steer . 6)
         (air-turn . 0.8)
-        (dash-length . 6)
-        (dash-seconds . 0.25)
-        (hard-fall . 12)
-        (land-seconds . 0.5)
-        (roll-seconds . 0.45)
+        (charge-rest . 1)
         (lean . 1)
         (stretch . 1)
         (climb-share . 0.35)
@@ -77,15 +72,29 @@
         (nutrition . 1)
         (stomach . 0.05)
         (digestion . 1.1)))
+    (define table
+      '((height 1.8 6 40 250)
+        (sprint 12.2 6.6 2.5 1)
+        (run-up 0.9 0.9 1.3 2)
+        (stopping 0.35 0.35 0.6 1)
+        (turning 10 10 6 3.5)
+        (stride 1 1 1.3 1.6)
+        (step-up 0.2 0.2 0.3 0.3)
+        (dash 6 6 5 4)
+        (dash-seconds 0.25 0.3 0.5 0.8)
+        (charge 0 0 0.2 0.3)
+        (hard-fall 12 12 7 4)
+        (land-seconds 0.5 0.5 0.8 1.2)
+        (roll-seconds 0.45 0.45 0.7 1)
+        (footfall 0 0 0.6 1)
+        (shockwave 0 0 4 4)
+        (wading 0.6 0.7 0.85 0.95)
+        (sway 1 1 2 3)))
 
     ;; Name, group, label, and the lowest and highest it can be. Lengths are in body heights.
-    (define knobs
+    (define plain-knobs
       '((sprint-scale "MOVEMENT" "Sprint, times" 0.2 5.0)
         (walk-share "MOVEMENT" "Walk, of a sprint" 0.1 1.0)
-        (run-up "MOVEMENT" "To a sprint, sec" 0.1 4.0)
-        (stopping "MOVEMENT" "To a stop, sec" 0.05 3.0)
-        (turn-rate "MOVEMENT" "Turning speed" 1.0 40.0)
-        (step-up "MOVEMENT" "Highest step" 0.05 1.0)
         (vault-height "MOVEMENT" "Highest vault" 0.05 3.0)
         (vault-speed "MOVEMENT" "Vault, of a sprint" 0.1 1.0)
         (gravity "MOVEMENT" "Gravity, m/s2" 2.0 40.0)
@@ -98,11 +107,7 @@
         (jump-late "MOVEMENT" "Late jump, sec" 0.0 0.5)
         (air-steer "MOVEMENT" "Air steer, times" 1.0 12.0)
         (air-turn "MOVEMENT" "Air turn, seconds" 0.1 4.0)
-        (dash-length "MOVEMENT" "Dash" 0.5 20.0)
-        (dash-seconds "MOVEMENT" "Dash, seconds" 0.05 1.0)
-        (hard-fall "MOVEMENT" "Hard landing from" 1.0 60.0)
-        (land-seconds "MOVEMENT" "Landing, seconds" 0.1 2.0)
-        (roll-seconds "MOVEMENT" "Roll, seconds" 0.1 2.0)
+        (charge-rest "MOVEMENT" "Between charges, sec" 0.0 5.0)
         (lean "MOVEMENT" "Leaning, times" 0.0 2.0)
         (stretch "MOVEMENT" "Stretching, times" 0.0 2.0)
         (climb-share "MOVEMENT" "Climb, of a sprint" 0.05 1.0)
@@ -150,36 +155,88 @@
         (nutrition "GROWTH" "Food value, times" 0.05 10.0)
         (stomach "GROWTH" "Stomach, of stage" 0.005 1.0)
         (digestion "GROWTH" "Fastest, times" 0.5 100.0)))
-    (define knob-groups '("MOVEMENT" "CAMERA" "COMBAT" "GROWTH"))
+    ;; The same for each row of `table`, at every height: (tune 'dash-40 5) sets the dash at 40 m.
+    (define rows
+      '((sprint "Sprint, bodies/s" 0.1 40.0)
+        (run-up "To a sprint, sec" 0.1 6.0)
+        (stopping "To a stop, sec" 0.05 5.0)
+        (turning "Turning speed" 0.5 40.0)
+        (stride "Stride, times" 0.3 4.0)
+        (step-up "Highest step" 0.05 1.0)
+        (dash "Dash" 0.5 20.0)
+        (dash-seconds "Dash, seconds" 0.05 3.0)
+        (charge "Charging force" 0.0 2.0)
+        (hard-fall "Hard landing from" 1.0 60.0)
+        (land-seconds "Landing, seconds" 0.1 4.0)
+        (roll-seconds "Roll, seconds" 0.1 3.0)
+        (footfall "Footsteps" 0.0 3.0)
+        (shockwave "Shockwave reach" 0.0 12.0)
+        (wading "Speed in water, times" 0.1 1.0)
+        (sway "Camera sway, times" 0.0 6.0)))
+    (define heights (cdr (assq 'height table)))
+    (define (cell-name row h) (string->symbol (string-append (symbol->string row) "-" (number->string h))))
+    ;; The table's numbers by the names of its knobs, a row at a time.
+    (define (cells see)
+      (apply append (map (lambda (row) (map (lambda (h x) (see (car row) h x)) heights (cdr row))) (cdr table))))
+    (define table-defaults (cells (lambda (row h x) (cons (cell-name row h) x))))
+    (define knobs
+      (append plain-knobs
+              (cells (lambda (row h x)
+                       (let ((r (assq row rows)))
+                         (list (cell-name row h) "WEIGHT" (string-append (number->string h) " m: " (list-ref r 1)) (list-ref r 2) (list-ref r 3)))))))
+    (define knob-groups '("MOVEMENT" "WEIGHT" "CAMERA" "COMBAT" "GROWTH"))
     (define (knob-name k) (list-ref k 0))
     (define (knob-group k) (list-ref k 1))
     (define (knob-label k) (list-ref k 2))
     (define (knob-low k) (list-ref k 3))
     (define (knob-high k) (list-ref k 4))
-    (define (knob-default k) (inexact (cdr (assq (knob-name k) defaults))))
+    (define (knob-default k) (inexact (cdr (assq (knob-name k) all-defaults))))
     (define (find-knob name) (assq name knobs))
     (define (knob-takes? k x) (and (real? x) (finite? x) (<= (knob-low k) x (knob-high k))))
 
-    (define (fresh) (map (lambda (entry) (cons (car entry) (inexact (cdr entry)))) defaults))
+    (define all-defaults (append defaults table-defaults))
+    (define (fresh) (map (lambda (entry) (cons (car entry) (inexact (cdr entry)))) all-defaults))
     (define numbers (fresh))
-    (define (reset-tuning!) (set! numbers (fresh)))
+    (define (reset-tuning!) (set! numbers (fresh)) (forget!))
     (define (tuned name) (cdr (assq name numbers)))
     ;; Keeps four decimals, which is finer than any slider and prints short.
-    (define (tune! name x) (set-cdr! (assq name numbers) (/ (round (* 10000.0 x)) 10000.0)))
+    (define (tune! name x) (set-cdr! (assq name numbers) (/ (round (* 10000.0 x)) 10000.0)) (forget!))
+
+    ;; What `name` in the table is for a body `height` meters tall. Asked many times a frame, mostly about the
+    ;; same height, so each row keeps its last answer: (name cells height . answer).
+    (define answers
+      (map (lambda (row) (cons (car row) (cons (map (lambda (h) (cell-name (car row) h)) heights) (cons #f #f)))) (cdr table)))
+    (define (forget!) (for-each (lambda (a) (set-car! (cddr a) #f)) answers))
+    (define (by-height name height)
+      (let ((a (assq name answers)))
+        (unless (eqv? height (caddr a))
+          (set-cdr! (cddr a) (look-up (cadr a) height))
+          (set-car! (cddr a) height))
+        (cdddr a)))
+    (define (look-up cells height)
+      (let loop ((cs (cdr cells)) (hs heights) (low (tuned (car cells))))
+        (cond ((or (null? cs) (<= height (car hs))) low)
+              ((>= height (cadr hs)) (loop (cdr cs) (cdr hs) (tuned (car cs))))
+              (else
+               (let ((high (tuned (car cs))) (t (/ (log (/ height (car hs))) (log (/ (cadr hs) (car hs))))))
+                 (if (and (> low 0.0) (> high 0.0)) (* low (expt (/ high low) t)) (+ low (* t (- high low)))))))))
 
     ;; ((name . value) ...) for those that differ from the source.
     (define (changed-numbers)
-      (let loop ((ns numbers) (ds defaults) (out '()))
+      (let loop ((ns numbers) (ds all-defaults) (out '()))
         (cond ((null? ns) (reverse out))
               ((= (cdar ns) (cdar ds)) (loop (cdr ns) (cdr ds) out))
               (else (loop (cdr ns) (cdr ds) (cons (cons (caar ns) (cdar ns)) out))))))
 
     (define (tuning->scheme)
-      (let ((out (open-output-string)))
-        (write-string "    (define defaults\n      '(" out)
-        (let loop ((ns numbers))
-          (let ((x (cdar ns))) ; as short as it is typed
-            (write (cons (caar ns) (if (integer? x) (exact x) x)) out))
-          (unless (null? (cdr ns)) (write-string "\n        " out) (loop (cdr ns))))
-        (write-string "))" out)
-        (get-output-string out)))))
+      (define out (open-output-string))
+      (define (short x) (if (integer? x) (exact x) x)) ; as short as it is typed
+      (define (lines entries)
+        (write (car entries) out)
+        (for-each (lambda (entry) (write-string "\n        " out) (write entry out)) (cdr entries))
+        (write-string "))" out))
+      (write-string "    (define defaults\n      '(" out)
+      (lines (map (lambda (entry) (cons (car entry) (short (tuned (car entry))))) defaults))
+      (write-string "\n    (define table\n      '(" out)
+      (lines (cons (car table) (map (lambda (row) (cons (car row) (map (lambda (h) (short (tuned (cell-name (car row) h)))) heights))) (cdr table))))
+      (get-output-string out))))
