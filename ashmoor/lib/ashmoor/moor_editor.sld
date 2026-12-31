@@ -1,7 +1,7 @@
 ;; What the world editor needs to know about the moor: its tiles and kinds of entity, what is
 ;; wrong with it, and where to save it. main.scm draws it.
 (define-library (ashmoor moor_editor)
-  (export moor-draft adopt-draft! editor-layers editor-kinds marker-colors moor-check save-moor! moor-source how-to-save)
+  (export moor-draft adopt-draft! ground-byte? editor-layers editor-kinds marker-colors moor-check save-moor! moor-source how-to-save)
   (import (scheme base) (scheme file) (scheme inexact) (scheme process-context) (ashmoor world) (ashmoor moor)
           (only (komodo world) make-world world-assign! world-save world-width world-height world-layer world-cell
                 world-entities entity-id entity-kind entity-x entity-y entity-angle))
@@ -17,7 +17,15 @@
     ;; See make-editor in the engine's guide for the form of these.
     (define editor-layers
       '((tiles tiles (#\. "Ground" 98 82 67) (#\# "Cliff" 102 87 72) (#\h "House" 205 192 168) (#\S "Stone" 105 98 90)
-               (#\D "House door" 125 82 48) (#\B "Barrow door" 60 44 34) (#\w "Shrine" 255 150 40))))
+               (#\D "House door" 125 82 48) (#\B "Barrow door" 60 44 34) (#\w "Shrine" 255 150 40)
+               (#\= "Road" 160 136 102) (#\~ "Water" 52 80 98) (#\, "Marsh" 68 82 48))))
+
+    ;; Is this byte of the tiles layer ground, rather than something that stands on it?
+    (define ground-bytes
+      (let ((v (make-vector 256 #f)))
+        (do ((i 0 (+ i 1))) ((= i 256) v)
+          (let ((tile (char->tile (integer->char i)))) (vector-set! v i (and tile (ground-tile? tile)))))))
+    (define (ground-byte? byte) (vector-ref ground-bytes byte))
 
     (define marker-colors
       '((spawn 90 230 120) (person 235 190 120) (townsfolk 220 160 160) (house-door 170 110 60) (dungeon-entrance 190 80 220)
@@ -52,7 +60,6 @@
       (append (moor-problems w) (placement-problems w)))
 
     (define (cell v) (exact (floor v)))
-    (define floor-byte (char->integer #\.))
     (define door-tiles (list (cons 'house-door (char->integer #\D)) (cons 'dungeon-entrance (char->integer #\B))))
 
     (define (placement-problems w)
@@ -61,7 +68,7 @@
         (define (problem e text)
           (cons (string-append (symbol->string (entity-kind e)) " " (number->string (entity-id e)) text)
                 (cons (entity-x e) (cons (entity-y e) (entity-id e)))))
-        (define (open? x y) (eqv? floor-byte (world-cell w 'tiles (cell x) (cell y))))
+        (define (open? x y) (let ((byte (world-cell w 'tiles (cell x) (cell y)))) (and byte (ground-byte? byte))))
         (define (reached? x y) (= 1 (bytevector-u8-ref seen (+ (cell x) (* width (cell y))))))
         (define (flood-from! e)
           (when (and (eq? (entity-kind e) 'spawn) (open? (entity-x e) (entity-y e)))
@@ -88,7 +95,7 @@
       (let ((n (bytevector-length cells)))
         (let loop ((i 0) (acc '()))
           (cond ((= i n) (reverse acc))
-                ((and (eq? floor-byte (bytevector-u8-ref cells i)) (eq? 0 (bytevector-u8-ref seen i)))
+                ((and (ground-byte? (bytevector-u8-ref cells i)) (eq? 0 (bytevector-u8-ref seen i)))
                  (let ((size (flood! cells seen width (list i) 0)))
                    (loop (+ i 1)
                          (cons (cons (string-append (number->string size) (if (= size 1) " tile" " tiles")
@@ -101,7 +108,7 @@
     (define (flood! cells seen width stack count)
       (define n (bytevector-length cells))
       (define (visit j stack)
-        (if (and (<= 0 j) (< j n) (eq? 0 (bytevector-u8-ref seen j)) (eq? floor-byte (bytevector-u8-ref cells j)))
+        (if (and (<= 0 j) (< j n) (eq? 0 (bytevector-u8-ref seen j)) (ground-byte? (bytevector-u8-ref cells j)))
             (begin (bytevector-u8-set! seen j 1) (cons j stack))
             stack))
       (let loop ((stack (visit (car stack) '())) (count count))

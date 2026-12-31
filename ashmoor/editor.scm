@@ -98,7 +98,7 @@
          (or (let loop ((y (- cy r)) (x (- cx r)))
                (cond ((> y (+ cy r)) #f)
                      ((> x (+ cx r)) (loop (+ y 1) (- cx r)))
-                     ((and (= r (max (abs (- x cx)) (abs (- y cy)))) (eq? (ed-cell x y) 46)) (cons x y))
+                     ((and (= r (max (abs (- x cx)) (abs (- y cy)))) (let ((c (ed-cell x y))) (and c (ground-byte? c)))) (cons x y))
                      (else (loop y (+ x 1)))))
              (ring (+ r 1))))))
 
@@ -144,7 +144,7 @@
                (ty (* ddy (if (< dy 0) (- y (int y)) (- (+ 1 (int y)) y)))))
       (let* ((next (min tx ty)) (c (ed-cell mx my)) (z0 (+ z (* t dz))) (z1 (+ z (* next dz))))
         (cond ((> t end) #f)
-              ((and c (not (eq? c 46)) (not first?) (< (min z0 z1) ed-story-height) (> (max z0 z1) 0))
+              ((and c (not (ground-byte? c)) (not first?) (< (min z0 z1) ed-story-height) (> (max z0 z1) 0))
                (list (clamp (+ x (* (+ t 1e-4) dx)) mx (+ mx 0.999)) (clamp (+ y (* (+ t 1e-4) dy)) my (+ my 0.999)) 0.0))
               ((<= ground next) (at ground))
               ((< tx ty) (loop (if (< dx 0) (- mx 1) (+ mx 1)) my next #f (+ tx ddx) ty))
@@ -176,6 +176,9 @@
                     (apply append (map (lambda (q) '(0 0  1 0  1 1  0 1)) quads))
                     tex)))
 
+;; Ground of one color on that tile, just over the packed ash.
+(define (ed-tile-mesh color) (flat-mesh 0 0 1 1 0.02 color))
+
 ;; A picture standing on the origin, one tile wide and tall.
 (define (ed-sprite-mesh tex)
   (km/create-mesh '(-0.5 1 0  0.5 1 0  0.5 0 0  -0.5 0 0) '(0 1 0  0 1 0  0 1 0  0 1 0) (make-list 12 255)
@@ -199,7 +202,7 @@
 ;; What is near the camera, looked up again when the world changes or the camera has flown
 ;; into another area.
 (define ed-near-key #f)
-(define ed-walls '())    ; (mesh . places) for each kind of wall
+(define ed-walls '())    ; (mesh . places) for each kind of tile but packed ash
 (define ed-entities '())
 (define ed-area 16)      ; tiles
 
@@ -223,7 +226,10 @@
             ((and (pair? (vector-ref places byte)) (char->tile (integer->char byte)))
              => (lambda (tile)
                   (loop (+ byte 1)
-                        (cons (cons (ed-mesh! 'wall (vector-ref wall-textures tile) ed-wall-mesh) (vector-ref places byte))
+                        (cons (cons (if (ground-tile? tile)
+                                        (ed-mesh! 'ground (land-color tile) ed-tile-mesh)
+                                        (ed-mesh! 'wall (vector-ref wall-textures tile) ed-wall-mesh))
+                                    (vector-ref places byte))
                               acc))))
             (else (loop (+ byte 1) acc))))))
 

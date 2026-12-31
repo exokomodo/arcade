@@ -13,10 +13,10 @@
     {:mx 700.0 :my 700.0 :mb (0) :keys () :text ""}
     {:mx 700.0 :my 700.0 :mb (0) :keys () :text ""}
     {:mx 700.0 :my 700.0 :mb () :keys () :text ""}
-    {:mx 105.0 :my 587.0 :mb () :keys () :text ""}
-    {:mx 105.0 :my 587.0 :mb (0) :keys () :text ""}
-    {:mx 105.0 :my 587.0 :mb (0) :keys () :text ""}
-    {:mx 105.0 :my 587.0 :mb () :keys () :text ""}
+    {:mx 105.0 :my 613.0 :mb () :keys () :text ""}
+    {:mx 105.0 :my 613.0 :mb (0) :keys () :text ""}
+    {:mx 105.0 :my 613.0 :mb (0) :keys () :text ""}
+    {:mx 105.0 :my 613.0 :mb () :keys () :text ""}
     {:mx 1000.0 :my 640.0 :mb () :keys () :text ""}
     {:mx 1000.0 :my 640.0 :mb (0) :keys () :text ""}
     {:mx 1000.0 :my 640.0 :mb (0) :keys () :text ""}
@@ -28,18 +28,18 @@
     {:mx 900.0 :my 700.0 :mb (0) :keys () :text ""}
     {:mx 900.0 :my 700.0 :mb (0) :keys () :text ""}
     {:mx 900.0 :my 700.0 :mb () :keys () :text ""}
-    {:mx 57.0 :my 713.0 :mb () :keys () :text ""}
-    {:mx 57.0 :my 713.0 :mb (0) :keys () :text ""}
-    {:mx 57.0 :my 713.0 :mb (0) :keys () :text ""}
-    {:mx 57.0 :my 713.0 :mb () :keys () :text ""}
-    {:mx 154.0 :my 713.0 :mb () :keys () :text ""}
-    {:mx 154.0 :my 713.0 :mb (0) :keys () :text ""}
-    {:mx 154.0 :my 713.0 :mb (0) :keys () :text ""}
-    {:mx 154.0 :my 713.0 :mb () :keys () :text ""}
+    {:mx 57.0 :my 739.0 :mb () :keys () :text ""}
+    {:mx 57.0 :my 739.0 :mb (0) :keys () :text ""}
+    {:mx 57.0 :my 739.0 :mb (0) :keys () :text ""}
+    {:mx 57.0 :my 739.0 :mb () :keys () :text ""}
     {:mx 154.0 :my 739.0 :mb () :keys () :text ""}
     {:mx 154.0 :my 739.0 :mb (0) :keys () :text ""}
     {:mx 154.0 :my 739.0 :mb (0) :keys () :text ""}
     {:mx 154.0 :my 739.0 :mb () :keys () :text ""}
+    {:mx 154.0 :my 765.0 :mb () :keys () :text ""}
+    {:mx 154.0 :my 765.0 :mb (0) :keys () :text ""}
+    {:mx 154.0 :my 765.0 :mb (0) :keys () :text ""}
+    {:mx 154.0 :my 765.0 :mb () :keys () :text ""}
     {:mx 0.0 :my 0.0 :mb () :keys () :text ""}
     {:mx 0.0 :my 0.0 :mb () :keys () :text ""}
   )

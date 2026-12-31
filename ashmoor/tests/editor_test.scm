@@ -57,6 +57,13 @@
   (check-equal "walled off" '(("sign 28 cannot be reached" 22.5 1.5 . 28)
                               ("2 tiles of ground cannot be reached" 22.5 1.5 . #f))
                problems))
+;; Roads, water, and marsh are ground.
+(define grounds (map char->integer (string->list "=~,")))
+(for-each
+  (lambda (byte)
+    (check-true (list "can be painted" byte) (assv (integer->char byte) (cddr (assq 'tiles editor-layers))))
+    (check-equal (list "ground to walk on" byte) '() (check-of (lambda (w) (wall! w byte)))))
+  grounds)
 (wall! (moor-draft) 46)
 
 ;; ---- Opening ----
@@ -86,6 +93,17 @@
       (check-true (list "a point on the ground is under its own pixel" p back)
                   (< (+ (abs (- (car p) (car back))) (abs (- (cadr p) (cadr back)))) 1e-6))))
   '((11.5 9.5) (10.5 8.7) (13.9 10.1)))
+;; Ground of another kind is seen flat, and can be stood on.
+(let ((at (ed-screen->world camera mid-x mid-y)))
+  (for-each
+    (lambda (byte)
+      (world-cell-set! ed-draft 'tiles 11 9 byte)
+      (world-cell-set! ed-draft 'tiles 11 8 byte)
+      (check-equal (list "nothing stands on ground" byte) at (ed-screen->world camera mid-x mid-y))
+      (check-equal (list "room to stand on ground" byte) '(11 . 8) (ed-open-ground 11 8))
+      (ed-draw camera))
+    (append grounds '(46))))
+(set! ed-given (world-revision ed-draft)) ; the ground is as it was
 (check-false "nothing in the sky" (ed-screen->world (list 11.5 13.5 1.0 270.0 60.0) mid-x mid-y))
 (check-false "nothing behind the camera" (ed-world->screen camera 11.5 40.0 0.0))
 (let ((hit (ed-screen->world (list 6.5 7.5 0.5 90.0 0.0) mid-x mid-y)))
@@ -109,7 +127,7 @@
 (check-true "no change, no new world" (eq? before (game-world game)))
 ;; Take the hammer, then change things.
 (define hammer (ed-first (lambda (e) (eq? (entity-prop e 'id) 'hammer)) (vector->list (world-entities ed-draft))))
-(game-teleport! game (- (entity-x hammer) 0.3) (entity-y hammer) 0.0)
+(game-teleport! game (+ (entity-x hammer) 0.3) (entity-y hammer) pi)
 (game-key! game 'e)
 (check-false "taken" (item (entity-id hammer)))
 (editor)
