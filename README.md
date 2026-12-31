@@ -18,6 +18,12 @@ bazel run //komodo-demo
 bazel test //...
 ```
 
+## Console
+
+In every game, the `~` key (left of 1) pauses the game and opens a console that runs Scheme inside it. `~` or Escape closes it. Type `(help)` for the commands. `(editor)` opens the game's world editor, or says that the game has none. See [the engine's guide](third_party/summa/komodo/DOCS.md#console) for the rest.
+
+Any cartridge can import `(komodo world)` and `(komodo editor)`: they are built into `komodo` and need no `lib_paths`.
+
 ## Games
 
 ### [`ashmoor`](ashmoor/)

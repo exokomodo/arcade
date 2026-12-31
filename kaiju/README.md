@@ -29,6 +29,7 @@ Pass `-- --seed 3` for a different solar system seed. The default build works to
 | `Esc` | Pause: menu and scale comparison chart |
 | `-` / `+` | Shrink or grow, for testing. `[` and `]` work too |
 | `M` | Mute / unmute audio |
+| `~` | Open / close the [console](../README.md#console) |
 
 Walk into anything shorter than about three quarters of your height to eat it and grow. Taller things block you until you knock them down to size. Eating is digested over time, so growth has a top speed. Wrecking towns raises an alert that brings tanks, then helicopters and jets as you grow, destroyers wherever there's sea, and past 250 m a giant defense mech that takes many hits to bring down; red chevrons at the screen edge show where they are. Shells take about a second to land, so keep moving. Eating or staying out of trouble restores health. If you're beaten, you wake at the egg having lost some growth, but never a stage.
 

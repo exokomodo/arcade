@@ -1375,7 +1375,7 @@
 
 (define (draw-key-hints)
   (let ((s (ui-scale)))
-    (text-center "WASD move  SHIFT sprint  SPACE charge  B block  1-9/0/[] spell  F cast  E use  I inv  M map  J journal  C self  O save  L load  V mute"
+    (text-center "WASD move  SHIFT sprint  SPACE charge  B block  1-9/0/[] spell  F cast  E use  I inv  M map  J journal  C self  O save  L load  V mute  ~ console"
                  (- screen-h (* 14 s)) (* 0.85 s) 180 160 130 200)))
 
 ;; The world view
