@@ -288,24 +288,9 @@
   (do ((i 0 (+ i 1))) ((= i 60))
     (check-false "dead emits no strikes" (encounter-step! e 0.0 48.0 1.8 dt 0.2))))
 
-(let ((mults '()) (meals '()))
-  (for-each
-   (lambda (sp)
-     (let ((e (make-encounter sp 0.0 50.0)))
-       (for-each
-        (lambda (h)
-          (call-with-values (lambda () (encounter-reward e h))
-            (lambda (mult meal)
-              (check-true "mult in (1.0, 1.45]" (and (> mult 1.0) (<= mult 1.45)))
-              (check-true "meal in (0.0, 0.10]" (and (> meal 0.0) (<= meal 0.10))))))
-        '(250.0 1000.0 2250.0))
-       (call-with-values (lambda () (encounter-reward e 250.0))
-         (lambda (mult meal)
-           (set! mults (cons mult mults))
-           (set! meals (cons meal meals))))))
-   encounter-species-list)
-  (let ((ms (reverse mults)) (ml (reverse meals)))
-    (check-true "height reward scales by species" (< (list-ref ms 0) (list-ref ms 1) (list-ref ms 2)))
-    (check-true "meal reward scales by species" (< (list-ref ml 0) (list-ref ml 1) (list-ref ml 2)))))
+;; Larger ones are worth more to devour.
+(let ((rewards (map (lambda (sp) (encounter-reward (make-encounter sp 0.0 50.0))) encounter-species-list)))
+  (check-true "reward scales by species" (apply < rewards))
+  (check-true "around a usual one" (and (<= 0.5 (apply min rewards)) (<= (apply max rewards) 1.5))))
 
 (check-done)

@@ -7,7 +7,7 @@
 (define (molt-card-rect i) (molt-card-rect-in (molt-layout) i))
 
 (define (next-unpicked-molt-stage)
-  (let ((top (min 6 (open-stage))))
+  (let ((top (open-stage)))
     (if (< top 2)
         2
         (let loop ((s 2))
@@ -58,7 +58,7 @@
             (set! molt-stage (next-unpicked-molt-stage))
             (say! "Molt perks reset!" 3.0))
           (begin
-            (do ((s 2 (+ s 1))) ((> s 6))
+            (do ((s 2 (+ s 1))) ((> s stage-count))
               (let ((sr (molt-stage-rect s)))
                 (when (and (<= s (open-stage))
                            (in-rect? mx my (vector-ref sr 0) (vector-ref sr 1) (vector-ref sr 2) (vector-ref sr 3)))
@@ -90,8 +90,8 @@
       (km/rect rx ry rw rh 58 32 34 255)
       (km/rect-lines rx ry rw rh 1.2 214 104 96 255)
       (ed-text-cx "RESPEC (R)" (+ rx (* 0.5 rw)) (+ ry (* 0.5 rh)) 1.0 255 220 214))
-    ;; Stage slot pills S2..S6.
-    (do ((s 2 (+ s 1))) ((> s 6))
+    ;; Stage slot pills S2..S9.
+    (do ((s 2 (+ s 1))) ((> s stage-count))
       (let* ((sr (molt-stage-rect s))
              (sx0 (vector-ref sr 0)) (sy0 (vector-ref sr 1)) (sw (vector-ref sr 2)) (sh (vector-ref sr 3))
              (sel? (= s molt-stage))
@@ -113,8 +113,8 @@
                    (if sp
                        (string-append "ACTIVE S" (number->string molt-stage) ": " (perk-name sp) " (click/1-3 to replace)")
                        (string-append "STAGE " (number->string molt-stage) " READY: choose 1 of 3 perks")))
-                 (string-append "REACH STAGE " (number->string molt-stage) " (25m/80m/250m/800m/2500m) TO UNLOCK"))
-             (+ px 370.0) (+ py 59.0) 1.05 190 210 236)
+                 (string-append "REACH STAGE " (number->string molt-stage) ", " (stage-title molt-stage) ", AT " (meters-text (stage-start (stage-named molt-stage)))))
+             (+ px 20.0) (+ py 88.0) 1.05 190 210 236)
     ;; Three deterministic molt perk cards.
     (do ((i 0 (+ i 1))) ((= i 3))
       (let* ((cr (molt-card-rect i))
@@ -183,5 +183,5 @@
               (km/text (quest-description q) (+ qx 12.0) (+ ry 13.0) 0.85 154 172 198)
               (loop (cdr qs) (+ idx 1)))))))
     (km/rect 0 (- h 30.0) w 30.0 8 12 22 195)
-    (km/text "1/2/3 or click card to pick perk  S2-S6 switch slot  R respec  P/ESC close"
+    (km/text "1/2/3 or click card to pick perk  S2-S9 switch slot  R respec  P/ESC close"
              16 (- h 21.0) 1.35 200 208 222)))

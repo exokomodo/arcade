@@ -129,7 +129,7 @@ That comes to 31 hours. At the end you are about 21 Earths tall.
 
 ### Growth
 
-- Height doubles about once every 40 to 105 minutes, 27 times in all. There is no way to rush it: food is worth less as you outgrow it, and missions, rulers, and first discoveries give large fixed shares ([#226](https://github.com/exokomodo/arcade/issues/226)).
+- Height doubles about once every 40 to 105 minutes, 27 times in all. There is no way to rush it: food is worth less as you outgrow it, digestion has a top speed, and missions, rulers, and first discoveries give fixed shares ([#226](https://github.com/exokomodo/arcade/issues/226)).
 - Each new stage is a molt that you see and feel. Losing never drops a stage.
 - Eating heals. There is no hunger meter.
 
@@ -319,7 +319,7 @@ In every ending an egg leaves you. New Game+ is what hatches from it: 1.8 m tall
 
 # Part 2: The Game Today
 
-The current game runs from 1.8 m to 267,000 km in six stages, which start at 1.8, 25, 80, 250, 800, and 2,500 m, and is seen from behind the kaiju, or from overhead during space trips. Its six bodies are the Moon (4 km), Home (10 km), Pelagia (100 km), Ember (1,000 km), Frost (10,000 km), and the Sleeper (100,000 km). Sprinting speed comes from `sprint-curve` in `(kaiju sphere)`, and walking is 0.4 times that. [#226](https://github.com/exokomodo/arcade/issues/226) replaces the stages. The [README](README.md) has its controls and rules.
+The current game runs from 1.8 m to 267,000 km through the nine stages above, and is seen from behind the kaiju, or from overhead during space trips. Its six bodies are the Moon (4 km), Home (10 km), Pelagia (100 km), Ember (1,000 km), Frost (10,000 km), and the Sleeper (100,000 km). Sprinting speed comes from `sprint-curve` in `(kaiju sphere)`, and walking is 0.4 times that. The [README](README.md) has its controls and rules.
 
 ## Rendering
 
@@ -408,19 +408,20 @@ Orientation is never stored as latitude/longitude. Instead, a **frame** is an or
 
 ## Eating & Growth
 
-### Eating & Digestion Pacing (`(kaiju growth)`)
+### Growth over Nine Stages (`(kaiju stages)`, `(kaiju growth)`, `#226`)
 
-> **Current game.** Replaced by [#226](https://github.com/exokomodo/arcade/issues/226).
+One table in `lib/kaiju/stages.sld` holds each stage's starting height, target hours, tallest food, and how many usual meals would fill it. A second list there holds what big rewards give. A test keeps the pacing tool's typical player at 30 hours or more, with every stage within a quarter of its target.
 
-Growth is buffered so a single crowded town never explodes height in seconds, while late stages keep accelerating enough to stay exciting:
-
-- **Stomach buffer:** `stomach = 0.10` (pending fractional height gain).
-- **Digestion rate:** `digestion = 0.011 / s` — nonstop eating roughly triples height every ~100 s.
-- **Volume-based nutrition (`meal-growth`):**
-  $$\text{gain} = \frac{0.4 \cdot (h/8)^{0.35} \cdot \max(1, h/80)^{1.9} \cdot \text{volume}}{3 h^3}$$
-  where lengths are divided by the natural size, so a meal is worth as much on every world
-- **Healing from meals:** Eating restores `min(3.0, 150.0 × gain)` health immediately.
+- **Stages are measured in doublings.** A share of a stage multiplies height by the same amount wherever in the stage the kaiju is.
+- **Food:** a usual meal is 0.35 body heights tall. Anything else counts by the square of its size next to that, so the same food is worth less as the kaiju outgrows it:
+  $$\text{meals} = \left(\frac{\text{volume}}{0.3\,(0.35\,h)^3}\right)^{2/3}$$
+- **Outgrown worlds:** once a usual meal would be taller than anything in the world, the largest things there still count as one. When the kaiju is more than half as tall as the planet's radius, eaten things also grow back underneath it. Nobody runs out of food.
+- **Digestion:** the stomach holds 5% of a stage, and digesting fills a stage at most 1.1 times as fast as its target. That is the limit on rushing.
+- **Big rewards** are growth at once, on top of a full stomach: a ruler or the Prime Progenitor 15% of the stage, a world quest 8% (missions will give this from [#228](https://github.com/exokomodo/arcade/issues/228)), and the first visit to a landmark 2%. Each counts once. Rivals and space kaiju give about 2% and mechs 1%, as they can be beaten again.
+- **Molts:** a new stage bursts the old skin off with a flash, a roar, a shake, and a short freeze, heals the kaiju, and offers a perk. Flash Scale and Shake Scale apply.
+- **Healing from meals:** half a point of health for each usual meal, and at most 3 from one thing.
 - **No hunger meter:** Eating is purely rewarding momentum, never punitive upkeep.
+- **Players who only follow the story** take much longer than 31 hours for now, about 97 by the tool's guesses, because there are no missions yet.
 
 ---
 
@@ -430,7 +431,7 @@ The editor (`C` / `Tab`) runs on an interactive turntable preview with unlimited
 
 ### Editing Surface
 
-> **Current game.** The editor stays. Budgets and unlocks move to the nine stages in [#226](https://github.com/exokomodo/arcade/issues/226) and [#227](https://github.com/exokomodo/arcade/issues/227), and arm parts become fighting styles in [#224](https://github.com/exokomodo/arcade/issues/224).
+> **Current game.** The editor stays. Unlocks are spread over the nine stages in [#227](https://github.com/exokomodo/arcade/issues/227), and arm parts become fighting styles in [#224](https://github.com/exokomodo/arcade/issues/224).
 
 - **Body proportion sliders (4):** `bulk`, `legs`, `tail`, and `jaw` reshape both silhouette and derived stats.
 - **Modular part slots (6 × 4 choices):**
@@ -474,7 +475,7 @@ The editor (`C` / `Tab`) runs on an interactive turntable preview with unlimited
 - **Airborne slam:** Attacking in mid-air dives at `5-body` jump speed, emitting a shockwave of radius `0.9–1.4 h` scaled by fall duration.
 - **Breath attack** (Right click or `E`): cone of length `2.4 h` (`in-flames-scaled?`), scaled by the build's breath length and width, as are the flames drawn. Gauge burns for `2.5 s`, pauses `0.5 s` after release, refills in `5.0 s`, and requires `0.2` level ("spark") to reignite.
 - **Health & recovery:** `100` HP baseline. Staying unhurt for `calm-seconds = 6.0` heals `+3.0 HP/s`; eating also heals.
-- **Defeat (`height-after-defeat`):** Loses 20% height floored at the current stage boundary (`1.8 / 25 / 80 / 250 / 800 m`) — **never drops a stage**. Ground defeat wakes at the egg; space defeat wakes on the departure planet with full planet state preserved.
+- **Defeat (`height-after-defeat`):** Loses 3% of the stage, never going below where the stage began — **never drops a stage**. Ground defeat wakes at the egg; space defeat wakes on the departure planet with full planet state preserved.
 
 ### Army Escalation (`(kaiju army)`, `#25`)
 
@@ -493,7 +494,7 @@ Wrecking buildings and cars raises `alert` (`0.0 → 5.0`, decaying after 6 s ca
 
 - Range and speed scale smoothly with kaiju height so units remain readable threats before tapering off.
 - **Destroyers** stay on water, cruise side-on once in range, and lob three-shell salvoes that bracket the target.
-- **Giant mechs** stand `0.55×` the kaiju's height with `200` HP (a base claw does `12`). Every attack has a `1.1 s` telegraph: a twin-cannon salvo from range, or a stomp shockwave (radius `1.8×` its height) that jumping clears. Beating one fills the stomach and adds 6% height at once.
+- **Giant mechs** stand `0.55×` the kaiju's height with `200` HP (a base claw does `12`). Every attack has a `1.1 s` telegraph: a twin-cannon salvo from range, or a stomp shockwave (radius `1.8×` its height) that jumping clears. Beating one gives 1% of the stage at once, and a meal.
 - Shells take ~0.7–1.2 s to arrive so moving players can dodge; impact damage falls off as $\sqrt{h_{\text{ref}} / h}$.
 - Off-screen threats display directional arrows at the viewport edge.
 
@@ -509,7 +510,7 @@ Wrecking buildings and cars raises `alert` (`0.0 → 5.0`, decaying after 6 s ca
   - `fire`: `1.0 s` wind-up, `2.3 s` total, `7.0 s` cooldown — cleared by jumping high (`lift ≥ 0.6 h`) or stepping out of the cone. The cone, its flames, and its warning all scale with the rival's breath length and width.
 - **Breath elements:** Frost breath slows the player's walk by `20%` for `1.5 s`. Rivals with stronger breath, such as acid, bring down buildings faster.
 - **Stray builds (`rival-build-for`):** Home a balanced fire breather, Ember a fire brute, Frost an armored frost flier, Moon a spring-legged plasma leaper, and Pelagia a gliding acid swimmer.
-- **Defeat & devour:** Falling rival stays devourable for `90 s`. Walking over it restores `100` HP and multiplies height by `1.0 + 0.25 × clamp(h_r / h_p, 0.1, 1.5)` (next rival spawns `120 s` later).
+- **Defeat & devour:** Falling rival stays devourable for `90 s`. Walking over it restores `100` HP and gives 2% of the stage, times `clamp(h_r / h_p, 0.1, 1.5)` and any rival feast bonus. A ruler gives 15% (next rival spawns `120 s` later).
 
 ### Planetary Rulers & the Prime Progenitor (`#104`)
 
@@ -525,12 +526,12 @@ Wrecking buildings and cars raises `alert` (`0.0 → 5.0`, decaying after 6 s ca
 | Moon | Selene, Ridge Stalker | `0.90×` | `1.1` | Gaunt long-legged hopper, whip tail, acid |
 | Pelagia | Thalassor, Tide Sovereign | `1.10×` | `1.3` | Frilled, finned, low-slung, acid |
 
-- **Prime Progenitor trigger:** On Frost, once Hoarfang has fallen, at **Stage 6 (`≥ 2,500 m`)**, until it has been devoured. Anything tall enough to land on Frost is at Stage 6. It replaces a roaming rival at once, and lets a fight or a meal finish first. It appears within `30 s` even if a rival was just beaten.
+- **Prime Progenitor trigger:** On Frost, once Hoarfang has fallen, for a kaiju in the Frost stage (Stage 7, `≥ 125 km`), until it has been devoured. Anything tall enough to land on Frost is. It replaces a roaming rival at once, and lets a fight or a meal finish first. It appears within `30 s` even if a rival was just beaten.
 - **Phases** (`1.2×` size, toughness `2.0`), set by its health:
   1. Claw, tail, and frost breath at normal speed.
   2. **Enraged, below 50%:** moves play `1.35×` faster, rests drop from `0.7 s` to `0.4 s`, and it adds the `stomp`: a `1.0 s` wind-up at normal speed, then a shockwave `1.4 h` all around, cleared by hopping (`lift ≥ 0.15 h`).
   3. **Desperate, below 25%:** `1.6×` faster, `0.1 s` rests, and a stomp half the time.
-- **Losing:** The player wakes still at Stage 6, and the Progenitor returns after `30 s` at full health. Its body never expires.
+- **Losing:** The player wakes still in the same stage, and the Progenitor returns after `30 s` at full health. Its body never expires.
 - **Victory:** Devouring it saves the game and opens the summary, with *Keep Roaming* and *New Game+*. New Game+ hatches at 1.8 m under a new seed and keeps the whole build recipe, even beyond the Stage 1 budget. Perks, mastery, quests, and the campaign record start over.
 
 ---
@@ -588,13 +589,13 @@ Deterministic encounters occur **at most once per trip** via `(encounter-spawn-f
   - `(hurl vx vy radius)` — leads and launches an asteroid boulder along the flight plane.
 - **Mutual recoil (`apply-recoil` / `encounter-recoil!`):** Collisions and heavy blows apply equal-and-opposite impulses along the contact axis, decaying smoothly with exponential drag.
 - **Outrunning:** All three species cap forward pursuit (`2.2–3.1 / s`) above unboosted flight (`1.8–2.52 / s`) yet below boosted flight (`3.6–5.04 / s`). Boosting through the asteroid belt pulls past the escape gap (`12.0 + 1.5 × size`) and forces `'retreat`.
-- **Defeat & devour reward (`encounter-reward`):** Reducing HP to `0` transitions to `'dead`. Devouring grants a capped height multiplier (`1.0 < mult ≤ 1.40`) and bonus meal (`≤ 0.10`), tapering gracefully at extreme player heights.
+- **Defeat & devour reward (`encounter-reward`):** Reducing HP to `0` transitions to `'dead`. Devouring one gives 2% of the stage, times `clamp(size / 2, 0.5, 1.5)` and any rival feast bonus.
 
 ---
 
 ## Molt Perks, Skill Mastery & World Quests (`#20`, `#69`)
 
-> **Current game.** Perks, parts, and mastery are extended to nine stages by [#227](https://github.com/exokomodo/arcade/issues/227). World quests are replaced by missions in [#228](https://github.com/exokomodo/arcade/issues/228).
+> **Current game.** Parts and mastery are extended to nine stages by [#227](https://github.com/exokomodo/arcade/issues/227). World quests are replaced by missions in [#228](https://github.com/exokomodo/arcade/issues/228).
 
 Each system owns exactly one job so progression never collapses into redundant numbers:
 
@@ -647,10 +648,10 @@ Gamepad support follows the same action layout once added to Komodo in `exokomod
 
 ### HUD & Menus (`#34`)
 
-> **Current game.** Growth readouts are replaced by [#226](https://github.com/exokomodo/arcade/issues/226) and the alert by [#225](https://github.com/exokomodo/arcade/issues/225). [#236](https://github.com/exokomodo/arcade/issues/236) makes the text drift.
+> **Current game.** The alert is replaced by [#225](https://github.com/exokomodo/arcade/issues/225). [#236](https://github.com/exokomodo/arcade/issues/236) makes the text drift.
 
 - All widgets lay out dynamically from live `(km/width)` and `(km/height)` so small windows and fullscreen both work cleanly.
-- Always visible: health, breath gauge, height/stage, current planet's height-to-leave target, and contextual alert/edge arrows.
+- Always visible: health, breath gauge, height/stage, how much of the stage is done and what the last bites gave (`MOLT`), current planet's height-to-leave target, and contextual alert/edge arrows.
 - Pause menu includes a visual size comparison chart (house, tower, mountain, planet) and settings.
 
 ### Audio (`sounds/make_sounds.py`, `#36`, `#73`)
@@ -680,20 +681,21 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 
 | Library | Status | Responsibility |
 | --- | --- | --- |
-| `(kaiju sphere)` | Live | Planet radius/gravity, tangent frames, velocity-Verlet fall, stages |
+| `(kaiju sphere)` | Live | Planet radius/gravity, tangent frames, velocity-Verlet fall |
 | `(kaiju camera)` | Live | Camera angle and distance, staying out of walls and the ground, haze distance |
 | `(kaiju view)` | Live | Ground, building, and prop shapes as mesh triangles |
 | `(kaiju city)` | Live | Plans of the capital and smaller towns: roads, districts, blocks, buildings, and walls |
 | `(kaiju world)` | Live | Cube-sphere quadtree terrain, climate, towns on the planet, props, wall and roof collision |
 | `(kaiju attack)` | Live | Breath gauge state machine, claw/tail/flame hit volumes, jump charge, ray aim |
-| `(kaiju army)` | Live | Alert scaling, tank/helicopter/jet/destroyer/mech AI, damage fade, defeat floor |
+| `(kaiju army)` | Live | Alert scaling, tank/helicopter/jet/destroyer/mech AI, damage fade |
 | `(kaiju rival)` | Live | Surface rival AI, telegraphed moves, size-scaled combat, defeat & devour reward |
 | `(kaiju campaign)` | Live | Run record for the victory summary, saves, and New Game+ |
 | `(kaiju space)` | Live | Flight plane steering/boost/dodge, seeded slipstream rings and asteroid belt, bumps, arrival |
 | `(kaiju encounter)` | Live | Space kaiju species, deterministic per-trip spawning, telegraphed attacks, recoil, escape, rewards |
 | `(kaiju build)` | Live | Body proportions, parts, budgets, palettes, and stats |
 | `(kaiju map)`, `(kaiju monument)` | Live | Globe minimap, biomes, and landmark monuments |
-| `(kaiju growth)` | Live | What food and big rewards are worth, and digestion |
+| `(kaiju stages)` | Live | The nine stages, their target hours, and every number that paces growth |
+| `(kaiju growth)` | Live | What food and big rewards are worth, digestion, and what losing costs |
 | `(kaiju pacing)` | Live | Estimated hours per stage, and the assumptions behind them |
 | `(kaiju progression)` | Live | Skill mastery, molt perks, world quests, and planet affinity |
 | `(kaiju save)` | Live | Atomic saves and share codes |

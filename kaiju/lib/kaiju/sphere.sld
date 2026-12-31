@@ -3,7 +3,7 @@
 (define-library (kaiju sphere)
   (export min-height max-height planet-radius use-planet-radius! natural-size natural-size-on arrive-height leave-height height-to-leave pi dot cross scale add normalize
           make-frame frame-up frame-ahead frame-right frame-walk frame-turn
-          sprint-speed walk-speed stride-rate jump-speed escape-speed fall-step fall-seconds air-rate-for stage-of
+          sprint-speed walk-speed stride-rate jump-speed escape-speed fall-step fall-seconds air-rate-for
           aim-camera orbit-eye make-camera jolt-camera
           camera-eye camera-right camera-up camera-forward project)
   (import (scheme base) (scheme inexact) (kaiju tuning))
@@ -108,10 +108,6 @@
            (- (since-top to) (* (if (> v 0.0) -1.0 1.0) (since-top r))))))
     ;; How much faster than real time a fall has to play to last at most `limit` seconds.
     (define (air-rate-for r v to limit) (max 1.0 (/ (fall-seconds r v to) limit)))
-
-    (define (stage-of height)
-      (let loop ((n 1) (limits '(25.0 80.0 250.0 800.0 2500.0)))
-        (if (or (null? limits) (< height (car limits))) n (loop (+ n 1) (cdr limits)))))
 
     ;; A camera is #(eye right up forward pixels-per-radian center-x center-y), flattened.
     (define (aim-camera eye right forward width height fov) ; vertical field of view in degrees

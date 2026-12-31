@@ -97,7 +97,7 @@ komodo_smoke_test(
     expected_dron_substrings = [
         ":dev-run #t",
         ":moved #t",
-        ":stage 2",
+        ":stage 3",
     ],
     frames = 120,
     height = 540,

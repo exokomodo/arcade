@@ -6,14 +6,14 @@
           record-use! skill-uses mastery-level mastery-bonus skill-next-threshold
           perk? perk-catalog find-perk
           perk-id perk-name perk-summary perk-min-stage perk-effects
-          molt-choices pick-perk! reset-perks! perk-bonuses chosen-perks stage-perk
+          molt-choices pick-perk! reset-perks! perk-bonuses chosen-perks stage-perk perk-picked-slot
           bonus-ref effective-bonuses
           quest? quest-catalog find-quest
           quest-id quest-title quest-goal quest-description quest-reward-summary
           quest-state quest-progress quest-complete?
           activate-quest! advance-quest! planet-affinity
           progression->sexp sexp->progression)
-  (import (scheme base) (scheme inexact))
+  (import (scheme base) (scheme inexact) (only (kaiju stages) stage-count))
   (begin
     ;; -- Local helpers -----------------------------------------------------------------------
     (define (filter-list pred xs)
@@ -39,8 +39,9 @@
               (else
                (loop (cdr xs) found? (cons (car xs) out))))))
 
+    (define perk-slots (- stage-count 1)) ; one for each molt
     (define (valid-stage? stage)
-      (and (integer? stage) (exact? stage) (>= stage 2) (<= stage 6)))
+      (and (integer? stage) (exact? stage) (<= 2 stage stage-count)))
 
     ;; Positive modulo and deterministic integer hash mixer (safe for negative seeds).
     (define hash-mod 2147483648)
@@ -65,7 +66,7 @@
       (quests %prog-quests %prog-quests-set!))
 
     (define (make-progression)
-      (%make-progression (make-vector 5 0) (make-vector 5 #f) '()))
+      (%make-progression (make-vector 5 0) (make-vector perk-slots #f) '()))
 
     ;; -- Use-based skill mastery -------------------------------------------------------------
     (define skill-list '(claws tail breath leap feast))
@@ -120,7 +121,7 @@
               (vector-set! skills idx new-uses)
               (> new-lvl old-lvl)))))
 
-    ;; -- Build-defining molt perks (Stages 2-6) ----------------------------------------------
+    ;; -- Build-defining molt perks (Stages 2-9) ----------------------------------------------
     (define-record-type <perk>
       (make-perk id name summary min-stage effects)
       perk?
@@ -176,10 +177,11 @@
               ((eq? (perk-id (car ps)) id) (car ps))
               (else (loop (cdr ps))))))
 
+    ;; The stage it was picked at, or #f.
     (define (perk-picked-slot prog id)
       (let ((slots (%prog-stage-perks prog)))
         (let loop ((i 0))
-          (cond ((>= i 5) #f)
+          (cond ((= i perk-slots) #f)
                 ((eq? (vector-ref slots i) id) (+ i 2))
                 (else (loop (+ i 1)))))))
 
@@ -223,7 +225,7 @@
 
     (define (reset-perks! prog)
       (let ((slots (%prog-stage-perks prog)))
-        (do ((i 0 (+ i 1))) ((>= i 5) #t)
+        (do ((i 0 (+ i 1))) ((= i perk-slots) #t)
           (vector-set! slots i #f))))
 
     (define (stage-perk prog stage)
@@ -234,7 +236,7 @@
 
     (define (chosen-perks prog)
       (let ((slots (%prog-stage-perks prog)))
-        (let loop ((i 4) (out '()))
+        (let loop ((i (- perk-slots 1)) (out '()))
           (if (< i 0)
               out
               (let ((id (vector-ref slots i)))
@@ -462,7 +464,7 @@
     (define (progression->sexp prog)
       (list (cons 'skills (map (lambda (sk) (list sk (skill-uses prog sk))) skill-list))
             (cons 'perks
-                  (let loop ((stage 6) (out '()))
+                  (let loop ((stage stage-count) (out '()))
                     (if (< stage 2)
                         out
                         (let ((p (stage-perk prog stage)))
