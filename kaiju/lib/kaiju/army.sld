@@ -5,15 +5,14 @@
           unit->list list->unit
           unit-hp unit-max-hp unit-hurt! unit-windup unit-attack stomp-radius
           wanted-units pick-kind spawn-kind hit-damage height-after-defeat)
-  (import (scheme base) (scheme inexact) (kaiju sphere))
+  (import (scheme base) (scheme inexact) (kaiju sphere) (kaiju tuning))
   (begin
     ;; A meal is growth waiting to happen, as a fraction of height.
-    (define stomach 0.10)
-    (define digestion 0.011) ; per second, so nonstop eating triples height in 100 seconds
-    (define (add-meal meal more) (min stomach (+ meal more)))
+    ;; It is digested by the second, so nonstop eating triples height in 100 seconds.
+    (define (add-meal meal more) (min (tuned 'stomach) (+ meal more)))
     ;; Returns growth now and the meal left.
     (define (digest meal dt)
-      (let ((now (min meal (* digestion dt)))) (values now (- meal now))))
+      (let ((now (min meal (* (tuned 'digestion) dt)))) (values now (- meal now))))
 
     (define-record-type <unit>
       (%make-unit kind up heading reload roll size hp attack windup)

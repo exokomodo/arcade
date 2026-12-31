@@ -5,7 +5,7 @@
         (rename (kaiju solar) (body-radius solar-body-radius))
         (kaiju encounter)
         (kaiju progression) (kaiju map) (kaiju comfort) (kaiju monument) (kaiju sizes)
-        (kaiju dev)
+        (kaiju dev) (kaiju tuning) (kaiju yard)
         (kaiju juice) (kaiju math_util) (kaiju pose) (kaiju camera) (kaiju view)
         ;; These take the window's size or a layout; the overlays wrap them under their own names.
         (rename (kaiju ui_layout)
@@ -15,17 +15,12 @@
                 (comfort-row-rect comfort-row-rect-in)))
 
 ;; -- Tuning ----------------------------------------------------------------------------------
+;; What is tuned by feel is in (kaiju tuning), and read with (tuned 'name).
 (define sight-bodies 6.0)      ; how far around it things can be eaten or hit, in body heights
-(define crush-ratio 0.75)      ; anything shorter than this much of the kaiju is food
-(define eater-crush 0.92)      ; and with the World Eater perk, which also
+(define eater-crush 0.92)      ; with the World Eater perk, how tall food can be, and it also
 (define eater-reach 1.25)      ; stretches how far the feet and jaws swallow
-(define nutrition 0.4)         ; mass gained per unit of volume eaten at
-(define nutrition-height 8.0)  ; this height
-(define late-nutrition 0.35)   ; how fast that rises with size, and
-(define giant-nutrition 1.9)   ; how much faster past 80 m, where food gets relatively small
 (define calm-seconds 6.0)      ; time without trouble before alert falls and health returns
 (define regrow-seconds 60.0)
-(define slam-reach 0.9)        ; in body heights, all around; a high slam reaches further
 (define rival-stage 25.0)      ; height at which rivals start to appear
 (define space-bodies 10.0)     ; camera distance in space, in body heights,
 (define space-look 60.0)       ; how many degrees above the kaiju it is there,
@@ -34,11 +29,7 @@
 (define (leave-radius) (* 2.5 (planet-radius))) ; an escaping jump becomes space travel here
 (define (flight-radius) (* 4.0 (planet-radius))) ; and levels off here
 (define rival-gap 120.0)       ; seconds from the end of one rival to the next
-(define step-up 0.2)           ; highest ledge the kaiju steps onto, in body heights
-(define hop-seconds 1.5)       ; a tap's jump lasts at most this long, and
-(define leap-seconds 6.0)      ; a full charge's this long. Bigger ones play faster than real time
-(define descent-seconds 5.0)   ; so does the fall from space onto a planet
-(define air-steer 6.0)         ; and steering in the air speeds up along with them, up to this
+(define descent-seconds 5.0)   ; the fall from space onto a planet plays faster than real time, to last this long
 
 ;; -- State -----------------------------------------------------------------------------------
 ;; #(name colors atmosphere radius world frame landing). The last three are filled in on the first
@@ -104,6 +95,7 @@
 (define all-unlocked? #f)
 (define growth-rate 1.0)
 (define enemies-frozen? #f)
+(define yard #f)               ; the kaiju's height when the test yard opened, while it is there. See overlays/yard.scm
 (define free-view #f)          ; #(frame distance look lift) of the free camera. It aims `lift` meters above the ground, from `look` degrees up
 (define (center-free-view!)
   (when free-view (set! free-view (vector frame (vector-ref free-view 1) (vector-ref free-view 2) (* 0.35 height)))))
@@ -112,6 +104,7 @@
 
 (define (set-foot-on! i)
   (let ((p (vector-ref planets i)))
+    (set! yard #f)
     (use-planet-radius! (vector-ref p 3))
     (unless (vector-ref p 4)
       (let* ((w (make-world (+ world-seed-base (* 7919 i)) (vector-ref p 1)
@@ -134,7 +127,7 @@
       (let ((lms (planet-landmarks (+ world-seed-base (* 7919 i)) i (planet i 3))))
         (vector-set! planet-lms i lms)
         lms)))
-(define (current-landmarks) (landmarks-on here))
+(define (current-landmarks) (if yard '() (landmarks-on here)))
 ;; As saved: ((planet id ...) ...), without planets where nothing is discovered.
 (define (discovered-ids)
   (let loop ((i (- (vector-length planet-lms) 1)) (out '()))
@@ -277,16 +270,16 @@
 ;; What the kaiju would stand on here. Roofs up to a small step above `from` count. Food doesn't
 ;; hold it up; it gets crushed.
 (define (floor-below from)
-  (floor-radius world things (frame-up frame) (+ from (* step-up height)) (* 0.15 height)
+  (floor-radius world things (frame-up frame) (+ from (* (tuned 'step-up) height)) (* 0.15 height)
                 (lambda (t) (not (food? t)))))
 (define (hang) (max 0.0 (- feet footing)))
 (define (mix a b) (+ a (* spaciness (- b a))))
 ;; How far back the camera wants to be, in meters.
 (define (camera-distance)
-  (mix (+ (follow-length camera-h hurry) (* 0.3 (min (hang) (* 8.0 camera-h)))) (* space-bodies camera-h)))
+  (mix (+ (follow-length camera-h hurry) (* (tuned 'camera-air-back) (min (hang) (* 8.0 camera-h)))) (* space-bodies camera-h)))
 ;; The point it looks at, and where it would like to be if nothing were in the way.
 (define (camera-focus)
-  (add (scale (frame-up frame) (+ eye-line (* (mix 0.9 0.35) camera-h))) (scale (frame-ahead frame) (* spaciness space-lead camera-h))))
+  (add (scale (frame-up frame) (+ eye-line (* (mix (tuned 'camera-lift) 0.35) camera-h))) (scale (frame-ahead frame) (* spaciness space-lead camera-h))))
 (define (camera-look) (mix cam-look space-look))
 (define (camera-spot focus meters)
   (let ((a (* (camera-look) (/ pi 180.0))))
@@ -312,8 +305,8 @@
   (rest-eye focus spot (lambda (up) (terrain-radius world up)) camera-solids (camera-clearance)))
 ;; Pulls the camera in at once when something gets in its way, and lets it back out gently.
 (define (update-camera! dt)
-  (set! eye-line (clamp (ease eye-line feet 14.0 dt) (- feet (* 0.25 height)) (+ feet (* 0.25 height))))
-  (set! hurry (ease hurry pace-share 2.5 dt))
+  (set! eye-line (clamp (ease eye-line feet (tuned 'camera-rise-ease) dt) (- feet (* 0.25 height)) (+ feet (* 0.25 height))))
+  (set! hurry (ease hurry pace-share (tuned 'camera-run-ease) dt))
   (if flight
     (set! boom 100.0)
     (let* ((want (camera-distance)) (focus (camera-focus)))
@@ -321,7 +314,7 @@
       (let* ((focus (lift-out focus camera-solids (camera-clearance)))
              (way (add (resting-eye focus (camera-spot focus want)) (scale focus -1.0)))
              (room (max 0.02 (/ (sqrt (dot way way)) camera-h))) (most (/ want camera-h)))
-        (set! boom (if (< room (* 0.99 most)) (min room (ease boom room 4.0 dt)) (ease (min boom most) (* 1.01 most) 4.0 dt)))))))
+        (set! boom (if (< room (* 0.99 most)) (min room (ease boom room (tuned 'camera-out-ease) dt)) (ease (min boom most) (* 1.01 most) (tuned 'camera-out-ease) dt)))))))
 ;; Everything big enough to matter around the line from `focus` to a camera `meters` back.
 (define (solids-near focus meters)
   (define up (frame-up frame))
@@ -356,7 +349,7 @@
 (define (mouse-look!)
   (when (and (km/mouse-captured?) (not flight))
     (let ((speed (comfort-look-speed comfort)))
-      (turn-view! (* speed degrees-a-pixel (/ pi 180.0) (km/mouse-dx)))
+      (turn-view! (* speed (degrees-a-pixel) (/ pi 180.0) (km/mouse-dx)))
       (set! cam-look (look-step cam-look (km/mouse-dy) speed (comfort-invert-look? comfort))))))
 ;; Play on the ground holds the mouse. Menus and space flight need its pointer. If the window lost it
 ;; some other way, the next click takes it back.
@@ -381,7 +374,7 @@
 ;; -- Combat juice ----------------------------------------------------------------------------
 (define spark-color #(255 206 112))
 (define dirt-color #(150 128 100))
-(define (freeze!) (set! hitstop (max hitstop (apply-shake comfort hitstop-seconds))))
+(define (freeze!) (set! hitstop (max hitstop (apply-shake comfort (hitstop-seconds)))))
 ;; `floor` is the radius debris lands at, or #f in space.
 (define (debris! n point size color floor)
   (set! shards (spawn-shards shards (exact (ceiling (* n (gentle (comfort-flash-scale comfort)))))
@@ -404,9 +397,11 @@
 ;; Changes a thing's height. Returns #t if that brought it down to edible size.
 (define (lower! node to)
   (let* ((t (node-thing node)) (tall (thing-height t)) (stood? (not (food? t))))
-    (thing-height-set! t to)
-    (thing-changed! node)
-    (and stood? (food? t) (begin (collapse! node tall) #t))))
+    (and (not (thing-fixed? t))
+         (begin
+           (thing-height-set! t to)
+           (thing-changed! node)
+           (and stood? (food? t) (begin (collapse! node tall) #t))))))
 
 ;; Sounds. A missing file loads as 0, which plays nothing.
 (define (load-sound name) (km/load-sound (string-append "kaiju/sounds/" name ".wav")))
@@ -487,7 +482,8 @@
   (case sk ((claws) "CLAWS") ((tail) "TAIL") ((breath) "BREATH") ((leap) "LEAP") ((feast) "FEAST") (else "SKILL")))
 
 (define (record-skill-use! sk)
-  (when (record-use! prog sk)
+  ;; In the test yard, practice would make each jump differ from the last.
+  (when (and (not yard) (record-use! prog sk))
     (let ((lvl (mastery-level prog sk))
           (pct (exact (round (* 100.0 (- (mastery-bonus prog sk) 1.0))))))
       (say! (string-append (skill-display-name sk) " MASTERY LV "
@@ -555,7 +551,7 @@
 ;; adding up all bonuses.
 (define (world-eater?)
   (let ((p (stage-perk prog 6))) (and p (bonus-ref (perk-effects p) 'world-eater))))
-(define (food? t) (<= (thing-height t) (* (if (world-eater?) eater-crush crush-ratio) height)))
+(define (food? t) (and (<= (thing-height t) (* (if (world-eater?) eater-crush (tuned 'crush-ratio)) height)) (not (thing-fixed? t))))
 (define (swallow-reach) (* 0.28 (stats-eat-reach player-stats) (if (world-eater?) eater-reach 1.0) height))
 
 ;; Something too tall to eat is in the way, unless the kaiju is above it. Returns the unit direction
@@ -569,7 +565,7 @@
         (rival-blocks? from)
         (let ((n (car ns)))
           (or (and (not (food? (node-thing n)))
-                   (> (roof-radius n) (+ feet (* step-up height)))
+                   (> (roof-at n from) (+ feet (* (tuned 'step-up) height)))
                    (< (distance-to n) (+ (* 1.5 (collision-radius n)) margin))
                    (call-with-values (lambda () (barrier n up margin))
                      (lambda (depth out)
@@ -628,7 +624,7 @@
   (let ((t (node-thing node)))
     (thing-eat! t now)
     (thing-changed! node)
-    (record-eaten! node)
+    (unless yard (record-eaten! node))
     (record-skill-use! 'feast)
     (puff! (thing-point node 0.0) (max (* 0.12 height) (collision-radius node)))
     (when (>= now next-eat-sound)
@@ -639,8 +635,8 @@
 
 (define (feed! amount)
   (let* ((scale (* (mastery-bonus prog 'feast) (prog-mult 'growth) (body-nutrition (solar-body-ref (planet->solar-idx here)))))
-         (gain (/ (* nutrition scale (expt (/ height nutrition-height) late-nutrition)
-                     (expt (max 1.0 (/ height 80.0)) giant-nutrition) amount)
+         (gain (/ (* (tuned 'nutrition) scale (expt (/ height (tuned 'nutrition-height)) (tuned 'late-nutrition))
+                     (expt (max 1.0 (/ height 80.0)) (tuned 'giant-nutrition)) amount)
                   (* 3.0 height height height))))
     (swallow-meal! gain)
     (unless down-until (set! health (min 100.0 (+ health (min 3.0 (* 150.0 gain))))))))
@@ -674,15 +670,16 @@
   (define hit? #f)
   (define (knock! node)
     (let ((t (node-thing node)))
+      (strike-dummy! node power)
       (unless (lower! node (max (* 0.6 height) (- (thing-height t) (* power height))))
         (puff! (thing-point node (thing-height t)) (* 0.8 (collision-radius node)))
         (debris! 6 (thing-point node (thing-height t)) (* 0.07 height) (thing-color t) (node-radius node)))
       (set! hit? #t)))
-  (define (under? node) (<= (roof-radius node) (+ feet (* step-up height))))
+  (define (under? node) (<= (roof-radius node) (+ feet (* (tuned 'step-up) height))))
   (define targets
     (let loop ((ns things) (out '()))
       (cond ((null? ns) out)
-            ((and (not (food? (node-thing (car ns)))) (touching? (car ns) spot reach)) (loop (cdr ns) (cons (car ns) out)))
+            ((and (not (food? (node-thing (car ns)))) (not (memq (thing-kind (node-thing (car ns))) '(block ramp))) (touching? (car ns) spot reach)) (loop (cdr ns) (cons (car ns) out)))
             (else (loop (cdr ns) out)))))
   (eat-within! spot reach)
   (when (crush-units! spot reach 1.25 (* unit-blow power)) (set! hit? #t))
@@ -735,25 +732,25 @@
 (define (claw!)
   (record-skill-use! 'claws)
   (let* ((mult (* (stats-claw-power player-stats) (mastery-bonus prog 'claws) (prog-mult 'melee)))
-         (reach (* claw-reach (stats-claw-reach player-stats)))
-         (power (* 0.3 mult)))
+         (reach (* (claw-reach) (stats-claw-reach player-stats)))
+         (power (* (tuned 'claw-power) mult)))
     (if flight
-        (smash-rocks! claw-ahead reach (* 22.0 mult))
-        (hit! (ahead (* claw-ahead height)) (* reach height) power))))
+        (smash-rocks! (claw-ahead) reach (* 22.0 mult))
+        (hit! (ahead (* (claw-ahead) height)) (* reach height) power))))
 (define (tail-spin!)
   (record-skill-use! 'tail)
   (let* ((mult (* (stats-tail-power player-stats) (mastery-bonus prog 'tail) (prog-mult 'tail)))
-         (reach (* tail-reach (stats-tail-reach player-stats)))
-         (power (* 0.45 mult)))
+         (reach (* (tail-reach) (stats-tail-reach player-stats)))
+         (power (* (tuned 'tail-power) mult)))
     (if flight
         (smash-rocks! 0.0 reach (* 30.0 mult))
         (hit! (frame-up frame) (* reach height) power))))
 
 (define (move-length kind)
   (case kind
-    ((tail) (/ 0.45 (stats-swing-speed player-stats)))
+    ((tail) (/ (tuned 'tail-seconds) (stats-swing-speed player-stats)))
     ((slam) 60.0)
-    (else (/ 0.26 (stats-swing-speed player-stats)))))
+    (else (/ (tuned 'claw-seconds) (stats-swing-speed player-stats)))))
 (define (move-progress) (min 1.0 (/ move-time (move-length move))))
 
 (define (start-move! kind)
@@ -764,7 +761,7 @@
   (case kind
     ((tail) (play! swing-sound 0.4 0.7))
     ((slam)
-     (set! rise (- (jump-speed height 5.0)))
+     (set! rise (- (jump-speed height (tuned 'slam-speed))))
      (play-sfx! 'whoosh whoosh-sound 0.55 0.8 "[WHOOSH]"))
     (else (play! swing-sound 0.3))))
 
@@ -792,7 +789,7 @@
       (if (eq? move 'tail) (tail-spin!) (claw!)))
     (when (>= (move-progress) 1.0)
       (set! last-move move)
-      (set! combo-until (+ now 0.45))
+      (set! combo-until (+ now (tuned 'combo-seconds)))
       (set! move #f)))
   (when (and queued? (not move))
     (cond ((or flight (not airborne?)) (start-move! (next-in-combo)))
@@ -823,7 +820,7 @@
     (play-sfx! kind (breath-sound-for kind) 0.4 1.0 (breath-subtitle-for kind)))
   ;; Each flame is #(start velocity born kaiju-height kind), in meters.
   (let ((mouth (add (scale up (+ feet (* 0.76 h))) (scale f (* 0.66 h))))
-        (speed (/ (* (- (* flame-length len-m) 0.5) h) flame-seconds)))
+        (speed (/ (* (- (* (flame-length) len-m) 0.5) h) flame-seconds)))
     (do ((i 0 (+ i 1))) ((= i 3))
       (set! flames
             (cons (vector mouth
@@ -866,6 +863,7 @@
        (when (and (> (roof-radius node) (- feet (* 0.5 height)))
                   (< (- feet (node-radius node)) (* 2.0 height))
                   (in-flames-scaled? (* k (dot d r)) (* k (dot d f)) (/ (collision-radius node) height) len-m wid-m))
+         (strike-dummy! node (* 0.8 pow-m dt))
          (lower! node (- (thing-height t) (* dt pow-m (max (* 0.9 height) (* 2.5 (thing-full-height t))))))
          (when (< (km/rand) 0.15) (puff! (thing-point node (max 0.0 (thing-height t))) (collision-radius node)))
          ;; Burned food still feeds, but not as well (acid preserves more).
@@ -1028,7 +1026,7 @@
 ;; The Prime Progenitor waits on Frost for a kaiju at Stage 6, which is 2,500 m.
 (define frost 2)
 (define (progenitor-due?)
-  (and (= here frost) (= (stage-of height) 6) (not (campaign-ref campaign 'won))))
+  (and (not yard) (= here frost) (= (stage-of height) 6) (not (campaign-ref campaign 'won))))
 ;; A planet's ruler turns up until it has fallen once. After that, strays move in.
 (define (next-apex)
   (cond ((progenitor-due?) prime-progenitor)
@@ -1062,7 +1060,7 @@
     ;; It doesn't wait its turn, but lets the kaiju finish a fight or a meal.
     (set! next-rival (min next-rival (+ now 30.0)))
     (when (and rival (not (rival-boss? rival)) (eq? (rival-mood rival) 'roam)) (spawn-rival! prime-progenitor)))
-  (when (and (not rival) (not enemies-frozen?) (>= height rival-stage) (> now next-rival)) (spawn-rival! (next-apex)))
+  (when (and (not rival) (not enemies-frozen?) (not yard) (>= height rival-stage) (> now next-rival)) (spawn-rival! (next-apex)))
   (when rival
     (let* ((before (rival-mood rival)) (h (rival-height rival))
            (eff-dt (* dt (if (< now rival-slow-until) 0.55 1.0)))
@@ -1120,14 +1118,14 @@
                         (let ((d (add (node-center n) (scale up -1.0))))
                           (in-flames-scaled? (* k (dot d r)) (* k (dot d f)) (/ (collision-radius n) h) len-m wid-m)))
                       (* 2.5 (stats-breath-power rival-stats) dt)))
-        (let ((spot (if (eq? kind 'claw) (frame-up (frame-walk fr 0.0 1.0 (/ (* claw-ahead h) (planet-radius)))) (rival-up rival))))
+        (let ((spot (if (eq? kind 'claw) (frame-up (frame-walk fr 0.0 1.0 (/ (* (claw-ahead) h) (planet-radius)))) (rival-up rival))))
           (if (eq? kind 'stomp)
               (begin
                 (set! shake (max shake 0.5))
                 (puff! (scale (rival-up rival) rival-feet) (/ (* stomp-reach h) 1.9)) ; dust spreads to 1.9 times its size
                 (play-sfx! 'land land-sound 0.9 0.6 "[SHOCKWAVE]"))
               (play! swing-sound 0.4 0.7))
-          (topple-if! (lambda (n) (touching? n spot (* (case kind ((claw) claw-reach) ((tail) tail-reach) (else stomp-reach)) h)))
+          (topple-if! (lambda (n) (touching? n spot (* (case kind ((claw) (claw-reach)) ((tail) (tail-reach)) (else stomp-reach)) h)))
                       0.5)))))
 
 ;; Bring down everything `doomed?` by `share` of its size, and clear what's left.
@@ -1141,7 +1139,7 @@
            (thing-eat! t now)
            (thing-changed! n)
            (cond (fell? #f)
-                 ((> full (* crush-ratio height)) (collapse! n (max 0.0 tall)))
+                 ((> full (* (tuned 'crush-ratio) height)) (collapse! n (max 0.0 tall)))
                  (else (puff! (thing-point n 0.0) (collision-radius n))))))))
    things)
   (set! things (remove-eaten things)))
@@ -1174,6 +1172,8 @@
 
 (define (wake-up!)
   (release-latches!)
+  (if yard (reset-yard!) (wake-at-egg!)))
+(define (wake-at-egg!)
   (set! down-until #f)
   (when flight (set-foot-on! trip-from))
   (come-to-rest!)
@@ -1227,12 +1227,12 @@
     (when (> len 0.0)
       (let* ((mx (/ x len)) (my (/ y len))
              (pace (* (if (sprinting?) (sprint-speed height) (walk-speed height)) (stats-walk player-stats) (prog-mult 'walk) (if (< now player-slow-until) 0.8 1.0)
-                     (if gliding? 1.4 1.0)))
+                     (if gliding? (tuned 'glide-speed) 1.0)))
              ;; Once outgrown, a planet stops spinning any faster underfoot.
-             (angle (/ (* pace dt (min air-rate air-steer)) (max feet height))))
+             (angle (/ (* pace dt (min air-rate (tuned 'air-steer))) (max feet height))))
         (set! pace-share (clamp (/ pace (sprint-speed height)) 0.0 1.0))
         ;; Attacks and fire keep their aim while walking.
-        (unless (or move (gauge-burning? fire)) (set! facing (turn-toward facing (atan mx my) 10.0 dt)))
+        (unless (or move (gauge-burning? fire)) (set! facing (turn-toward facing (atan mx my) (tuned 'turn-rate) dt)))
         (let ((before (floor (/ stride pi))))
           (set! stride (+ stride (* dt (stride-rate (/ pace height)))))
           (unless (or airborne? (= before (floor (/ stride pi))))
@@ -1247,7 +1247,7 @@
     (set! escaping? (>= v (escape-speed feet)))
     ;; Jumps turn back at the flight radius, a quarter short of the energy to escape.
     (set! air-rate (air-rate-for feet (min v (* (sqrt 0.75) (escape-speed feet))) feet
-                                 (+ hop-seconds (* charge (- leap-seconds hop-seconds)))))
+                                 (+ (tuned 'hop-seconds) (* charge (- (tuned 'leap-seconds) (tuned 'hop-seconds))))))
     (set! charge 0.0)
     (set! perched? #f)
     (set! gliding? #f)
@@ -1268,8 +1268,8 @@
   (if (eq? move 'slam)
       (let ((reach (* height (stats-slam-reach player-stats)
                       (if (prog-flag? 'meteor-slam) 1.35 1.0)
-                      (min 1.4 (+ slam-reach (* 0.4 move-time)))))
-            (slam-pow (* 0.8 (stats-slam-power player-stats) (prog-mult 'melee)
+                      (+ (tuned 'slam-range) (min 0.5 (* 0.4 move-time)))))
+            (slam-pow (* (tuned 'slam-power) (stats-slam-power player-stats) (prog-mult 'melee)
                          (if (prog-flag? 'meteor-slam) 1.25 1.0))))
         (set! move #f)
         (set! shake 0.6)
@@ -1307,7 +1307,7 @@
   (call-with-values (lambda () (fall-step feet rise step-dt))
     (lambda (r v)
       (if (and (not escaping?) (not (eq? move 'slam)) (stats-glide? player-stats) (< v 0.0) (km/key-down? 32))
-          (let ((cap (* -0.35 (jump-speed height 1.0))))
+          (let ((cap (* (- (tuned 'glide-fall)) (jump-speed height 1.0))))
             (set! gliding? #t)
             (set! rise (max v cap))
             (set! feet (max r (+ before (* rise step-dt)))))
@@ -1750,7 +1750,8 @@
           (begin (break-rock! r) (feed-on-rock! 0.006) (play-sfx! 'asteroid asteroid-sound 0.45 1.0 "[ASTEROID]") #t)))))
 
 ;; Finds the things near enough to eat, hit, or bump into.
-(define (look-around!)
+(define (look-around!) (if yard (set! things (yard-things)) (look-over-land!)))
+(define (look-over-land!)
   ;; From a roof or in the air, more ground is within reach.
   (define d (+ (* sight-bodies camera-h) (* 1.2 (altitude))))
   (call-with-values (lambda () (ground-level (/ d sight-bodies)))
@@ -2109,7 +2110,7 @@
   (km/set-state! "dev-run" dev-marked?)
   (km/set-state! "height" height)
   (km/set-state! "perched" perched?)
-  (km/set-state! "place" (if flight "space" (planet here 0)))
+  (km/set-state! "place" (cond (flight "space") (yard "yard") (else (planet here 0))))
   (km/set-state! "fire" (gauge-level fire))
   (km/set-state! "health" health)
   (km/set-state! "stage" (stage-of height))
@@ -2197,6 +2198,7 @@
     (else
      (when (km/key-pressed? 103) ; G
        (set! minimap-open? (not minimap-open?)))
+     (when (and yard (km/key-pressed? 98)) (reset-yard!)) ; B
      (unless dev-paused? (play-frame! dt))
      (sync-state!))))
 
@@ -2214,7 +2216,7 @@
   (set! campaign (campaign-play campaign (campaign-stage height) dt))
   (set! shake (max 0.0 (- shake dt)))
   (set! body-h (ease body-h height 6.0 dt))
-  (set! camera-h (ease camera-h height 2.5 dt))
+  (set! camera-h (ease camera-h height (tuned 'camera-size-ease) dt))
   (mouse-look!)
   (unless flight (turn-view! (* 1.6 (comfort-turn-speed comfort) dt (key-axis 113 114)))) ; Q and R
   (call-with-values (lambda () (digest meal (* growth-rate dt)))
@@ -2251,7 +2253,7 @@
         (set! off-y 0.0)
         (stand!)
         (cond ((or airborne? down-until) #f)
-              ((km/key-down? 32) (set! charge (min 1.0 (+ charge dt))))
+              ((km/key-down? 32) (set! charge (min 1.0 (+ charge (/ dt (tuned 'charge-seconds))))))
               ((> charge 0.0) (jump!)))))
   (set! footing (if (or airborne? perched? (> (abs (- footing feet)) (* 0.1 height)))
                     (ease footing (if airborne? (floor-below feet) feet) 5.0 dt)
@@ -2272,6 +2274,7 @@
                 (cond ((null? ps) out)
                       ((> (- now (vector-ref (car ps) 1)) 0.6) (loop (cdr ps) out))
                       (else (loop (cdr ps) (cons (car ps) out))))))
+  (when yard (step-yard! dt))
   (update-camera! dt))
 
 ;; -- Landmarks --------------------------------------------------------------------------------
@@ -2311,7 +2314,7 @@
 (include "kaiju/render/meshes.scm" "kaiju/render/scene.scm" "kaiju/render/actors.scm" "kaiju/render/space.scm" "kaiju/render/hud.scm"
          "kaiju/overlays/editor.scm" "kaiju/overlays/starmap.scm" "kaiju/overlays/molt.scm"
          "kaiju/overlays/comfort.scm" "kaiju/overlays/victory.scm" "kaiju/overlays/pause.scm"
-         "kaiju/overlays/dev.scm")
+         "kaiju/overlays/yard.scm" "kaiju/overlays/dev.scm")
 
 (define (km-draw)
   (cond (victory-open? (draw-victory!))
@@ -2336,6 +2339,7 @@
   (when (planet-in-view? cam)
     (draw-planet!)
     (draw-monuments!)
+    (when yard (draw-yard!))
     (for-each draw-decal! (reverse decals)))
   (draw-planet-rings!)
   (when (and rival (not (rival-hidden?)))
@@ -2367,6 +2371,7 @@
     (unless (rival-hidden?) (draw-rival-health!))
     (draw-warning! 'rival (rival-point 0.5) 15 (rival-hidden?) 206 110 255))
   (set! cam my-cam)
+  (when yard (draw-yard-labels!))
   (draw-shapes!)
   (draw-hit-areas!)
   (when (or down-until (< (- now hurt-at) 0.12))
@@ -2380,7 +2385,7 @@
     (when space-enc (draw-space-encounter-hud!)))
   (draw-hud!)
   (when (and rival (not flight)) (draw-nameplate!))
-  (when (and (not flight) minimap-open?)
+  (when (and (not flight) (not yard) minimap-open?)
     (draw-minimap!))
   (draw-dev-hud!))
 

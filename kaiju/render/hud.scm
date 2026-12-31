@@ -5,14 +5,14 @@
   (let* ((w (km/width)) (h (km/height)) (stage (stage-of height))
          (home (* (planet-radius) (acos (clamp (dot egg (frame-up frame)) -1.0 1.0)))))
     (km/rect 12 12 372 86 8 12 22 170)
-    (unless flight
+    (unless (or flight yard)
       (let ((tgt (planet (destination) 0)))
         (km/rect 396 12 224 30 8 12 22 170)
         (km/rect-lines 396 12 224 30 1.2 90 148 214 210)
         (km/text (string-append "TARGET: " tgt) 408 21 1.5 255 214 90)))
     (km/text (meters-text height) 24 22 4.0 255 236 190)
     (km/text (string-append "STAGE " (whole stage)) 280 26 2.0 226 150 90)
-    (unless flight
+    (unless (or flight yard)
       (let* ((eff-leave (/ (height-to-leave) (effective-jump-mult)))
              (ready? (>= height eff-leave)))
         (km/text (string-append "LEAVE AT " (meters-text eff-leave)) 240 44 1.5
@@ -20,6 +20,7 @@
     (km/text (if (>= height (planet-radius)) "taller than the planet's radius" (compare-size height)) 24 60 1.5 220 226 236)
     (km/text (cond (flight (string-append "in space, " (meters-text (* body-unit (max 0.0 (- (flight-length flight) (flight-y flight))))) " from "
                                           (planet (destination) 0)))
+                   (yard (string-append "in the test yard, " (meters-text home) " from its start"))
                    ((= here 0) (string-append (meters-text home) " from the egg"))
                    (else (string-append "on " (planet here 0) ", " (meters-text home) " from its biggest town")))
              24 78 1.5 160 176 196)
@@ -73,7 +74,7 @@
     (km/rect 0 (- h 30) w 30 8 12 22 170)
     (km/text (if flight
                  "WASD steer  SHIFT boost  SPACE dodge  CLICK attack  R-CLICK breath  K comfort  M mute  ESC pause  ~ console"
-                 (string-append "WASD move  MOUSE look  SPACE jump  CLICK/E attack  C edit  P perks  N stars  G globe  K comfort  O/L save  J slot "
+                 (string-append (if yard "B reset yard  " "") "WASD move  MOUSE look  SPACE jump  CLICK/E attack  C edit  P perks  N stars  G globe  K comfort  O/L save  J slot "
                                 (slot-name save-slot) "  M mute  ESC pause  ~ console"))
              16 (- h 21) 1.3 200 208 222)
     (when (and (campaign-ref campaign 'won) (not flight))
