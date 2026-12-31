@@ -54,8 +54,9 @@
 ;; -- The ground and what stands on it ---------------------------------------------------------------
 ;; Each chunk of ground being drawn has a view: its mesh, and copies of the things that stand there.
 ;; Both are made once and kept while the chunk is near.
-;;   #(mesh near small small-copies step stamp fresh? born clutter)
-;; `near` and `small-copies` are lists of (mesh . copies). The small things are the finest ones in the
+;;   #(mesh near small small-copies step stamp fresh? born clutter own details)
+;; `near`, `small-copies`, and `own` are lists of (mesh . copies). What is in `own` belongs to the chunk
+;; itself and stays when it splits. `details` is how big street furniture was when they were made. The small things are the finest ones in the
 ;; chunk. They grow from nothing as it nears, a step at a time, so nothing pops into view. A chunk that
 ;; was made late starts them from nothing too.
 (define near-depth 2)       ; levels of things in a chunk that are always there
@@ -90,7 +91,7 @@
   (call-with-values (lambda () (chunk-shape world node))
     (lambda (positions normals colors)
       (let ((view (vector (km/create-mesh positions normals colors chunk-indices chunk-uvs ground-texture) '() '() '() -1 view-stamp #f
-                          (if (> view-budget 1000) (- view-stamp grow-frames) view-stamp) #f)))
+                          (if (> view-budget 1000) (- view-stamp grow-frames) view-stamp) #f '() 0)))
         (node-view-set! node view)
         (set! views (cons node views))
         (set! view-count (+ view-count 1))
@@ -98,7 +99,8 @@
 
 ;; Something in this cell changed, so whatever shows it has to be made again.
 (define (thing-changed! node)
-  (for-each (lambda (n) (when (node-view n) (vector-set! (node-view n) 6 #f))) (node-path world node)))
+  (for-each (lambda (n) (when (node-view n) (vector-set! (node-view n) 6 #f))) (node-path world node))
+  (for-each thing-changed! (node-props node)))
 
 ;; Copies on their way to the views, by mesh.
 (define (put-copy! piles mesh copy)
@@ -109,11 +111,21 @@
 
 (define (furnish! node view)
   (let* ((size (cell-size (node-level node))) (far? (> size far-chunk))
-         (up (node-center node)) (cleared (cleared-near up size)) (near (list 'near)) (small '()))
+         (up (node-center node)) (cleared (cleared-near up size)) (near (list 'near)) (own (list 'own)) (small '()))
     (chunk-things world node (+ near-depth 1)
                   (lambda (n down)
                     (unless (and (pair? cleared) (overgrown? n cleared))
-                      (if (> down near-depth) (set! small (cons n small)) (copy-thing! near n 1.0 far?)))))
+                      (if (> down near-depth) (set! small (cons n small)) (copy-thing! (if (= down 0) own near) n 1.0 far?)))))
+    (when (city-cell? world node)
+      (let ((plain? (< (node-level node) (block-level))))
+        (call-with-values (lambda () (city-cell-things world node (if (> detail-size 0.0) 1 2)))
+          (lambda (mine others little whole)
+            (for-each (lambda (n) (copy-plot! own n plain?)) mine)
+            (for-each (lambda (n) (copy-plot! near n plain?)) others)
+            (for-each (lambda (n) (copy-block! near n)) whole)
+            (when (> detail-size 0.0) (set! small (append little small)))))))
+    (vector-set! view 9 (cdr own))
+    (vector-set! view 10 detail-size)
     (vector-set! view 1 (cdr near))
     (vector-set! view 2 small)
     (vector-set! view 4 -1)
@@ -123,7 +135,8 @@
     (vector-set! view 4 step)
     (let ((grown (/ (inexact step) grow-steps)) (piles (list 'small)))
       (when (> step 0)
-        (for-each (lambda (n) (copy-thing! piles n grown (> (cell-size (node-level node)) far-chunk))) (vector-ref view 2))
+        (for-each (lambda (n) (if (node-plot n) (copy-detail! piles n (* grown (vector-ref view 10))) (copy-thing! piles n grown (> (cell-size (node-level node)) far-chunk))))
+                  (vector-ref view 2))
         (when (= (node-level node) (deepest-chunk)) (copy-clutter! piles node view (* grown (clutter-size)))))
       (vector-set! view 3 (cdr piles)))))
 
@@ -136,19 +149,15 @@
          (a (node-direction node 0 0)) (b (node-direction node 1 0)) (c (node-direction node 1 1)) (d (node-direction node 0 1))
          (k (* 0.25 (planet-radius))))
     (values (flat (scale (minus (add b c) (add a d)) k)) (flat (scale (minus (add c d) (add a b)) k)))))
-(define (building-shape node far?)
-  (cond (far? slab-mesh)
-        ((> (cell-size (node-level node)) 45.0) tower-mesh)
-        ((> (cell-size (node-level node)) 22.0) block-mesh)
-        ((> (cell-size (node-level node)) 11.0) flats-mesh)
-        (else cottage-mesh)))
+;; Where a thing's foot goes. What has been knocked down sinks into the ground.
+(define (base-point node grown)
+  (let ((t (node-thing node))) (scale (node-center node) (+ (node-radius node) (* grown (- (thing-height t) (thing-full-height t)))))))
 (define (copy-thing! piles node grown far?)
   (call-with-values (lambda () (cell-axes node))
     (lambda (ex ez)
       (let* ((t (node-thing node)) (up (node-center node)) (kind (thing-kind t)) (full (thing-full-height t)) (color (thing-color t))
              (key (node-key node)) (roll (apply hash 77 key)) (light (+ 0.88 (* 0.2 roll)))
-             ;; What has been knocked down sinks into the ground.
-             (p (scale up (+ (node-radius node) (- (* grown (thing-height t)) (* grown full)))))
+             (p (base-point node grown))
              (w (* grown (thing-width t)))
              (box! (lambda (mesh) (put-copy! piles mesh (standing-copy node p (scale ex w) up (scale ez w) (* grown full) color light))))
              (round! (lambda (mesh p radius tall color light)
@@ -156,7 +165,6 @@
                          (put-copy! piles mesh (standing-copy node p (scale (add (scale x c) (scale z s)) radius) up
                                                               (scale (add (scale z c) (scale x (- s))) radius) tall color light))))))
         (case kind
-          ((building) (box! (building-shape node far?)))
           ((car) (box! car-mesh))
           ((dome) (box! dome-mesh))
           ((antenna) (box! mast-mesh))
@@ -169,6 +177,58 @@
              (round! leaves (add p (scale up (* 0.55 tall))) w (* 0.34 tall) color (* 0.92 light))
              (round! leaves (add p (scale up (* 0.84 tall))) (* 0.7 w) (* 0.22 tall) color (* 1.1 light))))
           (else (round! cow-mesh p (* 0.9 w) (* grown full) color light)))))))
+
+;; -- In towns
+;; Lamps, cars, trees, and what is on the roofs shrink away as the kaiju grows from 30 to 50 m. Only a few
+;; chunks a frame are made again for it.
+(define detail-size 1.0)
+(define (update-detail-size!)
+  (set! detail-size (/ (round (* 10.0 (clamp (/ (- 50.0 camera-h) 20.0) 0.0 1.0))) 10.0))
+  (set! resize-budget 4))
+(define resize-budget 0)
+
+;; A copy of `mesh`, two wide and deep and one tall, filling a thing's plot. Its x axis runs east and its
+;; z axis south, or if `along?`, z runs along the longer side.
+(define (copy-box! piles node mesh along? grown color light)
+  (call-with-values (lambda () (node-axes node))
+    (lambda (east north)
+      (let* ((turn? (and along? (lot-east-west? (plot-lot node)))) (x (scale (if turn? north east) grown)) (z (scale (if turn? east north) (if turn? grown (- grown)))))
+        (put-copy! piles mesh (standing-copy node (base-point node grown) x (node-center node) z (* grown (thing-full-height (node-thing node))) color light))))))
+(define (light-of node) (+ 0.9 (* 0.16 (hash 77 (exact (floor (* 1e6 (+ 2.0 (vector-ref (node-center node) 0) (vector-ref (node-center node) 2)))))))))
+(define pavement '#(172 170 164))
+(define grass '#(112 150 82))
+(define (copy-plot! piles node plain?)
+  (let* ((lot (plot-lot node)) (t (node-thing node)))
+    (cond ((not lot) (copy-pavement! piles node plain?))
+          ((not (memq (lot-kind lot) '(building tank chimney crate crane pier ship wall spire mast))) (when (> detail-size 0.0) (copy-detail! piles node detail-size)))
+          (else (copy-box! piles node (lot-mesh lot (thing-full-height t) plain?) (memq (lot-kind lot) '(ship crate)) 1.0 (thing-color t) (light-of node))))))
+(define (copy-detail! piles node grown)
+  (let* ((kind (thing-kind (node-thing node))) (color (thing-color (node-thing node))))
+    (when (> grown 0.0)
+      (case kind
+        ((tree) (copy-thing! piles node grown #f))
+        ((lamp) (copy-box! piles node (vector-ref lamp-meshes (lot-style (plot-lot node))) #f grown color 1.0))
+        (else (copy-box! piles node (detail-mesh kind) (memq kind '(car crossing dash)) grown color (if (memq kind '(crossing dash)) 1.0 (light-of node))))))))
+;; Slabs small enough to follow the curve of the planet.
+(define (copy-pavement! piles node plain?)
+  (define town (vector-ref (node-plot node) 0))
+  (define (tiles! box lift color light)
+    (let* ((wide (- (box-x1 box) (box-x0 box))) (deep (- (box-y1 box) (box-y0 box))) (most (if plain? 200.0 60.0))
+           (nx (exact (ceiling (/ wide most)))) (ny (exact (ceiling (/ deep most)))) (w (/ wide nx)) (d (/ deep ny)) (r (+ (node-radius node) lift)))
+      (do ((j 0 (+ j 1))) ((= j ny))
+        (do ((i 0 (+ i 1))) ((= i nx))
+          (let* ((x (+ (box-x0 box) (* w (+ i 0.5)))) (y (+ (box-y0 box) (* d (+ j 0.5)))) (up (town-direction town x y)))
+            (call-with-values (lambda () (box-axes town (vector (- x (* 0.5 w)) (- y (* 0.5 d)) (+ x (* 0.5 w)) (+ y (* 0.5 d))) r))
+              (lambda (east north) (put-copy! piles cube-mesh (standing-copy node (scale up (- r 3.0)) east up (scale north -1.0) 3.0 color light)))))))))
+  (let ((lawn (block-lawn (plot-block node))))
+    (tiles! (block-box (plot-block node)) 0.0 (if (and plain? lawn) grass pavement) 1.0)
+    (when (and lawn (not plain?)) (tiles! lawn 0.03 grass 1.0))))
+;; A block seen from so far away that its houses run together.
+(define (copy-block! piles node)
+  (let ((mass (block-mass (plot-block node))))
+    (if (and mass (node-standing? node) (> (car mass) 3.0))
+        (copy-box! piles node slab-mesh #f 0.94 (cdr mass) (light-of node))
+        (copy-pavement! piles node #t))))
 
 ;; Grass and stones to stand next to. A kaiju 12 m tall has outgrown them.
 (define clutter-patches 34)
@@ -193,7 +253,7 @@
                       (let ((c (* wide (cos (* 6.28 roll)))) (s (* wide (sin (* 6.28 roll)))))
                         (vector mesh (scale d r) (add (scale x c) (scale z s)) (scale d tall) (add (scale z c) (scale x (- s)))
                                 (list (tint color 0 light) (tint color 1 light) (tint color 2 light) 255))))))))
-      (cond ((= kind 0) #f)
+      (cond ((memv kind '(0 8)) #f)
             ((and lush? (memv kind '(6 7))) (put tuft-mesh (+ 0.7 (* 0.7 roll)) (+ 0.22 (* 0.34 roll)) (+ 1.05 (* 0.3 roll))))
             ((< roll (if (= kind 1) 0.25 0.6)) (put pebbles-mesh 1.2 1.2 (+ 0.7 (* 0.5 roll))))
             (else #f))))
@@ -246,11 +306,17 @@
            (begin
              (vector-set! view 5 view-stamp)
              (and (chunk-seen? node)
-                  (begin (unless (vector-ref view 6) (furnish! node view)) view))))))
+                  (begin
+                    (when (and (city-cell? world node) (> resize-budget 0) (not (= detail-size (vector-ref view 10))))
+                      (set! resize-budget (- resize-budget 1))
+                      (vector-set! view 6 #f))
+                    (unless (vector-ref view 6) (furnish! node view))
+                    view))))))
   (unless (eq? viewed-world world)
     (forget-views!)
     (set! viewed-world world))
   (set! view-stamp (+ view-stamp 1))
+  (update-detail-size!)
   ;; Everything else falls back on the biggest cells, so they always have to be there.
   (for-each (lambda (root) (unless (node-view root) (make-view! root))) (world-roots world))
   (visit-view world (camera-eye cam) haze-reach ready?
@@ -260,12 +326,13 @@
                     (let ((p (chunk-point node)))
                       (km/draw-mesh (vector-ref view 0) (list (vector-ref p 0) (vector-ref p 1) (vector-ref p 2)))
                       (grow-small! node view (exact (round (* grow-steps (min grown (/ (- view-stamp (vector-ref view 7)) grow-frames))))))
+                      (piles! (vector-ref view 9))
                       (piles! (vector-ref view 1))
                       (piles! (vector-ref view 3))))))
               ;; What stands on a cell too big to draw whole.
               (lambda (node)
-                (when (node-thing node)
-                  (let ((view (view-of node))) (when view (piles! (vector-ref view 1)))))))
+                (when (or (node-thing node) (and (>= (node-level node) (block-level)) (city-cell? world node)))
+                  (let ((view (view-of node))) (when view (piles! (vector-ref view 9)))))))
   ;; With time to spare, get the ground out of sight ready for turning around.
   (when (and (= view-budget views-a-frame) (pair? later))
     (make-view! (car (reverse later))))

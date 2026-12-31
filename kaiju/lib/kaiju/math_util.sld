@@ -1,8 +1,18 @@
 ;; Small numeric helpers, number formatting, and accessors for projected points.
 (define-library (kaiju math_util)
-  (export clamp ease whole with-commas meters-text tint sx sy px seen?)
+  (export hash clamp ease whole with-commas meters-text tint sx sy px seen?)
   (import (scheme base) (scheme inexact))
   (begin
+    ;; Integer hash to a float in [0, 1).
+    (define modulus 2147483648)
+    (define (hash seed . xs)
+      ;; Adding the high bits back in keeps neighboring cells from getting similar values.
+      (define (mix h) (let ((m (modulo (+ 12345 (* 1103515245 h)) modulus))) (+ m (quotient m 32768))))
+      (let loop ((h (mix seed)) (xs xs))
+        (if (null? xs)
+            (/ (inexact (modulo (mix (mix h)) modulus)) modulus)
+            (loop (mix (+ h (car xs))) (cdr xs)))))
+
     (define (clamp x lo hi) (max lo (min hi x)))
     (define (ease from to rate dt) (+ from (* (- to from) (- 1.0 (exp (- (* rate dt)))))))
     (define (whole x) (number->string (exact (round x))))

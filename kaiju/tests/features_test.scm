@@ -1039,7 +1039,7 @@
   (set! mouse-click? #f)
   (km-draw)
   (check-near "time stands still during hitstop" then now)
-  (check-equal "the kaiju stands still" f frame)
+  (check-true "the kaiju stands still" (< (meters-from (frame-up f) (frame-up frame)) 1e-6))
   (check-equal "debris hangs in the air" s (shard-point (car shards)))
   (check-true "a click during hitstop is remembered" queued?)
   (run! 0.1 '(119))

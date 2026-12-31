@@ -29,8 +29,10 @@
 (define (landmark-planet id)
   (let loop ((p 0)) (and (< p (length planet-ids)) (if (memq id (landmark-ids p)) p (loop (+ p 1))))))
 (define (place-ids)
-  (cons 'start (append planet-ids (apply append (map landmark-ids '(0 1 2 3 4))))))
+  (cons 'start (append planet-ids district-ids (apply append (map landmark-ids '(0 1 2 3 4))))))
 
+;; The parts of the capital, which is on Home.
+(define district-ids (map district-id (plan-districts (make-capital 1))))
 ;; Puts the kaiju down on a planet, at `(place)`, or wherever it last was there if that is #f.
 (define (put-down! planet place)
   (unless flight (vector-set! (vector-ref planets here) 5 frame))
@@ -47,6 +49,7 @@
   (see-afresh!))
 (define (go-to! id)
   (cond ((eq? id 'start) (put-down! 0 (lambda () (world-start world))))
+        ((memq id district-ids) (put-down! 0 (lambda () (district-frame world id))))
         ((memq id planet-ids) (put-down! (- (length planet-ids) (length (memq id planet-ids))) #f))
         (else (put-down! (landmark-planet id) (lambda () (landmark-frame id))))))
 ;; A little short of a landmark, facing it.
@@ -121,9 +124,9 @@
 (dev-entry height! "(height! 900)" "SIZE" "Height" "be this many meters tall"
            (list (number-arg min-height max-height 'log)) (lambda () height) resize!)
 
-(dev-entry go! "(go! 'ember)" "PLACE" "Go to" "go to start, a planet, or a landmark"
+(dev-entry go! "(go! 'ember)" "PLACE" "Go to" "go to start, a planet, a part of the capital, or a landmark"
            (list (choice-arg place-ids)) #f go-to!
-           (lambda () (map (lambda (id) (list (id-label id) id)) (cons 'start (append planet-ids (landmark-ids here))))))
+           (lambda () (map (lambda (id) (list (id-label id) id)) (cons 'start (append planet-ids (if (= here 0) district-ids '()) (landmark-ids here))))))
 (dev-entry town! "(town! 3)" "PLACE" "Town" "go to a town on this planet, by number"
            (list (number-arg 1 (lambda () (town-count world)) 'whole)) (lambda () (min last-town (town-count world))) go-to-town!)
 

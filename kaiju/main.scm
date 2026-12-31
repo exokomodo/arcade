@@ -6,7 +6,7 @@
         (kaiju encounter)
         (kaiju progression) (kaiju map) (kaiju comfort) (kaiju monument) (kaiju sizes)
         (kaiju dev)
-        (kaiju juice) (kaiju math_util) (kaiju pose) (kaiju camera) (kaiju view)
+        (kaiju juice) (kaiju math_util) (kaiju city) (kaiju pose) (kaiju camera) (kaiju view)
         ;; These take the window's size or a layout; the overlays wrap them under their own names.
         (rename (kaiju ui_layout)
                 (ed-layout ed-layout-in) (starmap-layout starmap-layout-in) (starmap-body-rect starmap-body-rect-in)
@@ -118,7 +118,9 @@
                             (body-theme (solar-body-ref (planet->solar-idx i)))))
              (start (world-start w))
              ;; Everywhere but home, come down in the biggest town.
-             (fr (if (= i 0) start (frame-walk start 0.0 1.0 (/ 400.0 (planet-radius))))))
+             (fr (if (= i 0) start (town-middle w 0))))
+        ;; Lay out all of its biggest town now, which would take too long in the middle of play.
+        (let ((up (frame-up (town-middle w 0)))) (town-things w up up 1500.0 #f #t))
         (vector-set! p 4 w) (vector-set! p 5 fr) (vector-set! p 6 (frame-up fr))))
     (set! here i)
     (set! world (vector-ref p 4))
@@ -336,11 +338,16 @@
       (if (and rival (near? (rival-up rival) (rival-height rival)))
           (cons (ball (scale (rival-up rival) (+ rival-feet (* 0.45 (rival-height rival)))) (* 0.35 (rival-height rival))) big)
           big)))
-  (let loop ((ns things) (out others))
+  ;; It can be further back than the kaiju reaches, so towns are asked again.
+  (define standing
+    (append (filter-list node-standing? (if (> height 260.0) '() ; over the tallest tower
+                                          (town-things world up (frame-up (frame-walk frame 0.0 -1.0 (/ out (planet-radius)))) margin (< height 12.0) (whole-blocks?))))
+            (filter-list (lambda (n) (not (node-plot n))) things)))
+  (let loop ((ns standing) (out others))
     (if (null? ns) out
         (let* ((n (car ns)) (t (node-thing n)))
           (loop (cdr ns)
-                (cond ((or (< (thing-height t) margin) (eq? (thing-kind t) 'cow)
+                (cond ((or (< (thing-height t) margin) (memq (thing-kind t) '(cow lamp antenna))
                            (not (near? (node-center n) (if (eq? (thing-kind t) 'tree) (thing-width t) (* 1.5 (collision-radius n)))))) out)
                       ((eq? (thing-kind t) 'tree)
                        (append (map (lambda (leaves) (ball (car leaves) (cdr leaves))) (thing-canopy n)) out))
@@ -587,7 +594,7 @@
     (case (thing-kind t)
       ((tree) (* 2.5 w w h))
       ((cow) (* 20.0 w w h))
-      (else (* (if (memq (thing-kind t) '(building car)) 1.0 0.35) h (square (* w (cell-size (node-level node)))))))))
+      (else (* (if (memq (thing-kind t) '(building car)) 1.0 0.35) h (node-area node))))))
 
 (define (take-n xs n)
   (if (or (<= n 0) (null? xs)) '() (cons (car xs) (take-n (cdr xs) (- n 1)))))
@@ -604,8 +611,8 @@
 (define (eaten-matches? entry node)
   (and (= (list-ref entry 0) here)
        (= (list-ref entry 1) (node-level node))
-       ;; Within a quarter of a cell, so never the next one over.
-       (< (meters-from (node-center node) (apply vector (cddr entry))) (* 0.25 (cell-size (node-level node))))))
+       ;; Within a quarter of a cell, so never the next one over. What is in towns stands closer together.
+       (< (meters-from (node-center node) (apply vector (cddr entry))) (if (node-plot node) 0.2 (* 0.25 (cell-size (node-level node)))))))
 
 (define (apply-pending-eaten! seen-things)
   (for-each
@@ -615,7 +622,7 @@
          (let loop ((es pending-eaten) (keep '()) (matched? #f))
            (cond ((null? es)
                   (when matched?
-                    (thing-eat! t now)
+                    (node-eat! node now)
                     (thing-changed! node)
                     (set! pending-eaten (reverse keep))))
                  ((and (not matched?) (eaten-matches? (car es) node))
@@ -626,7 +633,7 @@
 
 (define (swallow! node share)
   (let ((t (node-thing node)))
-    (thing-eat! t now)
+    (node-eat! node now)
     (thing-changed! node)
     (record-eaten! node)
     (record-skill-use! 'feast)
@@ -634,7 +641,7 @@
     (when (>= now next-eat-sound)
       (set! next-eat-sound (+ now 0.11))
       (play! eat-sound (clamp (* 0.7 (/ (thing-full-height t) height)) 0.12 0.5)))
-    (when (memq (thing-kind t) '(building car dome antenna)) (cause-trouble! 0.07))
+    (when (or (node-plot node) (memq (thing-kind t) '(dome antenna car))) (cause-trouble! 0.07))
     (feed! (* share (volume node)))))
 
 (define (feed! amount)
@@ -654,7 +661,7 @@
    (lambda (node)
      (let ((t (node-thing node)))
        (when (and (food? t) (> (roof-radius node) (- feet (* 0.5 height)))
-                  (touching? node spot reach))
+                  (touching? node spot reach) (node-standing? node))
          (set! bite-until (+ now 0.2))
          (swallow! node 1.0))))
    things)
@@ -662,7 +669,7 @@
 (define (remove-eaten ns)
   (let loop ((ns ns) (out '()))
     (cond ((null? ns) out)
-          ((thing-eaten? (node-thing (car ns))) (loop (cdr ns) out))
+          ((not (node-standing? (car ns))) (loop (cdr ns) out))
           (else (loop (cdr ns) (cons (car ns) out))))))
 
 ;; -- Attacks ----------------------------------------------------------------------------------
@@ -1138,7 +1145,7 @@
        (let* ((t (node-thing n)) (full (thing-full-height t)) (tall (thing-height t))
               (fell? (lower! n (- tall (* share (max full (rival-height rival)))))))
          (when (< (thing-height t) (* 0.15 full))
-           (thing-eat! t now)
+           (node-eat! n now)
            (thing-changed! n)
            (cond (fell? #f)
                  ((> full (* crush-ratio height)) (collapse! n (max 0.0 tall)))
@@ -1749,6 +1756,21 @@
           (struck? (rock-side r) (rock-front r) (rock-size r))
           (begin (break-rock! r) (feed-on-rock! 0.006) (play-sfx! 'asteroid asteroid-sound 0.45 1.0 "[ASTEROID]") #t)))))
 
+;; How far around the kaiju the things in a town matter, and when it is too big to care for street lamps
+;; or for one house at a time.
+(define details-until 40.0)
+(define (whole-blocks?) (>= height 90.0))
+(define (town-sight) (+ 8.0 (* (cond ((or rival (breathing?)) 4.0) ((whole-blocks?) 1.5) (else 2.2)) height)))
+;; They never move, so the list is good until the kaiju has walked or grown a little way.
+(define town-list '())
+(define town-list-for #f) ; #(world up reach small? whole?)
+(define (town-around-here)
+  (let* ((up (frame-up frame)) (reach (town-sight)) (small? (< height details-until)) (whole? (whole-blocks?)) (was town-list-for))
+    (unless (and was (eq? world (vector-ref was 0)) (eq? small? (vector-ref was 3)) (eq? whole? (vector-ref was 4))
+                 (<= (+ reach (meters-from up (vector-ref was 1))) (vector-ref was 2) (* 1.5 reach)))
+      (set! town-list-for (vector world up (* 1.2 reach) small? whole?))
+      (set! town-list (town-things world up up (* 1.2 reach) small? whole?)))
+    town-list))
 ;; Finds the things near enough to eat, hit, or bump into.
 (define (look-around!)
   ;; From a roof or in the air, more ground is within reach.
@@ -1773,13 +1795,14 @@
                      (lambda (n) #f)
                      (lambda (n) (unless (eqv? outgrown (node-level n)) (set! seen (cons n seen)))))
         (set! split-budget 12)
+        (set! seen (append (town-around-here) seen))
         (for-each (lambda (n)
                     (let ((t (node-thing n)))
                       ;; Nothing grows back in front of the camera.
                       (when (and (thing-eaten? t) (> (- now (thing-eaten? t)) regrow-seconds)
                                  (> (distance-to n) (* 2.0 height))
-                                 (not (and cam (on-screen? (thing-point n 0.0) (max (thing-full-height t) (cell-size (node-level n)))))))
-                        (thing-revive! t)
+                                 (not (and cam (on-screen? (thing-point n 0.0) (max (thing-full-height t) (node-size n))))))
+                        (node-revive! n)
                         (thing-changed! n))))
                   seen)
         (when (pair? pending-eaten) (apply-pending-eaten! seen))
@@ -1804,7 +1827,7 @@
   ;; Clear the hatching spot, so the kaiju never starts inside a rock.
   (look-around!)
   (for-each (lambda (n)
-              (when (< (distance-to n) (+ (* 2.0 height) (collision-radius n)))
+              (when (and (not (node-plot n)) (< (distance-to n) (+ (* 2.0 height) (collision-radius n))))
                 (thing-eat! (node-thing n) now)
                 (thing-changed! n)))
             things)
