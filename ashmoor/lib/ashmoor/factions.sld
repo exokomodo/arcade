@@ -17,7 +17,7 @@
           faction-quests quests-for-faction faction-quest? find-faction-quest
           faction-quest-id faction-quest-faction faction-quest-title
           faction-quest-desc faction-quest-min-rank faction-quest-choices
-          faction-quest-location faction-quest-depth faction-quest-anchor faction-quest-scene
+          faction-quest-location faction-quest-depth faction-quest-anchor faction-quest-scene faction-quest-directions
           faction-quest-outcome
           quest-outcome? quest-outcome-choice quest-outcome-rep-changes
           quest-outcome-gold quest-outcome-reward quest-outcome-journal
@@ -118,7 +118,7 @@
       (let ((entry (assv rank rank-requirements-table)))
         (list-copy (cdr entry))))
 
-    ;; Branching multi-stage quests (2 per faction = 6 total)
+    ;; Branching multi-stage quests (3 per faction = 9 total)
 
     (define-record-type <quest-outcome>
       (make-quest-outcome choice rep-changes gold reward journal)
@@ -130,7 +130,7 @@
       (journal quest-outcome-journal))
 
     (define-record-type <faction-quest>
-      (make-faction-quest id faction title desc min-rank location anchor
+      (make-faction-quest id faction title desc min-rank location anchor directions
                           stage10-journal stage20-journal
                           clue-topic-id clue-topic-title clue-topic-text
                           outcomes)
@@ -142,6 +142,7 @@
       (min-rank faction-quest-min-rank)
       (location %quest-location) ; the level where the quest is decided
       (anchor %quest-anchor)     ; and the named spot on it
+      (directions %quest-directions) ; the way there from Cinderfell, as whoever gives it says it, or #f if it is in Vel Aruun
       (stage10-journal %quest-stage10-journal)
       (stage20-journal %quest-stage20-journal)
       (clue-topic-id %quest-clue-topic-id)
@@ -156,7 +157,7 @@
           'hearth-keepers
           "The Cold Brazier"
           "A wayside shrine brazier has gone dark beneath the east cairn; something wet and breathing has curled around the grate."
-          1 '(vel-aruun . 1) 'shrine-1
+          1 '(vel-aruun . 1) 'shrine-1 #f
           "Hearth-Warden Orla sent me to the east cairn where the shrine brazier died. I am to find what snuffed the coal and decide its fate."
           "A bloated barrow-leech sleeps coiled around the cold brazier, pulsing faintly with swallowed hearth-heat. I can burn it out, spare it in the damp, or harvest its glowing gullet."
           'barrow-leech
@@ -186,7 +187,7 @@
           'hearth-keepers
           "The Unquiet Bell"
           "The sunken chapel bell south of Cinderfell tolls on its own at midnight, calling skeletons upright in their muddy trenches."
-          2 '(vel-aruun . 2) 'shrine-1
+          2 '(vel-aruun . 2) 'shrine-1 #f
           "Hearth-Warden Orla bade me enter the sunken chapel and silence the bell that wakes the moor dead at midnight."
           "The bell's iron clapper has been replaced with a twitching bone-clapper humming in a choir-chord. I can melt it with shrine-fire, spare it muffled in hush-wax, or harvest its singing tendon."
           'bone-clapper
@@ -216,7 +217,7 @@
           'graft-guild
           "The Gilded Maw"
           "Chirurgeon Vex wants the jaw-gland of a gold-toothed stalker rumored to gnaw tombstones behind the ash-dike."
-          1 '(vel-aruun . 1) 'shrine-2
+          1 '(vel-aruun . 1) 'shrine-2 #f
           "Chirurgeon Vex hired me to track the gilded stalker beyond the ash-dike and inspect the rumored gold-plated jaw-gland."
           "The gilded stalker lies cornered in a shallow crypt alcove, clicking golden molars like coins. I can harvest its gland, spare it after taking a shed fang, or burn its den to ash."
           'gilded-stalker
@@ -246,7 +247,7 @@
           'graft-guild
           "The Living Hilt"
           "A dreaming lamprey nests inside a flooded cistern beneath Cinderfell; Vex claims its sucker-ring would make an unforgettable sword hilt."
-          2 '(vel-aruun . 3) 'shrine-1
+          2 '(vel-aruun . 3) 'shrine-1 #f
           "Chirurgeon Vex sent me down into the flooded cistern to locate the dreaming lamprey and secure what he calls a living hilt."
           "The dreaming lamprey blinks sleepy pearl eyes around a rusted dagger, humming lullabies into the dark water. I can harvest its hilt-ring, spare the creature, or burn the cistern oil."
           'dreaming-lamprey
@@ -276,7 +277,7 @@
           'deep-watchers
           "The Salt Lantern"
           "A pale lantern-moth queen has nested inside the north survey shaft, illuminating hidden runes with her wings."
-          1 '(vel-aruun . 2) 'shrine-2
+          1 '(vel-aruun . 2) 'shrine-2 #f
           "Lamplighter Soren asked me to survey the north shaft where a lantern-moth queen lights forgotten barrow runes."
           "The moth queen clings to a salt-encrusted pillar, dusting pale runes across the ceiling with every wingbeat. I can spare and chart her, harvest her veil-membrane, or burn the nest."
           'moth-queen
@@ -306,7 +307,7 @@
           'deep-watchers
           "The Drowned Choir"
           "Three levels down in the salt barrow, a black-glass obelisk hums like a choir warming up for a funeral that has not happened yet."
-          2 '(vel-aruun . 3) 'shrine-2
+          2 '(vel-aruun . 3) 'shrine-2 #f
           "Lamplighter Soren entrusted me with the descent to the salt barrow's black-glass obelisk to record or end the Drowned Choir."
           "The black-glass obelisk vibrates beside a ring of damp brass pipes, whispering names nobody alive should know. I can spare and attune it, harvest its voice-organ, or burn it cracked."
           'tuning-obelisk
@@ -330,7 +331,101 @@
               '((deep-watchers . -20) (hearth-keepers . 30))
               170
               'cinder-sigil-mantle
-              "I packed the black-glass obelisk with cinder-pitch and cracked it silent. Soren wept for the archive, while the Hearth-Keepers celebrated with 170 marks and a cinder-sigil mantle.")))))
+              "I packed the black-glass obelisk with cinder-pitch and cracked it silent. Soren wept for the archive, while the Hearth-Keepers celebrated with 170 marks and a cinder-sigil mantle.")))
+        ;; These lie across the moor, so finding the way is most of the work. directions_test checks each turn.
+        (make-faction-quest
+          'unlit-lamp
+          'hearth-keepers
+          "The Unlit Lamp"
+          "One lamp in the drowned works past Nobody's Gate has gone out, and it was the one the drowned walked home by. Now they walk anywhere."
+          1 '(drowned-lamps . 2) 'shrine-1
+          "Leave Cinderfell by the east gate and stay on the road. It passes under The Broken Finger, then splits at a signpost. Take the south road, past The Ribs, and follow it around to Nobody's Gate. Leave the road there. The Drowned Lamps lie southeast of the Gate, across open ground, and the lamp you want is at depth 2."
+          "The Hearth-Keepers sent me across the moor to find the lamp that went out in The Drowned Lamps, and to decide what becomes of it."
+          "The lamp is not empty. Something small and pale has curled up in the oil to sleep, and it glows when I breathe on it. I can burn it for a wick, spare it and let it keep the light, or harvest the gland it shines with."
+          'lamp-sleeper
+          "sleeper in the lamp"
+          "'It moved in when the oil went cold, then. Things do. The Keepers would light it and be done. I would ask whether it minds the dark.'"
+          (list
+            (make-quest-outcome
+              'burn
+              '((hearth-keepers . 20) (deep-watchers . -5))
+              120
+              'drowned-wick
+              "I lit the sleeper in the lamp and it burned like any other wick. The drowned turned for home, and the Hearth-Keepers paid me 120 marks and gave me the wick that was left.")
+            (make-quest-outcome
+              'spare
+              '((hearth-keepers . 10) (deep-watchers . 10))
+              95
+              'sleepers-oil
+              "I left the sleeper its oil, and it kept the lamp lit out of courtesy. The Hearth-Keepers paid me 95 marks and did not ask why the light hums.")
+            (make-quest-outcome
+              'harvest
+              '((hearth-keepers . -10) (graft-guild . 20))
+              150
+              'glow-gland
+              "I cut the glowing gland from the sleeper in the lamp. The Hearth-Keepers had to hang a lantern there instead, and the Graft-Guild made my pay up to 150 marks.")))
+        (make-faction-quest
+          'cooling-heart
+          'graft-guild
+          "The Cooling Heart"
+          "The miners of Anvil Delve dug into something with a pulse and left in a hurry. The Guild would like to know how large it is, and whether it is attached."
+          1 '(anvil-delve . 2) 'shrine-1
+          "Leave Cinderfell by the west gate. Where the road splits, at the signpost short of The Three Sisters, take the south road. Follow it until it turns east at another signpost, and there you leave it. Anvil Crag is the great rock to the southwest, and Anvil Delve is the door at its foot. What the miners found is at depth 2."
+          "The Graft-Guild sent me to the bottom of Anvil Delve, where the miners struck something that beats, to see what it is and bring back what I can."
+          "A heart as big as an anvil sits in the rock face, still warm, beating about once a minute. The seam runs into it like veins. I can harvest it, spare it and cover the hole, or burn it where it sits."
+          'stone-heart
+          "heart in the seam"
+          "'Once a minute? Then it is asleep. Do not hurry it. Anything that size, you want to be holding the knife when it wakes, and not the lamp.'"
+          (list
+            (make-quest-outcome
+              'harvest
+              '((graft-guild . 20) (hearth-keepers . -10))
+              150
+              'stone-heart
+              "I cut the heart out of the seam and carried it back across the moor, still beating. The Graft-Guild paid me 150 marks, gave me a piece to keep, and has asked everyone to walk softly near the crate.")
+            (make-quest-outcome
+              'spare
+              '((graft-guild . 5) (deep-watchers . 15))
+              90
+              'warm-pebble
+              "I packed the hole with rubble and left the heart to its slow business. The Graft-Guild paid me 90 marks for the measurements, and the Deep-Watchers copied them twice.")
+            (make-quest-outcome
+              'burn
+              '((graft-guild . -15) (hearth-keepers . 20))
+              110
+              'heart-cinder
+              "I burned the heart in its seam, and the whole crag sighed. The Graft-Guild counted out what it owed in silence, and the Hearth-Keepers made it up to 110 marks.")))
+        (make-faction-quest
+          'long-swallow
+          'deep-watchers
+          "The Long Swallow"
+          "The Gullet has begun to swallow at night, one gulp each hour. Something down there is keeping time, and the Watchers want to know for whom."
+          1 '(gullet . 2) 'shrine-2
+          "Leave Cinderfell by the east gate and stay on the road, past The Broken Finger, to the signpost where it splits. Take the south road until bones as tall as houses stand up beside it. Those are The Ribs. Leave the road and walk between them. The Gullet opens on their east side, and the sound comes from depth 2."
+          "The Deep-Watchers asked me to go down The Gullet, past The Ribs, and find what makes it swallow every hour."
+          "A brass clock is lodged in the wall of the throat, and the flesh around it has learned to move with the ticks. It is an hour fast. I can spare it and set it right, harvest the muscle that keeps time, or burn the lot."
+          'brass-clock
+          "clock in the throat"
+          "'A clock. Of course it is. We lost one down there the winter before last, on a string, to see how deep it went.'"
+          (list
+            (make-quest-outcome
+              'spare
+              '((deep-watchers . 20) (graft-guild . 5))
+              110
+              'borrowed-hour
+              "I set the clock right and left it ticking in The Gullet. It swallows on the hour now, which the Deep-Watchers call progress. They paid me 110 marks and said I was owed an hour.")
+            (make-quest-outcome
+              'harvest
+              '((deep-watchers . 5) (graft-guild . 20))
+              150
+              'timekeeping-muscle
+              "I cut out the muscle that had learned to tell time. The Deep-Watchers took back their clock, the Graft-Guild took the muscle, and between them they paid me 150 marks.")
+            (make-quest-outcome
+              'burn
+              '((deep-watchers . -10) (hearth-keepers . 15))
+              100
+              'stopped-clock
+              "I burned the throat around the clock until both of them stopped. The Deep-Watchers wrote down the hour and would not look at me. The Hearth-Keepers made my pay up to 100 marks.")))))
 
     (define quest-ids (map faction-quest-id faction-quests))
 
@@ -354,6 +449,14 @@
     (define (faction-quest-location q-ref) (%quest-location (find-faction-quest q-ref)))
     (define (faction-quest-depth q-ref) (cdr (faction-quest-location q-ref)))
     (define (faction-quest-anchor q-ref) (%quest-anchor (find-faction-quest q-ref)))
+
+    ;; The way there, in the words of whoever gives the quest. The journal keeps them, and the map shows nothing.
+    (define (faction-quest-directions q-ref)
+      (let ((q (find-faction-quest q-ref)))
+        (or (%quest-directions q)
+            (string-append "The trail leads to depth " (number->string (faction-quest-depth q)) " of "
+                           (place-name (find-place (car (faction-quest-location q))))
+                           ", through the door in the hill south of Cinderfell's shrine."))))
 
     ;; What the player finds at the quest's site, before choosing.
     (define (faction-quest-scene q-ref) (%quest-stage20-journal (find-faction-quest q-ref)))
@@ -708,9 +811,7 @@
       (let* ((q (find-faction-quest q-ref))
              (stage (quest-stage st q)))
         (case stage
-          ((10) (string-append (%quest-stage10-journal q) " The trail leads to depth "
-                               (number->string (faction-quest-depth q)) " of "
-                               (place-name (find-place (car (faction-quest-location q)))) "."))
+          ((10) (string-append (%quest-stage10-journal q) " I was told: \"" (faction-quest-directions q) "\""))
           ((20)
            (let ((choice (quest-choice st q)))
              (if choice

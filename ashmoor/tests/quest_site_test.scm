@@ -1,7 +1,14 @@
-;; Physical in-crypt sites for the six branching faction quests.
+;; Physical in-crypt sites for the branching faction quests. directions_test covers finding those outside Vel Aruun.
 (import (scheme base) (scheme cxr) (scheme file) (scheme inexact) (scheme process-context) (check)
         (ashmoor world) (ashmoor character) (ashmoor creature) (ashmoor factions)
         (ashmoor weapons) (ashmoor alchemy) (ashmoor dungeon_interact) (ashmoor game))
+
+;; The six in Vel Aruun, which most of this is about.
+(define barrow-quests
+  (let loop ((qs faction-quests))
+    (cond ((null? qs) '())
+          ((eq? (car (faction-quest-location (car qs))) 'vel-aruun) (cons (car qs) (loop (cdr qs))))
+          (else (loop (cdr qs))))))
 
 (define pi (* 4 (atan 1)))
 (define north (* -0.5 pi))
@@ -52,7 +59,7 @@
 (define (accept-all! g)
   (for-each (lambda (q)
               (check-equal "accepted" 10 (game-accept-faction-quest! g (faction-quest-id q))))
-            faction-quests))
+            barrow-quests))
 
 (define (enter-depth! g depth)
   (let up () (when (> (game-crypt-depth g) 0) (game-ascend-crypt! g) (up)))
@@ -85,7 +92,7 @@
 (for-each
   (lambda (depth)
     (check-equal "two quests per tier" 2
-                 (let loop ((qs faction-quests) (n 0))
+                 (let loop ((qs barrow-quests) (n 0))
                    (if (null? qs) n
                        (loop (cdr qs) (if (= (faction-quest-depth (car qs)) depth) (+ n 1) n))))))
   '(1 2 3))
@@ -268,7 +275,7 @@
         (press! g 'escape)
         (check-equal (list name "completed" (faction-quest-id q)) 'completed
                      (quest-state fst (faction-quest-id q))))
-      faction-quests)))
+      barrow-quests)))
 
 (finish-everything! "standard" (veteran-run 1))
 ;; Seeds 54 and 259 crowd their stairs. A run over 1 to 300 passes too, but takes minutes unoptimized.

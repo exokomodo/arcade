@@ -33,6 +33,7 @@ WHOLE_MOOR_TESTS = [
     "tests/generate_test.scm",
     "tests/guild_halls_test.scm",
     "tests/save_v3_test.scm",
+    "tests/travel_test.scm",
     "tests/whole_moor_test.scm",
 ]
 

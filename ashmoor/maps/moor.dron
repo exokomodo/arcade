@@ -21285,7 +21285,7 @@
         :guild none
         :level 8
         :response flee
-        :service none
+        :service travel
         :lesson acrobatics
       }
     }
@@ -21563,7 +21563,7 @@
         :guild none
         :level 10
         :response fight
-        :service none
+        :service travel
         :lesson spear
       }
     }
