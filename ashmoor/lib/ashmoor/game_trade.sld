@@ -4,7 +4,8 @@
   (export game-graft-bases mirella-potion-price weapon-shop-price game-potion-price
           game-weapon-price find-armor-maybe game-armor-price organ->alchemical-id
           game-organ-sell-price game-weapon-sell-price game-armor-entries game-equip-armor!
-          game-unequip-slot! game-total-armor-rating game-block-chance game-walk-speed
+          game-unequip-slot! game-total-armor-rating game-block-chance game-walk-speed game-jump-height
+          vault-height overloaded?
           game-buy-armor! game-sell-organ! game-sell-weapon! game-sell-entries
           game-brewable-organs game-alchemy-slot-1 game-alchemy-slot-2 game-brew-potion!
           game-drink-brewed-potion! inventory-key! select-tab! select-row! game-spellmake-row-kind
@@ -219,13 +220,22 @@
                     (+ 15 (equipped-block-bonus (game-inventory g)))))
 
     ;; relief is the weight a Feather effect lifts.
+    ;; Weight carried as a share of what the player can bear; relief is weight lifted by magic.
+    (define (load-ratio c inv relief)
+      (/ (max 0 (- (inv-weight inv) relief)) (max 1 (inv-capacity c))))
+
+    (define (feather-relief g)
+      (if (> (game-feather-time g) 0.0) (buff-mag g game-feather-time) 0))
+
+    (define (overloaded? g)
+      (> (load-ratio (game-character g) (game-inventory g) (feather-relief g)) 1))
+
     (define (encumbrance-speed-mult c inv relief)
       (let* ((enc (max 0 (- (armor-encumbrance inv) relief)))
-             (cap (max 1 (inv-capacity c)))
-             (load-ratio (/ (max 0 (- (inv-weight inv) relief)) cap))
+             (ratio (load-ratio c inv relief))
              (armor-drag (min 0.25 (* 0.004 enc)))
-             (overload-drag (if (> load-ratio 1.0)
-                                (min 0.20 (* 0.20 (- load-ratio 1.0)))
+             (overload-drag (if (> ratio 1.0)
+                                (min 0.20 (* 0.20 (- ratio 1.0)))
                                 0.0)))
         (max 0.55 (- 1.0 armor-drag overload-drag))))
 
@@ -234,7 +244,7 @@
              (swift (if (> (game-swift-time g) 0.0) (buff-mag g game-swift-time) 0))
              (base-speed (+ 2.0 (/ (+ (character-attribute c 'speed) swift) 50)
                             (/ (character-skill c 'athletics) 100)))
-             (feather (if (> (game-feather-time g) 0.0) (buff-mag g game-feather-time) 0))
+             (feather (feather-relief g))
              (trap-mult (if (> (game-trap-status-time g) 0.0)
                             (case (game-trap-status g)
                               ((snared) 0.55)
@@ -250,6 +260,24 @@
            (if (and (> (game-side-effect-time g) 0.0)
                     (eq? (game-active-side-effect g) 'lead-sluggishness))
                0.85 1.0))))
+
+    (define (jump-trait-mult c)
+      (* (if (character-has-trait? c 'jump-bonus) 1.5 1.0)
+         (if (character-has-trait? c 'high-jump) 2.0 1.0)))
+
+    ;; Height, in tiles, that Fortify Jump of this magnitude lifts the player.
+    (define (vault-height g magnitude)
+      (* 0.009 magnitude (jump-trait-mult (game-character g))))
+
+    ;; Height, in tiles, of a jump made now. Distance follows from it, as a
+    ;; higher jump spends longer in the air.
+    (define (game-jump-height g)
+      (let ((c (game-character g)))
+        (+ (* (+ 0.2 (* 0.008 (character-skill c 'acrobatics))
+                 (* 0.002 (character-attribute c 'strength)))
+              (jump-trait-mult c)
+              (encumbrance-speed-mult c (game-inventory g) (feather-relief g)))
+           (if (> (game-vault-time g) 0.0) (vault-height g (buff-mag g game-vault-time)) 0))))
 
     (define (game-buy-armor! g armor-or-id . offer)
       (let* ((a (find-armor-maybe armor-or-id))
