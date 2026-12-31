@@ -18,7 +18,7 @@
           game-row-item game-worn-item game-compared-item game-item-stats select-worn!
           wear-selected! take-off! game-offer haggle! close-deal!)
   (import (scheme base) (scheme inexact) (ashmoor world) (ashmoor raycast) (ashmoor character)
-          (ashmoor combat) (ashmoor dialogue) (ashmoor weapons) (ashmoor magic) (ashmoor alchemy)
+          (ashmoor combat) (ashmoor dialogue) (ashmoor people) (ashmoor weapons) (ashmoor magic) (ashmoor alchemy)
           (ashmoor factions) (ashmoor items)
           (ashmoor game_crypt) (ashmoor game_state) (ashmoor game_social))
   (begin
@@ -42,22 +42,22 @@
     ;; What a merchant asks for a thing of this value, and pays for it.
     (define (buying-price g npc value)
       (merchant-buy-price value (game-character g) (game-factions g) (npc-faction npc)
-                          (game-liking g npc)))
+                          (game-favor g npc)))
     (define (selling-price g npc value)
       (merchant-sell-price value (game-character g) (game-factions g) (npc-faction npc)
-                           (game-liking g npc)))
+                           (game-favor g npc)))
 
     (define potion-value 79/5)
     ;; Base value 79/5 (15.8) gives exact 25 marks for a default Ashguard with Mirella.
     (define (game-potion-price g)
-      (buying-price g 'mirella potion-value))
+      (buying-price g (service-provider g 'buy-potion) potion-value))
 
     (define (game-weapon-price g weapon-or-id)
       (let ((w (cond ((weapon? weapon-or-id) weapon-or-id)
                      ((symbol? weapon-or-id) (find-weapon weapon-or-id))
                      (else #f))))
         (if w
-            (buying-price g 'orlo (weapon-value w))
+            (buying-price g (service-provider g 'graft-bench) (weapon-value w))
             0)))
 
     (define (find-armor-maybe ref)
@@ -77,28 +77,29 @@
     (define (game-armor-price g armor-or-id)
       (let ((a (find-armor-maybe armor-or-id)))
         (if a
-            (buying-price g 'orlo (armor-value a))
+            (buying-price g (service-provider g 'graft-bench) (armor-value a))
             0)))
 
     (define (game-organ-sell-price g organ-id . opt-npc)
-      (selling-price g (if (pair? opt-npc) (car opt-npc) 'orlo) (thing-value organ-id)))
+      (selling-price g (if (pair? opt-npc) (car opt-npc) (service-provider g 'graft-bench)) (thing-value organ-id)))
 
     (define (game-weapon-sell-price g weapon-or-id . opt-npc)
       (let ((w (cond ((weapon? weapon-or-id) weapon-or-id)
                      ((symbol? weapon-or-id) (find-weapon weapon-or-id))
                      (else #f))))
         (if w
-            (selling-price g (if (pair? opt-npc) (car opt-npc) 'orlo) (weapon-value w))
+            (selling-price g (if (pair? opt-npc) (car opt-npc) (service-provider g 'graft-bench)) (weapon-value w))
             0)))
 
     ;; Haggling. The deal is what is selected at a merchant, as
     ;; (npc buying? worth asking), or #f.
     (define (open-deal g)
-      (define (buying w value price) (list 'orlo #t (value w) (price g w)))
+      (define smith (service-provider g 'graft-bench))
+      (define (buying w value price) (list smith #t (value w) (price g w)))
       (case (game-state g)
         ((dialogue)
-         (and (eq? (game-dialogue-npc g) 'mirella)
-              (list 'mirella #t potion-value (game-potion-price g))))
+         (and (memq 'buy-potion (person-services (game-dialogue-npc g)))
+              (list (game-dialogue-npc g) #t potion-value (game-potion-price g))))
         ((graft)
          (case (game-graft-tab g)
            ((shop) (buying (list-ref shop-weapons (game-shop-index g)) weapon-value game-weapon-price))
@@ -106,7 +107,7 @@
            ((sell)
             (let ((entry (item-at (game-sell-entries g) (game-sell-index g))))
               (and entry
-                   (list 'orlo #f (thing-value (cdr entry)) (game-item-sell-price g (cdr entry))))))
+                   (list smith #f (thing-value (cdr entry)) (game-item-sell-price g (cdr entry))))))
            (else #f)))
         (else #f)))
 
@@ -350,8 +351,8 @@
                                        (inv-items (game-inventory g))))))
         (append org-entries weap-entries item-entries)))
 
-    ;; What Orlo pays for anything.
-    (define (game-item-sell-price g thing) (selling-price g 'orlo (thing-value thing)))
+    ;; What a graft bench pays for anything.
+    (define (game-item-sell-price g thing) (selling-price g (service-provider g 'graft-bench) (thing-value thing)))
 
     ;; Sells armor or clutter from the pack. Returns the price, or #f.
     (define (game-sell-item! g thing . offer)
@@ -849,7 +850,7 @@
           (say! g "You will not walk the moor empty-handed.")
           (game-unequip-slot! g slot)))
 
-    ;; Spellmaking at Brother Barnaby. The draft is a list of 1 to 4 valid effects.
+    ;; Spellmaking. The draft is a list of 1 to 4 valid effects.
     ;; Rows are the name, each effect, "add effect" while there is room, and "craft".
 
     (define spellmake-max-effects 4)
@@ -913,7 +914,7 @@
         (craft-custom-spell (if (string=? name "") "Unnamed" name) (game-spellmake-effects g))))
 
     (define (spell-price g spell)
-      (buying-price g 'barnaby (magic-spell-value spell)))
+      (buying-price g (service-provider g 'open-spellmake) (magic-spell-value spell)))
 
     (define (game-spellmake-price g) (spell-price g (game-spellmake-preview g)))
 
@@ -1142,7 +1143,7 @@
              (%graft-edge-index-set! g 0)
              (%graft-catalyst-index-set! g 0)
              (emit-cue! g 'graft)
-             (say! g (string-append "Orlo grafts " (weapon-name w) "."))
+             (say! g (string-append (npc-title (service-provider g 'graft-bench)) " grafts " (weapon-name w) "."))
              w)))))
 
     (define (game-buy-weapon! g weapon-or-id . offer)

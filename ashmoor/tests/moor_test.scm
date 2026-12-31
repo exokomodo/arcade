@@ -1,13 +1,13 @@
-;; A full-size moor, 2560x2560, with 10,000 creatures and 10,000 items: what is near the
+;; A full-size moor, 2560x2560, with 10,000 creatures, 10,000 items, and 400 people: what is near the
 ;; player, saving and loading it, and how long things take. Times are printed; they are
 ;; checked against the budgets only when ASHMOOR_PERF is set, for an optimized build:
 ;;   bazel test -c opt //ashmoor:moor_test --test_env=ASHMOOR_PERF=1 --test_output=all
 ;; include resolves against the runfiles root, where Bazel runs tests.
 (import (scheme base) (scheme inexact) (scheme time) (scheme write) (scheme process-context) (check)
-        (ashmoor rng) (ashmoor save)
+        (ashmoor rng) (ashmoor people) (ashmoor save)
         (only (ashmoor game_crypt) make-level level-creatures level-items level-world make-item)
         (only (ashmoor game_save) game->save-data encode-level apply-level-delta!)
-        (only (ashmoor game_state) %levels %levels-set! enter-world! creatures-near items-near))
+        (only (ashmoor game_state) %levels %levels-set! enter-world! creatures-near items-near people-near))
 (include "ashmoor/main.scm")
 
 (define perf? (get-environment-variable "ASHMOOR_PERF"))
@@ -60,6 +60,16 @@
                 (map (lambda (s) (apply make-creature s)) creature-spots)
                 '() '() '() #f '() '())))
 
+;; More townsfolk, spread over the moor.
+(for-each
+  (lambda (spot)
+    (let ((id (string->symbol (string-append "wanderer-" (number->string (car spot)) "-" (number->string (cadr spot))))))
+      (add-person!
+        `(,id (name . "Wanderer") (species . ashlander) (guild . #f) (rank . 0)
+              (home (cinderfell . 0) ,(car spot) ,(cadr spot) 0) (services) (lessons) (level . 1)
+              (disposition . 50) (response . flee) (carries) (look . ilsa)))))
+  (many 400 list))
+
 (km-init)
 (start-run! game 42 (car classes))
 (define level (timed "building the map" 2000 (load-moor)))
@@ -82,7 +92,8 @@
 (for-each
   (lambda (s)
     (check-true (list "few creatures looked up at" s) (< (length (creatures-near game (car s) (cadr s) 24)) 60))
-    (check-true (list "few items looked up at" s) (< (length (items-near game (car s) (cadr s) 24)) 60)))
+    (check-true (list "few items looked up at" s) (< (length (items-near game (car s) (cadr s) 24)) 60))
+    (check-true (list "few people looked up at" s) (< (length (people-near game (car s) (cadr s) 24)) 20)))
   spots)
 
 ;; Taking an item far from the origin removes that one.
@@ -109,6 +120,19 @@
   (check-equal "and is looked up where it went" (list cr)
                (creatures-near game (creature-x cr) (creature-y cr) 2))
   (install! level))
+
+;; So is someone who runs away.
+(let* ((p (game-person game (car (reverse (people-ids))))) (b (person-body p)) (x (creature-x b)) (y (creature-y b)))
+  (do ((dy -1 (+ dy 1))) ((> dy 1))
+    (do ((dx -2 (+ dx 1))) ((> dx 30)) (tile-set! moor (+ x dx) (+ y dy) tile:floor)))
+  (go! (- x 1) y 0.0)
+  (creature-hurt! b 1)
+  (do ((i 0 (+ i 1))) ((= i 90))
+    (game-teleport! game (- (creature-x b) 1) (creature-y b) 0.0)
+    (game-update! game 1/30 0 0 0))
+  (check-true "they ran" (> (+ (abs (- (creature-x b) x)) (abs (- (creature-y b) y))) 3))
+  (check-true "and are looked up where they are"
+              (memq p (people-near game (creature-x b) (creature-y b) 0))))
 
 ;; Frames, with the automap closed and at each zoom: the median, at the slowest spot.
 (define frames (if perf? 61 3))
@@ -175,11 +199,11 @@
 ;; Cinderfell remembers too, and keeps its people.
 (start-run! game 42 (car classes))
 (explore! (game-town game) 4 4 3)
-(let ((before (bytevector-copy (world-explored (game-town game)))) (people (length (game-items game))))
+(let ((before (bytevector-copy (world-explored (game-town game)))) (people (length (game-people game))))
   (game-save! game path)
   (start-run! game 7 (car classes))
   (check-true "loads" (game-load! game path))
   (check-true "the town's automap is kept" (equal? before (world-explored (game-town game))))
-  (check-equal "its people stay" people (length (game-items game))))
+  (check-equal "its people stay" people (length (game-people game))))
 
 (check-done)

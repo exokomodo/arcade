@@ -11,11 +11,11 @@
 (define-library (kaiju save)
   (export save-version max-eaten save-slots
           make-save-data save-data?
-          save-data-version save-data-seed save-data-planet
+          save-data-version save-data-seed save-data-planet save-data-stage
           save-data-height save-data-build save-data-health save-data-eaten
           save-data-progression save-data-landmarks save-data-comfort save-data-campaign
-          save->sexp sexp->save
-          save-path write-save-file! read-save-file
+          save->sexp sexp->save old-save-build
+          save-path write-save-file! read-save-file read-old-build
           encode-build decode-build
           max-rivals rival-pool-path rival-pool-add load-rival-pool save-rival-pool!)
   (import (scheme base) (scheme char) (scheme file) (scheme inexact)
@@ -26,7 +26,7 @@
           (only (kaiju map) landmark-ids)
           (only (kaiju comfort) make-comfort comfort? comfort->sexp sexp->comfort))
   (begin
-    (define save-version 2)      ; version 1 had no progression, landmarks, or comfort
+    (define save-version 3)      ; 1 and 2 are from before the campaign in #208, and only their bodies carry over
     (define save-slots 3)
     (define max-eaten 256)
     (define planet-count 5)
@@ -47,6 +47,7 @@
       (landmarks save-data-landmarks)    ; discovered ones: ((planet id ...) ...)
       (comfort save-data-comfort)
       (campaign save-data-campaign))
+    (define (save-data-stage data) (campaign-stage (save-data-height data)))
 
     ;; Optional: progression, landmarks, comfort, and after those a campaign. Left out, they start fresh.
     (define (make-save-data seed planet height build health eaten . extras)
@@ -200,6 +201,7 @@
                  (list 'seed (save-data-seed data))
                  (list 'planet (save-data-planet data))
                  (list 'height (save-data-height data))
+                 (list 'stage (save-data-stage data))
                  (list 'health (save-data-health data))
                  (cons 'build (build->alist (save-data-build data)))
                  (list 'eaten (save-data-eaten data))
@@ -220,31 +222,37 @@
                   (height (alist-scalar entries 'height))
                   (health (alist-scalar entries 'health))
                   (build-entries (alist-build entries))
-                  (eaten-entry (alist-entry entries 'eaten))
-                  ;; Saves from before campaigns have no such entry.
-                  (campaign-entry (assq 'campaign entries)))
-             (and (exact-integer? ver)
-                  (<= 1 ver save-version)
+                  (eaten-entry (alist-entry entries 'eaten)))
+             (and (eqv? ver save-version)
                   (exact-integer? seed)
                   (exact-int-in? planet 0 (- planet-count 1))
                   (finite-real-in? height min-height max-height)
+                  (eq? (alist-scalar entries 'stage) (campaign-stage height))
                   (finite-real-in? health 0.0 100.0)
                   build-entries
                   eaten-entry
-                  (let ((bld (parse-build build-entries))
-                        (clean-eaten (parse-eaten (cadr eaten-entry)))
-                        (campaign (if campaign-entry (entries->campaign (cdr campaign-entry)) (new-campaign)))
-                        (section (lambda (key parse)
-                                   (let ((e (assq key entries))) (and e (parse (cdr e)))))))
-                    (define (finish progression landmarks comfort)
-                      (and bld clean-eaten progression landmarks comfort campaign
-                           (make-save-data seed planet (inexact height) bld (inexact health) clean-eaten
-                                           progression landmarks comfort campaign)))
-                    (if (= ver 1)
-                        (finish (make-progression) '() (make-comfort))
-                        (finish (section 'progression sexp->progression)
-                                (section 'landmarks (lambda (xs) (and (valid-landmarks? xs) xs)))
-                                (section 'comfort sexp->comfort))))))))
+                  (let* ((section (lambda (key parse)
+                                    (let ((e (assq key entries))) (and e (parse (cdr e))))))
+                         (bld (parse-build build-entries))
+                         (clean-eaten (parse-eaten (cadr eaten-entry)))
+                         (progression (section 'progression sexp->progression))
+                         (landmarks (section 'landmarks (lambda (xs) (and (valid-landmarks? xs) xs))))
+                         (comfort (section 'comfort sexp->comfort))
+                         (campaign (section 'campaign entries->campaign)))
+                    (and bld clean-eaten progression landmarks comfort campaign
+                         (make-save-data seed planet (inexact height) bld (inexact health) clean-eaten
+                                         progression landmarks comfort campaign)))))))
+
+    ;; The body in a version 1 or 2 save, or #f if it is some other save or the body is damaged.
+    ;; Nothing else in the file is used, so nothing else is checked.
+    (define (old-save-build sexp)
+      (and (list? sexp)
+           (pair? sexp)
+           (eq? (car sexp) 'kaiju-save)
+           (valid-alist? (cdr sexp))
+           (memv (alist-scalar (cdr sexp) 'version) '(1 2))
+           (let ((entries (alist-build (cdr sexp))))
+             (and entries (parse-build entries)))))
 
     ;; -- File I/O ----------------------------------------------------------------------------
     (define (home-path name)
@@ -294,7 +302,7 @@
              (let ((payload (serialize-save-string data)))
                (and payload (write-staged! path payload))))))
 
-    (define (read-one-save path)
+    (define (read-one-save path parse)
       (guard (e (#t #f))
         (and (string? path)
              (> (string-length path) 0)
@@ -305,14 +313,20 @@
                         (extra (read port)))
                    (and (not (eof-object? datum))
                         (eof-object? extra)
-                        (sexp->save datum))))))))
+                        (parse datum))))))))
+
+    (define (read-either path parse)
+      (and (string? path)
+           (> (string-length path) 0)
+           (or (read-one-save path parse)
+               (read-one-save (string-append path ".tmp") parse))))
 
     (define (read-save-file . opt-path)
-      (let ((path (if (pair? opt-path) (car opt-path) (save-path))))
-        (and (string? path)
-             (> (string-length path) 0)
-             (or (read-one-save path)
-                 (read-one-save (string-append path ".tmp"))))))
+      (read-either (if (pair? opt-path) (car opt-path) (save-path)) sexp->save))
+
+    ;; The body in an old save, or #f if there is none or a current save has taken its place.
+    (define (read-old-build path)
+      (and (not (read-save-file path)) (read-either path old-save-build)))
 
     ;; -- Compact build sharing codes ("KJ1-XXXX-XXXX-XXXX") ---------------------------------
     ;; Crockford Base32 omits I, L, O, U to avoid visual confusion.

@@ -1,7 +1,7 @@
 (import (scheme base) (scheme cxr) (scheme inexact) (check)
         (ashmoor world) (ashmoor character) (ashmoor combat) (ashmoor creature)
         (ashmoor weapons) (ashmoor magic) (ashmoor alchemy) (ashmoor factions)
-        (ashmoor game))
+        (ashmoor people) (ashmoor game))
 
 (define pi (* 4 (atan 1)))
 (define north (* -0.5 pi))
@@ -163,10 +163,10 @@
 (let ((gt (make-game)))
   (start-run! gt 42 (car classes))
   (let ((town (game-town gt)))
-    (for-each (lambda (it)
-                (when (memq (item-kind it) '(npc npc-orlo npc-mirella npc-barnaby))
-                  (check-false "town npc on walkable cell" (solid? town (item-x it) (item-y it)))))
-              (game-items gt)))
+    (for-each (lambda (p)
+                (let ((b (person-body p)))
+                  (check-false "town npc on walkable cell" (solid? town (creature-x b) (creature-y b)))))
+              (game-people gt)))
   ;; Orlo the Bone-Graft opens the graft/shop screen.
   (game-teleport! gt 9.5 11.8 north)
   (check-equal "prompt for Orlo" "E: Talk to Orlo the Bone-Graft" (game-prompt gt))

@@ -10,7 +10,6 @@
 (define (keep ok? xs)
   (cond ((null? xs) '()) ((ok? (car xs)) (cons (car xs) (keep ok? (cdr xs)))) (else (keep ok? (cdr xs)))))
 (define (kinds g) (map item-kind (game-items g)))
-(define (loose g) (keep (lambda (it) (not (memq (item-kind it) '(npc npc-orlo npc-mirella npc-barnaby)))) (game-items g)))
 (define (added before after) (keep (lambda (it) (not (memq it before))) after))
 
 ;; A run standing on bare ground in the south of Cinderfell.
@@ -219,14 +218,14 @@
     (for-each
       (lambda (f)
         (check-false (list label "stands on open floor") (solid? w (furnishing-x f) (furnishing-y f)))
-        (check-true (list label "holds things") (pair? (keep (lambda (it) (on? it f)) (loose g)))))
+        (check-true (list label "holds things") (pair? (keep (lambda (it) (on? it f)) (game-items g)))))
       fs)
     (for-each
       (lambda (it)
         (check-false (list label "in the open") (solid? w (item-x it) (item-y it)))
         (check-true (list label "nothing floats")
                     (or (= (item-z it) 0) (pair? (keep (lambda (f) (on? it f)) fs)))))
-      (loose g))))
+      (game-items g))))
 
 (check-furnished "town" (new-run))
 (for-each
@@ -263,7 +262,7 @@
   (define (visit! g)
     (game-teleport! g 11.5 14.5 (* 2 (atan 1)))
     (press! g 'e))
-  (let ((it (car (loose g))))
+  (let ((it (car (game-items g))))
     (game-teleport! g (- (item-x it) 0.3) (item-y it) 0)
     (press! g 'e)
     (check-false "taken from town" (memq it (game-items g))))
@@ -280,7 +279,7 @@
       (check-equal "the crypt's things" crypt (snapshot g2))
       (check-equal "a second save is the same" (save->sexp (game->save-data g)) (save->sexp (game->save-data g2)))
       (game-ascend-crypt! g2)
-      (check-equal "the town's things, and its people" town (snapshot g2)))))
+      (check-equal "the town's things" town (snapshot g2)))))
 
 ;; ---- 8. The way ahead is not blocked by litter ----
 (let ((g (new-run)))

@@ -17,7 +17,7 @@ komodo_cartridge(
 [
     komodo_scheme_test(
         name = src.removeprefix("tests/").removesuffix(".scm"),
-        size = "small",
+        size = "medium" if src == "tests/moor_test.scm" else "small",
         srcs = [
             "main.scm",
             "tests/check.sld",

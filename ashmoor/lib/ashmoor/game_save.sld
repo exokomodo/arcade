@@ -6,8 +6,8 @@
           restore-inventory restore-factions encode-level apply-level-delta! game-load!)
   (import (scheme base) (scheme cxr) (scheme file) (ashmoor rng) (ashmoor world)
           (ashmoor character) (ashmoor combat) (ashmoor creature) (ashmoor weapons)
-          (ashmoor magic) (ashmoor alchemy) (ashmoor factions) (ashmoor dungeon_interact)
-          (ashmoor save) (ashmoor game_crypt) (ashmoor game_state) (ashmoor game_trade))
+          (ashmoor magic) (ashmoor alchemy) (ashmoor factions) (ashmoor people)
+          (ashmoor dungeon_interact) (ashmoor save) (ashmoor game_crypt) (ashmoor game_state) (ashmoor game_trade))
   (begin
     ;; Persistent atomic save / load (#74)
 
@@ -231,7 +231,7 @@
                  (make-item kind (cadr row) (caddr row) (cadddr row) z thing)))))
 
     ;; Everything on a level that would not be there in a new run; crypt-keys in
-    ;; (ashmoor save) describes each row. People are not saved.
+    ;; (ashmoor save) describes each row.
     (define (encode-level lvl)
       (list
         (cons 'slain
@@ -259,11 +259,11 @@
               (map (lambda (sw) (list (secret-wall-x sw) (secret-wall-y sw)))
                    (filter secret-wall-revealed? (level-secrets lvl))))
         (cons 'items
-              (map encode-item (filter (lambda (it) (not (npc-item? it))) (level-items lvl))))
+              (map encode-item (level-items lvl)))
         (cons 'explored (flags->runs (world-explored (level-world lvl))))))
 
     ;; Replays a saved delta onto a level as a new run has it. Rows that match
-    ;; nothing there are skipped. People are not saved, and stay as they were. c is the
+    ;; nothing there are skipped. c is the
     ;; player's character, whose skill sets the strength of the oldest brews.
     (define (apply-level-delta! c lvl delta)
       (let* ((w (level-world lvl))
@@ -298,9 +298,8 @@
                      (lambda (sw row)
                        (reveal-secret! sw)
                        (tile-set! w (car row) (cadr row) tile:floor)))
-        (%level-items-set! lvl (append (filter npc-item? (level-items lvl))
-                                       (filter (lambda (it) it)
-                                               (map (lambda (row) (decode-item c row)) (rows 'items)))))
+        (%level-items-set! lvl (filter (lambda (it) it)
+                                       (map (lambda (row) (decode-item c row)) (rows 'items))))
         (runs->flags! (rows 'explored) (world-explored w))))
 
     (define (game->save-data g)
@@ -362,7 +361,8 @@
                 (max 0 (game-kills g))
                 (max 0 (game-potions g))
                 (and (game-has-reliquary? g) #t)
-                (map (lambda (e) (cons (car e) (encode-level (cdr e)))) (%levels g)))))))
+                (map (lambda (e) (cons (car e) (encode-level (cdr e)))) (%levels g))
+                (map person->row (game-everyone g)))))))
 
     (define (game-save-exists? . opt-path)
       (guard (e (#t #f))
@@ -596,6 +596,11 @@
                                     (cdr (assq 'x mark-data))
                                     (cdr (assq 'y mark-data))
                                     (cdr (assq 'angle mark-data)))))
+                     (everyone (make-people))
+                     (_ (for-each (lambda (p)
+                                    (let ((row (assq (person-id p) (save-data-people data))))
+                                      (when row (restore-person! p row))))
+                                  everyone))
                      (target-world (level-world (get-lvl location))))
                 ;; Commit all reconstructed state atomically onto g.
                 (%seed-set! g seed)
@@ -603,6 +608,7 @@
                 (%character-set! g c)
                 (%levels-set! g levels)
                 (%location-set! g location)
+                (%everyone-set! g everyone)
                 (%inventory-set! g inv)
                 (%factions-set! g fst)
                 (%custom-spells-set! g customs)

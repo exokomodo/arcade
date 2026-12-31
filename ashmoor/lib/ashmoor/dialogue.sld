@@ -1,25 +1,18 @@
-;; Topic-based conversation with Cinderfell townsfolk (Ilsa Marrow, Orlo the
-;; Bone-Graft, Mirella the Odd-Broker, and Brother Barnaby), the quest's
+;; Topic-based conversation with the people of (ashmoor people), the quest's
 ;; journal entries, and word wrapping.
 ;; Quest stages: 0 unheard, 10 accepted, 20 reliquary in hand, 30 returned.
 (define-library (ashmoor dialogue)
   (export npc-name greeting topics topic-response topic-effect journal-text quest-reward word-wrap
           topic-key transcript-width link-lines
-          npc-ids npc-title npc-greeting npc-topics npc-topic-response npc-topic-action
+          quest-giver npc-title npc-greeting npc-topics npc-topic-response npc-topic-action
           npc-faction npc-faction-topics npc-faction-response)
-  (import (scheme base) (scheme char) (scheme cxr) (ashmoor factions))
+  (import (scheme base) (scheme char) (scheme cxr) (ashmoor factions) (ashmoor people))
   (begin
-    (define npc-name "Ilsa Marrow")
+    (define quest-giver 'ilsa) ; of the Ember Reliquary
+    (define npc-name (person-name quest-giver))
     (define quest-reward 100)
-    (define npc-ids '(ilsa orlo mirella barnaby))
 
-    (define (npc-title npc-id)
-      (case npc-id
-        ((ilsa) npc-name)
-        ((orlo) "Orlo the Bone-Graft")
-        ((mirella) "Mirella the Odd-Broker")
-        ((barnaby) "Brother Barnaby")
-        (else npc-name)))
+    (define npc-title person-name)
 
     (define (greeting stage)
       (case stage
@@ -34,7 +27,7 @@
         ((orlo) "Mind the bone-saw, outlander. Bring me fresh barrow organs and I'll stitch a living blade that drinks back. Short on gristle? I still keep honest steel on the rack.")
         ((mirella) "Step lightly past the jars, dearie. Mending draughts, crooked rumors, and spells the shrine-keepers pretend they never wrote down.")
         ((barnaby) "Hush—hear the sky ticking? Three stars slid down into the salt-bog last night, and the things beneath the moor are humming in answer.")
-        (else (greeting stage))))
+        (else "Ash on your boots, outlander. What do you want?")))
 
     ;; (id title min-stage)
     (define all-topics
@@ -45,18 +38,11 @@
         (advice "little advice" 0)))
 
     (define orlo-topics
-      '((graft-bench . "Graft & Weapon Shop")
-        (organs . "harvesting organs")
+      '((organs . "harvesting organs")
         (living-blades . "living weapons")
         (workshop . "your workshop")))
 
-    (define (npc-faction npc-id)
-      (case npc-id
-        ((ilsa) 'hearth-keepers)
-        ((orlo) 'graft-guild)
-        ((barnaby) 'deep-watchers)
-        ((mirella) #f)
-        (else #f)))
+    (define npc-faction person-guild)
 
     (define (npc-faction-topics npc-id fstate)
       (let ((fid (npc-faction npc-id)))
@@ -67,15 +53,12 @@
         (if fid (faction-topic-response fstate char fid topic-id) "")))
 
     (define mirella-topics
-      '((buy-potion . "Buy Mending Potion (25 marks)")
-        (brew-alchemy . "Brew Organ Draught")
-        (rumors . "odd rumors")
+      '((rumors . "odd rumors")
         (spell-lore . "whimsical spells")
         (icarian . "Icarian Vault")))
 
     (define barnaby-topics
-      '((open-spellmake . "Craft Custom Spell")
-        (falling-stars . "falling stars")
+      '((falling-stars . "falling stars")
         (beneath-moor . "things beneath the moor")
         (birthsigns . "the crooked signs")
         (hollow-choir . "the Hollow Choir")))
@@ -142,8 +125,10 @@
               ((>= stage (caddr (car ts))) (loop (cdr ts) (cons (cons (caar ts) (cadar ts)) acc)))
               (else (loop (cdr ts) acc)))))
 
+    ;; Services come first.
     (define (npc-topics npc-id stage)
-      (append (own-topics npc-id stage)
+      (append (map (lambda (id) (cons id (service-title id))) (person-services npc-id))
+              (own-topics npc-id stage)
               (let loop ((ts shared-topics))
                 (cond ((null? ts) '())
                       ((eq? (caar ts) npc-id)
@@ -156,7 +141,7 @@
         ((orlo) orlo-topics)
         ((mirella) mirella-topics)
         ((barnaby) barnaby-topics)
-        (else (topics stage))))
+        (else '())))
 
     (define (topic-response id stage)
       (case id
@@ -227,7 +212,7 @@
            ((orlo) (orlo-response id))
            ((mirella) (mirella-response id))
            ((barnaby) (barnaby-response id))
-           (else "")))))
+           (else (if (service? id) "Marks first, then we will see to it." ""))))))
 
     ;; The quest stage a topic moves to, or #f.
     (define (topic-effect id stage)
@@ -235,19 +220,11 @@
             ((and (eq? id 'reliquary) (= stage 20)) 30)
             (else #f)))
 
-    ;; Generalized topic action: integer quest stage, 'open-graft, 'buy-potion,
-    ;; 'open-alchemy, 'open-spellmake, or #f.
+    ;; What asking does: an integer quest stage, the action of a service, or #f.
     (define (npc-topic-action npc-id id stage)
-      (case npc-id
-        ((ilsa) (topic-effect id stage))
-        ((orlo) (if (eq? id 'graft-bench) 'open-graft #f))
-        ((mirella)
-         (case id
-           ((buy-potion) 'buy-potion)
-           ((brew-alchemy) 'open-alchemy)
-           (else #f)))
-        ((barnaby) (if (eq? id 'open-spellmake) 'open-spellmake #f))
-        (else #f)))
+      (cond ((memq id (person-services npc-id)) (service-action id))
+            ((eq? npc-id quest-giver) (topic-effect id stage))
+            (else #f)))
 
     (define (journal-text stage)
       (case stage
