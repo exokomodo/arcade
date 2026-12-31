@@ -80,7 +80,7 @@
 (check-false "out of space" flight)
 (check-true "back where it left" (eq? world moon))
 (check-true "on the ground" (and (not airborne?) (< feet (* 1.1 (planet-radius)))))
-(check-true "smaller" (< 400.0 height 450.0))
+(check-true "smaller" (< 480.0 height 520.0))
 
 ;; Also once the other planet is underneath.
 (check-true "leaves once more" (leave! 520.0))
