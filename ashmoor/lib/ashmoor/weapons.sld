@@ -293,7 +293,47 @@
         (make-weapon 'deep-sounding "The Deep Sounding" 'marksman
                      '(1 . 4) '(2 . 6) '(10 . 20)
                      6.4 1.05 4.5 320 '(true-sight whisper)
-                     'coiled-tendril 'rib-spine 'vitreous-eye)))
+                     'coiled-tendril 'rib-spine 'vitreous-eye)
+        (make-weapon 'oath-sergeant "Oath-Sergeant" 'blade
+                     '(6 . 16) '(7 . 17) '(4 . 10)
+                     1.6 1.0 9.0 215 '(bleed)
+                     'brass-shrine 'ash-iron 'none)
+        (make-weapon 'last-word-but-one "Last Word but One" 'blunt
+                     '(12 . 24) '(6 . 13) '(3 . 8)
+                     1.5 0.85 13.0 330 '(bleed whisper)
+                     'brass-shrine 'ash-iron 'hollow-bell)
+        (make-weapon 'marking-pen "Marking Pen" 'spear
+                     '(2 . 6) '(3 . 8) '(7 . 18)
+                     2.3 1.1 6.0 205 '(caustic)
+                     'brass-shrine 'ash-iron 'ichor-sac)
+        (make-weapon 'final-draft "The Final Draft" 'blade
+                     '(7 . 18) '(8 . 20) '(6 . 14)
+                     1.65 1.15 6.5 325 '(siphon true-sight)
+                     'brass-shrine 'ash-iron 'vitreous-eye)
+        (make-weapon 'borrowed-knife "Borrowed Knife" 'short-blade
+                     '(4 . 10) '(4 . 10) '(6 . 13)
+                     1.2 1.55 2.0 205 '(siphon)
+                     'coiled-tendril 'ash-iron 'none)
+        (make-weapon 'empty-hand "The Empty Hand" 'marksman
+                     '(1 . 4) '(2 . 6) '(9 . 21)
+                     6.5 1.15 4.0 330 '(whisper leech)
+                     'coiled-tendril 'rib-spine 'none)
+        (make-weapon 'tally-stick "Tally Stick" 'blunt
+                     '(8 . 17) '(5 . 12) '(3 . 7)
+                     1.5 1.0 8.0 205 '(true-sight)
+                     'coiled-tendril 'ash-iron 'none)
+        (make-weapon 'bottom-line "The Bottom Line" 'spear
+                     '(3 . 8) '(4 . 10) '(10 . 22)
+                     2.4 1.05 7.0 325 '(leech siphon)
+                     'coiled-tendril 'rib-spine 'vitreous-eye)
+        (make-weapon 'house-key "House Key" 'short-blade
+                     '(4 . 9) '(5 . 11) '(6 . 14)
+                     1.2 1.5 2.5 215 '(whisper)
+                     'rib-knuckle 'ash-iron 'none)
+        (make-weapon 'parting-gift "The Parting Gift" 'marksman
+                     '(1 . 4) '(2 . 6) '(11 . 22)
+                     6.6 1.0 4.5 335 '(caustic bleed)
+                     'coiled-tendril 'rib-spine 'ichor-sac)))
 
     ;; One of a kind. Each lies in one dungeon's map and is never sold.
     (define relics

@@ -4,7 +4,7 @@
   (export game-disposition game-liking game-favor change-liking! persuade-approaches persuade-chance persuade!
           haggle-chance merchant-agrees! lesson-hours lesson-price train! social-topics
           carrier-settlement travel-price travel-hours
-          game-standing change-standing! refuses-service? shops-shut? guild-admits? feelings game-quarter mutter! hush! succeeds?)
+          game-standing change-standing! guild-quest-deed refuses-service? shops-shut? guild-admits? feelings game-quarter mutter! hush! succeeds?)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor attitudes) (ashmoor character) (ashmoor creature) (ashmoor dialogue) (ashmoor factions)
           (ashmoor people) (only (ashmoor moor) settlement-at) (only (komodo world) entity-x entity-y entity-prop) (ashmoor rng) (ashmoor game_crypt) (ashmoor game_law) (ashmoor game_routine) (ashmoor game_state))
   (begin
@@ -28,6 +28,9 @@
           (say! g (string-append (race-name (find-race species)) " folk think "
                                  (if (> after before) "better" "less") " of you.")))))
 
+    ;; What finishing a guild's quest earns with the species of whoever hears the report.
+    (define guild-quest-deed 10)
+
     (define (player-species g) (race-id (character-race (game-character g))))
 
     ;; What someone makes of the player's species, and their own species of the player.
@@ -43,7 +46,7 @@
     ;; Whether someone will not trade with the player or teach them. Being liked can win them
     ;; over; being disliked only costs more. Nor will a guild that has put the player out.
     (define (refuses-service? g npc)
-      (or (memq (guild-relation g npc) '(suspended expelled))
+      (or (memq (guild-relation g npc) '(suspended expelled rival))
           (<= (+ (species-view g npc) (max 0 (game-liking g npc))) refuses-at)))
 
     ;; How the player stands to someone in their guild; see rank-relation.
