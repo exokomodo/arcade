@@ -569,7 +569,7 @@
 
 ;; Arrest: choosing is not deciding here either
 (add-bounty! g (settlement-here g) 5)
-(%dialogue-npc-set! g 'guard-83)
+(%dialogue-npc-set! g 'guard-527)
 (set-state! g 'arrest)
 (check-layout 'arrest g)
 (click! g '(row 0))

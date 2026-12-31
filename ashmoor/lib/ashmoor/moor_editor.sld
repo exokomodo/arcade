@@ -1,7 +1,7 @@
 ;; What the world editor needs to know about the moor: its tiles and kinds of entity, what is
 ;; wrong with it, and where to save it. main.scm draws it.
 (define-library (ashmoor moor_editor)
-  (export moor-draft adopt-draft! ground-byte? editor-layers editor-kinds marker-colors moor-check save-moor! moor-source how-to-save)
+  (export moor-draft adopt-draft! ground-byte? editor-layers editor-kinds marker-colors moor-check walkable-byte? flood! save-moor! moor-source how-to-save)
   (import (scheme base) (scheme file) (scheme inexact) (scheme process-context) (ashmoor world) (ashmoor moor) (only (ashmoor creature) creature-kinds)
           (only (komodo world) make-world world-assign! world-save world-width world-height world-layer world-cell
                 world-entities entity-id entity-kind entity-x entity-y entity-angle))
@@ -20,7 +20,9 @@
                (#\h "House" 205 192 168) (#\D "House door" 125 82 48) (#\B "Dungeon door" 60 44 34) (#\w "Shrine" 255 150 40)
                (#\S "Stone 2" 125 118 110) (#\I "Stone 6" 108 101 94) (#\P "Stone 8" 92 86 80) (#\T "Stone 12" 76 71 66)
                (#\m "Moss 3" 70 100 58) (#\M "Moss 5" 54 80 45)
-               (#\= "Road" 160 136 102) (#\~ "Water" 52 80 98) (#\, "Marsh" 68 82 48))))
+               (#\= "Road" 160 136 102) (#\~ "Water" 52 80 98) (#\, "Marsh" 68 82 48)
+               (#\: "Ash" 116 112 110) (#\' "Heath" 112 70 92) (#\; "Sand" 176 160 118) (#\` "Black glass" 58 66 74)
+               (#\% "Lava" 226 88 24))))
 
     ;; Is this byte of the tiles layer ground, rather than something that stands on it?
     (define ground-bytes
@@ -29,18 +31,24 @@
           (let ((tile (char->tile (integer->char i)))) (vector-set! v i (and tile (ground-tile? tile)))))))
     (define (ground-byte? byte) (vector-ref ground-bytes byte))
 
+    ;; Ground that nobody is hurt by walking on.
+    (define walkable-bytes
+      (let ((v (vector-copy ground-bytes))) (vector-set! v (char->integer #\%) #f) v))
+    (define (walkable-byte? byte) (vector-ref walkable-bytes byte))
+
     (define marker-colors
       (append
        '((spawn 90 230 120) (person 235 190 120) (townsfolk 220 160 160) (guard 120 150 230) (house-door 170 110 60) (dungeon-entrance 190 80 220)
          (shelf 140 100 70) (table 160 120 80) (clutter 200 200 210) (signpost 240 220 90) (landmark 120 190 240)
-         (settlement 120 230 220))
+         (settlement 120 230 220) (site 250 250 120))
        (map (lambda (k) (list (car k) 230 70 60)) creature-kinds)))
 
     (define labels
       (append
        '((spawn . "Game start") (person . "Person") (townsfolk . "Townsfolk") (guard . "Guard") (house-door . "House door")
          (dungeon-entrance . "Dungeon") (shelf . "Shelf") (table . "Table") (clutter . "Item")
-         (signpost . "Signpost") (landmark . "Landmark") (settlement . "Settlement"))
+         (signpost . "Signpost") (landmark . "Landmark") (settlement . "Settlement")
+         (site . "Empty site"))
        (map (lambda (k) (cons (car k) (cadr k))) creature-kinds)))
 
     (define editor-kinds
@@ -74,7 +82,7 @@
         (define (problem e text)
           (cons (string-append (symbol->string (entity-kind e)) " " (number->string (entity-id e)) text)
                 (cons (entity-x e) (cons (entity-y e) (entity-id e)))))
-        (define (open? x y) (let ((byte (world-cell w 'tiles (cell x) (cell y)))) (and byte (ground-byte? byte))))
+        (define (open? x y) (let ((byte (world-cell w 'tiles (cell x) (cell y)))) (and byte (walkable-byte? byte))))
         (define (reached? x y) (= 1 (bytevector-u8-ref seen (+ (cell x) (* width (cell y))))))
         (define (flood-from! e)
           (when (and (eq? (entity-kind e) 'spawn) (open? (entity-x e) (entity-y e)))
@@ -86,10 +94,10 @@
                   (door
                    (let ((x1 (+ x (cos a))) (y1 (+ y (sin a))))
                      (cond ((not (eqv? (cdr door) (world-cell w 'tiles (cell x) (cell y)))) (list (problem e " is not on a door tile")))
-                           ((not (open? x1 y1)) (list (problem e " faces a wall")))
+                           ((not (open? x1 y1)) (list (problem e " faces a wall or lava")))
                            ((not (reached? x1 y1)) (list (problem e " cannot be reached")))
                            (else '()))))
-                  ((not (open? x y)) (list (problem e " is inside a wall")))
+                  ((not (open? x y)) (list (problem e " is inside a wall or lava")))
                   ((not (reached? x y)) (list (problem e " cannot be reached")))
                   (else '()))))
         (for-each flood-from! all)
@@ -101,7 +109,7 @@
       (let ((n (bytevector-length cells)))
         (let loop ((i 0) (acc '()))
           (cond ((= i n) (reverse acc))
-                ((and (ground-byte? (bytevector-u8-ref cells i)) (eq? 0 (bytevector-u8-ref seen i)))
+                ((and (walkable-byte? (bytevector-u8-ref cells i)) (eq? 0 (bytevector-u8-ref seen i)))
                  (let ((size (flood! cells seen width (list i) 0)))
                    (loop (+ i 1)
                          (cons (cons (string-append (number->string size) (if (= size 1) " tile" " tiles")
@@ -114,7 +122,7 @@
     (define (flood! cells seen width stack count)
       (define n (bytevector-length cells))
       (define (visit j stack)
-        (if (and (<= 0 j) (< j n) (eq? 0 (bytevector-u8-ref seen j)) (ground-byte? (bytevector-u8-ref cells j)))
+        (if (and (<= 0 j) (< j n) (eq? 0 (bytevector-u8-ref seen j)) (walkable-byte? (bytevector-u8-ref cells j)))
             (begin (bytevector-u8-set! seen j 1) (cons j stack))
             stack))
       (let loop ((stack (visit (car stack) '())) (count count))

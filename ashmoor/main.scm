@@ -785,11 +785,12 @@
          (filter (lambda (b) (> (opacity (caddr b)) 0))
                  (floor-bands horizon screen-h focal (+ 0.5 (eye-z)) floor-phase)))))
 
-;; Ash and packed dirt, which gives way to the far land.
+;; The ground that covers the land here, darker underfoot, which gives way to the far land.
 (define (draw-town-floor light)
+  (define color (land-color (bare-ground (game-world game) (game-px game) (game-py game))))
   (draw-floor (lambda (z)
-                (let ((t (clamp (/ z 16) 0 1)))
-                  (map (lambda (near far) (* light (lerp near far t))) '(58 46 38) (land-color tile:floor))))
+                (let ((n (* light (lerp 0.57 1 (clamp (/ z 16) 0 1)))))
+                  (map (lambda (c) (* n c)) color)))
               0.12 view-fade))
 
 (define (draw-crypt-floor depth-lvl)
@@ -899,7 +900,9 @@
     (for-each (lambda (entry) (vector-set! colors (car entry) (cdr entry)))
               `((,tile:stone 112 104 96) (,tile:house 142 74 46) (,tile:cliff 84 70 58)
                 (,tile:house-door 142 74 46) (,tile:door 112 104 95) (,tile:shrine 150 140 125) (,tile:moss 70 100 58)
-                (,tile:road 160 136 102) (,tile:water 52 80 98) (,tile:marsh 68 82 48)))
+                (,tile:road 160 136 102) (,tile:water 52 80 98) (,tile:marsh 68 82 48)
+                (,tile:ash 116 112 110) (,tile:heath 112 70 92) (,tile:sand 176 160 118) (,tile:glass 58 66 74)
+                (,tile:lava 226 88 24)))
     colors))
 (define (land-color tile) (vector-ref land-colors tile))
 
@@ -995,6 +998,7 @@
          (plx (* (- dy) plane-len)) (ply (* dx plane-len))
          (px (game-px game)) (py (game-py game))
          (w (game-world game)) (outside? (outdoors?))
+         (bare (if outside? (bare-ground w px py) tile:floor)) ; which the floor shows
          (eye (+ 0.5 (eye-z)))
          ;; A crypt's ceiling keeps anyone from looking over its walls.
          (sight (if outside? eye 0.5))
@@ -1045,8 +1049,9 @@
                  (far (if last? dist far))
                  (rects
                    (add-flat x (if last? top (y-of height far)) (min low (y-of height near))
-                             ;; Neighboring cells differ a little up close, to show motion.
-                             (if (< far 12)
+                             ;; Neighboring cells differ a little up close, to show motion. Open ground comes
+                             ;; in one piece, not in cells.
+                             (if (and (< far 12) (or (= tile tile:road) (not (ground-tile? tile))))
                                  (let* ((middle (/ (+ near far) 2))
                                         (odd (if (odd? (+ (int (+ px (* middle rdx))) (int (+ py (* middle rdy))))) -1 1)))
                                    (flat-color tile (+ 1 (* 0.06 odd (- 1 (/ far 12)))) near))
@@ -1104,7 +1109,7 @@
             ;; Far to near, so that nearer walls cover the feet of taller ones.
             ;; Roofs are drawn after every wall, but only where nothing nearer covers them.
             ;; y is where the first of hs ends on the screen.
-            (let* ((hs (cast-ray w px py rdx rdy sight view-limit lowest))
+            (let* ((hs (cast-ray w px py rdx rdy sight view-limit lowest bare))
                    (y (and (pair? hs) (top-of (car hs)))))
               (let hits ((hs hs) (y y) (behind '()) (fog-rects fog-rects))
                 (if (null? hs)
@@ -1845,6 +1850,7 @@
            (let ((t (tile-at w x y)))
              (cond ((= t tile:road) '(215 190 140 255))
                    ((= t tile:water) '(95 130 150 255))
+                   ((= t tile:lava) '(225 95 35 255))
                    ((ground-tile? t) map-ground)
                    ((or (= t tile:door) (= t tile:house-door) (= t tile:stairs)) '(230 140 40 255))
                    ((= t tile:stairs-down) '(70 215 225 255))

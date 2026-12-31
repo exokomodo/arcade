@@ -1,0 +1,110 @@
+; What the outdoors is made of. The generator reads this; the game does not. See "Generate the moor" in the README.
+;
+; Tiles are given as the characters of maps/moor.dron. A string of several goes from the first, at the foot of
+; a cliff or the most common, to the last. Names are placeholders until the story is settled.
+{
+  :size 2560 ; tiles, across and down
+
+  ; Parts of the map that people made. The generator never writes there, and joins its roads to the roads that
+  ; reach their edges. A new game starts in the first. All numbers are multiples of 8.
+  :hand-made (
+    {:x 1088 :y 1216 :width 256 :height 256} ; Cinderfell and the land around it
+  )
+
+  ; Each region is the land nearest to its :x and :y, and mixes with its neighbors where they meet.
+  ;   :ground                           most of its floor
+  ;   :cliffs :rough                    lines of cliff, and how wide they get, from 0 to about 60
+  ;   :pools :wet                       lakes of water or lava, and how large they get, from 0 to about 100
+  ;   :stones :stony                    lone rocks, and in how many of 100 open blocks there is one
+  ;   :settlements :dungeons :places    how many sites to leave room for
+  ;   :landmark :landmarks              a picture of its landmarks, and the name of each. In the picture . is
+  ;                                     left as it is, # is the first of :stones, and @ is where one stands to
+  ;                                     read the name. At most 11 by 11.
+  :regions (
+    {
+      :name "The Cinder Moor" :x 1216 :y 1344
+      :ground "." :cliffs "#^" :rough 40 :pools "~" :wet 8 :stones "##^" :stony 22
+      :settlements 4 :dungeons 18 :places 55
+      :landmark (
+        "..#.#.."
+        ".#####."
+        "..#A#.."
+        ".#####."
+        "...#..."
+        "...@..."
+      )
+      :landmarks ("The Old Hearth" "The Leaning Kiln" "Widow's Cairn")
+    }
+    {
+      :name "The Burn" :x 1790 :y 760
+      :ground "`" :cliffs "^^A" :rough 50 :pools "%" :wet 42 :stones "^#A" :stony 26
+      :settlements 2 :dungeons 18 :places 45
+      :landmark (
+        "..AAA.."
+        ".AAAAA."
+        "AAA%AAA"
+        "AA%%%AA"
+        ".A%%%A."
+        "......."
+        "...@..."
+      )
+      :landmarks ("The First Mouth" "The Second Mouth" "The Mouth That Sings")
+    }
+    {
+      :name "The Grey Acres" :x 1060 :y 620
+      :ground ":" :cliffs "#^" :rough 36 :pools "`" :wet 45 :stones "S#" :stony 14
+      :settlements 4 :dungeons 16 :places 50
+      :landmark (
+        "P...P"
+        "....."
+        "..T.."
+        "....."
+        "P...P"
+        "..@.."
+      )
+      :landmarks ("The Nail" "The Candle That Was" "Four and One")
+    }
+    {
+      :name "Heatherback" :x 540 :y 1060
+      :ground "'" :cliffs "SI" :rough 38 :pools "~" :wet 8 :stones "SSI" :stony 24
+      :settlements 5 :dungeons 16 :places 50
+      :landmark (
+        ".I.I.I."
+        "I.....I"
+        "......."
+        "I..@..I"
+        "......."
+        "I.....I"
+        ".I.I.I."
+      )
+      :landmarks ("The Ring of Aunts" "The Counting Stones" "The Deaf Choir")
+    }
+    {
+      :name "Loper's Mire" :x 900 :y 1940
+      :ground "," :cliffs "mM" :rough 32 :pools "~" :wet 58 :stones "mM" :stony 20
+      :settlements 5 :dungeons 17 :places 50
+      :landmark (
+        "..MMM.."
+        ".MMMMM."
+        "MMMMMMM"
+        ".MMMMM."
+        "..M.M.."
+        "...@..."
+      )
+      :landmarks ("The Sleeper's Back" "The Drowned Loaf" "Grandmother Moss")
+    }
+    {
+      :name "The Salt Strand" :x 1960 :y 1700
+      :ground ";" :cliffs "S#" :rough 36 :pools "~" :wet 15 :stones "S" :stony 12
+      :settlements 5 :dungeons 16 :places 50
+      :landmark (
+        "S.S.S.S"
+        "......."
+        "S.S.S.S"
+        "...@..."
+        "P.....P"
+      )
+      :landmarks ("The Long Whale" "The Dry Pier" "The Teeth of the Tide")
+    }
+  )
+}

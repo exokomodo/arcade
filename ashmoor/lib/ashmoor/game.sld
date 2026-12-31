@@ -2161,7 +2161,7 @@
             (check-step-traps! g))
           (update-projectiles! g dt)
           (update-dots! g dt)
-          (update-bile-burn! g dt)
+          (update-burns! g dt)
           (tend-people! g dt)
           (mutter! g dt)
           (check-trespass! g)
@@ -2605,12 +2605,20 @@
           (let ((c (game-character g)))
             (character-fatigue-set! c (max (character-fatigue c) (* 1/4 (max-fatigue c))))))))
 
-    (define (update-bile-burn! g dt)
+    (define (in-lava? g)
+      (and (= tile:lava (tile-at (game-world g) (game-px g) (game-py g))) (<= (game-vault-z g) 0)))
+
+    ;; Burns from bile, and from lava, which goes on burning for a while after one steps out of it.
+    (define (update-burns! g dt)
+      (when (in-lava? g)
+        (when (<= (%bile-ticks g) 0) (say! g "The lava burns you!"))
+        (%bile-ticks-set! g (max 3 (%bile-ticks g))))
       (when (> (%bile-ticks g) 0)
         (let ((timer (- (%bile-timer g) dt)))
           (if (<= timer 0.0)
               (begin
-                (hurt! (game-character g) 1)
+                (hurt! (game-character g) (if (in-lava? g) (resist-damage (game-character g) 6 '(fire)) 1))
+                (%hurt-set! g 0.3)
                 (%bile-ticks-set! g (- (%bile-ticks g) 1))
                 (%bile-timer-set! g (+ timer 0.8)))
               (%bile-timer-set! g timer)))))

@@ -25,7 +25,7 @@
 (check-equal "empty text" '() (word-wrap "" 10))
 
 ;; Multi-NPC dialogue for eccentric Cinderfell townsfolk.
-(check-equal "townsfolk roster" '(ilsa orlo mirella barnaby bosk dolm tansy yarrick pell cinna guard-83 guard-84) (people-ids))
+(check-equal "townsfolk roster" '(ilsa orlo mirella barnaby bosk dolm tansy yarrick pell cinna guard-527 guard-528) (people-ids))
 (check-equal "ilsa title matches npc-name" npc-name (npc-title 'ilsa))
 (check-equal "orlo title" "Orlo the Bone-Graft" (npc-title 'orlo))
 (check-equal "mirella title" "Mirella the Odd-Broker" (npc-title 'mirella))
