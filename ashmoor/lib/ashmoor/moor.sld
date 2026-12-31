@@ -1,7 +1,7 @@
 ;; The outdoor world file: what the ground is made of, and everything that stands on it. It
 ;; is a (komodo world), so the world editor can change it. Angles are in degrees, as there.
 (define-library (ashmoor moor)
-  (export maps-dir moor-file moor load-moor moor-entities wild-creatures make-town degrees->radians
+  (export maps-dir moor-file moor moor-corner load-moor moor-entities wild-creatures make-town degrees->radians
           entity-kinds moor-problems entity-problems open-ground? place-at settlement-at)
   (import (scheme base) (scheme file) (scheme inexact) (scheme process-context) (scheme read)
           (except (ashmoor world) make-world) (ashmoor items)
@@ -79,6 +79,9 @@
     (define area
       (let ((text (get-environment-variable "ASHMOOR_AREA")))
         (and text (read (open-input-string (string-append "(" text ")"))))))
+
+    ;; Where the corner of the moor is in the world file.
+    (define moor-corner (if area (cons (car area) (cadr area)) '(0 . 0)))
 
     (define (cut w x y size)
       (let ((part (make-world size size '((tiles . #\.)))) (from (world-layer w 'tiles)))

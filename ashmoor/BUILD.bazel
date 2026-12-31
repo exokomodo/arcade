@@ -29,6 +29,7 @@ CINDERFELL = {"ASHMOOR_AREA": "1088 1216 256"}
 
 # These play on the whole moor instead.
 WHOLE_MOOR_TESTS = [
+    "tests/danger_test.scm",
     "tests/generate_test.scm",
     "tests/save_v3_test.scm",
     "tests/travel_test.scm",

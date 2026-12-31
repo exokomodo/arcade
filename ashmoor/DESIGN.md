@@ -49,6 +49,7 @@ The moor is one continuous map of 2,560×2,560 tiles at 2 m each, about 26 squar
 - **Rough nights:** a rest outside a settlement has a 30% chance to end after 1 to 6 hours, healing in proportion. If a creature that is awake lives within 20 tiles, it has walked over.
 - **Signposts:** they stand by the road, and `E` reads the places they name and the direction of each. Nothing is added to the map.
 - **Wild creatures:** each has a post in the world file. It gives up a chase 16 tiles from there (`roam` in `(ashmoor creature)`) and walks home. None live near town or a landmark, and none appear out of nowhere.
+- **Danger by region:** danger depends on the place and never on the player's level. A region's `:danger`, from 1 to 3, follows from what lives there. Anyone can be asked about dangerous places, and names the regions at 3 and the nearest dungeon whose bottom is as bad as Vel Aruun's. Signs warn on every road into those regions and at the doors of those dungeons.
 - **Settlements:** Cinderfell, and two built by hand on generated sites. Each has a guard, and teaches three skills that nobody in Cinderfell does.
 
 | Settlement | Region | People | Services | Lessons |
@@ -56,18 +57,17 @@ The moor is one continuous map of 2,560×2,560 tiles at 2 m each, about 26 squar
 | Hushwick | Heatherback | Mostly harkeners, who want quiet: no doors and no roofs | Potions, brewing, spellmaking, travel | Sneak, Armor, Acrobatics |
 | Brinehook | The Salt Strand | Mostly tide-born, living among the ribs of whales | Potions, brewing, graft bench, travel | Spear, Marksman, Athletics |
 
-| Region | Creatures | Most in a lair |
-|---|---|---|
-| The Cinder Moor | Rats, skeletons, gulp-hounds | 1 |
-| Heatherback | Gulp-hounds, rats | 3 |
-| The Grey Acres | Skeletons, pale choirists | 2 |
-| The Salt Strand | Chitin-stalkers, sunken thralls | 2 |
-| Loper's Mire | Mire-shoggoths, sunken thralls, lantern-maws | 2 |
-| The Burn | Ocular sentinels, lantern-maws, chitin-stalkers, hollow choirs | 3 |
+| Region | Creatures | Most in a lair | Danger |
+|---|---|---|---|
+| The Cinder Moor | Rats, skeletons, gulp-hounds | 1 | 1 |
+| Heatherback | Gulp-hounds, rats | 3 | 2 |
+| The Grey Acres | Skeletons, pale choirists | 2 | 2 |
+| The Salt Strand | Chitin-stalkers, sunken thralls | 2 | 2 |
+| Loper's Mire | Mire-shoggoths, sunken thralls, lantern-maws | 2 | 3 |
+| The Burn | Ocular sentinels, lantern-maws, chitin-stalkers, hollow choirs | 3 | 3 |
 
 The rest is planned:
 
-- **Danger by region:** danger depends on the place and never on the player's level. People and signs will warn about the worst of it.
 - **Finding the way:** quests are given as spoken directions using roads and landmarks, and the journal records those words. Nothing marks the destination on the map. `directions_test` checks every turn against the map, so moving a landmark or road can fail it.
 - **Paid travel:** anyone with the `travel` service takes the player to each other settlement where someone else has it, so a new settlement joins by getting one such person. A trip takes an hour for every 150 tiles in a straight line, rounded up, and costs a mark for every 20 before bargaining. They refuse whom they would not trade with.
 - **Filling it in:** settlements and dungeons are built by hand on the marked sites, in the in-game editor.
@@ -451,6 +451,7 @@ Opening a menu or conversation releases the mouse automatically, and closing it 
 | `(ashmoor world)` | Tile maps, wall heights, Cinderfell ASCII layout, `generate-dungeon` wrapper over `(ashmoor crypt)`, flood fill, and automap memory |
 | `(ashmoor grid)` | Creatures and items sorted into areas of the map, to find those near a spot |
 | `(ashmoor place)` | Table of exteriors, towns, dungeons, and interiors by ID, with their entrances, passages, and depth counts |
+| `(ashmoor danger)` | Regions with how dangerous each is, and which regions and dungeons people and signs warn about |
 | `(ashmoor raycast)` | DDA ray casting (every visible wall and roof along a ray, with its distance, face, texture coordinate, and height) and line of sight |
 | `(ashmoor lighting)` | Perspective floor bands, deterministic wall sconce placement, and light pools that walls block |
 | `(ashmoor character)` | 10 races, 6 birthsigns, 18 skills, 6 preset classes, custom class builder, use-based progress, and leveling |
@@ -497,7 +498,7 @@ Epic #56 built the systems described above: modular crypts, directional combat, 
 5. **World files and editor:** The console in every game (#242), the outdoor world file (#243, complete), editing the moor in place (#244, complete), and editing its dungeons (#245, complete).
 6. **The open moor:** Large outdoor maps (#162), support for the full-size map (#203), the first region with two dungeons (#163), the full-size map's generator (#204), reasons to wander (#188), and the first pass over all six regions with three settlements (#164) are done. Next comes the full set of settlements and dungeons (#205).
 7. **People, buildings, and crime:** Townsfolk as people (#190, done), species (#191, done) and their attitudes (#193, done), shared dialogue (#192, done), guilds (#197, #198), interiors (#194, done), loose items (#195, done), theft (#170, done), and bounties (#196, done).
-8. **Morrowind systems:** Spoken directions and paid travel (#168) are done. Next come danger by region and fixed unique loot (#169), persuasion and trainers (#171), and books, enchanting, wear, and routines (#172).
+8. **Morrowind systems:** Spoken directions and paid travel (#168), and danger by region and fixed unique loot (#169), are done. Next come persuasion and trainers (#171), and books, enchanting, wear, and routines (#172).
 9. **Leaping across the moor:** Seeing over and standing on walls, roofs, and cliffs (#206) and the charged jump (#207) are complete.
 
 ---
@@ -506,6 +507,6 @@ Epic #56 built the systems described above: modular crypts, directional combat, 
 
 - **Flat ground, for now.** Outdoor ground stays flat, and cliffs, ruins, and tall landmarks give the moor its shape. Hills and slopes would need new drawing support in `summa`.
 - **Pure twitch melee.** Positioning, direction, and charge matter, while melee hits, blocks, and casts stay rooted in RPG rolls and fatigue. Bows are the exception: aim decides whether an arrow hits.
-- **A world that scales to the player.** Danger will depend on the place.
+- **A world that scales to the player.** Danger depends on the place.
 - **Randomized dungeons by default.** They are an option, and the standard game is the same for everyone.
 - **Settled lore.** Names, history, and quest plots are placeholders until the story is decided.

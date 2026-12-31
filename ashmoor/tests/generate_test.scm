@@ -21,7 +21,7 @@
 (define (region name ground more)
   (string-append "{:name \"" name "\" " more " :ground \"" ground "\" :cliffs \"#^\" :rough 40 :pools \"%\" :wet 30 :stones \"S#\" :stony 20 "
                  ":settlements 1 :dungeons 2 :places 4 :landmark (\"PPP\" \".@.\") :landmarks (\"The " name " Post\") "
-                 ":creatures (" (if (string=? name "West") "rat" "skeleton gulp-hound") ") :lairs 3 :pack 2 "
+                 ":creatures (" (if (string=? name "West") "rat" "skeleton gulp-hound") ") :lairs 3 :pack 2 " (if (contains? more ":danger") "" ":danger 1 ")
                  ":folk (" (apply string-append (map (lambda (who) (string-append "\"" name " " who "'s\" ")) '("Ann" "Bob" "Cat" "Dov" "Eve" "Fen"))) ")}"))
 (define stops "({:name \"Camp\" :rumor \"Warm.\" :picture (\"#.#\" \".@.\") :holds (gold cup)} {:name \"Rest\" :rumor \"Cold.\" :picture (\"P\" \"@\") :holds (potion)})")
 (define (list-text regions)
@@ -41,7 +41,8 @@
   `(("" . "no regions")
     (,(region "West" "?" ":x 1 :y 1") . "bad :ground")
     (,(region "West" ":" ":x 1") . "no :y")
-    (,(region "West" ":" ":x 1 :y 1 :hats 3") . "unknown field :hats")))
+    (,(region "West" ":" ":x 1 :y 1 :hats 3") . "unknown field :hats")
+    (,(region "West" ":" ":x 1 :y 1 :danger 4") . "bad :danger")))
 (set! stops "({:name \"Camp\" :rumor \"Warm.\" :picture (\"@\") :holds (dragon)})")
 (write-list! (list-text both))
 (check-refused "a stop that holds nonsense" "bad :holds" (run "1"))

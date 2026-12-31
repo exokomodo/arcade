@@ -106,7 +106,8 @@
     (cond ((null? cs) (reverse (cons (list->string (reverse word)) acc)))
           ((char=? (car cs) #\,) (loop (cddr cs) '() (cons (list->string (reverse word)) acc)))
           (else (loop (cdr cs) (cons (car cs) word) acc)))))
-(check-true "there are signposts" (>= (length signposts) 5))
+(define guideposts (keep (lambda (s) (not (contains? (entity-prop s 'text) "Beware"))) signposts)) ; danger_test reads the rest
+(check-true "there are signposts" (>= (length guideposts) 5))
 (for-each
   (lambda (s)
     (let ((parts (split (entity-prop s 'text))))
@@ -121,7 +122,7 @@
                                                                      (- (entity-y e) (entity-y s))))))
                             (append named (moor-entities 'dungeon-entrance)))))
         parts)))
-  signposts)
+  guideposts)
 (for-each
   (lambda (name)
     (check-true (list name "is signposted")
