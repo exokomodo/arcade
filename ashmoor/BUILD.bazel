@@ -44,10 +44,11 @@ komodo_command(
 [
     komodo_scheme_test(
         name = src.removeprefix("tests/").removesuffix(".scm"),
-        size = "medium" if src == "tests/moor_test.scm" else "small",
+        size = "medium" if src.startswith("tests/leap_") or src == "tests/moor_test.scm" else "small",
         srcs = [
             "main.scm",
             "tests/check.sld",
+            "tests/leap_common.scm",
             ":lib",
         ],
         entry = src,

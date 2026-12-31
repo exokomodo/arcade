@@ -5,7 +5,7 @@
           game-weapon-price find-armor-maybe game-armor-price organ->alchemical-id
           game-organ-sell-price game-weapon-sell-price game-armor-entries game-equip-armor!
           game-unequip-slot! game-total-armor-rating game-block-chance game-walk-speed game-jump-height
-          vault-height overloaded?
+          vault-height fortify-height overloaded?
           game-buy-armor! game-sell-organ! game-sell-weapon! game-sell-entries
           game-brewable-organs game-alchemy-slot-1 game-alchemy-slot-2 game-brew-potion!
           game-drink-brewed-potion! inventory-key! select-tab! select-row! game-spellmake-row-kind
@@ -270,6 +270,10 @@
     (define (vault-height g magnitude)
       (* 0.009 magnitude (jump-trait-mult (game-character g))))
 
+    ;; What Fortify Jump adds to a jump made now.
+    (define (fortify-height g)
+      (if (> (game-vault-time g) 0.0) (vault-height g (buff-mag g game-vault-time)) 0))
+
     ;; Height, in tiles, of a jump made now. Distance follows from it, as a
     ;; higher jump spends longer in the air.
     (define (game-jump-height g)
@@ -278,7 +282,7 @@
                  (* 0.002 (character-attribute c 'strength)))
               (jump-trait-mult c)
               (encumbrance-speed-mult c (game-inventory g) (feather-relief g)))
-           (if (> (game-vault-time g) 0.0) (vault-height g (buff-mag g game-vault-time)) 0))))
+           (fortify-height g))))
 
     (define (game-buy-armor! g armor-or-id . offer)
       (let* ((a (find-armor-maybe armor-or-id))
