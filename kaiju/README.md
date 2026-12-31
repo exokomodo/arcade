@@ -38,6 +38,8 @@ Walk into anything shorter than about three quarters of your height to eat it an
 
 Once you reach 25 m, one rival kaiju roams the planet; a purple horned diamond at the screen edge points to it. It leaves you alone until you come close or hurt it. The ground lights up red where it is about to strike: jump over claws and tail, and step out of its fire. Each planet has its own rival with its own breath; frost slows you for a moment. Beat it and walk over it to devour it, which heals you and makes you about a quarter taller. The next one turns up a couple of minutes later.
 
+In a town, people walk the sidewalks and cars, vans, buses, and trams follow the streets, stopping at the lights. Being near you scares them, and more so once you have made trouble. They run, freeze, hide indoors, film you, or drive off, and the fright spreads from one to the next until it fades. Your claws can grab anyone, but below about 2.3 m you are too small to swallow them, and they break free. Vehicles too tall to eat block you until you claw or burn them down. The bigger you get, the more simply the crowd is drawn: people one by one, then streams of dots, then moving lights.
+
 Jump on top of a building or rock to stand on it; walk off the edge to drop. Eaten things grow back after a minute.
 
 ## Rulers, the Prime Progenitor & New Game+
@@ -81,7 +83,7 @@ Everything in it is also a command, listed by `(help)`. A bad argument gets a me
 | Size | `(height! 900)` in meters |
 | Place | `(go! 'ember)` for a planet, a part of the capital such as `'downtown` or `'long-dock`, a landmark such as `'magma-well`, or `'start`; `(town! 3)` for a town on this planet; `(yard!)` for the [test yard](#test-yard-yard) |
 | Kaiju | `(god! #t)`, `(breath! #t)`, `(unlock! #t)`, `(growth! 10)` from 1 to 100, `(load-dev!)` |
-| World | `(freeze-enemies! #t)`, `(alert! 5)`, `(spawn! 'tank 50)`, `(spawn-distance! 50)` for the menu's spawn buttons |
+| World | `(freeze-enemies! #t)`, `(alert! 5)`, `(spawn! 'tank 50)`, `(spawn-distance! 50)` for the menu's spawn buttons, `(people! 150)` and `(vehicles! 60)` for the fewest kept around you in the capital (towns get a third) |
 | Time | `(pause! #t)` stays paused with the menu closed, `(step! 1)`, `(speed! 0.5)` from 0.1 to 8 |
 | View | `(free-camera! #t)`, `(shapes! #t)`, `(hit-areas! #t)`, `(frame-time! #t)`, `(draw-count! #t)` |
 | Tune | `(tune 'jump-full 10)`, `(load-tuning!)`, `(reset-tuning!)`, `(print-tuning)`. See [Tuning](#tuning-tune) |
@@ -100,7 +102,7 @@ The first change marks the run, and `DEV RUN` shows in the bottom left corner. A
 bazel run -c opt //kaiju -- --eval "(start! 'skyline)"
 ```
 
-A snapshot keeps the exact moment: where you are and how you are moving, attacks under way, enemies and shells, a trip through space, and everything knocked down or eaten on the planet you are on. Only dust, debris, and marks on the ground are left out, and what happens next still depends on luck. Using a name again replaces its snapshot, and `(snapshots)` lists them. They are kept in `~/.kaiju-snapshots.scm`, in the save format with an extra `moment` section. Taking one doesn't mark the run, but going back to one does.
+A snapshot keeps the exact moment: where you are and how you are moving, attacks under way, enemies and shells, a trip through space, and everything knocked down or eaten on the planet you are on. Only people and traffic, dust, debris, and marks on the ground are left out, and what happens next still depends on luck. Using a name again replaces its snapshot, and `(snapshots)` lists them. They are kept in `~/.kaiju-snapshots.scm`, in the save format with an extra `moment` section. Taking one doesn't mark the run, but going back to one does.
 
 To add a start, add it to [`lib/kaiju/starts.sld`](lib/kaiju/starts.sld). A new variable that a snapshot should keep goes in both [`lib/kaiju/moment.sld`](lib/kaiju/moment.sld) and `moment-table` in `main.scm`. To add an entry to the menu, add a `dev-entry` to the list in [`overlays/dev.scm`](overlays/dev.scm).
 
@@ -197,6 +199,7 @@ How fast they eat, fight, travel, and finish missions is guesswork, and all of i
 - [`lib/kaiju/camera.sld`](lib/kaiju/camera.sld): the camera's angle and distance, keeping it out of walls and the ground, and how far the haze lets it see.
 - [`lib/kaiju/view.sld`](lib/kaiju/view.sld): the shapes of the ground, buildings, and props, as triangles for meshes.
 - [`lib/kaiju/city.sld`](lib/kaiju/city.sld): plans of the capital and smaller towns, with roads, blocks, buildings, and where the walls are.
+- [`lib/kaiju/crowd.sld`](lib/kaiju/crowd.sld): the people and traffic on a city plan, and how fright spreads through them.
 - [`lib/kaiju/world.sld`](lib/kaiju/world.sld): seeded planet, terrain quadtree, towns, and standing objects.
 - [`lib/kaiju/attack.sld`](lib/kaiju/attack.sld): fire/element gauge, flame cone, reach, jump strength, and aiming.
 - [`lib/kaiju/growth.sld`](lib/kaiju/growth.sld): what food and big rewards are worth, and how fast food is digested.

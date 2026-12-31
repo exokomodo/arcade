@@ -1,6 +1,7 @@
 ;; The part of a snapshot that ordinary saves leave out: where the kaiju is and what it is doing, who is
 ;; fighting it, the trip it is on, and what is broken. A moment is an alist of plain data,
-;; ((name value) ...), with exactly the names below. Only dust, debris, and marks on the ground are missing.
+;; ((name value) ...), with exactly the names below. Only people and traffic, dust, debris, and marks on the
+;; ground are missing.
 (define-library (kaiju moment)
   (export parse-moment moment-ref)
   (import (scheme base) (scheme inexact) (kaiju sphere) (kaiju encounter))

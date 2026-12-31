@@ -387,6 +387,16 @@ Orientation is never stored as latitude/longitude. Instead, a **frame** is an or
 - **Walls:** `(wall-near world up reach)` gives the nearest wall's distance, the way it faces, its roof, and what it belongs to. What has been eaten has no walls.
 - **Detail:** Street furniture is drawn up to about 250 m away and shrinks from sight as the kaiju grows from 30 to 50 m. Past about 500 m buildings are plain boxes, and past that whole blocks are one box each, with only the tall buildings standing out. From 90 m tall, the kaiju eats and bumps into whole blocks.
 
+### People & Traffic (`(kaiju crowd)`, `#219`)
+
+- **Where:** Everything happens on a city's flat plan. People walk around their block on the sidewalk and cross at the corners. Vehicles drive on the right, from junction to junction, and trams keep to the widest roads. No planet or drawing is involved, so `crowd_test` can check that traffic keeps to the roads.
+- **Lights:** One 26-second cycle runs the whole city. East-west roads are open for 10 s, then north-south ones, with 3 s to clear the junction after each. People cross in front of the traffic that is stopped.
+- **How many:** At least 150 people and 60 vehicles in the capital, and a third of that in smaller towns, within `125 m + 4 × height` of the kaiju, up to 1.2 km. Those left behind are forgotten, and others turn up out of sight. The dev menu changes both numbers.
+- **Panic:** From 0 to 1. Trouble, attacks, breath, a rival, and the kaiju itself cause it. It passes to those within 10 m at four fifths of its strength, and wears off in about 13 s. Above a quarter, each person runs, freezes, hides indoors, or films, and drivers head away or freeze at the wheel. Above a half, they ignore the lights too.
+- **Eating:** Claws take hold of anyone in reach. A kaiju tall enough to swallow them (`#14`'s three-quarters rule) has them in its jaws a third of a second later, and they are gone, with no blood. A smaller one loses its grip after 1.2 s.
+- **Drawing:** One copy of a mesh each, whatever the size: a person below 20 m, a stream of dots below 120 m, and a string of lights above that. From 800 m there is no crowd.
+- **Not kept:** Saves and snapshots leave people and traffic out.
+
 ### Destruction (`#14`)
 
 > **Current game.** Replaced by [#220](https://github.com/exokomodo/arcade/issues/220) (damage and rebuilding). The three-quarters rule stays.
@@ -680,6 +690,7 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 | `(kaiju sphere)` | Live | Planet radius/gravity, tangent frames, velocity-Verlet fall, stages |
 | `(kaiju camera)` | Live | Camera angle and distance, staying out of walls and the ground, haze distance |
 | `(kaiju view)` | Live | Ground, building, and prop shapes as mesh triangles |
+| `(kaiju crowd)` | Live | People and traffic on a city plan: walking, driving, lights, and panic |
 | `(kaiju city)` | Live | Plans of the capital and smaller towns: roads, districts, blocks, buildings, and walls |
 | `(kaiju world)` | Live | Cube-sphere quadtree terrain, climate, towns on the planet, props, wall and roof collision |
 | `(kaiju attack)` | Live | Breath gauge state machine, claw/tail/flame hit volumes, jump charge, ray aim |
@@ -700,7 +711,7 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 
 ### Performance Budgets (`#38`)
 
-> **Current game.** Terrain budgets are replaced by [#232](https://github.com/exokomodo/arcade/issues/232), and the crowd and enemy caps by [#219](https://github.com/exokomodo/arcade/issues/219) and [#225](https://github.com/exokomodo/arcade/issues/225).
+> **Current game.** Terrain budgets are replaced by [#232](https://github.com/exokomodo/arcade/issues/232), the crowd caps by [People & Traffic](#people--traffic-kaiju-crowd-219), and the enemy caps by [#225](https://github.com/exokomodo/arcade/issues/225).
 
 - **Target:** 60 FPS (`16.6 ms` frame budget) in `-c opt` builds.
 - **Terrain & visibility:** at most two ground meshes built and `split-budget = 12` newly allocated quadtree nodes per frame, horizon culling, shrinking/removing outgrown detail levels, and idling off-screen planets during spaceflight.
@@ -711,7 +722,7 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 
 - **Runtime rules:** Pure R7RS libraries avoid `vector-map` and never pass negative bases to `expt` (ensuring deterministic portable execution in Komodo's Scheme runtime).
 - **Automated Bazel suite (`bazel test //kaiju/...`):**
-  - Library unit tests (`sphere_test`, `world_test`, `city_test`, `attack_test`, `army_test`, `rival_test`, `space_test`, `encounter_test`).
+  - Library unit tests (`sphere_test`, `world_test`, `city_test`, `crowd_test`, `attack_test`, `army_test`, `rival_test`, `space_test`, `encounter_test`).
   - Cartridge-driven headless tests (`play_test`, `trip_test`) verifying eating, growth, combat, escape velocity across planet sizes, defeat recovery, and round trips.
   - Deterministic replay smoke test (`smoke_test`) running twice and asserting byte-identical PNG screenshots and DRON state dumps.
 - **Core invariants:**

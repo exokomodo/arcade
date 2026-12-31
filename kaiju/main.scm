@@ -6,7 +6,7 @@
         (kaiju encounter)
         (kaiju progression) (kaiju map) (kaiju comfort) (kaiju monument) (kaiju sizes)
         (kaiju dev) (kaiju tuning) (kaiju yard) (only (kaiju pacing) game-estimate total-seconds pad)
-        (kaiju juice) (kaiju math_util) (kaiju city) (kaiju pose) (kaiju camera) (kaiju view)
+        (kaiju juice) (kaiju math_util) (kaiju city) (kaiju crowd) (kaiju pose) (kaiju camera) (kaiju view)
         ;; These take the window's size or a layout; the overlays wrap them under their own names.
         (rename (kaiju ui_layout)
                 (ed-layout ed-layout-in) (starmap-layout starmap-layout-in) (starmap-body-rect starmap-body-rect-in)
@@ -173,6 +173,13 @@
 (define alert 0.0)             ; 0 to 5
 (define trouble-at -100.0)     ; when it last caused trouble
 (define units '())
+(define crowd #f)              ; the people and traffic around the kaiju, or #f out of town
+(define crowd-town #f)         ; and the town they are in
+(define crowd-span 0.0)        ; how far around it they were last spread
+(define crowd-x 0.0)           ; the kaiju's place on that town's plan
+(define crowd-y 0.0)
+(define people-wanted 150)     ; at least this many in the capital, where there is room
+(define cars-wanted 60)
 (define shells '())            ; #(position velocity born kind fall), in meters
 (define next-unit 0.0)
 (define down-until #f)         ; set while knocked out
@@ -549,7 +556,8 @@
 ;; adding up all bonuses.
 (define (world-eater?)
   (let ((p (stage-perk prog 6))) (and p (bonus-ref (perk-effects p) 'world-eater))))
-(define (food? t) (and (<= (thing-height t) (* (if (world-eater?) eater-crush (tuned 'crush-ratio)) height)) (not (thing-fixed? t))))
+(define (small-enough? tall) (<= tall (* (if (world-eater?) eater-crush (tuned 'crush-ratio)) height)))
+(define (food? t) (and (small-enough? (thing-height t)) (not (thing-fixed? t))))
 (define (swallow-reach) (* 0.28 (stats-eat-reach player-stats) (if (world-eater?) eater-reach 1.0) height))
 
 ;; Something too tall to eat is in the way, unless the kaiju is above it. Returns the unit direction
@@ -560,7 +568,7 @@
   (define margin (* 0.25 height))
   (let loop ((ns things))
     (if (null? ns)
-        (rival-blocks? from)
+        (or (rival-blocks? from) (car-blocks? from))
         (let ((n (car ns)))
           (or (and (not (food? (node-thing n)))
                    (> (roof-at n from) (+ feet (* (tuned 'step-up) height)))
@@ -641,9 +649,11 @@
 (define (swallow-meal! gain) (set! meal (add-meal meal (* growth-rate gain))))
 (define (cause-trouble! amount)
   (set! trouble-at now)
-  (set! alert (min 5.0 (+ alert (* amount (stats-alert-rate player-stats) (prog-mult 'alert-rate))))))
+  (set! alert (min 5.0 (+ alert (* amount (stats-alert-rate player-stats) (prog-mult 'alert-rate)))))
+  (scare! (frame-up frame) (+ 10.0 (* 6.0 height))))
 
-(define (eat-within! spot reach)
+(define (eat-within! spot reach . claws)
+  (catch-crowd! spot reach (pair? claws))
   (for-each
    (lambda (node)
      (let ((t (node-thing node)))
@@ -658,6 +668,118 @@
     (cond ((null? ns) out)
           ((not (node-standing? (car ns))) (loop (cdr ns) out))
           (else (loop (cdr ns) (cons (car ns) out))))))
+
+;; -- People and traffic ------------------------------------------------------------------------
+;; (kaiju crowd) says what they do, on the plan of the town underneath. They aren't part of a save or a
+;; snapshot: going back to one finds other people in the streets.
+
+(define person-size 1.7)       ; meters, for whether people are small enough to eat
+(define person-volume 0.35)
+(define crowd-until 800.0)     ; from this tall, a city is a stain on the ground
+(define grab-seconds 0.35)     ; from the ground to the jaws
+(define struggle-seconds 1.2)  ; how long someone too big to swallow is held
+
+(define (update-crowd! dt)
+  (let ((town (and (not flight) (not yard) (< height crowd-until) (town-around world (frame-up frame)))))
+    (if (not town)
+        (begin (set! crowd #f) (set! crowd-town #f))
+        (call-with-values (lambda () (town-spot town (frame-up frame)))
+          (lambda (x y)
+            (let* ((plan (town-plan! town)) (reach (crowd-reach camera-h)) (share (if (eq? 'capital (plan-kind plan)) 1 3)) ; smaller towns get a third
+                   (people (quotient (exact people-wanted) share)) (cars (quotient (exact cars-wanted) share))
+                   (new? (not (eq? town crowd-town))))
+              (when new?
+                (set! crowd (make-crowd plan (+ 17 world-seed-base) lot-standing?))
+                (set! crowd-town town))
+              ;; Put down somewhere else, or at another size, it finds the streets full there.
+              (when (or new? (> (+ (abs (- x crowd-x)) (abs (- y crowd-y))) (* 0.5 reach)) (not (< (* 0.6 reach) crowd-span (* 1.7 reach))))
+                (crowd-fill! crowd x y reach people cars))
+              (set! crowd-span reach)
+              (set! crowd-x x)
+              (set! crowd-y y)
+              (when (rival-standing?)
+                (scare! (rival-up rival) (* 3.0 (rival-height rival))))
+              (crowd-step! crowd dt x y reach
+                           ;; At first it could pass for a person. Once it has made trouble, nobody wants to be near.
+                           (if (> (altitude) (* 3.0 height)) 0.0 (* (if (> alert 0.5) 6.0 2.5) height))
+                           (if (> (altitude) 2.0) 0.0 (* 0.3 height)) people cars
+                           (lambda (x y) (and cam (on-screen? (street-point x y 1.0) 3.0))))
+              (for-each hold-person! (crowd-people crowd))))))))
+;; Calls `see` with where `up` is on the plan of the town with the crowd in it, if there is one.
+(define (on-plan up see) (if crowd (call-with-values (lambda () (town-spot crowd-town up)) see) #f))
+(define (scare! up reach) (on-plan up (lambda (x y) (crowd-scare! crowd x y reach))))
+
+;; Someone in its claws goes to its jaws and is gone, or if it is still too small for that, breaks free.
+(define (hold-person! p)
+  (let ((held (person-held p)))
+    (cond ((not held) #f)
+          ((and (> held grab-seconds) (small-enough? person-size))
+           (crowd-remove! crowd p)
+           (swallow-crowd! person-volume (/ person-size height) 0.04))
+          ((> held struggle-seconds) (crowd-release! p)))))
+(define (swallow-crowd! volume size trouble)
+  (set! bite-until (+ now 0.2))
+  (record-skill-use! 'feast)
+  (when (>= now next-eat-sound)
+    (set! next-eat-sound (+ now 0.11))
+    (play! eat-sound (clamp (* 0.7 size) 0.12 0.5)))
+  (cause-trouble! trouble)
+  (feed! volume))
+(define (swallow-car! c share)
+  (crowd-remove! crowd c)
+  (puff! (street-point (car-x c) (car-y c) 0.0) (max (* 0.12 height) (* 0.4 (car-long c))))
+  (swallow-crowd! (* share (car-full c) (car-long c) (car-wide c)) (/ (car-full c) height) 0.07))
+
+;; Takes hold of people within reach of `spot`, and eats vehicles that are small enough. Claws grab people
+;; at any size, and feet and jaws only those it can eat.
+(define (catch-crowd! spot reach claws?)
+  (when (and crowd (< (altitude) (+ person-size (* 0.5 height))))
+    (on-plan spot
+      (lambda (x y)
+        (when (or claws? (small-enough? person-size)) (crowd-grab! crowd x y reach))
+        (for-each (lambda (c) (when (small-enough? (car-tall c)) (swallow-car! c 1.0))) (cars-near crowd x y reach))))))
+;; Hits vehicles too tall to eat, and returns whether there were any.
+(define (dent-cars! spot reach meters)
+  (and crowd (< (altitude) height)
+       (on-plan spot
+         (lambda (x y)
+           (let ((hit (filter-list (lambda (c) (not (small-enough? (car-tall c)))) (cars-near crowd x y reach))))
+             (for-each (lambda (c)
+                         (let ((top (street-point (car-x c) (car-y c) (car-tall c))))
+                           (car-dent! c (min meters (max 0.0 (- (car-tall c) (* 0.6 height)))))
+                           (puff! top (* 0.3 (car-long c)))
+                           (debris! 6 top (* 0.07 height) (car-paint c) (street-radius))))
+                       hit)
+             (pair? hit))))))
+;; Breath melts vehicles down, and people run from it.
+(define (burn-crowd! f r power share len wid)
+  (when (and crowd (< (altitude) (* 2.0 height)))
+    (scare! (ahead height) (+ 10.0 (* 4.0 height)))
+    (for-each
+     (lambda (c)
+       (let ((d (add (town-direction crowd-town (car-x c) (car-y c)) (scale (frame-up frame) -1.0))) (k (/ (planet-radius) height)))
+         (when (in-flames-scaled? (* k (dot d r)) (* k (dot d f)) (/ (* 0.5 (car-wide c)) height) len wid)
+           (car-dent! c (* power (max (* 0.9 height) (* 2.5 (car-full c)))))
+           (when (< (km/rand) 0.15) (puff! (street-point (car-x c) (car-y c) (car-tall c)) (* 0.4 (car-long c))))
+           (when (< (car-tall c) (* 0.15 (min height (car-full c)))) (swallow-car! c share)))))
+     (crowd-cars crowd))))
+;; Like `blocked?`, for vehicles.
+(define (car-blocks? from)
+  (define margin (* 0.25 height))
+  (on-plan (frame-up frame)
+    (lambda (x y)
+      (call-with-values (lambda () (town-spot crowd-town from))
+        (lambda (was-x was-y)
+          (let loop ((cs (cars-near crowd x y margin)))
+            (cond ((null? cs) #f)
+                  ((and (not (small-enough? (car-tall (car cs)))) (< (+ (altitude) (* (tuned 'step-up) height)) (car-tall (car cs)))
+                        (> (car-depth (car cs) x y margin) (car-depth (car cs) was-x was-y margin)))
+                   (let ((way (car-way-out (car cs) x y)))
+                     (add (scale (town-east crowd-town) (car way)) (scale (town-north crowd-town) (cdr way)))))
+                  (else (loop (cdr cs))))))))))
+;; A point `lift` meters above the streets, and how far those are from the planet's center.
+(define (street-radius) (+ (planet-radius) (town-level crowd-town)))
+(define (street-point x y lift) (scale (town-direction crowd-town x y) (+ lift (street-radius))))
 
 ;; -- Attacks ----------------------------------------------------------------------------------
 
@@ -679,7 +801,9 @@
       (cond ((null? ns) out)
             ((and (not (food? (node-thing (car ns)))) (not (memq (thing-kind (node-thing (car ns))) '(block ramp))) (touching? (car ns) spot reach)) (loop (cdr ns) (cons (car ns) out)))
             (else (loop (cdr ns) out)))))
-  (eat-within! spot reach)
+  (scare! spot (+ 15.0 (* 5.0 height)))
+  (eat-within! spot reach #t)
+  (when (dent-cars! spot reach (* power height)) (set! hit? #t)) ; the next blow can eat what this one flattens
   (when (crush-units! spot reach 1.25 (* unit-blow power)) (set! hit? #t))
   (when (and (rival-standing?) (< (altitude) (rival-height rival))
              (< (meters-from spot (rival-up rival)) (+ reach (* body-radius (rival-height rival)))))
@@ -867,6 +991,7 @@
          (when (< (thing-height t) (* 0.15 (min height (thing-full-height t)))) (swallow! node nutr)))))
    things)
   (set! things (remove-eaten things))
+  (burn-crowd! f r (* dt pow-m) nutr len-m wid-m)
   (crush-units-if!
    (* unit-blow 0.8 pow-m dt)
    (lambda (u d)
@@ -1974,6 +2099,8 @@
   (set! breath-use-acc 0.0)
   (release-latches!)
   (set! units '())
+  (set! crowd #f)
+  (set! crowd-town #f)
   (set! shells '())
   (set! flames '())
   (set! puffs '())
@@ -2280,6 +2407,7 @@
   (unless down-until (update-attacks! dt))
   (update-army! dt)
   (unless flight (update-rival! dt))
+  (update-crowd! dt)
   (set! look (turn-toward look facing 22.0 dt))
   (set! shards (step-shards shards now dt))
   (set! decals (live-decals decals now))
@@ -2324,7 +2452,7 @@
 ;; -- Draw ------------------------------------------------------------------------------------
 ;; Drawing and overlays share this file's state, so they are included, not imported. Like the sounds,
 ;; they are found from the directory above kaiju/.
-(include "kaiju/render/meshes.scm" "kaiju/render/scene.scm" "kaiju/render/actors.scm" "kaiju/render/space.scm" "kaiju/render/hud.scm"
+(include "kaiju/render/meshes.scm" "kaiju/render/scene.scm" "kaiju/render/crowd.scm" "kaiju/render/actors.scm" "kaiju/render/space.scm" "kaiju/render/hud.scm"
          "kaiju/overlays/editor.scm" "kaiju/overlays/starmap.scm" "kaiju/overlays/molt.scm"
          "kaiju/overlays/comfort.scm" "kaiju/overlays/victory.scm" "kaiju/overlays/pause.scm"
          "kaiju/overlays/yard.scm" "kaiju/overlays/dev.scm")
@@ -2360,6 +2488,7 @@
     (draw-danger!)
     (draw-kaiju! (rival-pose) 255)
     (unless (rival-winding? rival) (draw-slashes! (rival-pose))))
+  (unless flight (draw-crowd!))
   (draw-units!)
   (for-each draw-shell! shells)
   (unless flight (draw-kaiju-shadow! pose (floor-below feet)))

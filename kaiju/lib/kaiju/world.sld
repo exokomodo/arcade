@@ -13,9 +13,9 @@
           collision-radius thing-hull thing-canopy barrier
           roof-radius roof-at floor-radius
           make-thing-of stand-thing thing-fixed?
-          bare-radius town-middle town-plan town-spot town-direction district-frame
+          bare-radius town-middle town-plan town-plan! town-around town-level town-east town-north town-spot town-direction district-frame
           node-plot plot-lot plot-block node-axes node-size node-area node-standing? node-eat! node-revive! node-props
-          block-level detail-level city-cell? city-cell-things block-node box-axes town-things wall-near)
+          block-level detail-level city-cell? city-cell-things block-node box-axes town-things wall-near lot-standing?)
   (import (scheme base) (scheme inexact) (kaiju sphere) (kaiju math_util) (kaiju city))
   (begin
     ;; How many times wider this planet is than the 2 km one that cells and things were tuned on.
@@ -846,6 +846,7 @@
                                (node (or (lot-view lot) (lot-node world town (lot-block plan lot) lot)))
                                (way (add (scale (town-east town) (vector-ref w 1)) (scale (town-north town) (vector-ref w 2)))))
                           (vector (vector-ref w 0) (normalize (add way (scale up (- (dot way up))))) (roof-radius node) node)))))))))
+    (define (lot-standing? lot) (or (not (lot-view lot)) (not (thing-eaten? (node-thing (lot-view lot))))))
     (define (lot-block plan lot)
       (let loop ((bs (plan-blocks plan))) (if (and (block-filled? (car bs)) (memq lot (block-lots (car bs)))) (car bs) (loop (cdr bs)))))
 
