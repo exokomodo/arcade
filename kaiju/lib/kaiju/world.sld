@@ -14,10 +14,11 @@
           collision-radius thing-hull thing-canopy barrier
           roof-radius roof-at floor-radius
           make-thing-of stand-thing thing-fixed? thing-flimsy?
-          bare-radius town-middle town-plan town-plan! town-around town-level town-east town-north town-spot town-direction district-frame
-          node-plot plot-lot plot-block node-axes node-size node-area node-standing? node-eat! node-revive! node-props
+          bare-radius town-middle town-plan town-plan! town-around town-level town-spot town-direction town-east town-north district-frame
+          node-world node-plot plot-lot plot-block node-axes node-size node-area node-standing? node-eat! node-revive! node-props
+          node-large? node-breakable? node-wreck node-wreck! node-parts node-broke! rebuild-seconds rebuild-some! world-damage damage-world!
           block-level detail-level city-cell? city-cell-things block-node box-axes town-things wall-near lot-standing?)
-  (import (scheme base) (scheme inexact) (kaiju sphere) (kaiju math_util) (kaiju city))
+  (import (scheme base) (scheme inexact) (kaiju sphere) (kaiju math_util) (kaiju city) (kaiju wreck))
   (begin
     ;; How many times wider this planet is than the 2 km one that cells and things were tuned on.
     (define (breadth) (/ (planet-radius) (* 2000.0 (natural-size))))
@@ -65,7 +66,7 @@
                     (+ sum (* (vector-ref w 4) (sin (+ (dot w d) (vector-ref w 3))))))))))
 
     (define-record-type <world>
-      (%make-world seed look theme hills relief climate towns roots town-map)
+      (%make-world seed look theme hills relief climate towns roots town-map scars)
       world?
       (seed world-seed)
       (look world-look)
@@ -75,7 +76,8 @@
       (climate world-climate)
       (towns world-towns %world-towns-set!)
       (roots world-roots %world-roots-set!)
-      (town-map world-town-map)) ; towns with a plan, by where they are
+      (town-map world-town-map) ; towns with a plan, by where they are
+      (scars world-scars world-scars-set!)) ; buildings and blocks that are damaged or gone, to be rebuilt in turn
 
     (define sea -20.0)
     (define (sea-radius) (+ (planet-radius) (* sea (natural-size)))) ; in meters
@@ -216,7 +218,7 @@
                                           (make-waves seed 200 2 (* 45.0 k) (* 60.0 k) 2.5)))
                                 (make-relief seed theme)
                                 (make-waves seed 300 4 3.0 8.0 0.5)
-                                '() #f (make-vector (* cubes cubes cubes) '()))))
+                                '() #f (make-vector (* cubes cubes cubes) '()) '())))
         ;; Towns go on dry land, apart from each other. The first is the biggest, and is where the kaiju
         ;; hatches. On a temperate planet with room for it, that is the capital.
         ;; Planets past Home's size only keep the first here. The rest are found by place.
@@ -621,12 +623,14 @@
     ;; These stand on no cell of the planet, so they can be any size and anywhere: a node of their own,
     ;; with whatever corners they are given.
     (define (make-thing-of kind tall color) (%make-thing kind 1.0 tall tall color #f))
-    ;; `at` turns meters right and ahead into a unit vector.
-    (define (stand-thing world at x y wide deep thing)
-      (let ((corner (lambda (sx sy) (let ((d (at (+ x (* sx 0.5 wide)) (+ y (* sy 0.5 deep))))) (scale d (terrain-radius world d))))))
+    ;; `at` turns meters right and ahead into a unit vector. It stands on the ground, or on something else
+    ;; at `foot` from the planet's center.
+    (define (stand-thing world at x y wide deep thing . opt-foot)
+      (let* ((foot (and (pair? opt-foot) (car opt-foot)))
+             (corner (lambda (sx sy) (let ((d (at (+ x (* sx 0.5 wide)) (+ y (* sy 0.5 deep))))) (scale d (or foot (terrain-radius world d)))))))
         (%make-node world (/ (log (/ (face-size) (max wide deep))) (log 2.0)) 0 0 0 (at x y)
                     (vector (corner -1.0 -1.0) (corner 1.0 -1.0) (corner 1.0 1.0) (corner -1.0 1.0))
-                    #f thing #t '() #f #f #f)))
+                    foot thing #t '() #f #f #f)))
     ;; Neither eaten nor knocked down, whatever the kaiju's size.
     (define (thing-fixed? t) (and (memq (thing-kind t) '(block ramp dummy)) #t))
 
@@ -677,8 +681,10 @@
     (define (thing-hull node)
       (let* ((t (node-thing node)) (w (thing-width t)) (top (roof-radius node))
              (tw (if (eq? (thing-kind t) 'dome) w (* w (thing-taper t))))
-             (center (scale (node-center node) (node-radius node))))
-        (let loop ((i 0) (out (list (if (eq? (thing-kind t) 'ramp) (ramp-top node) (cons (node-center node) top)))))
+             (center (scale (node-center node) (node-radius node)))
+             ;; There can be room below what is left of a building.
+             (under (if (node-wreck node) (list (cons (scale (node-center node) -1.0) (- (node-radius node)))) '())))
+        (let loop ((i 0) (out (cons (if (eq? (thing-kind t) 'ramp) (ramp-top node) (cons (node-center node) top)) under)))
           (if (= i 4)
               out
               (let* ((a (footprint node i w)) (b (footprint node (modulo (+ i 1) 4) w))
@@ -704,19 +710,22 @@
     (define (length-to node up) (let ((d (add up (scale (node-center node) -1.0)))) (sqrt (dot d d))))
 
     ;; What holds the kaiju up at `up`: the highest roof no higher than `limit`, or the ground.
-    ;; Trees and animals never do, and neither does anything `solid?` rejects.
+    ;; Trees and animals never do, and neither does anything `solid?` rejects. A building with holes in it
+    ;; has a floor wherever something stands below.
     (define (floor-radius world things up limit margin solid?)
       (let loop ((ns things) (best (terrain-radius world up)))
         (if (null? ns)
             best
-            (let* ((node (car ns)) (t (node-thing node)))
+            (let* ((node (car ns)) (t (node-thing node)) (parts (node-parts node)))
               (loop (cdr ns)
-                    (if (and (not (thing-flimsy? t))
+                    (cond
+                     ((not (eq? node (if (pair? parts) (car parts) #f))) (if (solid? t) (loop parts best) best))
+                     ((and (not (thing-flimsy? t))
                              ;; Nothing gets under a ramp, so its slope counts however fast it was climbed.
                              (< best (roof-radius node)) (or (<= (roof-radius node) limit) (eq? (thing-kind t) 'ramp)) (solid? t)
                              (over-roof? node up margin))
-                        (max best (roof-at node up))
-                        best))))))
+                      (max best (roof-at node up)))
+                     (else best)))))))
 
     ;; -- Things in towns -----------------------------------------------------------------------------
     ;; They are nodes like any other, except that a plan says where they stand. Each belongs to a cell for
@@ -766,6 +775,7 @@
                                   (%make-thing kind (if (eq? kind 'tree) (- (box-x1 b) (box-x0 b)) 1.0) tall tall (lot-color lot)
                                                (thing-eaten? (node-thing mass))))))
             (lot-view-set! lot node)
+            (when (thing-eaten? (node-thing node)) (scar! node))
             node)))
     (define (block-nodes world town block of) (map (lambda (l) (lot-node world town block l)) (of block)))
 
@@ -775,7 +785,9 @@
       (and (not (thing-eaten? (node-thing node)))
            (let ((owner (and (plot-lot node) (lot-owner (plot-lot node)))))
              (or (not owner) (not (lot-view owner))
-                 (let ((t (node-thing (lot-view owner)))) (and (not (thing-eaten? t)) (= (thing-height t) (thing-full-height t))))))))
+                 (let ((t (node-thing (lot-view owner))) (w (lot-wreck owner)) (b (lot-box (plot-lot node))))
+                   (and (not (thing-eaten? t))
+                        (if w (wreck-solid-at? w (* 0.5 (+ (box-x0 b) (box-x1 b))) (* 0.5 (+ (box-y0 b) (box-y1 b)))) (= (thing-height t) (thing-full-height t)))))))))
     (define (node-props node) ; and in a block, everything
       (let ((lot (plot-lot node)))
         (cond
@@ -793,8 +805,9 @@
     (define (node-eat! node now)
       (let ((block (plot-block node)))
         (thing-eat! (node-thing node) now)
+        (scar! node)
         (cond ((not block) #f)
-              ((not (plot-lot node)) (for-each (lambda (n) (unless (thing-eaten? (node-thing n)) (thing-eat! (node-thing n) now))) (made-lots block)))
+              ((not (plot-lot node)) (for-each (lambda (n) (unless (thing-eaten? (node-thing n)) (thing-eat! (node-thing n) now) (scar! n))) (made-lots block)))
               ((let loop ((ls (block-lots block))) (or (null? ls) (and (lot-view (car ls)) (thing-eaten? (node-thing (lot-view (car ls)))) (loop (cdr ls)))))
                (thing-eat! (node-thing (block-node (node-world node) (vector-ref (node-plot node) 0) block)) now))
               (else #f))))
@@ -802,8 +815,115 @@
       (let ((block (plot-block node)))
         (when block
           (thing-revive! (node-thing (block-node (node-world node) (vector-ref (node-plot node) 0) block)))
-          (unless (plot-lot node) (for-each (lambda (n) (thing-revive! (node-thing n))) (made-lots block))))
-        (thing-revive! (node-thing node))))
+          (unless (plot-lot node) (for-each make-whole! (made-lots block))))
+        (make-whole! node)))
+    (define (make-whole! node)
+      (when (plot-lot node) (lot-wreck-set! (plot-lot node) #f))
+      (thing-revive! (node-thing node)))
+
+    ;; -- Damage in towns --------------------------------------------------------------------------------
+    ;; Buildings and walls break cell by cell. Everything else in a town only gets shorter.
+    (define (node-breakable? node) (let ((lot (plot-lot node))) (and lot (memq (lot-kind lot) '(building wall)) #t)))
+    (define (node-wreck node) (let ((lot (plot-lot node))) (and lot (lot-wreck lot))))
+    (define (node-wreck! node) ; makes it if this is the first hit
+      (or (node-wreck node)
+          (let* ((lot (plot-lot node)) (w (make-wreck (lot-box lot) (thing-full-height (node-thing node)) (eq? 'house (lot-style lot)))) (tall (thing-height (node-thing node))))
+            (wreck-break! w (wreck-cells w (lambda (i j k) (>= (wreck-floor-at w k) tall))))
+            (lot-wreck-set! lot w)
+            w)))
+    ;; A thing as solid boxes: itself, unless it is a building with holes in it. Then it is a node for each
+    ;; part that is left.
+    (define (node-parts node)
+      (let ((w (node-wreck node)))
+        (cond ((or (not w) (= 0 (wreck-broken w)) (not (memq (thing-kind (node-thing node)) '(building wall)))) (list node))
+              ((wreck-nodes w) => (lambda (ns) ns))
+              (else
+               (let* ((t (node-thing node)) (plot (node-plot node))
+                      (ns (map (lambda (p)
+                                 (plot-node (node-world node) (vector-ref plot 0) (vector-ref plot 1) (vector-ref plot 2) (part-box w p) (node-level node)
+                                            (vector (node-face node) (node-i node) (node-j node)) (+ (node-radius node) (part-low w p))
+                                            (%make-thing 'part 1.0 (part-tall w p) (part-tall w p) (thing-color t) #f)))
+                               (wreck-parts w))))
+                 (wreck-nodes-set! w ns)
+                 ns)))))
+    ;; To be called when its wreck has lost cells. With none left, the building is gone.
+    (define (node-broke! node now)
+      (let ((w (node-wreck node)))
+        (wreck-hit-at-set! w now)
+        (wreck-healed-at-set! w now)
+        (thing-height-set! (node-thing node) (wreck-top w))
+        (if (= (wreck-broken w) (wreck-size w)) (node-eat! node now) (scar! node))))
+
+    ;; Buildings and blocks, but not what stands in the street or on roofs, which is back after a minute.
+    (define (node-large? node) (and (node-plot node) (= (node-level node) (block-level))))
+    (define (scar! node)
+      (let ((world (node-world node)))
+        (when (and (node-large? node) (not (memq node (world-scars world)))) (world-scars-set! world (cons node (world-scars world))))))
+
+    ;; What is broken is put back bit by bit until it is whole this long after the last hit. What is gone
+    ;; comes back at the end of it.
+    (define rebuild-seconds 1800.0)
+    (define rebuild-steps 10) ; about how many times a building changes on the way
+    ;; Looks at the `count` damaged buildings whose turn it is. (hidden? node) says whether one can change
+    ;; without being seen, and (changed! node) is called when it did.
+    (define (rebuild-some! world now count hidden? changed!)
+      (let loop ((ns (world-scars world)) (count count) (later '()))
+        (if (or (null? ns) (= count 0))
+            (world-scars-set! world (append ns (reverse later)))
+            (loop (cdr ns) (- count 1) (if (rebuild! (car ns) now hidden? changed!) (cons (car ns) later) later)))))
+    (define (rebuild! node now hidden? changed!) ; is there more to do?
+      (let* ((t (node-thing node)) (w (node-wreck node)) (since (or (thing-eaten? t) (and w (wreck-hit-at w)))))
+        (cond ((not since) #f)
+              ((>= (- now since) rebuild-seconds)
+               (or (not (hidden? node))
+                   (begin (node-revive! node) (changed! node) #f)))
+              ((thing-eaten? t) #t)
+              (else
+               (let* ((from (wreck-healed-at w)) (share (/ (- now from) (- rebuild-seconds (- from since)))) (n (wreck-broken w)) (due (exact (floor (* n share)))))
+                 (when (and (>= share (/ 1.0 rebuild-steps)) (> due 0) (hidden? node))
+                   (wreck-heal! w due)
+                   (wreck-healed-at-set! w now)
+                   (thing-height-set! t (wreck-top w))
+                   (changed! node))
+                 #t)))))
+
+    ;; All of it as (town block lot age run ...), with numbers for all but the runs of `wreck-runs`: the lot is
+    ;; -1 for a whole block, the age is in whole seconds since the last hit, and there are no runs for what is gone.
+    (define (world-damage world now)
+      (define (age since) (exact (round (max 0.0 (- now since)))))
+      (define (each xs see) (let loop ((xs xs) (i 0) (out '())) (if (null? xs) out (loop (cdr xs) (+ i 1) (append (see (car xs) i) out)))))
+      (each (world-towns world)
+            (lambda (town i)
+              (each (if (plan? (town-plan town)) (plan-blocks (town-plan town)) '())
+                    (lambda (block j)
+                      (let ((mass (block-view block)))
+                        (cond ((and mass (thing-eaten? (node-thing mass))) => (lambda (since) (list (list i j -1 (age since)))))
+                              ((not (block-filled? block)) '())
+                              (else
+                               (each (block-lots block)
+                                     (lambda (lot k)
+                                       (let ((node (lot-view lot)) (w (lot-wreck lot)))
+                                         (cond ((not node) '())
+                                               ((thing-eaten? (node-thing node)) => (lambda (since) (list (list i j k (age since)))))
+                                               ((and w (> (wreck-broken w) 0)) (list (append (list i j k (age (wreck-hit-at w))) (wreck-runs w))))
+                                               (else '())))))))))))))
+    ;; Does it to a planet made afresh. What doesn't fit, as in a file that was tampered with, is skipped.
+    (define (damage-world! world damage now)
+      (define (pick xs i) (and (exact-integer? i) (< -1 i (length xs)) (list-ref xs i)))
+      (for-each
+       (lambda (entry)
+         (let*-values (((i j k age . runs) (apply values entry)))
+           (let* ((town (pick (world-towns world) i)) (block (and town (planned? town) (pick (plan-blocks (town-plan! town)) j)))
+                  (lot (and block (pick (block-lots block) k))) (since (- now age)))
+             (cond ((and block (eqv? k -1)) (node-eat! (block-node world town block) since))
+                   ((not lot) #f)
+                   ((null? runs) (node-eat! (lot-node world town block lot) since))
+                   (else
+                    (let ((node (lot-node world town block lot)))
+                      (when (and (node-breakable? node) (wreck-break-runs! (node-wreck! node) runs))
+                        (node-broke! node since)
+                        (wreck-healed-at-set! (node-wreck node) now))))))))
+       damage))
 
     ;; Vectors from the middle of a box on a town's plan to its east and north sides, at `radius`.
     (define (box-axes town box radius)
@@ -835,7 +955,7 @@
                 (let ((mass (block-node world town block)))
                   (when (<= level (block-level))
                     (when (plot-in? node mass)
-                      (if (>= (- (block-level) level) whole-up)
+                      (if (and (>= (- (block-level) level) whole-up) (not (block-damaged? block)))
                           (begin (set! whole (cons mass whole))
                                  (when (block-tall? block)
                                    (set! near (standing (tall-ones (block-nodes world town block block-lots) mass) near))))
@@ -851,6 +971,13 @@
                   (if (in-reach? node town) (plan-blocks (town-plan! town)) '()))))))
        (node-towns node))
       (values own near small whole))
+    ;; Would its skyline look wrong as one box?
+    (define (block-damaged? block)
+      (and (block-filled? block)
+           (not (and (block-view block) (thing-eaten? (node-thing (block-view block)))))
+           (let loop ((ls (block-lots block)))
+             (and (pair? ls) (or (and (lot-view (car ls)) (or (and (lot-wreck (car ls)) (> (wreck-broken (lot-wreck (car ls))) 0)) (thing-eaten? (node-thing (lot-view (car ls)))))) (loop (cdr ls)))))
+           #t))
     (define (visible-far nodes)
       (let loop ((ns nodes) (out '())) (cond ((null? ns) out) ((memq (thing-kind (node-thing (car ns))) '(vent bin antenna)) (loop (cdr ns) out)) (else (loop (cdr ns) (cons (car ns) out))))))
     (define (in-reach? node town)
@@ -895,20 +1022,34 @@
 
     ;; The nearest wall in a town within `reach` meters of `up`: #(distance way roof node), where `way` is the
     ;; unit direction the wall faces and `roof` is how far its roof is from the planet's center. The distance
-    ;; is negative inside. Returns #f if there is none. What has been eaten has no walls.
-    (define (wall-near world up reach)
+    ;; is negative inside. Returns #f if there is none. What has been eaten has no walls. Of a building with
+    ;; holes only the parts `at` this far from the planet's center count, or those on the ground if left out.
+    (define (wall-near world up reach . opt-at)
       (let ((town (and (plans? world) (town-around world up))))
         (and town
              (call-with-values (lambda () (town-spot town up))
                (lambda (x y)
                  (let* ((plan (town-plan! town))
                         (w (nearest-wall plan x y reach
-                                         (lambda (lot) (let ((n (lot-view lot))) (if n (and (not (thing-eaten? (node-thing n))) (thing-height (node-thing n))) (lot-height lot)))))))
+                                         (lambda (lot)
+                                           (let ((n (lot-view lot)))
+                                             (cond ((not n) (lot-height lot))
+                                                   ((thing-eaten? (node-thing n)) #f)
+                                                   ((and (lot-wreck lot) (> (wreck-broken (lot-wreck lot)) 0)) (wall-parts n (if (pair? opt-at) (- (car opt-at) (node-radius n)) 0.0)))
+                                                   (else (thing-height (node-thing n)))))))))
                    (and w
                         (let* ((lot (vector-ref w 4))
                                (node (or (lot-view lot) (lot-node world town (lot-block plan lot) lot)))
                                (way (add (scale (town-east town) (vector-ref w 1)) (scale (town-north town) (vector-ref w 2)))))
-                          (vector (vector-ref w 0) (normalize (add way (scale up (- (dot way up))))) (roof-radius node) node)))))))))
+                          (vector (vector-ref w 0) (normalize (add way (scale up (- (dot way up)))))
+                                  (if (lot-wreck lot) (+ (node-radius node) (- (vector-ref w 3) (lot-base lot))) (roof-radius node)) node)))))))))
+    (define (wall-parts node z)
+      (let ((w (node-wreck node)))
+        (let loop ((ps (wreck-parts w)) (out '()))
+          (cond ((null? ps) out)
+                ((<= (part-low w (car ps)) z (+ (part-low w (car ps)) (part-tall w (car ps))))
+                 (loop (cdr ps) (cons (cons (part-box w (car ps)) (+ (part-low w (car ps)) (part-tall w (car ps)))) out)))
+                (else (loop (cdr ps) out))))))
     (define (lot-standing? lot) (or (not (lot-view lot)) (not (thing-eaten? (node-thing (lot-view lot))))))
     (define (lot-block plan lot)
       (let loop ((bs (plan-blocks plan))) (if (and (block-filled? (car bs)) (memq lot (block-lots (car bs)))) (car bs) (loop (cdr bs)))))

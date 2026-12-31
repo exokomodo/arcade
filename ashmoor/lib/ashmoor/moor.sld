@@ -2,11 +2,11 @@
 ;; is a (komodo world), so the world editor can change it. Angles are in degrees, as there.
 (define-library (ashmoor moor)
   (export maps-dir moor-file moor load-moor moor-entities wild-creatures make-town degrees->radians
-          entity-kinds moor-problems place-at settlement-at)
+          entity-kinds moor-problems entity-problems open-ground? place-at settlement-at)
   (import (scheme base) (scheme file) (scheme inexact) (scheme process-context) (scheme read)
           (except (ashmoor world) make-world) (ashmoor items)
           (only (ashmoor alchemy) alchemical-plants armor-catalog armor-id)
-          (only (ashmoor character) races race-id skills) (only (ashmoor creature) creature-kinds make-creature)
+          (only (ashmoor character) races race-id skills) (only (ashmoor creature) creature-kinds make-creature) (only (ashmoor dungeon_interact) dungeon-themes)
           (only (komodo world) make-world world-put-entity! entity-with world-load world-width world-height world-layer world-entities world-revision
                 entity-id entity-kind entity-x entity-y entity-angle entity-prop entity-props))
   (begin
@@ -16,14 +16,15 @@
     (define moor-file (string-append maps-dir "/moor.dronb"))
 
     ;; Each kind of entity and its properties, all required, as (name value ...) with the
-    ;; values it can have, (name . text), or (name . #(lowest highest)) for a whole number. An
+    ;; values it can have, (name . text), or (name . #(lowest highest first)) for a whole number
+    ;; and what the editor starts it with. An
     ;; entity keeps its ID for good, because saves refer to it. Dungeon maps use the same names;
     ;; see (ashmoor game_map).
     (define entity-kinds
       (append
        (list ;; Anyone without a row in (ashmoor people).
             (list 'townsfolk '(name . text) (cons 'species (map race-id races))
-                  '(guild none hearth-keepers graft-guild deep-watchers) '(level . #(1 50)) '(response flee fight)
+                  '(guild none hearth-keepers graft-guild deep-watchers) '(level . #(1 50 5)) '(response flee fight)
                   '(service none graft-bench buy-potion brew-alchemy open-spellmake) ; see (ashmoor people)
                   (cons 'lesson (cons 'none skills))) ; which they teach up to ten times their level
             ;; One of each, with a row in (ashmoor people).
@@ -31,28 +32,35 @@
             '(house-door (id ilsa-door orlo-door mirella-door barnaby-door barnaby-back-door)) ; one of each
             '(dungeon-entrance (to vel-aruun skarn-kiln anvil-delve mossback-den tollhouse gullet fourth-sister
                                     marrow-stair drowned-lamps)) ; stands on the door, facing the way out
+            ;; A dungeon of its own, and the door to it, which takes the place of the wall it stands in and
+            ;; faces the way out. The rest is what to generate until it is baked; see (ashmoor place).
+            (list 'dungeon '(name . text) (cons 'theme (map car dungeon-themes)) '(seed . #(0 999999 1))
+                  '(levels . #(1 4 1)) '(danger . #(1 3 1)))
+            ;; The same for a building, laid out as one of these is until it is baked.
+            '(building (name . text) (plan ilsa-house orlo-house mirella-house)
+                       (owner none ilsa orlo mirella barnaby hearth-keepers graft-guild deep-watchers))
             '(shelf)
             '(table)
             (list 'clutter (cons 'id (map (lambda (c) (cdr (assq 'id c))) clutter-catalog))
                   '(owner none ilsa orlo mirella barnaby hearth-keepers graft-guild deep-watchers))
-            '(gold (amount . #(1 100)))
-            '(potion (amount . #(1 5)))
+            '(gold (amount . #(1 100 5)))
+            '(potion (amount . #(1 5 1)))
             '(signpost (text . text)) ; "Skarn Kiln east, Cinderfell west"
             '(inscription (text . text)) ; words cut in a stone
             '(campfire)
             (list 'plant (cons 'id alchemical-plants)) ; grows back after it is gathered
             ;; Opens by hand at level 0, and otherwise with a pick. Only one, of armor or none, fits.
-            (list 'chest '(level . #(0 100)) '(gold . #(0 1000)) '(potions . #(0 9))
+            (list 'chest '(level . #(0 100 0)) '(gold . #(0 1000 0)) '(potions . #(0 9 0))
                   (cons 'armor (cons 'none (map armor-id armor-catalog))))
-            '(landmark (name . text) (radius . #(1 64))) ; the screen names it this near, in tiles
-            '(settlement (name . text) (radius . #(1 64))) ; the same
+            '(landmark (name . text) (radius . #(1 64 5))) ; the screen names it this near, in tiles
+            '(settlement (name . text) (radius . #(1 64 5))) ; the same
             ;; Somewhere small to come across. The rumor is what travelers say of it.
-            '(wayside (name . text) (radius . #(1 64)) (rumor . text))
+            '(wayside (name . text) (radius . #(1 64 5)) (rumor . text))
             ;; Room that the generator left for something to be built. Only the editor shows it.
             '(site (use settlement dungeon place) (name . text))
             '(spawn (name . text)) ; where a new game starts
             ;; Walks the settlement it stands in, and arrests those with a bounty there.
-            (list 'guard '(name . text) (cons 'species (map race-id races)) '(level . #(1 50))))
+            (list 'guard '(name . text) (cons 'species (map race-id races)) '(level . #(1 50 20))))
        ;; A creature lives where it is put; see roam in (ashmoor creature).
        (map (lambda (k) (list (car k))) creature-kinds)))
 
@@ -131,6 +139,10 @@
     (define tile-table (byte-table char->tile))
     (define height-table (byte-table char->height))
     (define tallest (let loop ((i 0) (n 0)) (if (= i 256) n (loop (+ i 1) (max n (bytevector-u8-ref height-table i))))))
+
+    ;; Can one stand on this byte of a tiles layer, in the open or in a dungeon's map?
+    (define (open-ground? byte)
+      (let ((tile (bytevector-u8-ref tile-table byte))) (and (< tile 255) (ground-tile? tile))))
 
     ;; Where a byte that means nothing is, or n. A loop of its own, as the runtime runs those fast.
     ;; ponytail: this and draw-town visit each tile, about 0.3 s a pass on a full-size map
@@ -227,8 +239,13 @@
              (start (car (moor-entities 'spawn))))
         (translate! cells tile-table tiles 0 n)
         (translate! cells height-table heights 0 n)
-        (make-land (entity-prop start 'name) (world-width moor) (world-height moor) tiles heights tallest
-                   (entity-x start) (entity-y start) (degrees->radians (entity-angle start)))))
+        (let ((w (make-land (entity-prop start 'name) (world-width moor) (world-height moor) tiles heights tallest
+                            (entity-x start) (entity-y start) (degrees->radians (entity-angle start)))))
+          (for-each (lambda (e)
+                      (tile-set! w (entity-x e) (entity-y e) (if (eq? (entity-kind e) 'dungeon) tile:door tile:house-door))
+                      (height-set! w (entity-x e) (entity-y e) 2))
+                    (moor-entities 'dungeon 'building))
+          w)))
 
     ;; The outdoors, untouched. It is drawn from the world file once for each change to that.
     (define drawn #f) ; (revision . world)

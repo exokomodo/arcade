@@ -6,7 +6,7 @@
         (kaiju encounter)
         (kaiju progression) (kaiju map) (kaiju comfort) (kaiju monument) (kaiju sizes)
         (kaiju dev) (kaiju tuning) (kaiju yard) (kaiju moves) (only (kaiju pacing) game-estimate total-seconds pad)
-        (kaiju juice) (kaiju math_util) (kaiju city) (kaiju crowd) (kaiju pose) (kaiju camera) (kaiju view)
+        (kaiju juice) (kaiju wreck) (kaiju rubble) (kaiju math_util) (kaiju city) (kaiju crowd) (kaiju pose) (kaiju camera) (kaiju view)
         ;; These take the window's size or a layout; the overlays wrap them under their own names.
         (rename (kaiju ui_layout)
                 (ed-layout ed-layout-in) (starmap-layout starmap-layout-in) (starmap-body-rect starmap-body-rect-in)
@@ -101,6 +101,17 @@
 ;; The stage that parts and perks unlock by.
 (define (open-stage) (if all-unlocked? stage-count (stage-of height)))
 
+(define rubble '())            ; loose pieces, newest first
+(define falls '())             ; towers on their way down: #(fall node targets), with a target (when . node)
+(define shaken? #f)            ; something broke, so pieces may have lost what they lay on
+(define (clear-rubble!) (set! rubble '()) (set! falls '()))
+;; What is broken in towns, as saved: ((planet town block lot age run ...) ...). Planets not visited since
+;; the last load keep what was read then.
+(define saved-damage '())
+(define saved-damage-at 0.0)   ; when that was true
+(define (filter-list ok? xs)
+  (let loop ((xs xs) (out '())) (cond ((null? xs) (reverse out)) ((ok? (car xs)) (loop (cdr xs) (cons (car xs) out))) (else (loop (cdr xs) out)))))
+
 (define (set-foot-on! i)
   (let ((p (vector-ref planets i)))
     (set! yard #f)
@@ -112,7 +123,8 @@
              (fr (if (= i 0) (world-start w) (town-middle w 0))))
         ;; Lay out all of its biggest town now, which would take too long in the middle of play.
         (let ((up (frame-up (town-middle w 0)))) (town-things w up up 1500.0 #f #t))
-        (vector-set! p 4 w) (vector-set! p 5 fr) (vector-set! p 6 (frame-up fr))))
+        (vector-set! p 4 w) (vector-set! p 5 fr) (vector-set! p 6 (frame-up fr))
+        (damage-world! w (map cdr (filter-list (lambda (e) (= i (car e))) saved-damage)) saved-damage-at)))
     (set! here i)
     (set! world (vector-ref p 4))
     (set! frame (vector-ref p 5))
@@ -121,7 +133,18 @@
     (set! hitstop 0.0)
     (set! shards '())
     (set! decals '())
+    (clear-rubble!)
     (set! minimap-cache-planet -1)))
+;; All of it, for a save.
+(define (damage-now)
+  (define waited (max 0 (exact (round (- now saved-damage-at)))))
+  (fit-damage
+   (let loop ((i (- (vector-length planets) 1)) (out '()))
+     (if (< i 0) out
+         (loop (- i 1)
+               (append (if (planet i 4) (map (lambda (e) (cons i e)) (world-damage (planet i 4) now))
+                           (map (lambda (e) (append (take-n e 4) (cons (+ (list-ref e 4) waited) (list-tail e 5)))) (filter-list (lambda (e) (= i (car e))) saved-damage)))
+                       out))))))
 (define (landmarks-on i)
   (or (vector-ref planet-lms i)
       (let ((lms (planet-landmarks (+ world-seed-base (* 7919 i)) i (planet i 3))))
@@ -356,8 +379,8 @@
           big)))
   ;; It can be further back than the kaiju reaches, so towns are asked again.
   (define standing
-    (append (filter-list node-standing? (if (> height 260.0) '() ; over the tallest tower
-                                          (town-things world up (frame-up (frame-walk frame 0.0 -1.0 (/ out (planet-radius)))) margin (< height 12.0) (whole-blocks?))))
+    (append (apply append (map node-parts (filter-list node-standing? (if (> height 260.0) '() ; over the tallest tower
+                                          (town-things world up (frame-up (frame-walk frame 0.0 -1.0 (/ out (planet-radius)))) margin (< height 12.0) (whole-blocks?))))))
             (filter-list (lambda (n) (not (node-plot n))) things)))
   (let loop ((ns standing) (out others))
     (if (null? ns) out
@@ -368,8 +391,6 @@
                       ((eq? (thing-kind t) 'tree)
                        (append (map (lambda (leaves) (ball (car leaves) (cdr leaves))) (thing-canopy n)) out))
                       (else (cons (hull (thing-hull n)) out))))))))
-(define (filter-list ok? xs)
-  (let loop ((xs xs) (out '())) (cond ((null? xs) (reverse out)) ((ok? (car xs)) (loop (cdr xs) (cons (car xs) out))) (else (loop (cdr xs) out)))))
 
 ;; Turns the camera clockwise. The kaiju keeps facing the way it was.
 (define (turn-view! turn)
@@ -596,7 +617,8 @@
 ;; The tallest thing it can eat.
 (define (tallest-food) (* (if (world-eater?) eater-crush (tuned 'crush-ratio)) height))
 (define (small-enough? tall) (<= tall (tallest-food)))
-(define (food? t) (and (small-enough? (thing-height t)) (not (thing-fixed? t))))
+;; Rubble has to be small enough to step on. The rest is for climbing on and throwing.
+(define (food? t) (and (if (eq? 'rubble (thing-kind t)) (<= (thing-height t) (* (tuned 'step-up) height)) (small-enough? (thing-height t))) (not (thing-fixed? t))))
 (define (swallow-reach) (* 0.28 (stats-eat-reach player-stats) (if (world-eater?) eater-reach 1.0) height))
 
 ;; Something too tall to eat is in the way, unless the kaiju is above it. Returns the unit direction
@@ -608,15 +630,19 @@
   (let loop ((ns (close-things)))
     (if (null? ns)
         (or (rival-blocks? from) (car-blocks? from))
-        (let ((n (car ns)))
-          (or (and (not (food? (node-thing n)))
-                   (> (roof-at n from) (+ feet (step)))
-                   (< (distance-to n) (+ (* 1.5 (collision-radius n)) margin))
-                   (call-with-values (lambda () (barrier n up margin))
-                     (lambda (depth out)
-                       (and (> depth 0.0) (> depth (call-with-values (lambda () (barrier n from margin)) (lambda (depth out) depth)))
-                            out))))
-              (loop (cdr ns)))))))
+        (or (and (not (food? (node-thing (car ns)))) (part-blocks? (node-parts (car ns)) up from margin))
+            (loop (cdr ns))))))
+(define (part-blocks? parts up from margin)
+  (and (pair? parts)
+       (let ((n (car parts)))
+         (or (and (> (roof-at n from) (+ feet (step)))
+                  (< (node-radius n) (+ feet (* 0.95 height))) ; it doesn't pass overhead
+                  (< (distance-to n) (+ (* 1.5 (collision-radius n)) margin))
+                  (call-with-values (lambda () (barrier n up margin))
+                    (lambda (depth out)
+                      (and (> depth 0.0) (> depth (call-with-values (lambda () (barrier n from margin)) (lambda (depth out) depth)))
+                           out))))
+             (part-blocks? (cdr parts) up from margin)))))
 (define (rival-blocks? from)
   (and (rival-standing?) (< (altitude) (* 0.8 (rival-height rival)))
        (< (meters-from (frame-up frame) (rival-up rival)) (* 0.28 (+ height (rival-height rival))))
@@ -628,7 +654,7 @@
     (case (thing-kind t)
       ((tree beast) (* 2.5 w w h))
       ((cow) (* 20.0 w w h))
-      (else (* (if (memq (thing-kind t) '(building car)) 1.0 0.35) h (node-area node))))))
+      (else (* (if (memq (thing-kind t) '(building car)) 1.0 0.35) h (node-area node) (if (node-wreck node) (wreck-share (node-wreck node)) 1.0))))))
 
 (define (take-n xs n)
   (if (or (<= n 0) (null? xs)) '() (cons (car xs) (take-n (cdr xs) (- n 1)))))
@@ -671,7 +697,7 @@
   (let ((t (node-thing node)))
     (node-eat! node now)
     (thing-changed! node)
-    (unless yard (record-eaten! node))
+    (unless (or yard (loose? node) (node-large? node)) (record-eaten! node)) ; (kaiju world) keeps track of buildings itself
     (record-skill-use! 'feast)
     (puff! (thing-point node 0.0) (max (* 0.12 height) (collision-radius node)))
     (when (>= now next-eat-sound)
@@ -711,7 +737,7 @@
   (for-each
    (lambda (node)
      (let ((t (node-thing node)))
-       (when (and (<= (thing-height t) tallest) (touching? node spot reach) (not (thing-fixed? t))
+       (when (and (<= (thing-height t) tallest) (touching? node spot reach) (food? t)
                   (> (roof-radius node) (- feet (* 0.5 height))) (node-standing? node))
          (set! bite-until (+ now 0.2))
          (set! ate? #t)
@@ -838,15 +864,23 @@
 
 ;; -- Attacks ----------------------------------------------------------------------------------
 
-;; Hit everything near `spot`: food gets eaten, and things too tall to eat lose `power` body
-;; heights. The roof underfoot is only hit when nothing else is.
+;; Hit everything near `spot`: food gets eaten, buildings break, and other things too tall to eat lose `power`
+;; body heights. The roof underfoot is only hit when nothing else is.
 (define (hit! spot reach power)
   (define count (length things))
   (define hit? #f)
-  (define (knock! node)
+  ;; `down` is how deep below the feet a building breaks.
+  (define (knock! node spot reach down)
+    (if (breakable? node)
+        (when (smash! node spot reach (- feet down) (+ feet (* 1.25 height)) (* power height))
+          (debris! 6 (scale spot (+ feet (* 0.5 height))) (* 0.07 height) (thing-color (node-thing node)) feet)
+          (puff! (scale spot (+ feet (* 0.5 height))) (* 0.25 height))
+          (set! hit? #t))
+        (chip! node)))
+  (define (chip! node)
     (let ((t (node-thing node)))
       (strike-dummy! node power)
-      (unless (lower! node (max (* 0.6 height) (- (thing-height t) (* power height))))
+      (unless (lower! node (max (* (if (rubble-node? node) 0.1 0.6) height) (- (thing-height t) (* power height))))
         (puff! (thing-point node (thing-height t)) (* 0.8 (collision-radius node)))
         (debris! 6 (thing-point node (thing-height t)) (* 0.07 height) (thing-color t) (node-radius node)))
       (set! hit? #t)))
@@ -867,9 +901,9 @@
       (puff! point (* 0.2 height))
       (debris! 6 point (* 0.04 height) spark-color rival-feet))
     (set! hit? #t))
-  (for-each (lambda (n) (unless (under? n) (knock! n))) targets)
+  (for-each (lambda (n) (unless (under? n) (knock! n spot reach 0.0))) targets)
   (unless (or hit? (< (length things) count))
-    (for-each (lambda (n) (when (touching? n (frame-up frame) (* 0.15 height)) (knock! n))) targets))
+    (for-each (lambda (n) (when (touching? n (frame-up frame) (* 0.15 height)) (knock! n (frame-up frame) (* 0.5 reach) (* 0.6 power height)))) targets))
   (when hit?
     (set! shake 0.15)
     (play-sfx! 'smash smash-sound 0.55 1.0 "[SMASH]")))
@@ -958,6 +992,7 @@
 
 (define (update-attacks! dt)
   (define burn? (breathing?))
+  (when (and (not flight) (km/key-pressed? 116)) (lift-or-throw!)) ; T
   (read-attack-keys!)
   (when move
     (set! move-time (+ move-time dt))
@@ -1041,10 +1076,14 @@
                   (< (- feet (node-radius node)) (* 2.0 height))
                   (in-flames-scaled? (* k (dot d r)) (* k (dot d f)) (/ (collision-radius node) height) len-m wid-m))
          (strike-dummy! node (* 0.8 pow-m dt))
-         (lower! node (- (thing-height t) (* dt pow-m (max (* 0.9 height) (* 2.5 (thing-full-height t))))))
+         (if (breakable? node)
+             (for-each (lambda (k)
+                         (smash! node (ahead (* k len-m (flame-length) height)) (* (+ 0.12 (* 0.3 k)) wid-m height) feet (+ feet (* 1.1 height)) (* 0.8 pow-m height dt)))
+                       '(0.3 0.55 0.8))
+             (lower! node (- (thing-height t) (* dt pow-m (max (* 0.9 height) (* 2.5 (thing-full-height t)))))))
          (when (< (km/rand) 0.15) (puff! (thing-point node (max 0.0 (thing-height t))) (collision-radius node)))
          ;; Burned food still feeds, but not as well (acid preserves more).
-         (when (< (thing-height t) (* 0.15 (min height (thing-full-height t)))) (swallow! node nutr)))))
+         (when (and (not (thing-eaten? t)) (< (thing-height t) (* 0.15 (min height (thing-full-height t))))) (swallow! node nutr)))))
    things)
   (set! things (remove-eaten things))
   (burn-crowd! f r (* dt pow-m) nutr len-m wid-m)
@@ -1055,6 +1094,253 @@
        (and (< (unit-top u) (* 2.0 height))
             (in-flames-scaled? (* k (dot d r)) (* k (dot d f)) (/ (* 0.7 (unit-size u)) height) len-m wid-m))))
    (frame-up frame)))
+
+;; -- Breaking buildings ------------------------------------------------------------------------
+;; A hit's force is in meters: a claw's power times the kaiju's height. So walls that take a man-sized kaiju
+;; a whole combo are nothing to a giant.
+
+(define (breakable? node) (and (node-breakable? node) (not (food? (node-thing node)))))
+(define (town-of node) (vector-ref (node-plot node) 0))
+(define (rubble-node? node) (eq? 'rubble (thing-kind (node-thing node))))
+(define (loose? node) (not (exact-integer? (node-level node)))) ; made by `stand-thing`, so in no cell of the world
+(define (cell-point node w n)
+  (scale (town-direction (town-of node) (cell-x w n) (cell-y w n)) (+ (node-radius node) (* 0.5 (+ (cell-low w n) (cell-high w n))))))
+(define (pick-some xs n) ; at even steps
+  (let* ((step (max 1 (quotient (length xs) (max 1 n)))))
+    (let loop ((xs xs) (i 0) (n n) (out '()))
+      (cond ((or (null? xs) (= n 0)) out) ((= 0 (modulo i step)) (loop (cdr xs) (+ i 1) (- n 1) (cons (car xs) out))) (else (loop (cdr xs) (+ i 1) n out))))))
+
+;; Hits what stands of a building within `reach` meters of `spot`, from `low` to `high` meters from the
+;; planet's center. Returns whether anything was there.
+(define (smash! node spot reach low high force)
+  (let-values (((x y) (town-spot (town-of node) spot)))
+    (let* ((w (node-wreck! node)) (foot (node-radius node)) (struck (wreck-near w x y reach (- low foot) (- high foot))))
+      (when (pair? struck)
+        (let ((broken (wreck-hit! w struck force (tuned 'wall-strength)))) (when (pair? broken) (cells-gone! node broken x y))))
+      (pair? struck))))
+
+;; After `cells` of a building broke, by a blow from (x y) on the plan. What they held up comes down.
+(define (cells-gone! node cells x y)
+  (let ((w (node-wreck node)))
+    (for-each (lambda (n)
+                (puff! (cell-point node w n) (max (* 0.3 height) (* 0.7 (- (cell-high w n) (cell-low w n)))))
+                (debris! 5 (cell-point node w n) (* 0.08 (max height (- (cell-high w n) (cell-low w n)))) (thing-color (node-thing node)) (node-radius node)))
+              (pick-some cells 4))
+    (scatter! node w cells (min 3 (length cells)) 0.08)
+    (let ((lean (wreck-lean w))) (when lean (come-down! node w lean x y)))
+    (let ((loose (wreck-loose w)))
+      (when (pair? loose) (wreck-break! w loose) (crumble! node w loose)))
+    (node-broke! node now)
+    (set! shaken? #t)
+    (cause-trouble! 0.03)
+    (thing-changed! node)))
+
+;; Everything above the break falls toward the gap, or away from the blow if there is no gap to speak of.
+;; What is too squat to fall over, or one too many, crumbles where it stands.
+(define (come-down! node w lean x y)
+  (let* ((top (wreck-above w (lean-floor lean))) (b (lot-box (plot-lot node))) (length-of-2 (lambda (x y) (max 1e-6 (sqrt (+ (* x x) (* y y))))))
+         (gap? (> (length-of-2 (lean-east lean) (lean-north lean)) 0.08))
+         (dx (if gap? (* (lean-east lean) (- (box-x1 b) (box-x0 b))) (- (* 0.5 (+ (box-x0 b) (box-x1 b))) x)))
+         (dy (if gap? (* (lean-north lean) (- (box-y1 b) (box-y0 b))) (- (* 0.5 (+ (box-y0 b) (box-y1 b))) y)))
+         (far (length-of-2 dx dy)) (f (make-fall (wreck-only w top) (if (> far 0.01) (/ dx far) 1.0) (/ dy far) now)))
+    (wreck-break! w top)
+    (cause-trouble! 0.2)
+    (if (and (< (length falls) max-falls) (> (fall-tall f) (* 0.6 (fall-deep f))))
+        (begin
+          (set! falls (cons (vector f node (fall-targets f node)) falls))
+          (play-sfx! 'smash smash-sound 0.8 0.6 "[GROAN]"))
+        (crumble! node w top))))
+(define (crumble! node w cells)
+  (for-each (lambda (n) (puff! (cell-point node w n) (* 0.5 (node-size node)))) (pick-some cells 5))
+  (scatter! node w cells (min 12 (length cells)) 0.3)
+  (play-sfx! 'boom boom-sound 0.6 0.7 "[CRUMBLE]"))
+
+;; Throws out `count` pieces that make up `share` of what broke.
+(define (scatter! node w cells count share)
+  (let* ((town (town-of node)) (b (lot-box (plot-lot node))) (mx (* 0.5 (+ (box-x0 b) (box-x1 b)))) (my (* 0.5 (+ (box-y0 b) (box-y1 b))))
+         (size (clamp (expt (/ (* share (wreck-volume w cells)) count) (/ 1.0 3.0)) 0.3 9.0)) (up (node-center node))
+         (around (town-things world up up (+ (* 0.5 (node-size node)) 12.0 (* 4.0 size)) #f #f)))
+    (set! rubble
+      (add-pieces rubble
+        (map (lambda (n)
+               (let* ((x (- (cell-x w n) mx)) (y (- (cell-y w n) my)) (far (max 1.0 (sqrt (+ (* x x) (* y y)))))
+                      (out (* (km/rand-range 0.8 2.2) (sqrt (* 2.0 size)))) (east (+ (/ x far) (km/rand-range -0.4 0.4))) (north (+ (/ y far) (km/rand-range -0.4 0.4))))
+                 ;; It starts just outside, where there is room for it.
+                 (new-piece (add (cell-point node w n) (plan-way town (* east (+ 1.0 size)) (* north (+ 1.0 size))))
+                            (add (plan-way town (* out east) (* out north)) (scale up (* 0.8 out)))
+                            size (thing-color (node-thing node)) around (cell-high w n))))
+             (pick-some cells count))))))
+(define (plan-way town east north) (add (scale (town-east town) east) (scale (town-north town) north)))
+(define (new-piece point velocity size color around drop)
+  (make-rubble point velocity (* size (km/rand-range 0.8 1.4)) (* size (km/rand-range 0.35 0.9)) color (km/rand-range 0.0 pi) around (max 1.0 (/ (sqrt (max 1.0 drop)) 4.0)) now))
+
+;; -- Towers coming down
+;; What stands in the way of one, each with the moment it is hit.
+(define (fall-targets f node)
+  (let* ((town (town-of node)) (reach (+ (fall-half f) 2.0))
+         (far (town-direction town (+ (fall-x f) (* (fall-tall f) (fall-east f))) (+ (fall-y f) (* (fall-tall f) (fall-north f))))))
+    (let loop ((ns (town-things world (node-center node) far reach #t #f)) (out '()))
+      (if (null? ns) out
+          (let* ((n (car ns)) (b (lot-box (plot-lot n))) (mx (* 0.5 (+ (box-x0 b) (box-x1 b)))) (my (* 0.5 (+ (box-y0 b) (box-y1 b)))))
+            (loop (cdr ns)
+                  (cond ((or (eq? n node) (not (node-standing? n)) (eq? town (lot-owner (plot-lot n)))) out)
+                        ((node-breakable? n)
+                         (cons (cons (fall-meets-at f (max (box-x0 b) (min (box-x1 b) (fall-x f))) (max (box-y0 b) (min (box-y1 b) (fall-y f))) (thing-height (node-thing n))) n) out))
+                        ((fall-covers? f mx my 0.0) (cons (cons (fall-meets-at f mx my (thing-height (node-thing n))) n) out))
+                        (else out))))))))
+(define (fall-hits! f n)
+  (when (node-standing? n)
+    (if (node-breakable? n)
+        (let* ((w (node-wreck! n)) (cells (fall-strikes f w)))
+          (when (pair? cells)
+            (wreck-break! w cells)
+            (cells-gone! n cells (fall-x f) (fall-y f))))
+        (begin
+          (puff! (thing-point n 0.0) (collision-radius n))
+          (debris! 3 (thing-point n (* 0.5 (thing-height (node-thing n)))) (* 0.3 (collision-radius n)) (thing-color (node-thing n)) (node-radius n))
+          (node-eat! n now)
+          (thing-changed! n)))))
+;; It lies flat, and breaks up. That hurts whoever is under it.
+(define (fall-lands! f node)
+  (let* ((town (town-of node)) (w (fall-wreck f)) (count 20) (size (min 9.0 (expt (/ (* 0.1 (wreck-volume w (wreck-cells w (lambda (i j k) #t)))) count) (/ 1.0 3.0))))
+         (at (lambda (s side) (town-direction town (+ (fall-x f) (* s (fall-east f)) (* (- side) (fall-north f))) (+ (fall-y f) (* s (fall-north f)) (* side (fall-east f))))))
+         (end (at (fall-tall f) 0.0)) (around (town-things world (at 0.0 0.0) end (+ (fall-half f) 6.0) #f #f)) (standing (filter-list node-standing? around))
+         (under? (lambda (up margin) (let-values (((x y) (town-spot town up))) (fall-covers? f x y margin))))
+         (new (let loop ((i 0) (out '()))
+                (if (= i count) out
+                    (let* ((up (at (* (fall-tall f) (/ (+ i 0.5) count)) (* 0.7 (fall-half f) (km/rand-range -1.0 1.0))))
+                           (floor (floor-radius world standing up 1e30 0.0 (lambda (t) #t))) (out-speed (sqrt (* 4.0 size))))
+                      (puff! (scale up floor) (* 0.9 (+ (fall-half f) size)))
+                      (loop (+ i 1) (cons (new-piece (scale up (+ floor (* 0.5 (fall-deep f)))) (add (plan-way town (* out-speed (km/rand-range -0.6 1.0) (fall-east f)) (* out-speed (km/rand-range -0.6 1.0) (fall-north f))) (scale up (* 0.5 out-speed)))
+                                                     size (thing-color (node-thing node)) around 1.0) out)))))))
+    (set! rubble (add-pieces rubble new))
+    (debris! 24 (scale (at (* 0.5 (fall-tall f)) 0.0) (+ (node-radius node) (* 0.5 (fall-deep f)))) (* 0.4 size) (thing-color (node-thing node)) (node-radius node))
+    (set! shake (max shake (clamp (/ (* 3.0 (fall-tall f)) (max 1.0 (distance-from (at (* 0.5 (fall-tall f)) 0.0) node) (meters-from (frame-up frame) (at (* 0.5 (fall-tall f)) 0.0)))) 0.1 0.6)))
+    (play-sfx! 'boom boom-sound 0.9 0.5 "[CRASH]")
+    (crush-units-if! (* unit-blow (max 1.0 (/ (fall-deep f) 4.0))) (lambda (u d) (under? (unit-up u) (* 0.5 (unit-size u)))) (frame-up frame))
+    (when (and crowd (eq? town crowd-town))
+      (for-each (lambda (p) (when (fall-covers? f (person-x p) (person-y p) 0.0) (crowd-remove! crowd p))) (crowd-people crowd))
+      (for-each (lambda (c) (when (fall-covers? f (car-x c) (car-y c) (* 0.5 (car-wide c))) (crowd-remove! crowd c))) (crowd-cars crowd))
+      (scare! end (fall-tall f)))
+    (when (and (rival-standing?) (under? (rival-up rival) 0.0)) (wound-rival! (clamp (/ (fall-deep f) height) 0.1 2.0)))
+    ;; Small ones bounce off, and so does what falls past someone on a roof.
+    (when (and (under? (frame-up frame) 0.0) (< (altitude) (fall-deep f)) (> (fall-deep f) (* 0.4 height))) (hurt! 18.0))))
+(define (step-falls!)
+  (for-each
+   (lambda (entry)
+     (let* ((f (vector-ref entry 0)) (over? (fall-over? f now)))
+       (let loop ((ts (vector-ref entry 2)) (left '()))
+         (cond ((null? ts) (vector-set! entry 2 left))
+               ((or over? (>= now (caar ts))) (fall-hits! f (cdar ts)) (loop (cdr ts) left))
+               (else (loop (cdr ts) (cons (car ts) left)))))
+       (when over? (fall-lands! f (vector-ref entry 1)))))
+   falls)
+  (set! falls (filter-list (lambda (entry) (not (fall-over? (vector-ref entry 0) now))) falls)))
+
+;; -- Loose pieces
+(define (rubble-nodes) (let loop ((ps rubble) (out '())) (if (null? ps) out (loop (cdr ps) (if (rubble-node (car ps)) (cons (rubble-node (car ps)) out) out)))))
+(define (rubble-up p) (normalize (rubble-point p)))
+(define (rubble-floor p)
+  (let* ((up (rubble-up p)) (r (planet-radius))
+         ;; Asked for every piece in the air each frame, so this first drops what is clearly too far.
+         (near? (lambda (n) (and (< (* 2.0 r r (- 1.0 (dot up (node-center n)))) (square (+ (node-size n) (* 2.0 (rubble-wide p)))))
+                                 (touching? n up (rubble-wide p)) (node-standing? n))))
+         (ns (append (filter-list (lambda (n) (and (not (eq? n (rubble-node p))) (near? n))) (rubble-nodes)) (filter-list near? (rubble-around p)))))
+    (lambda (up from) (floor-radius world ns up (+ from 0.2) (* 0.25 (rubble-wide p)) (lambda (t) #t)))))
+(define (rubble-frame p)
+  (let ((up (rubble-up p))) (frame-turn (make-frame up (if (< (abs (vector-ref up 1)) 0.9) #(0.0 1.0 0.0) #(1.0 0.0 0.0))) (rubble-turn p))))
+(define (settle-piece! p)
+  (let* ((up (rubble-up p)) (fr (rubble-frame p)) (k (/ 1.0 (planet-radius))))
+    (rubble-node-set! p (stand-thing world (lambda (x y) (normalize (add up (add (scale (frame-right fr) (* k x)) (scale (frame-ahead fr) (* k y))))))
+                                    0.0 0.0 (rubble-wide p) (rubble-wide p) (make-thing-of 'rubble (rubble-tall p) (rubble-color p)) (length-of (rubble-point p))))))
+(define (update-rubble! dt)
+  (step-falls!)
+  (when (and shaken? (null? falls))
+    (set! shaken? #f)
+    (for-each (lambda (p) (when (and (rubble-resting? p) (> (length-of (rubble-point p)) (+ 0.1 ((rubble-floor p) (rubble-up p) (length-of (rubble-point p)))))) (rubble-drop! p))) rubble))
+  (for-each
+   (lambda (p)
+     (when (rubble-flying? p)
+       (when (rubble-thrown? p) (thrown-hits! p))
+       (when (rubble-step! p dt (lambda (up from) ((rubble-floor p) up from)))
+         (settle-piece! p)
+         (puff! (rubble-point p) (* 0.6 (rubble-wide p)))))
+     (when (rubble-held? p) (if (or down-until flight) (rubble-drop! p) (rubble-move! p (held-point p)))))
+   rubble)
+  ;; What was eaten is gone, and so is what has lain around for a while and nobody is looking at.
+  (set! rubble (filter-list (lambda (p) (not (and (rubble-node p) (or (thing-eaten? (node-thing (rubble-node p))) (and (> (- now (rubble-born p)) 300.0) (unseen? (rubble-node p)))))))
+                            rubble))
+  (rebuild-some! world now 20 unseen? thing-changed!))
+;; Could it change without the player noticing?
+(define (unseen? node)
+  (let ((p (thing-point node 0.0)))
+    (and (> (distance-to node) (+ (* 2.0 height) (collision-radius node)))
+         (or (not cam) (not (on-screen? p (max (thing-full-height (node-thing node)) (node-size node))))
+             (and haze-reach (> (length-of (minus p (camera-eye cam))) (+ haze-reach (node-size node))))))))
+
+;; T picks up the nearest piece in front of the kaiju, and throws it where the camera points.
+(define (held-piece) (let loop ((ps rubble)) (and (pair? ps) (if (rubble-held? (car ps)) (car ps) (loop (cdr ps))))))
+(define (held-point p) (add (scale (frame-up frame) (+ feet (* 0.7 height) (* -0.5 (rubble-tall p)))) (scale (forward) (+ (* 0.3 height) (* 0.5 (rubble-wide p))))))
+(define (lift-or-throw!) (let ((p (held-piece))) (if p (throw-piece! p) (lift-piece!))))
+(define (lift-piece!)
+  (let loop ((ps rubble) (best #f) (gap (* 0.7 height)))
+    (cond ((pair? ps)
+           (let ((far (- (meters-from (ahead (* 0.5 height)) (rubble-up (car ps))) (* 0.5 (rubble-wide (car ps))))))
+             (if (and (rubble-resting? (car ps)) (< far gap) (liftable? (car ps) height) (< (abs (- (length-of (rubble-point (car ps))) feet)) height))
+                 (loop (cdr ps) (car ps) far)
+                 (loop (cdr ps) best gap))))
+          (best (rubble-lift! best) (set! shaken? #t) (set! bite-until (+ now 0.2)) (play! swing-sound 0.3 0.8)))))
+(define (throw-piece! p)
+  (set! facing 0.0)
+  (let* ((v (jump-speed height (tuned 'throw-bodies))) (range (min 1500.0 (* 2.0 (tuned 'throw-bodies) height))))
+    (rubble-throw! p (add (scale (forward) (* 0.94 v)) (scale (frame-up frame) (* 0.34 v)))
+                  (town-things world (frame-up frame) (ahead range) (+ 4.0 (rubble-wide p)) #f #f))
+    (play-sfx! 'whoosh whoosh-sound 0.4 1.0 "[WHOOSH]")))
+;; It hits as hard as it is big and fast, and drops.
+(define (thrown-hits! p)
+  (let* ((up (rubble-up p)) (r (length-of (rubble-point p))) (half (* 0.5 (rubble-wide p))) (force (rubble-force p)) (power (/ force height))
+         (hit? #f) (near? (lambda (up2 low top) (and (< (meters-from up up2) (+ half 0.5)) (< low (+ r (rubble-tall p))) (> top r)))))
+    (for-each (lambda (n) (when (and (touching? n up half) (node-standing? n) (node-breakable? n) (smash! n up half r (+ r (rubble-tall p)) force)) (set! hit? #t))) (rubble-around p))
+    (when (crush-units-if! (* unit-blow power) (lambda (u d) (near? (unit-up u) (- (+ (unit-top u) feet) (* 2.0 (unit-size u))) (+ (unit-top u) feet))) up) (set! hit? #t))
+    (when (and (rival-standing?) (< (meters-from up (rival-up rival)) (+ half (* body-radius (rival-height rival)))) (< r (+ rival-feet (rival-height rival))))
+      (wound-rival! power)
+      (set! hit? #t))
+    (when hit?
+      (rubble-drop! p)
+      (puff! (rubble-point p) (* 1.5 half))
+      (play-sfx! 'smash smash-sound 0.5 1.0 "[SMASH]"))))
+
+;; -- Running into buildings
+;; With enough weight and speed, the kaiju goes through. Returns whether something gave way.
+(define (ram!)
+  ;; Sprinting counts in full from a standstill, or a wall that stopped it once would hold it for good.
+  (let ((force (* (tuned 'ram-force) height (if (sprinting?) 1.0 pace-share))) (any? #f))
+    (when (>= force (tuned 'wall-strength))
+      (for-each (lambda (n)
+                  (when (and (breakable? n) (touching? n (frame-up frame) (* 0.4 height))
+                             (smash! n (frame-up frame) (* 0.4 height) (+ feet (* (tuned 'step-up) height)) (+ feet (* 1.1 height)) force))
+                    (set! any? #t)))
+                things))
+    (when any?
+      (set! shake (max shake 0.15))
+      (when (>= now next-ram-sound)
+        (set! next-ram-sound (+ now 0.25))
+        (play-sfx! 'smash smash-sound 0.6 0.8 "[SMASH]")))
+    any?))
+(define next-ram-sound 0.0)
+;; The lowest ceiling over the kaiju's head, in what is left of a building, as far from the planet's center
+;; as its feet can go.
+(define (ceiling-here head)
+  (let loop ((ns things) (best 1e30))
+    (if (null? ns) best
+        (loop (cdr ns)
+              (let ((ps (if (breakable? (car ns)) (node-parts (car ns)) '())))
+                (let parts ((ps ps) (best best))
+                  (cond ((null? ps) best)
+                        ((and (>= (node-radius (car ps)) (- head (* 0.1 height))) (< (- (node-radius (car ps)) height) best)
+                              (> (call-with-values (lambda () (barrier (car ps) (frame-up frame) 0.0)) (lambda (depth out) depth)) 0.0))
+                         (parts (cdr ps) (- (node-radius (car ps)) height)))
+                        (else (parts (cdr ps) best)))))))))
 
 ;; -- The army ---------------------------------------------------------------------------------
 
@@ -1251,7 +1537,7 @@
       (when strike (rival-strike! strike eff-dt))
       ;; It walks through whatever is in the way, however tall.
       (when (< gap (* 16.0 height))
-        (topple-if! (lambda (n) (touching? n (rival-up rival) (* 0.25 h))) (* 5.0 dt)))
+        (topple-if! (lambda (n) (touching? n (rival-up rival) (* 0.25 h))) (* 5.0 dt) (rival-up rival) (* 0.35 h)))
       (cond ((and (eq? (rival-mood rival) 'dead) (> (- now rival-fell) 1.2))
              (cond ((and (not airborne?) (not down-until) (< gap (* 0.35 (+ height h)))) (devour-rival!))
                    ((and (> (- now rival-fell) 90.0) (not (rival-boss? rival))) (lose-rival! rival-gap))))
@@ -1305,14 +1591,18 @@
                 (puff! (scale (rival-up rival) rival-feet) (/ (* stomp-reach h) 1.9)) ; dust spreads to 1.9 times its size
                 (play-sfx! 'land land-sound 0.9 0.6 "[SHOCKWAVE]"))
               (play! swing-sound 0.4 0.7))
-          (topple-if! (lambda (n) (touching? n spot (* (case kind ((claw) (claw-reach)) ((tail) (tail-reach)) (else stomp-reach)) h)))
-                      0.5)))))
+          (let ((reach (* (case kind ((claw) (claw-reach)) ((tail) (tail-reach)) (else stomp-reach)) h)))
+            (topple-if! (lambda (n) (touching? n spot reach)) 0.5 spot reach))))))
 
-;; Bring down everything `doomed?` by `share` of its size, and clear what's left.
-(define (topple-if! doomed? share)
+;; Bring down everything `doomed?` by `share` of its size, and clear what's left. Buildings are hit with that
+;; share of the rival's height, within `reach` meters of `spot`, or in the middle if those are left out.
+(define (topple-if! doomed? share . opt)
   (for-each
    (lambda (n)
-     (when (doomed? n)
+     (when (and (doomed? n) (breakable? n))
+       (smash! n (if (pair? opt) (car opt) (node-center n)) (if (pair? opt) (cadr opt) (* 0.5 (rival-height rival))) rival-feet (+ rival-feet (* 1.1 (rival-height rival)))
+               (* share (rival-height rival))))
+     (when (and (doomed? n) (not (breakable? n)) (not (thing-eaten? (node-thing n))))
        (let* ((t (node-thing n)) (full (thing-full-height t)) (tall (thing-height t))
               (fell? (lower! n (- tall (* share (max full (rival-height rival)))))))
          (when (< (thing-height t) (* 0.15 full))
@@ -1398,7 +1688,7 @@
 (define (try-walk! mx my angle)
   (let ((old frame))
     (set! frame (frame-walk frame mx my angle))
-    (let ((out (blocked? (frame-up old))))
+    (let* ((out (blocked? (frame-up old))) (out (if (and out (ram!)) (blocked? (frame-up old)) out)))
       (when out (set! frame old))
       out)))
 ;; The same, but slides along whatever is in the way.
@@ -1625,6 +1915,8 @@
             (set! gliding? #f)
             (set! feet r)
             (set! rise v)))))
+  (when (and (> rise 0.0) (not escaping?))
+    (let ((most (ceiling-here (+ before height)))) (when (> feet most) (set! feet (max before most)) (set! rise 0.0))))
   (when (and (> rise 0.0) (not escaping?) (> feet (flight-radius)))
     (say! (string-append "So close! Grow to " (meters-text (/ (height-to-leave) (effective-jump-mult))) " to break free.") 5.0)
     (set! rise 0.0))
@@ -2093,14 +2385,14 @@
                     (let ((t (node-thing n)))
                       ;; Nothing grows back close by or in front of the camera, unless the kaiju is so
                       ;; large that this would be the whole planet, and leave it nothing to eat.
-                      (when (and (thing-eaten? t) (> (- now (thing-eaten? t)) regrow-seconds)
+                      (when (and (thing-eaten? t) (or outgrew-planet? (not (node-large? n))) (> (- now (thing-eaten? t)) regrow-seconds)
                                  (or outgrew-planet? (> (distance-to n) (* 2.0 height)))
                                  (not (and cam (not outgrew-planet?) (on-screen? (thing-point n 0.0) (max (thing-full-height t) (node-size n))))))
                         (node-revive! n)
                         (thing-changed! n))))
                   seen)
         (when (pair? pending-eaten) (apply-pending-eaten! seen))
-        (set! things (remove-overgrowth (remove-eaten seen)))))))
+        (set! things (append (remove-eaten (rubble-nodes)) (remove-overgrowth (remove-eaten seen))))))))
 
 ;; Nothing stands where a monument does, or it could be buried in a boulder too big to get past.
 (define (remove-overgrowth ns)
@@ -2160,7 +2452,7 @@
 
 (define (current-save-data)
   (make-save-data world-seed-base here height player-build health eaten-log
-                  prog (discovered-ids) comfort campaign))
+                  prog (discovered-ids) comfort (campaign-damage campaign (damage-now))))
 
 ;; -- Snapshots ----------------------------------------------------------------------------------
 ;; What a snapshot adds to a save: ((name get set) ...), one for each part listed in (kaiju moment).
@@ -2191,7 +2483,7 @@
     (list 'world (lambda () (thing-changes world)) (lambda (xs) (for-each (lambda (x) (change-thing! world x)) xs))))))
 
 (define (snapshot-data)
-  (make-save-data world-seed-base here height player-build health eaten-log prog (discovered-ids) comfort campaign
+  (make-save-data world-seed-base here height player-build health eaten-log prog (discovered-ids) comfort (campaign-damage campaign (damage-now))
                   (map (lambda (part) (list (car part) ((cadr part)))) moment-table)))
 (define (restore-moment! moment)
   (define elsewhere (filter-list (lambda (e) (not (= (car e) here))) eaten-log))
@@ -2308,6 +2600,10 @@
   (set! eaten-log (save-data-eaten data))
   (set! eaten-log-len (length eaten-log))
   (set! pending-eaten (save-data-eaten data))
+  ;; Damage is dated, so a snapshot's clock has to be right before it is brought back.
+  (when (save-data-moment data) (set! now (moment-ref (save-data-moment data) 'now)))
+  (set! saved-damage (campaign-ref (save-data-campaign data) 'damage))
+  (set! saved-damage-at now)
   ;; A save can be from before the other planets grew. Where nothing is small enough to eat, start over from Home.
   (set-foot-on! (let ((p (save-data-planet data)))
                   (if (< (save-data-height data) (* 2.0 (natural-size-on (planet p 3)))) 0 p)))
@@ -2570,6 +2866,7 @@
   (set! footing (if (or airborne? perched? (> (abs (- footing feet)) (* 0.1 height)))
                     (ease footing (if airborne? (floor-below feet) feet) 5.0 dt)
                     feet))
+  (unless (or flight yard) (update-rubble! dt))
   (if flight (set! things '()) (look-around!))
   (unless (or airborne? down-until)
     ;; Feet and jaws.
@@ -2650,7 +2947,7 @@
 ;; -- Draw ------------------------------------------------------------------------------------
 ;; Drawing and overlays share this file's state, so they are included, not imported. Like the sounds,
 ;; they are found from the directory above kaiju/.
-(include "kaiju/render/meshes.scm" "kaiju/render/scene.scm" "kaiju/render/crowd.scm" "kaiju/render/actors.scm" "kaiju/render/space.scm" "kaiju/render/hud.scm"
+(include "kaiju/render/meshes.scm" "kaiju/render/scene.scm" "kaiju/render/wrecks.scm" "kaiju/render/crowd.scm" "kaiju/render/actors.scm" "kaiju/render/space.scm" "kaiju/render/hud.scm"
          "kaiju/overlays/editor.scm" "kaiju/overlays/starmap.scm" "kaiju/overlays/molt.scm"
          "kaiju/overlays/comfort.scm" "kaiju/overlays/victory.scm" "kaiju/overlays/pause.scm"
          "kaiju/overlays/yard.scm" "kaiju/overlays/dev.scm")
@@ -2699,6 +2996,8 @@
     (for-each draw-space-hurl! space-hurls)
     (when space-enc (draw-space-encounter-body!)))
   (draw-kaiju! pose body-alpha)
+  (for-each draw-fall! falls)
+  (for-each draw-rubble! rubble)
   (for-each draw-shard! shards)
   (for-each draw-puff! puffs)
   (for-each draw-flame! flames)

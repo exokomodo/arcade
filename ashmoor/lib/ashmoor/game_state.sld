@@ -314,7 +314,7 @@
 
     (define (game-crypt-tier g)
       (and (in-dungeon? g)
-           (tier-for-depth (game-crypt-depth g))))
+           (tier-for-depth (location-danger (game-location g)))))
 
     (define (game-crypt-tier-name g)
       (and (in-dungeon? g) (level-name (game-location g))))

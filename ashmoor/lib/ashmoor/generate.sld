@@ -542,7 +542,7 @@
         (let* ((built (map build! (reverse sites)))
                ;; Hand-made things elsewhere do not count, or a second run would find its own.
                (known (append (map (lambda (e) (cons (km:entity-x e) (km:entity-y e)))
-                                   (filter (lambda (e) (and (memq (km:entity-kind e) '(landmark settlement dungeon-entrance))
+                                   (filter (lambda (e) (and (memq (km:entity-kind e) '(landmark settlement dungeon-entrance dungeon))
                                                             (near-area? (km:entity-x e) (km:entity-y e) 0)))
                                            (vector->list (km:world-entities current))))
                               (landmark-spots built)))

@@ -110,6 +110,15 @@
   (let ((shape (new-shape))) (build! shape) (apply shape->mesh shape texture)))
 (define cube-mesh (make-things-mesh (lambda (s) (box! s 0.0 0.0 1.0 1.0 0.0 1.0 1.0 white 0.0 0.0)
                                             (face! s #(0.0 0.5 0.0) white 0.0 0.0 #(-1.0 0.0 -1.0) #(1.0 0.0 -1.0) #(1.0 0.0 1.0) #(-1.0 0.0 1.0)))))
+;; A box in a textured mesh that shows one texel of bare wall all over.
+(define (plain-box! s . args)
+  (let ((from (vector-ref s 5)))
+    (apply box! s args)
+    (vector-set! s 3 (let loop ((uvs (vector-ref s 3)) (n (* 2 (- (vector-ref s 5) from))))
+                       (if (= n 0) uvs (cons (/ 0.5 32.0) (loop (cdr uvs) (- n 1))))))))
+(define (trim-color style) (if (eq? style 'glass) '#(120 126 134) '#(206 200 192)))
+(define door-color '#(70 58 52))
+(define tiles-color '#(150 100 88))
 ;; A building `wide` by `deep` windows and `floors` high, with a plinth, a cornice, and doors of real size.
 (define (building-mesh style wide deep floors)
   (make-things-mesh
@@ -117,18 +126,13 @@
      (define tall (* 3.3 floors))
      (define house? (eq? style 'house))
      (define eaves (if house? 0.74 1.0))
-     (define trim (if (eq? style 'glass) '#(120 126 134) '#(206 200 192)))
-     (define dark '#(70 58 52))
-     (define blank (/ 0.5 32.0))
+     (define trim (trim-color style))
+     (define dark door-color)
      (define (walls! w d y0 y1 us vs)
        (let ((side (lambda (ax az bx bz us)
                      (face! s (vector 0.0 (* 0.5 (+ y0 y1)) 0.0) white us vs (vector ax y0 az) (vector bx y0 bz) (vector bx y1 bz) (vector ax y1 az)))))
          (side (- w) (- d) w (- d) (car us)) (side w d (- w) d (car us)) (side w (- d) w d (cdr us)) (side (- w) d (- w) (- d) (cdr us))))
-     (define (plain! . args) ; one texel of bare wall, all over
-       (let ((from (vector-ref s 5)))
-         (apply box! s args)
-         (vector-set! s 3 (let loop ((uvs (vector-ref s 3)) (n (* 2 (- (vector-ref s 5) from))))
-                            (if (= n 0) uvs (cons blank (loop (cdr uvs) (- n 1))))))))
+     (define (plain! . args) (apply plain-box! s args))
      ;; `m` meters, as a share of the building's half width, half depth, and height
      (define (over m bays) (/ m (* 1.5 bays)))
      (define (up m) (/ m tall))
@@ -140,7 +144,7 @@
      (walls! 1.0 1.0 0.0 eaves (cons (inexact wide) (inexact deep)) (max 1.0 (round (* eaves floors))))
      (plain! 0.0 0.0 (+ 1.0 (over 0.02 wide)) (+ 1.0 (over 0.02 deep)) foot (up 0.3) 1.0 trim 0.0 0.0)
      (if house?
-         (plain! 0.0 0.0 1.07 1.07 eaves 1.0 0.5 '#(150 100 88) 0.0 0.0)
+         (plain! 0.0 0.0 1.07 1.07 eaves 1.0 0.5 tiles-color 0.0 0.0)
          (begin ; a flat roof inside a low rim
            (face! s nowhere-inside '#(150 150 150) 0.0 0.0 #(-1.0 0.999 -1.0) #(1.0 0.999 -1.0) #(1.0 0.999 1.0) #(-1.0 0.999 1.0))
            (for-each (lambda (cx cz w d) (plain! cx cz w d (- 1.0 (up 0.5)) (+ 1.0 (up 0.35)) 1.0 trim 0.0 0.0))

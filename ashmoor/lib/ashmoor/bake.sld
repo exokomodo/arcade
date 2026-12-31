@@ -14,7 +14,7 @@
     ;; What was typed after `--`, which the build rule passes one to a line.
     (define (command-args) (lines (or (get-environment-variable "KOMODO_ARGS") "")))
 
-    (define (dungeons) (filter (lambda (p) (eq? (place-kind p) 'dungeon)) places))
+    (define (dungeons) (filter (lambda (p) (eq? (place-kind p) 'dungeon)) (places)))
 
     (define (usage)
       (apply string-append
