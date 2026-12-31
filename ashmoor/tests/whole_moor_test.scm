@@ -110,6 +110,7 @@
       (check-true (list name "of several species") (>= (length (unique (map person-species folk))) 4))
       (check-true (list name "has several services") (>= (length (unique (apply append (map person-services folk)))) 2))
       (check-true (list name "teaches what Cinderfell does not") (>= (length (keep (lambda (s) (not (memq s (skills-taught 'cinderfell)))) (skills-taught id))) 3))
+      (check-true (list name "has a guard") (pair? (within (moor-entities 'guard) e 20)))
       (check-true (list name "has a signpost") (pair? (within (moor-entities 'signpost) e 24)))
       (for-each
         (lambda (p)

@@ -45,7 +45,7 @@ The moor is one continuous map of 2,560×2,560 tiles at 2 m each, about 26 squar
 - **Landmarks:** each differs from the others in height and stone, and shows from the road at least 12 tiles off. The screen names the settlement or landmark one stands at, and otherwise the region.
 - **Signposts:** they stand by the road, and `E` reads the places they name and the direction of each. Nothing is added to the map.
 - **Wild creatures:** each has a post in the world file. It gives up a chase 16 tiles from there (`roam` in `(ashmoor creature)`) and walks home. None live near town or a landmark.
-- **Settlements:** Cinderfell, and two built by hand on generated sites. Each teaches three skills that nobody in Cinderfell does.
+- **Settlements:** Cinderfell, and two built by hand on generated sites. Each has a guard, and teaches three skills that nobody in Cinderfell does.
 
 | Settlement | Region | People | Services | Lessons |
 |---|---|---|---|---|
@@ -279,18 +279,32 @@ The village beneath the volcano expands beyond a single shrine-keeper into a sma
   - **Graft-Guild** — barrow-barbers and organ-forgers pushing weapon anatomy past polite limits.
   - **Deep-Watchers** — watchers of the sunken bell, eyes, and creeping choir beneath the moor.
 
-Everyone in Cinderfell is a row in the `(ashmoor people)` table: ID, name, species, guild and rank, home and facing, services, lessons, level, disposition, response to an attack, and what they carry. Their species decides their size, traits, and picture. Adding a person takes a row and nothing else. People of other settlements are `townsfolk` in the world file, with a name, species, guild, level, and at most one service and one lesson. Someone with no lines of their own uses shared ones (below), sells what their services name, and speaks for their guild.
+Everyone in Cinderfell is a row in the `(ashmoor people)` table: ID, name, species, guild and rank, home and facing, services, lessons, level, disposition, response to an attack, what they carry, and, for a guard, their duty. Their species decides their size, traits, and picture. Adding a person takes a row and nothing else. People of other settlements are `townsfolk` in the world file, with a name, species, guild, level, and at most one service and one lesson. Guards everywhere are `guard`s there. Someone with no lines of their own uses shared ones (below), sells what their services name, and speaks for their guild.
 
 - **Bodies:** each person has a creature's body, with health and fighting skill set by level, so weapons, arrows, spells, staggers, and falls work on people too. They ignore the player until attacked. Then their liking (below) drops by 30, they stop talking, and they fight back or run, until the player is out of sight.
 - **Facing:** a person faces the way their row says, turns to whoever talks to them, and is drawn from behind when seen from there.
-- **Sight:** a person makes out the player from 14 tiles in daylight and 5 in the dark (`game-notice-range`). `dark-sight` keeps the 14 at night, `day-blind` halves it by day, and `keen-ears` hears from 9 whatever the light. An angry person who can no longer make out the player gives up. Witnesses to theft (below) see as far.
+- **Sight:** a person makes out the player from 14 tiles in daylight and 5 in the dark (`game-notice-range`). `dark-sight` keeps the 14 at night, `day-blind` halves it by day, and `keen-ears` hears from 9 whatever the light. An angry person who can no longer make out the player gives up. Eyewitnesses (below) see as far.
 - **Death:** the dead stay dead and offer nothing. `E` searches the body once for what they carried. Killing someone an unfinished quest needs, the reliquary's giver or the last of a guild with quests left, shows a warning, and the game goes on. A faction quest can be reported to any living member of the guild.
 
 **Ownership and theft (`(ashmoor game_theft)`).** A person or a guild can own a building, with everything loose in it and all its chests and barrels (the owner in the `(ashmoor place)` table), or a loose thing in the open (its `:owner` in the world file, or `none`). What the dead owned is anyone's. The prompt says **Steal** where it would say Take or Open.
 
-- **Witnesses:** anyone within their own range of sight, with nothing in the way, sees a theft. They also hear what goes on behind their backs, unless the player sneaks and their ears are not keen. When anyone sees, the owner's liking drops by 20, or the guild's reputation does, which every member feels by half. Bounties and guards are #196.
+- **Witnesses:** anyone within their own range of sight, with nothing in the way, sees a theft. They also hear what goes on behind their backs, unless the player sneaks and their ears are not keen. When anyone sees, the owner's liking drops by 20, or the guild's reputation does, which every member feels by half. Only being seen adds to a bounty.
 - **Stolen things** stay marked with their owner while carried, dropped, taken again, and saved. Orlo turns them down, before any haggling. In a stack the honest ones are sold and used up first, and the stolen ones dropped first. Marks (money) cannot be told apart, and what is brewed or grafted from stolen organs is clean, as is a stolen arrow once shot.
-- **Pockets:** while sneaking, `E` picks the pocket of a calm person in place of talking. Someone who notices the player always catches them. Otherwise the chance is 40%, plus Sneak and a quarter of Agility, less 3 for each of their levels, from 5% to 95% (`pick-chance`). Success takes all they carry, which is then not on their corpse; getting caught costs 20 of their liking and gains nothing. Others nearby can witness it.
+- **Pockets:** while sneaking, `E` picks the pocket of a calm person in place of talking. Someone who notices the player always catches them. Otherwise the chance is 40%, plus Sneak and a quarter of Agility, less 3 for each of their levels, from 5% to 95% (`pick-chance`). Success takes all they carry, which is then not on their corpse; getting caught costs 20 of their liking, gains nothing, and counts as a theft they saw. Others nearby can witness it.
+
+**Crime and bounties (`(ashmoor game_law)`, `(ashmoor game_theft)`).** A crime that nobody sees costs nothing, whatever it is.
+
+| Crime | Fine | When |
+|---|---|---|
+| Trespass | 10 | forcing the locked door of someone's house by any means, or being in it during the hours its door is locked; once in 12 hours for each house |
+| Theft | 25 | taking what someone owns, or a hand caught in a pocket |
+| Assault | 40 | the first blow or harmful spell that anyone sees, hit or miss; once for as long as the victim stays angry |
+| Murder | 1000 | the killing blow, in place of an assault |
+
+- **Eyewitnesses:** a living person, the victim included, who at that moment faces the player with nothing in the way, near enough to tell who it is. For violence they must see the victim in the same way. Walls and closed doors block sight. Hearing does not count, so someone who hears a theft behind them likes the player less, and that is all. The distance (`witness-range`) is that of **Sight** without keen ears, so darkness shortens it, and sneaking and *Whisper-Veil* shorten it further. *The Cinder-Moth*'s bright aura makes it a quarter longer. The screen names one witness, the fine, and the new total.
+- **Settlements:** each keeps its own bounty, listed on the character sheet. The settlement nearest to a crime keeps the law there, and a house or dungeon goes by its door. People speak of what is owed where they live.
+- **Guards (`(ashmoor game_guard)`):** a `guard` in the world file is a person who walks the settlement they live in, straight on until something is in the way, then to one side. One who sees a player with a bounty there, by the same rule as a witness, comes to arrest them, and gives up when they lose sight of them. They do not follow through doors.
+- **Arrest:** the player pays, serves time, or resists. Serving takes a day for each 100 marks or part of it, and each day takes a point off a random skill, never below 5. All stolen goods carried are taken. A guard who is resisted attacks, and so does any other who sees the fight. The bounty stands.
 
 Dialogue stays keyword-topic based with Personality/reputation-gated lines, and quest stages append dated entries to the journal. A conversation is a scrolling transcript. Hearing a keyword teaches its topic, which is saved and then offered by everyone who knows it; services and quest actions are always listed.
 
@@ -305,9 +319,10 @@ Dialogue stays keyword-topic based with Personality/reputation-gated lines, and 
 | `disposition` | likes the player between these two values |
 | `player` | is speaking to a player of this species |
 | `attitude` | sees the player's species between these two values, whatever the player has done |
-| `bounty` | knows the player to owe at least this much (always 0 until bounties exist, #196) |
+| `bounty` | lives where the player owes at least this much |
+| `duty` | has this duty, which can only be `guard` |
 
-The line with the most conditions wins, and one for a person beats any shared one. When counts tie, conditions rank in this order: bounty, disposition, player, attitude, settlement, rank, guild, species, region. Text can fill in the speaker's name, rank, settlement, and region, the player's species where a condition is about it, the name of any place in `(ashmoor place)`, and directions worked out from the speaker's home to the three nearest dungeon doors there. A line naming an unknown place, species, or guild stops the game at startup. Every topic everyone can be asked needs one line with no conditions.
+The line with the most conditions wins, and one for a person beats any shared one. When counts tie, conditions rank in this order: duty, bounty, disposition, player, attitude, settlement, rank, guild, species, region. Text can fill in the speaker's name, rank, settlement, and region, the player's species where a condition is about it, the name of any place in `(ashmoor place)`, and directions worked out from the speaker's home to the three nearest dungeon doors there. A line naming an unknown place, species, or guild stops the game at startup. Every topic everyone can be asked needs one line with no conditions.
 
 **Species attitudes (`(ashmoor attitudes)`).** What the species make of one another is in [`maps/species.dron`](maps/species.dron), checked at startup. The grudges and history there are placeholders until the story is settled, and changing them takes no code.
 
@@ -379,6 +394,7 @@ Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versi
 - **People:** everyone is saved by ID. Anyone a save does not mention is as the table has them, and an ID no longer in the table is skipped. Arrows in a person are listed by ID at the end of their row.
 - **Exact potions and growth:** brewed potions save their full recipe results, and characters save the skill increases that drive level-up multipliers.
 - **Stolen things:** the optional character key `stolen` lists each one carried as `(kind thing owner)`. In a save from before theft nothing is stolen, and loose things in houses already visited belong to nobody.
+- **Bounties:** the optional character key `bounties` lists `(settlement . marks)`, with the settlement's entity ID in the world file. A save without it owes nothing.
 - **Version 1 to 6 files:** these still load and are written back as version 7. The outdoors was only the region around Cinderfell in version 6, and only the town before that, so everything outdoors moves to where that part now is: the player, the Mark, people, items, the slain, and the explored map.
 - **Version 1 to 4 files:** they get `shifting?` true, so they keep the barrow their seed made.
 - **Version 1 to 3 files:** everyone is alive and at home.
@@ -451,7 +467,9 @@ Opening a menu or conversation releases the mouse automatically, and closing it 
 | `(ashmoor generate)` | The generate command: land, roads, sites, stops, and lairs from a seed and `maps/regions.dron`, laid around what people made |
 | `(ashmoor game_state)` | Mutable session record, its accessors, and helpers shared by the `game` libraries |
 | `(ashmoor game_trade)` | Prices, shops, inventory, organ alchemy, spellmaking, grafting, and their menu keys |
-| `(ashmoor game_theft)` | Who notices the player, who owns what, witnesses, and picking pockets |
+| `(ashmoor game_law)` | What each crime costs, and the bounty in each settlement |
+| `(ashmoor game_theft)` | Who notices the player, who owns what, crimes and their eyewitnesses, and picking pockets |
+| `(ashmoor game_guard)` | Guards' patrols, pursuit, and arrest |
 | `(ashmoor game_save)` | Encodes and restores sessions as `(ashmoor save)` data |
 | `(ashmoor game)` | Session state machine tying all headless rules together, and the one public interface to the `game_*` libraries |
 | `(ashmoor menu)` | Menu layout shared by rendering and mouse hit-testing |
@@ -470,7 +488,7 @@ Epic #56 built the systems described above: modular crypts, directional combat, 
 4. **Places and dungeons:** Place IDs (#161), the baked Vel Aruun (#165), Shifting Barrows (#166), and nine dungeons in all (#167) are done.
 5. **World files and editor:** The console in every game (#242), the outdoor world file (#243, complete), editing the moor in place (#244, complete), and editing its dungeons (#245).
 6. **The open moor:** Large outdoor maps (#162), support for the full-size map (#203), the first region with two dungeons (#163), the full-size map's generator (#204), and the first pass over all six regions with three settlements (#164) are done. Next come reasons to wander (#188) and the full set of settlements and dungeons (#205).
-7. **People, buildings, and crime:** Townsfolk as people (#190, done), species (#191, done) and their attitudes (#193, done), shared dialogue (#192, done), guilds (#197, #198), interiors (#194, done), loose items (#195, done), theft (#170, done), and bounties (#196).
+7. **People, buildings, and crime:** Townsfolk as people (#190, done), species (#191, done) and their attitudes (#193, done), shared dialogue (#192, done), guilds (#197, #198), interiors (#194, done), loose items (#195, done), theft (#170, done), and bounties (#196, done).
 8. **Morrowind systems:** Spoken directions and paid travel (#168), danger by region and fixed unique loot (#169), persuasion and trainers (#171), and books, enchanting, wear, and routines (#172).
 9. **Leaping across the moor:** Seeing over and standing on walls, roofs, and cliffs (#206) and the charged jump (#207) are complete.
 

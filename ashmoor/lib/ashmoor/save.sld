@@ -163,7 +163,7 @@
              max-health health max-magicka magicka max-fatigue fatigue gold))
 
     (define character-optional-keys
-      '(skill-xp level-progress increases spells traits factions blessed-at topics dispositions standings arrow stolen))
+      '(skill-xp level-progress increases spells traits factions blessed-at topics dispositions standings arrow stolen bounties))
 
     (define (valid-character? ch)
       (and (alist-keys-valid? ch character-required-keys character-optional-keys)
@@ -209,6 +209,11 @@
            (or (not (alist-has? ch 'stolen)) ; absent before theft
                (let ((marks (alist-ref ch 'stolen)))
                  (and (list? marks) (all? valid-stolen? marks))))
+           (or (not (alist-has? ch 'bounties)) ; absent before bounties
+               (let ((bs (alist-ref ch 'bounties)))
+                 (and (list? bs) (all? (lambda (b) (and (pair? b) (pos-int? (car b)) (pos-int? (cdr b)))) bs)
+                      (let once? ((bs bs))
+                        (or (null? bs) (and (not (assv (car (car bs)) (cdr bs))) (once? (cdr bs))))))))
            (or (not (alist-has? ch 'spells))
                (let ((sp (alist-ref ch 'spells)))
                  (and (list? sp) (all? valid-spell? sp))))))
