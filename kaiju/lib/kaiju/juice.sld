@@ -82,7 +82,7 @@
     (define-record-type <decal>
       (%make-decal kind up center ring radius born life)
       decal?
-      (kind decal-kind)     ; fire, frost, plasma, or acid
+      (kind decal-kind)     ; fire, frost, plasma, acid, or crack
       (up decal-up)
       (center decal-center) ; world points on the ground
       (ring decal-ring)
@@ -113,6 +113,7 @@
     (define (decal-color kind)
       (case kind
         ((frost) #(214 240 255))
+        ((crack) #(44 36 32))
         ((plasma) #(136 70 206))
         ((acid) #(112 204 62))
         (else #(36 26 24))))))

@@ -148,6 +148,7 @@
 (set! blocked? open-ground)
 (check-true "play holds the mouse" (km/mouse-captured?))
 (define (moved-along keys)
+  (stop-moving!)
   (let ((was (frame-up frame)) (ahead (frame-ahead frame)) (right (frame-right frame)))
     (run! 0.5 keys)
     (let ((d (normalize (add (frame-up frame) (scale was -1.0))))) (cons (dot d right) (dot d ahead)))))
