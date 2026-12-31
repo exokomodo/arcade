@@ -12,6 +12,8 @@
 (game-carry! game (find-arrow 'iron-arrow) 3)
 (game-carry! game (find-arrow 'bile-arrow) 2)
 (game-teleport! game 101.5 112.5 0)
+;; No guard walks into the line of fire.
+(for-each (lambda (p) (when (person-guard? (person-id p)) (creature-hurt! (person-body p) 9999))) (game-people game))
 
 ;; Looking up lowers the horizon and leaves the crosshair in the middle.
 (set! look-pitch 100)

@@ -1,6 +1,6 @@
 ;; Session state machine:
 ;; title -> chargen (<-> custom-class) -> explore <-> dialogue / quest-site / graft / spellmake /
-;; inventory / journal / sheet / levelup / paused, explore -> dead.
+;; inventory / journal / sheet / levelup / arrest / paused, explore -> dead.
 ;; Menus stop the clock, as in the old games.
 (define-library (ashmoor game)
   (export make-game start-run! game-state game-seed game-shifting? game-seed-input game-new-shifting? game-class-index
@@ -25,6 +25,7 @@
           shop-stock arrow-bundle game-stock-price game-buy-arrows! quiver-size game-arrow-count game-arrow
           game-carry! game-drop-item! game-misc-stacks game-sell-item! game-item-sell-price stack-name
           game-stolen-count game-stolen-note
+          game-bounty game-bounties arrest-choices arrest-title arrest-text
           game-inv-tab game-inv-index game-alchemy-row
           game-brewable-organs game-alchemy-slot-1 game-alchemy-slot-2
           game-brew-potion! game-drink-brewed-potion! organ->alchemical-id
@@ -74,7 +75,7 @@
           (ashmoor character) (ashmoor combat) (ashmoor creature) (ashmoor dialogue)
           (ashmoor people) (ashmoor weapons) (ashmoor magic) (ashmoor alchemy) (ashmoor factions)
           (ashmoor dungeon_interact) (ashmoor moor) (ashmoor place) (ashmoor items) (ashmoor game_crypt) (ashmoor game_map) (ashmoor game_state) (ashmoor game_body)
-          (ashmoor game_trade) (ashmoor game_social) (ashmoor game_theft) (ashmoor game_save))
+          (ashmoor game_trade) (ashmoor game_social) (ashmoor game_law) (ashmoor game_theft) (ashmoor game_guard) (ashmoor game_save))
   (begin
     (define pi (* 4 (atan 1)))
     (define timescale 30) ; game seconds per real second
@@ -175,6 +176,10 @@
         (%sprint-set! g #f)
         (%sneaking-set! g #f)
         (%stolen-set! g '())
+        (%bounties-set! g '())
+        (%assaulted-set! g '())
+        (%trespassed-set! g #f)
+        (%chaser-set! g #f)
         (%block-time-set! g 0.0)
         (%strike-kind-set! g 'chop)
         (%vault-z-set! g 0.0)
@@ -286,6 +291,7 @@
         ((journal sheet)
          (when (memq key '(escape return j c tab)) (set-state! g 'explore)))
         ((levelup) (levelup-key! g key))
+        ((arrest) (arrest-key! g key))
         ((paused)
          (case key
            ((escape return) (set-state! g 'explore))
@@ -928,9 +934,14 @@
         (when (and p (person-alive? p) (not (person-hostile? p)))
           (change-liking! g (person-id p) (- attack-offense))
           (change-standing! g (person-species (person-id p)) attack-deed)
+          (calm-again! g p)
           (creature-wake! cr)
           (say! g (string-append (creature-name cr)
                                  (if (person-coward? p) " cries out and runs!" " turns on you!"))))))
+
+    ;; Call once a blow of the player's has landed on someone, or missed them.
+    (define (blame! g cr)
+      (let ((p (body-owner g cr))) (when p (commit-violence! g p))))
 
     ;; Marks the death of whatever the player just killed.
     (define (count-kill! g cr)
@@ -1135,10 +1146,11 @@
                    (damage (ward-damage! g target raw '(blow))))
               (if (> damage 0)
                   (land-blow! g w target ch damage arrow)
-                  (emit-cue! g 'dodge))
+                  (begin (emit-cue! g 'dodge) (blame! g target)))
               (> damage 0))
             (begin
               (provoke! g target)
+              (blame! g target)
               (creature-dodge! target)
               (emit-cue! g 'dodge)
               (callout! g 'dodge "DODGE")
@@ -1238,15 +1250,18 @@
         (callout-damage! g damage)
         (if (creature-alive? cr)
             (say! g (string-append "You hit " (the-name g cr) " for " (number->string damage) "."))
-            (count-kill! g cr))))
+            (count-kill! g cr))
+        (blame! g cr)))
 
-    (define (strike-extra! g cr damage label)
+    ;; Harm that the player causes by other means, or, with a last argument of #f, only looks on at.
+    (define (strike-extra! g cr damage label . guilty)
       (let ((eff (effective-tier-damage g damage)))
         (provoke! g cr)
         (creature-hurt! cr eff)
         (if (creature-alive? cr)
             (say! g (string-append (the-name g cr "The") " " label " for " (number->string damage) "."))
-            (count-kill! g cr))))
+            (count-kill! g cr))
+        (unless (equal? guilty '(#f)) (blame! g cr))))
 
     ;; Whimsical spells
 
@@ -1305,7 +1320,7 @@
                                       base)
                                   (if fire? '(magic fire) '(magic poison))))
                (dur (spell-effect-duration eff)))
-          (cond ((= mag 0))
+          (cond ((= mag 0) (blame! g cr))
                 (fire? (strike! g cr mag))
                 (else
                  (callout-damage! g mag)
@@ -1452,6 +1467,7 @@
            (let ((foe (spell-victim g range)))
              (if foe
                  (let ((damage (ward-damage! g foe (max 1 (quotient mag 5)) '(magic))))
+                   (when (= damage 0) (blame! g foe))
                    (when (> damage 0)
                      (creature-stagger! foe 0.6)
                      (creature-frenzy! foe (+ dur (* 0.04 (character-skill c 'illusion))))
@@ -1641,6 +1657,8 @@
              (owner (container-owner g le)))
         (when (= (tile-at (game-world g) lx ly) tile:locked-door)
           (tile-set! (game-world g) lx ly tile:floor))
+        (let ((beyond (passage-from (game-location g) (exact (floor lx)) (exact (floor ly)))))
+          (when beyond (trespass! g (find-place (car (entrance-location beyond))))))
         (let ((loot (join-strings (collect-loot! g (lock-entry-loot le) owner))))
           (say! g (string-append "Opened the " (string-downcase (lock-title le))
                                  (if (string=? loot "") "." (string-append " (" loot ").")))))
@@ -2054,7 +2072,7 @@
             (%dots-set! g '())
             (unless (game-person g (game-dialogue-npc g))
               (%dialogue-npc-set! g 'ilsa)
-              (when (eq? (game-state g) 'dialogue) (set-state! g 'explore)))
+              (when (memq (game-state g) '(dialogue arrest)) (set-state! g 'explore)))
             (when outside?
               (enter-world! g (level-world lvl) (game-px g) (game-py g) (game-angle g)))))))
 
@@ -2146,10 +2164,12 @@
           (update-burns! g dt)
           (tend-people! g dt)
           (mutter! g dt)
+          (check-trespass! g)
           (when (> live 0)
             (let ((creatures (active-creatures g)))
               (update-creatures! g creatures live)
               (space-creatures! g creatures live)
+              (update-guards! g active-radius live)
               (settle-creatures! g active-radius)))
           (unless (alive? c)
             (say! g "You have died.")
@@ -2515,7 +2535,7 @@
               (%hurt-set! g 0.3)
               (say! g (string-append (creature-name struck) "'s quills prick you for "
                                      (number->string quill-damage) ".")))
-            (strike-extra! g striker quill-damage "is pricked by quills"))))
+            (strike-extra! g striker quill-damage "is pricked by quills" #f))))
 
     ;; What traits do to people as time passes: wounds knit, and breath comes faster or slower.
     (define (tend-people! g dt)
@@ -2750,7 +2770,7 @@
                                                '(blow))))
                      (when (> damage 0)
                        (strike-extra! g prey (+ damage (scald g cr prey))
-                                      (string-append "is mauled by " (the-name g cr)))
+                                      (string-append "is mauled by " (the-name g cr)) #f)
                        (prick! g prey cr))))
                   ((roll! (%rng g) (defense-chance c (- (creature-attack cr) (dazzle g cr))))
                    (let ((damage (absorb-damage
