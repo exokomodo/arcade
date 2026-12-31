@@ -85,7 +85,7 @@
       (game-set-creatures! game (list cr))
       (check-near "full height" (creature-scale cr) (list-ref (shown) 3))
       (creature-hurt! cr 1000)
-      (check-equal "corpse frame" 'corpse (list-ref (shown) 11))
+      (check-true "corpse frame" (eq? (creature-art! kind 'corpse) (list-ref (shown) 11)))
       (check-near "corpse height" (* (creature-scale cr) (/ (length (creature-art kind 'corpse)) tall))
                   (list-ref (shown) 3))
       (km-draw)))

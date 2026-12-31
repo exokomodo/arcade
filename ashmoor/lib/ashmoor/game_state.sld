@@ -61,11 +61,12 @@
           game-locks
           game-traps game-secrets game-quest-sites set-state! say! callout-duration
           callout-text callout-kind callout-time callout! callout-damage! tick-callouts!
-          clamp hours->clock npc-item? item->npc-id enter-world! add-journal! set-stage!
+          clamp hours->clock game-everyone %everyone-set! game-people game-person
+          service-provider enter-world! add-journal! set-stage!
           cycle step-in type-name title-words remove-eq exercise-and-tell! spend-fatigue!
           buff-mag)
   (import (scheme base) (scheme char) (scheme cxr) (ashmoor world) (ashmoor character)
-          (ashmoor creature) (ashmoor dialogue) (ashmoor weapons) (ashmoor magic)
+          (ashmoor creature) (ashmoor dialogue) (ashmoor people) (ashmoor weapons) (ashmoor magic)
           (ashmoor alchemy) (ashmoor factions) (ashmoor dungeon_interact)
           (ashmoor game_crypt))
   (begin
@@ -107,7 +108,7 @@
                   step-acc audio-cues
                   custom-spells swift-time buff-mags class-draft blessed-at
                   list-top site-picked topics transcript transcript-top likings offer
-                  stuck-arrows pitch)
+                  stuck-arrows pitch everyone)
       game?
       (state game-state %state-set!)
       (seed-input game-seed-input %seed-input-set!)
@@ -223,7 +224,8 @@
       (transcript game-transcript %transcript-set!) ; this conversation's lines, oldest first; see link-lines
       (transcript-top game-transcript-top %transcript-top-set!) ; first line the wheel left on screen, or #f for the newest
       (likings %likings %likings-set!) ; what persuasion added to dispositions, as (npc . points)
-      (offer %offer %offer-set!)) ; marks offered for the item being traded, or #f for the asking price
+      (offer %offer %offer-set!) ; marks offered for the item being traded, or #f for the asking price
+      (everyone game-everyone %everyone-set!)) ; people everywhere, dead or alive
 
     (define (make-starter-inventory weapon)
       (let ((inv (make-inventory))
@@ -254,7 +256,7 @@
                   '() 0.0 '()
                   (make-class-draft "Oath-Stitcher" 'combat '() '() '() 'name 0) #f
                   #f #f '() '() #f '() #f
-                  '() 0.0))
+                  '() 0.0 '()))
 
     (define (emit-cue! g cue)
       (%audio-cues-set! g (cons cue (%audio-cues g))))
@@ -393,18 +395,25 @@
                        (if (< hh 10) "0" "") (number->string hh) ":"
                        (if (< mm 10) "0" "") (number->string mm))))
 
-    ;; NPC mapping helpers
+    ;; People
 
-    (define (npc-item? it)
-      (and (memq (item-kind it) '(npc npc-orlo npc-mirella npc-barnaby)) #t))
+    ;; Those where the player is, dead or alive.
+    (define (game-people g)
+      (filter (lambda (p) (equal? (person-location p) (game-location g))) (game-everyone g)))
 
-    (define (item->npc-id it)
-      (case (item-kind it)
-        ((npc) 'ilsa)
-        ((npc-orlo) 'orlo)
-        ((npc-mirella) 'mirella)
-        ((npc-barnaby) 'barnaby)
-        (else 'ilsa)))
+    (define (game-person g id)
+      (let loop ((ps (game-everyone g)))
+        (cond ((null? ps) #f)
+              ((eq? (person-id (car ps)) id) (car ps))
+              (else (loop (cdr ps))))))
+
+    ;; Who the player is dealing with for a service: whoever they spoke to last, or the
+    ;; first person in the table to offer it.
+    (define (service-provider g service)
+      (let loop ((ids (cons (game-dialogue-npc g) (people-ids))))
+        (if (memq service (person-services (car ids)))
+            (car ids)
+            (loop (cdr ids)))))
 
     (define (game-down? g) (> (game-down-time g) 0.0))
 

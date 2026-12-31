@@ -8,20 +8,20 @@
           save-data-character save-data-inventory save-data-organs
           save-data-weapons save-data-mark save-data-quest-stage
           save-data-journal save-data-kills save-data-potions
-          save-data-reliquary? save-data-crypts save-data-shifting?
+          save-data-reliquary? save-data-crypts save-data-people save-data-shifting?
           save->sexp sexp->save
           save-path write-save-file! read-save-file)
   (import (scheme base) (scheme file) (scheme inexact) (scheme process-context)
           (scheme read) (scheme write) (ashmoor place))
   (begin
-    (define save-version 4)
+    (define save-version 5)
     (define save-tag 'ashmoor-save)
     (define save-filename ".ashmoor-save.scm")
 
     (define-record-type <save-data>
       (%make-save-data version seed location x y angle hours
                        character inventory organs weapons mark
-                       quest-stage journal kills potions reliquary? crypts shifting?)
+                       quest-stage journal kills potions reliquary? crypts people shifting?)
       save-data?
       (version save-data-version)
       (seed save-data-seed)
@@ -41,14 +41,15 @@
       (potions save-data-potions)
       (reliquary? save-data-reliquary?)
       (crypts save-data-crypts)
+      (people save-data-people)
       (shifting? save-data-shifting?)) ; every dungeon is generated from the seed
 
     (define (make-save-data seed location x y angle hours
                             character inventory organs weapons mark
-                            quest-stage journal kills potions reliquary? crypts shifting?)
+                            quest-stage journal kills potions reliquary? crypts people shifting?)
       (%make-save-data save-version seed location x y angle hours
                        character inventory organs weapons mark
-                       quest-stage journal kills potions reliquary? crypts shifting?))
+                       quest-stage journal kills potions reliquary? crypts people shifting?))
 
     ;; Validation primitives
 
@@ -359,6 +360,17 @@
                                (all? nonneg-int? (alist-ref delta 'explored))))
                         (loop (cdr rest) (cons (car entry) seen))))))))
 
+    ;; People as (id location x y angle health hostile? searched?). Anyone
+    ;; missing is as the table in (ashmoor people) has them.
+    (define valid-person?
+      (row-of? symbol? location? nonneg-real? nonneg-real? finite-real? nonneg-real?
+               boolean? boolean?))
+
+    (define (valid-people? people)
+      (and (list? people)
+           (all? valid-person? people)
+           (valid-alist? people))) ; no ID twice
+
     (define (valid-save-data? d)
       (and (save-data? d)
            (exact-integer? (save-data-version d))
@@ -380,6 +392,7 @@
            (nonneg-int? (save-data-potions d))
            (boolean? (save-data-reliquary? d))
            (valid-crypts? (save-data-crypts d))
+           (valid-people? (save-data-people d))
            (boolean? (save-data-shifting? d))))
 
     ;; S-expression conversion
@@ -387,7 +400,7 @@
     (define expected-envelope-keys
       '(version seed location x y angle hours
                 character inventory organs weapons mark
-                quest-stage journal kills potions reliquary? crypts shifting?))
+                quest-stage journal kills potions reliquary? crypts people shifting?))
 
     (define (save->sexp data)
       (guard (e (#t #f))
@@ -411,6 +424,7 @@
                   (list 'potions (save-data-potions data))
                   (list 'reliquary? (save-data-reliquary? data))
                   (list 'crypts (save-data-crypts data))
+                  (list 'people (save-data-people data))
                   (list 'shifting? (save-data-shifting? data)))
             #f)))
 
@@ -455,11 +469,11 @@
                             (loop (cdr fields))))
                      (else (cons (car fields) (loop (cdr fields)))))))))
 
-    ;; Older fields become v4 fields, one version at a time; those of any other version pass
+    ;; Older fields become v5 fields, one version at a time; those of any other version pass
     ;; through. A v1 crypt forgets its changes, as it always did, and is generated afresh.
     ;; Before v3 there was one town and one barrow. A town position keeps its x and y, which
-    ;; are now measured within Cinderfell. Before v4 every dungeon came from the run's seed,
-    ;; and those runs keep theirs.
+    ;; are now measured within Cinderfell. Before v4 nobody could be hurt, so nobody was saved.
+    ;; Before v5 every dungeon came from the run's seed, and those runs keep theirs.
     (define (migrate-fields fields)
       (case (alist-ref fields 'version)
         ((1) (upgrade fields 2 'crypts '()))
@@ -474,7 +488,8 @@
                           ((crypts) (map (lambda (e) (cons (cons 'vel-aruun (car e)) (cdr e))) (cdr f)))
                           (else (cdr f)))))
                 fields)))
-        ((3) (upgrade fields 4 'shifting? #t))
+        ((3) (upgrade fields 4 'people '()))
+        ((4) (upgrade fields 5 'shifting? #t))
         (else fields)))
 
     ;; Moves on to a version that added a field. A file that already has it is not of the
@@ -512,6 +527,8 @@
                                 (alist-ref fields 'potions)
                                 (alist-ref fields 'reliquary?)
                                 (alist-ref fields 'crypts)
+                                (alist-ref fields 'people)
+
                                 (alist-ref fields 'shifting?))))
                     (and (valid-save-data? data) data))
                   #f))

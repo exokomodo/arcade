@@ -24,7 +24,7 @@ Pass `-- --seed 3` for a different solar system seed. The default build works to
 | `G` | Toggle the orthographic globe minimap |
 | `V` | Reopen the victory summary, once you have won |
 | `K` | Open Comfort & Accessibility settings |
-| `O` / `L` | Save / load the active slot (also autosaves on planetary landing) |
+| `O` / `L` | Save / load the active slot (also autosaves on molts and landings) |
 | `J` | Switch between save slots 1, 2, and 3 |
 | `Esc` | Pause: menu and scale comparison chart |
 | `-` / `+` | Shrink or grow, for testing. `[` and `]` work too |
@@ -49,7 +49,7 @@ Reach Stage 6 (2,500 m) on Frost and the **Prime Progenitor** wakes. Its health 
 2. Below 50%, enraged: shorter warnings, and stomps that send a shockwave all around it. Jump over them.
 3. Below 25%, desperate: shorter warnings still, and hardly a pause between attacks.
 
-If it beats you, or you load a save, the fight starts over. Devour it to win. The victory summary shows your time, planets, quests, kills, height, and build code, and offers **Keep Roaming** or **New Game+**: a new 1.8 m hatchling in another solar system that keeps your build, parts, and paint, while perks, mastery, and quests start over. The finished run stays saved until you save or land in the new one, so `L` returns to it.
+If it beats you, or you load a save, the fight starts over. Devour it to win. The victory summary shows your time, planets, quests, kills, height, and build code, and offers **Keep Roaming** or **New Game+**: a new 1.8 m hatchling in another solar system that keeps your build, parts, and paint, while perks, mastery, and quests start over. The finished run stays saved until you save, molt, or land in the new one, so `L` returns to it.
 
 ## Pause Menu (`Esc`)
 
@@ -64,7 +64,7 @@ If it beats you, or you load a save, the fight starts over. Devour it to win. Th
 | Save / Load | `O` / `L` | No |
 | Reset Run | `R` twice | Yes |
 
-Resetting hatches a new 1.8 m kaiju at home in the same solar system and clears growth, build, perks, mastery, and quests. It doesn't touch your save file or comfort settings.
+Resetting hatches a new 1.8 m kaiju at home in the same solar system and clears growth, build, perks, mastery, and quests. It doesn't touch your comfort settings, and your save file stays until you next save, molt, or land.
 
 The scale comparison chart stands your kaiju next to the eight familiar sizes nearest its own, and the radius of the planet you're on. They run from a man to the Earth, Jupiter, and the way to Earth's moon. Bars are true to scale. The chart zooms out as you grow, and bars with stripes near the top are taller than the chart.
 
@@ -121,9 +121,11 @@ Audio includes element-matched breath sounds (`fire`, `frost`, `plasma`, `acid`)
 
 ## Save & Load (`O` / `L`)
 
-Press `J` to switch between three save slots (shown in the bottom bar), `O` to save, and `L` to load. Slot 1 is `~/.kaiju-save.scm`; slots 2 and 3 are `~/.kaiju-save-2.scm` and `~/.kaiju-save-3.scm`. Writes are staged in a `.tmp` file for crash recovery. Landing on a planet, and winning, autosaves to the active slot.
+Press `J` to switch between three save slots (shown in the bottom bar), `O` to save, and `L` to load. Slot 1 is `~/.kaiju-save.scm`; slots 2 and 3 are `~/.kaiju-save-2.scm` and `~/.kaiju-save-3.scm`. Writes are staged in a `.tmp` file for crash recovery. Reaching a new stage (a molt), landing on a planet, and winning autosave to the active slot. So will mission checkpoints once there are missions.
 
-A save holds your seed, planet, height, health, build, eaten-object log, skill mastery, Molt Perks, world quests, discovered landmarks, comfort settings, and campaign record (time, planets, quests, kills, fallen rulers, victory). Saves from before version 2 still load, with fresh progression and default comfort settings, and saves without a campaign record start a new one. A damaged or out-of-range save is refused and leaves the current game untouched.
+A save holds your seed, planet, height, health, build, eaten-object log, skill mastery, Molt Perks, world quests, discovered landmarks, comfort settings, and campaign record (total time and time per stage, planets, quests, kills, fallen rulers, victory). It also has room for missions and checkpoints, learned moves, city damage, and eaten planets, which stay empty until the game has them. A damaged or out-of-range save is refused and leaves the current game untouched.
+
+Saves from versions 1 and 2 can't continue. Press `L` on one and the game says so, and pressing `L` again starts a new run with its body. The old file is kept until you press `O` to save over it. Until then nothing autosaves to that slot, and New Game+ asks you to save first.
 
 ## Code
 

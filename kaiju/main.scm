@@ -984,7 +984,7 @@
     (lose-rival! rival-gap)
     (when boss?
       (set! campaign (campaign-win campaign))
-      (save-state!)
+      (autosave!)
       (open-victory!))))
 
 (define (rival-strike! kind dt)
@@ -1346,8 +1346,8 @@
   (set! air-rate (air-rate-for feet rise (planet-radius) descent-seconds))
   (set! move-time 1.0)         ; far enough to land with full force
   (advance-world-quest! 'orbital-signal)
-  (save-state!)
-  (say! (string-append "Falling to " (planet here 0) ". Steer to pick a landing spot.") 5.0))
+  (say! (string-append "Falling to " (planet here 0) ". Steer to pick a landing spot.") 5.0)
+  (autosave!))
 
 ;; Flight-plane coordinate helpers (in body heights relative to the player).
 (define (flight-side x) (* (/ body-unit height) (- x (flight-x flight))))
@@ -1712,13 +1712,28 @@
 (define (save-state! . opt-path)
   (write-save-file! (current-save-data) (if (pair? opt-path) (car opt-path) (save-path save-slot))))
 
+;; At landings, molts, checkpoints, and victory. A save from an older version stays until the player
+;; saves over it, so then this only adds a note to the message on screen.
+(define (autosave!)
+  (if (read-old-build (save-path save-slot))
+      (begin
+        (say! (string-append (if (> message-until now) message "") " Old save kept: O replaces it.")
+              (max 4.0 (- message-until now)))
+        #f)
+      (save-state!)))
+
+;; Missions (#228) call this at each checkpoint.
+(define (reach-checkpoint! mission step)
+  (set! campaign (campaign-checkpoint campaign mission step))
+  (autosave!))
+
 (define (next-save-slot!)
   (set! save-slot (+ 1 (modulo save-slot save-slots)))
   (let ((data (read-save-file (save-path save-slot))))
     (say! (string-append "Save slot " (whole save-slot)
-                         (if data
-                             (string-append ": " (planet (save-data-planet data) 0) ", " (meters-text (save-data-height data)) ".")
-                             " (no valid save)."))
+                         (cond (data (string-append ": " (planet (save-data-planet data) 0) ", " (meters-text (save-data-height data)) "."))
+                               ((read-old-build (save-path save-slot)) ": an old save. L starts over with its body.")
+                               (else " (no valid save).")))
           3.0)))
 
 (define (reset-planets!)
@@ -1815,8 +1830,14 @@
   (look-around!))
 
 ;; Another egg, in another solar system. The build carries over; growth, perks, mastery, and quests
-;; don't. The finished run is saved first, so loading goes back to it.
+;; don't. The finished run is saved first, so loading goes back to it. With an old save in the way,
+;; that is up to the player.
 (define (new-game-plus!)
+  (if (read-old-build (save-path save-slot))
+      (begin (close-victory!)
+             (say! "Press O to save this run over the old file first, then V for New Game+." 6.0))
+      (hatch-next-cycle!)))
+(define (hatch-next-cycle!)
   (let ((cycle (+ 1 (campaign-ref campaign 'cycle))))
     (save-state!)
     (begin-run! (make-save-data (next-seed world-seed-base) 0 min-height player-build 100.0 '()
@@ -1825,8 +1846,9 @@
     (say! (string-append "NEW GAME+ " (whole cycle) ": your egg hatches under another sun.") 6.0)))
 
 ;; Hatches again under the same stars. The save file and comfort settings are left alone.
-(define (reset-run!)
-  (begin-run! (make-save-data world-seed-base 0 min-height default-build 100.0 '() (make-progression) '() comfort))
+(define (reset-run!) (start-over! default-build))
+(define (start-over! build)
+  (begin-run! (make-save-data world-seed-base 0 min-height build 100.0 '() (make-progression) '() comfort))
   (set! message-until now)
   (hatch!))
 
@@ -1835,10 +1857,18 @@
       (say! (string-append "Saved to slot " (whole save-slot) ".") 2.5)
       (say! "Save failed." 2.5)))
 
+;; A save from an older version can't continue, but its body can start a new run. The offer stands
+;; while its message is up.
+(define old-save-offer "This old save can't continue. Press L again for a new run with its body.")
 (define (load-game!)
   (if (load-state!)
       (say! (string-append "Loaded slot " (whole save-slot) ": " (planet here 0) " (" (meters-text height) ").") 3.0)
-      (say! (string-append "No valid save in slot " (whole save-slot) ".") 2.5)))
+      (let ((body (read-old-build (save-path save-slot))))
+        (cond ((not body) (say! (string-append "No valid save in slot " (whole save-slot) ".") 2.5))
+              ((and (> message-until now) (string=? message old-save-offer))
+               (start-over! body)
+               (say! "Your old body hatches again. Press O to save over the old file." 6.0))
+              (else (say! old-save-offer 8.0))))))
 
 (define (copy-build-code)
   (encode-build player-build))
@@ -1971,7 +2001,7 @@
 
 (define (update-game! dt)
   (set! now (+ now dt))
-  (set! campaign (campaign-add campaign 'time dt))
+  (set! campaign (campaign-play campaign (campaign-stage height) dt))
   (set! shake (max 0.0 (- shake dt)))
   ;; - and =, or [ and ]
   (let ((resize (clamp (+ (key-axis 45 61) (key-axis 91 93)) -1.0 1.0)))
@@ -1995,7 +2025,8 @@
                                (if (and (= st 6) (not (= here frost)) (not (campaign-ref campaign 'won)))
                                    " Something calls from FROST." ""))
                 5.0)
-          (say! (string-append "STAGE " (whole st) "! Budget " (whole (stage-budget st)) " - press C to edit your kaiju.") 5.0)))
+          (say! (string-append "STAGE " (whole st) "! Budget " (whole (stage-budget st)) " - press C to edit your kaiju.") 5.0))
+      (autosave!))
     (when (< st last-stage)
       (set! last-stage st)))
   (when (and down-until (> now down-until)) (wake-up!))

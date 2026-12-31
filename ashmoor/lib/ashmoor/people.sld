@@ -1,0 +1,154 @@
+;; Everyone who can be met, by ID. A row of the table is all it takes to add someone.
+;; A <person> is one of them in a running game, with a creature for a body.
+(define-library (ashmoor people)
+  (export add-person! people-ids person-name person-species person-guild person-rank person-home
+          person-services person-lessons person-level person-disposition person-response person-look
+          services service? service-title service-action
+          make-people person-id person-body person-angle person-face!
+          person-location person-alive? person-hostile? person-coward?
+          person->row restore-person!)
+  (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor character) (ashmoor creature) (ashmoor factions)
+          (ashmoor place))
+  (begin
+    (define south (* 2 (atan 1)))
+
+    ;; (id title action); (ashmoor game) carries out the action.
+    (define services
+      '((graft-bench "Graft & Weapon Shop" open-graft)
+        (buy-potion "Buy Mending Potion" buy-potion)
+        (brew-alchemy "Brew Organ Draught" open-alchemy)
+        (open-spellmake "Craft Custom Spell" open-spellmake)))
+    (define (service? id) (and (assq id services) #t))
+    (define (service-title id) (cadr (assq id services)))
+    (define (service-action id) (caddr (assq id services)))
+
+    ;; Each row is (id (field . value) ...), with every field:
+    ;;   name        as shown
+    ;;   species     a race from (ashmoor character)
+    ;;   guild rank  a faction and a rank in it from 1 to 5, or #f and 0
+    ;;   home        (location x y angle), where they stand and which way they face
+    ;;   services    IDs from the list above
+    ;;   lessons     what they train, as (skill . their own level)
+    ;;   level       sets their health and fighting skill
+    ;;   disposition toward the player at first, from 0 to 100; 50 is neutral
+    ;;   response    fight or flee, when attacked
+    ;;   carries     what their corpse holds: (gold . marks), (potion . count), (organ . id), (armor . id)
+    ;;   look        the picture main.scm draws
+    (define table '())
+
+    (define person-fields
+      '(name species guild rank home services lessons level disposition response carries look))
+
+    (define (all? pred xs)
+      (or (null? xs) (and (pred (car xs)) (all? pred (cdr xs)))))
+
+    ;; Raises an error on a bad row, so a mistake in the table shows at startup.
+    (define (add-person! row)
+      (define (field key)
+        (cdr (or (assq key (cdr row)) (error "person lacks a field" (car row) key))))
+      (define (check key ok?) (unless ok? (error "bad field for person" (car row) key)))
+      (for-each field person-fields)
+      (check 'id (and (symbol? (car row)) (not (assq (car row) table))))
+      (check 'name (string? (field 'name)))
+      (find-race (field 'species))
+      (if (field 'guild)
+          (begin
+            (find-faction (field 'guild))
+            (check 'rank (memv (field 'rank) '(1 2 3 4 5))))
+          (check 'rank (eqv? (field 'rank) 0)))
+      (let ((home (field 'home)))
+        (check 'home (and (list? home) (= (length home) 4) (location? (car home)) (all? real? (cdr home)))))
+      (check 'services (all? service? (field 'services)))
+      (check 'lessons (all? (lambda (e)
+                              (and (pair? e) (skill-governor (car e)) (exact-integer? (cdr e)) (<= 1 (cdr e) 100)))
+                            (field 'lessons)))
+      (check 'level (and (exact-integer? (field 'level)) (>= (field 'level) 1)))
+      (check 'disposition (and (exact-integer? (field 'disposition)) (<= 0 (field 'disposition) 100)))
+      (check 'response (memq (field 'response) '(fight flee)))
+      (check 'carries (all? (lambda (e)
+                              (and (pair? e)
+                                   (case (car e)
+                                     ((gold potion) (and (exact-integer? (cdr e)) (> (cdr e) 0)))
+                                     ((organ armor) (symbol? (cdr e)))
+                                     (else #f))))
+                            (field 'carries)))
+      (check 'look (symbol? (field 'look)))
+      (set! table (append table (list row))))
+
+    (define (people-ids) (map car table))
+
+    (define (person-field id key)
+      (cdr (assq key (cdr (or (assq id table) (error "unknown person" id))))))
+    (define (person-name id) (person-field id 'name))
+    (define (person-species id) (person-field id 'species))
+    (define (person-guild id) (person-field id 'guild))
+    (define (person-rank id) (person-field id 'rank))
+    (define (person-home id) (person-field id 'home))
+    (define (person-services id) (person-field id 'services))
+    (define (person-lessons id) (person-field id 'lessons))
+    (define (person-level id) (person-field id 'level))
+    (define (person-disposition id) (person-field id 'disposition))
+    (define (person-response id) (person-field id 'response))
+    (define (person-look id) (person-field id 'look))
+
+    ;; Cinderfell's folk stand on floor cells clear of column x=11.5, which smoke_test walks.
+    (for-each add-person!
+      `((ilsa (name . "Ilsa Marrow") (species . ashlander) (guild . hearth-keepers) (rank . 3)
+              (home (cinderfell . 0) 9.5 4.5 ,south) (services)
+              (lessons (restoration . 50) (block . 40) (blade . 35)) (level . 8)
+              (disposition . 50) (response . fight) (carries (gold . 30) (potion . 1)) (look . ilsa))
+        (orlo (name . "Orlo the Bone-Graft") (species . hollow-kin) (guild . graft-guild) (rank . 3)
+              (home (cinderfell . 0) 9.5 10.5 ,south) (services graft-bench)
+              (lessons (grafting . 60) (short-blade . 45) (blunt . 40)) (level . 10)
+              (disposition . 50) (response . fight) (carries (gold . 120) (organ . rib-spine)) (look . orlo))
+        (mirella (name . "Mirella the Odd-Broker") (species . tide-born) (guild . #f) (rank . 0)
+                 (home (cinderfell . 0) 16.5 8.5 ,south) (services buy-potion brew-alchemy)
+                 (lessons (mercantile . 60) (alchemy . 55) (illusion . 40)) (level . 5)
+                 (disposition . 50) (response . flee) (carries (gold . 90) (potion . 1)) (look . mirella))
+        (barnaby (name . "Brother Barnaby") (species . lantern-child) (guild . deep-watchers) (rank . 3)
+                 (home (cinderfell . 0) 14.5 6.5 ,south) (services open-spellmake)
+                 (lessons (mysticism . 60) (alteration . 50) (destruction . 45)) (level . 6)
+                 (disposition . 50) (response . flee) (carries (gold . 25)) (look . barnaby))))
+
+    ;; In a running game
+
+    (define-record-type <person>
+      (make-person id location body angle)
+      person?
+      (id person-id)
+      (location person-location %location-set!)
+      (body person-body)
+      (angle person-angle person-face!)) ; radians, as the player's
+
+    (define (new-person id)
+      (let* ((home (person-home id)) (n (person-level id)))
+        (make-person id (car home)
+                     ;; Stats as in creature-kinds. What they carry is taken as organs are.
+                     (make-body 'person
+                                (list (person-name id) (+ 20 (* 5 n)) (+ 45 (* 2 n)) (+ 8 n)
+                                      (+ 2 (quotient n 3)) (+ 6 (quotient (* 2 n) 3))
+                                      1.5 1.2 1.3 0.95 0.35 (person-field id 'carries))
+                                (cadr home) (caddr home))
+                     (cadddr home))))
+
+    ;; Everyone, alive and at home.
+    (define (make-people) (map new-person (people-ids)))
+
+    (define (person-alive? p) (creature-alive? (person-body p)))
+    ;; Attacked, and not yet calm. A coward flees instead of fighting.
+    (define (person-hostile? p) (and (person-alive? p) (creature-aggro? (person-body p))))
+    (define (person-coward? p) (eq? (person-response (person-id p)) 'flee))
+
+    ;; Saves: (id location x y angle health hostile? searched?).
+    (define (person->row p)
+      (let ((b (person-body p)))
+        (list (person-id p) (person-location p) (creature-x b) (creature-y b) (person-angle p)
+              (creature-hp b) (person-hostile? p) (creature-harvested? b))))
+
+    (define (restore-person! p row)
+      (let ((b (person-body p)) (field (lambda (i) (list-ref row i))))
+        (%location-set! p (field 1))
+        (person-face! p (field 4))
+        (if (> (field 5) 0)
+            (creature-restore! b (field 2) (field 3) (field 5) (field 6))
+            (creature-restore-slain! b (field 2) (field 3) (field 7)))))))

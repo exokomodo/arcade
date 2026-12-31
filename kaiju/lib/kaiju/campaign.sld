@@ -6,40 +6,86 @@
 ;;   rulers    planets whose ruler has fallen
 ;;   quests, rivals, space   how many completed or beaten
 ;;   won       has the Prime Progenitor been devoured?
+;;   stage-times     seconds played in each stage: ((street 12.5) ...)
+;;   missions        finished ones, by ID
+;;   checkpoint      (mission step) to go back to, or ()
+;;   moves           learned ones, by ID
+;;   damage          what is broken: ((planet number ...) ...), with the numbers up to #220
+;;   eaten-planets   planets that are gone
+;; Nothing in the game fills in the last five yet. Later tickets of #208 do.
 (define-library (kaiju campaign)
   (export new-campaign campaign-ref campaign-add campaign-mark campaign-marked? campaign-win
+          campaign-play stage-seconds campaign-checkpoint campaign-damage max-damage
+          campaign-stages campaign-stage
           campaign->entries entries->campaign next-seed format-time)
   (import (scheme base) (scheme inexact))
   (begin
     (define planet-count 5)
+    (define max-damage 4096)
+
+    ;; The nine stages of #208, with the height each begins at. Saves hold a stage beside its height,
+    ;; so moving a boundary needs a new save version.
+    (define stage-starts
+      '((street . 0.0) (rooftops . 6.0) (skyline . 40.0) (giant . 250.0) (pelagia . 1250.0)
+        (ember . 12500.0) (frost . 125000.0) (sleeper . 1250000.0) (space . 12500000.0)))
+    (define campaign-stages (map car stage-starts))
+    (define (campaign-stage height)
+      (let loop ((ss stage-starts))
+        (if (or (null? (cdr ss)) (< height (cdr (cadr ss)))) (caar ss) (loop (cdr ss)))))
 
     (define (new-campaign . opt-cycle)
       (list (cons 'cycle (if (pair? opt-cycle) (car opt-cycle) 0))
-            '(time . 0.0) '(visited 0) '(rulers) '(quests . 0) '(rivals . 0) '(space . 0) '(won . #f)))
+            '(time . 0.0) '(visited 0) '(rulers) '(quests . 0) '(rivals . 0) '(space . 0) '(won . #f)
+            '(stage-times) '(missions) '(checkpoint) '(moves) '(damage) '(eaten-planets)))
 
     (define (campaign-ref c key) (cdr (assq key c)))
     (define (campaign-set c key value)
       (map (lambda (e) (if (eq? (car e) key) (cons key value) e)) c))
     (define (campaign-add c key amount) (campaign-set c key (+ (campaign-ref c key) amount)))
-    (define (campaign-marked? c key planet) (and (memv planet (campaign-ref c key)) #t))
-    (define (campaign-mark c key planet)
-      (if (campaign-marked? c key planet) c
-          (campaign-set c key (cons planet (campaign-ref c key)))))
+    ;; For the lists of planets and IDs.
+    (define (campaign-marked? c key id) (and (memv id (campaign-ref c key)) #t))
+    (define (campaign-mark c key id)
+      (if (campaign-marked? c key id) c
+          (campaign-set c key (cons id (campaign-ref c key)))))
     (define (campaign-win c) (campaign-set c 'won #t))
+    (define (campaign-checkpoint c mission step) (campaign-set c 'checkpoint (list mission step)))
+    (define (campaign-damage c damage) (campaign-set c 'damage damage))
+
+    (define (stage-seconds c stage)
+      (let ((e (assq stage (campaign-ref c 'stage-times)))) (if e (cadr e) 0.0)))
+    ;; Counts `seconds` toward both the stage and the total.
+    (define (campaign-play c stage seconds)
+      (let ((times (campaign-ref c 'stage-times)) (now (list stage (+ (stage-seconds c stage) seconds))))
+        (campaign-set (campaign-add c 'time seconds) 'stage-times
+                      (if (assq stage times)
+                          (map (lambda (e) (if (eq? (car e) stage) now e)) times)
+                          (cons now times)))))
 
     ;; -- Saved form: every entry is a list, ((cycle 0) (visited 0 2) ...) ------------------------
-    (define (listy? key) (memq key '(visited rulers)))
+    (define (listy? key) (memq key '(visited rulers stage-times missions checkpoint moves damage eaten-planets)))
     (define (campaign->entries c)
       (map (lambda (e) (if (listy? (car e)) e (list (car e) (cdr e)))) c))
 
-    (define (planets? xs)
+    (define (all? ok? xs) (or (null? xs) (and (ok? (car xs)) (all? ok? (cdr xs)))))
+    (define (distinct? xs) (or (null? xs) (and (not (memv (car xs) (cdr xs))) (distinct? (cdr xs)))))
+    (define (planet? x) (and (exact-integer? x) (< -1 x planet-count)))
+    (define (seconds? x) (and (real? x) (finite? x) (>= x 0.0)))
+    (define (stage-time? e)
+      (and (list? e) (= (length e) 2) (memq (car e) campaign-stages) (seconds? (cadr e))))
+    (define (checkpoint? xs)
       (or (null? xs)
-          (and (pair? xs) (exact-integer? (car xs)) (< -1 (car xs) planet-count)
-               (list? (cdr xs)) (not (memv (car xs) (cdr xs))) (planets? (cdr xs)))))
+          (and (= (length xs) 2) (symbol? (car xs)) (exact-integer? (cadr xs)) (>= (cadr xs) 0))))
+    (define (damage? e)
+      (and (list? e) (pair? e) (planet? (car e))
+           (all? (lambda (x) (and (real? x) (finite? x))) (cdr e))))
     (define (valid? key value)
       (case key
-        ((visited rulers) (planets? value))
-        ((time) (and (real? value) (finite? value) (>= value 0.0)))
+        ((visited rulers eaten-planets) (and (all? planet? value) (distinct? value)))
+        ((missions moves) (and (all? symbol? value) (distinct? value)))
+        ((checkpoint) (checkpoint? value))
+        ((damage) (and (<= (length value) max-damage) (all? damage? value)))
+        ((stage-times) (and (all? stage-time? value) (distinct? (map car value))))
+        ((time) (seconds? value))
         ((won) (boolean? value))
         (else (and (exact-integer? value) (>= value 0)))))
     ;; The campaign, or #f if anything is missing or out of place.

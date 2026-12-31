@@ -258,6 +258,7 @@
   (press! g 'prev-spell)
   (check-equal "[ reaches the custom spell" 12 (game-spell-index g))
   (character-health-set! c 10)
+  (game-turn! g 3.14) ; from Barnaby, or the gift would be his
   (press! g 'f)
   (check-equal "F casts the first effect" 22 (character-health c))
   (check-true "F casts the second effect" (> (game-vault-time g) 0.0))
@@ -309,7 +310,8 @@
                         (save-data-angle d) (save-data-hours d) ch (save-data-inventory d)
                         (save-data-organs d) (save-data-weapons d) (save-data-mark d)
                         (save-data-quest-stage d) (save-data-journal d) (save-data-kills d)
-                        (save-data-potions d) (save-data-reliquary? d) (save-data-crypts d)
+                        (save-data-potions d) (save-data-reliquary? d) (save-data-crypts d) (save-data-people d)
+
                         (save-data-shifting? d)))
       (check-false "impossible spell rejected" (game-load! g path))
       (check-equal "live spellbook untouched" 14 (length (game-spells g))))

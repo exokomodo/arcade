@@ -1,11 +1,11 @@
 ;; Barrow denizens & Lovecraftian horrors: stats, organ harvest tables,
 ;; telegraphed windups, special attacks, stagger states, and wake-on-sight AI.
 (define-library (ashmoor creature)
-  (export creature-kinds make-creature creature? creature-kind creature-name
+  (export creature-kinds make-creature make-body creature? creature-kind creature-name
           creature-x creature-y creature-hp creature-max-hp creature-attack creature-defense
           creature-min-damage creature-max-damage creature-scale creature-height creature-flash
-          creature-alive? creature-aggro? creature-hurt! creature-heal! creature-wake! creature-update! move-with-collision
-          creature-drops creature-harvested? creature-harvest! creature-restore-slain!
+          creature-alive? creature-aggro? creature-hurt! creature-heal! creature-wake! creature-scare! creature-update! move-with-collision
+          creature-drops creature-harvested? creature-harvest! creature-restore! creature-restore-slain!
           creature-windup creature-windup-duration creature-winding?
           creature-stagger creature-stagger! creature-staggered?
           creature-special creature-event hymn-radius
@@ -97,11 +97,14 @@
     (define (make-creature kind x y)
       (let ((entry (assq kind creature-kinds)))
         (unless entry (error "unknown creature kind" kind))
-        (let ((stats (cdr entry)))
-          (%make-creature kind stats x y (list-ref stats 1) #f 0.5 0.0 #f 0.0 0.0
-                          #f 2.0 #f 0.0 0.0 0.0 0.0 0.0 1
-                          0.0 0.0 (max-fatigue-for (list-ref stats 1)) 0.0
-                          (if (even? (exact (floor (+ x y)))) 1 -1) 0.0 #f 0.0))))
+        (make-body kind (cdr entry) x y)))
+
+    ;; A creature with stats of its own, listed as in creature-kinds from the name on.
+    (define (make-body kind stats x y)
+      (%make-creature kind stats x y (list-ref stats 1) #f 0.5 0.0 #f 0.0 0.0
+                      #f 2.0 #f 0.0 0.0 0.0 0.0 0.0 1
+                      0.0 0.0 (max-fatigue-for (list-ref stats 1)) 0.0
+                      (if (even? (exact (floor (+ x y)))) 1 -1) 0.0 #f 0.0))
 
     ;; Shooters advance at half pace while the target is in their firing band.
     (define (walk-speed c dist)
@@ -176,6 +179,12 @@
     (define (creature-wake! c)
       (when (creature-alive? c) (%aggro-set! c #t)))
 
+    ;; Has a living creature run from its target for the next moments.
+    (define (creature-scare! c)
+      (when (creature-alive? c)
+        (%flee-set! c flee-seconds)
+        (interrupt! c)))
+
     (define (creature-heal! c amount)
       (when (creature-alive? c)
         (%hp-set! c (min (creature-max-hp c) (+ (creature-hp c) amount)))))
@@ -187,6 +196,13 @@
             (%harvested-set! c #t)
             (creature-drops c))
           '()))
+
+    ;; Puts a living creature back as a save left it.
+    (define (creature-restore! c x y hp aggro?)
+      (%x-set! c x)
+      (%y-set! c y)
+      (%hp-set! c (min hp (creature-max-hp c)))
+      (%aggro-set! c aggro?))
 
     ;; Lays a creature dead where a save left its corpse.
     (define (creature-restore-slain! c x y harvested?)

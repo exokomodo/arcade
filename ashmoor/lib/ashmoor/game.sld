@@ -9,7 +9,7 @@
           game-custom-majors game-custom-minors game-custom-section game-custom-index
           game-custom-naming? game-custom-problem game-custom-preview
           game-character game-world game-town game-dungeon game-px game-py game-angle
-          game-creatures game-items game-furniture game-projectiles game-stuck-arrows game-messages game-journal
+          game-creatures game-people game-person service-provider game-items game-furniture game-projectiles game-stuck-arrows game-messages game-journal
           game-quest-stage game-hours game-potions game-has-reliquary? game-kills
           game-swing-time game-swing-progress game-pace game-stride
           game-down? game-down-time player-down-seconds game-hurt-time game-shake-time game-show-map?
@@ -67,7 +67,7 @@
           game-topics game-transcript game-transcript-top game-set-transcript-top! game-turn! game-set-pitch! game-teleport! game-set-creatures! game-update! hours->clock)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor world) (ashmoor raycast)
           (ashmoor character) (ashmoor combat) (ashmoor creature) (ashmoor dialogue)
-          (ashmoor weapons) (ashmoor magic) (ashmoor alchemy) (ashmoor factions)
+          (ashmoor people) (ashmoor weapons) (ashmoor magic) (ashmoor alchemy) (ashmoor factions)
           (ashmoor dungeon_interact) (ashmoor place) (ashmoor items) (ashmoor game_crypt) (ashmoor game_map) (ashmoor game_state)
           (ashmoor game_trade) (ashmoor game_social) (ashmoor game_save))
   (begin
@@ -127,6 +127,7 @@
         (%character-set! g (make-character class race sign))
         (%levels-set! g levels)
         (%shifting-set! g shifting?)
+        (%everyone-set! g (make-people))
         (%projectiles-set! g '())
         (%dots-set! g '())
         (%stage-set! g 0)
@@ -558,7 +559,7 @@
                                     " (+" (number->string (quest-outcome-gold out)) " marks)."))
              out)))))
 
-    (define (rewrite-mirella-topics g base-topics)
+    (define (price-topics g base-topics)
       (map (lambda (entry)
              (if (eq? (car entry) 'buy-potion)
                  (cons 'buy-potion
@@ -591,13 +592,10 @@
     (define (known-topics g)
       (let* ((npc (game-dialogue-npc g))
              (stage (game-quest-stage g))
-             (base (let ((ts (filter (lambda (t)
-                                       (or (memq (car t) (game-topics g))
-                                           (npc-topic-action npc (car t) stage)))
-                                     (npc-topics npc stage))))
-                     (if (eq? npc 'mirella)
-                         (rewrite-mirella-topics g ts)
-                         ts)))
+             (base (price-topics g (filter (lambda (t)
+                                             (or (memq (car t) (game-topics g))
+                                                 (npc-topic-action npc (car t) stage)))
+                                           (npc-topics npc stage))))
              (fid (npc-faction npc)))
         (if (not fid)
             base
@@ -652,15 +650,29 @@
                 ((equal? (caar rest) id) (%dialogue-index-set! g i))
                 (else (loop (cdr rest) (+ i 1)))))))
 
+    ;; Living people of a guild, in the table's order.
+    (define (guild-survivors g fid)
+      (filter (lambda (p) (and (person-alive? p) (eq? (person-guild (person-id p)) fid)))
+              (game-everyone g)))
+
+    ;; Whether an unfinished quest is stuck without this person.
+    (define (quests-need? g id)
+      (let ((fst (game-factions g)) (fid (person-guild id)))
+        (or (and (eq? id quest-giver) (< (game-quest-stage g) 30))
+            (and fid
+                 (null? (filter (lambda (p) (not (eq? (person-id p) id))) (guild-survivors g fid)))
+                 (pair? (filter (lambda (q) (not (eq? (quest-state fst q) 'completed)))
+                                (quests-for-faction fid)))))))
+
     ;; Where an active quest leads next, for the journal; "" otherwise.
     (define (game-quest-objective g qid)
       (let ((fst (game-factions g)) (q (find-faction-quest qid)))
         (cond ((not (eq? (quest-state fst qid) 'active)) "")
               ((quest-choice fst qid)
-               (let loop ((npcs npc-ids))
-                 (if (eq? (npc-faction (car npcs)) (faction-quest-faction q))
-                     (string-append "Report to " (npc-title (car npcs)))
-                     (loop (cdr npcs)))))
+               (let ((members (guild-survivors g (faction-quest-faction q))))
+                 (if (pair? members)
+                     (string-append "Report to " (person-name (person-id (car members))))
+                     "No one is left to report to")))
               (else
                (let ((depth (faction-quest-depth q)))
                  (string-append "Seek: " (tier-name (tier-for-depth depth))
@@ -753,7 +765,7 @@
                            (tid (list-ref id 2))
                            (fst (game-factions g)))
                       (%dialogue-text-set! g
-                        (faction-topic-response fst (game-character g) fid tid (game-liking g npc))))))
+                        (faction-topic-response fst (game-character g) fid tid (game-favor g npc))))))
                  (let ((action (npc-topic-action npc id stage)))
                    (%dialogue-text-set! g (npc-topic-response npc id stage))
                    (cond
@@ -824,7 +836,44 @@
               ((< (dist (car xs)) best-d) (loop (cdr xs) (car xs) (dist (car xs))))
               (else (loop (cdr xs) best best-d)))))
 
-    ;; The nearest living creature under the crosshair, within seven tiles and in
+    ;; Everything here that can be struck: creatures, and the bodies of people.
+    (define (combatants g)
+      (append (game-creatures g) (map person-body (game-people g))))
+
+    ;; Whose body this is, or #f for a creature.
+    (define (body-owner g cr)
+      (and (eq? (creature-kind cr) 'person)
+           (let loop ((ps (game-everyone g)))
+             (cond ((null? ps) #f)
+                   ((eq? (person-body (car ps)) cr) (car ps))
+                   (else (loop (cdr ps)))))))
+
+    ;; "the Gulp-Hound", or a person's bare name; "The" to begin a sentence.
+    (define (the-name g cr . article)
+      (if (body-owner g cr)
+          (creature-name cr)
+          (string-append (if (pair? article) (car article) "the") " " (creature-name cr))))
+
+    ;; Someone attacked while calm thinks less of the player, and fights or runs.
+    (define attack-offense 30)
+    (define (provoke! g cr)
+      (let ((p (body-owner g cr)))
+        (when (and p (person-alive? p) (not (person-hostile? p)))
+          (change-liking! g (person-id p) (- attack-offense))
+          (creature-wake! cr)
+          (say! g (string-append (creature-name cr)
+                                 (if (person-coward? p) " cries out and runs!" " turns on you!"))))))
+
+    ;; Marks the death of whatever the player just killed.
+    (define (count-kill! g cr)
+      (let ((p (body-owner g cr)))
+        (%kills-set! g (+ (game-kills g) 1))
+        (say! g (string-append (the-name g cr "The") " falls."))
+        (when (and p (quests-need? g (person-id p)))
+          (say! g (string-append "With " (creature-name cr)
+                                 " dies a thread of your story. A quest can no longer be finished.")))))
+
+    ;; The nearest living creature or person under the crosshair, within seven tiles and in
     ;; sight, or #f. The aim allowance is about the width an arrow strikes. Looking up
     ;; or down does not matter, since far targets call for aiming high.
     (define (game-target g)
@@ -833,7 +882,7 @@
                            (and (creature-alive? cr)
                                 (in-front? g (creature-x cr) (creature-y cr)
                                            7.0 (atan 0.45 (gap cr)))))
-                         (game-creatures g))
+                         (combatants g))
                  gap)))
 
     ;; Living weapon frames for weapon-sprite-rows at the given clock time, as
@@ -977,7 +1026,7 @@
                                         (and (creature-alive? cr)
                                              (in-front? g (creature-x cr) (creature-y cr)
                                                         (weapon-reach w) cone)))
-                                      (game-creatures g))
+                                      (combatants g))
                               gap)))
         (when target (resolve-weapon-strike! g w target kind ch))))
 
@@ -1024,18 +1073,19 @@
                 ((creature-tire! target (effective-tier-damage g (blow-force w damage)))
                  (callout! g 'knockdown "DOWN!")
                  (emit-cue! g 'knockdown)
-                 (say! g (string-append "The " (creature-name target) " is knocked off its feet!")))
+                 (say! g (string-append (the-name g target "The") " is knocked off its feet!")))
                 ((stagger-hit? damage (game-creature-effective-max-hp g target))
                  (creature-stagger! target 1.0)
                  (callout! g 'stagger "STAGGER!")
                  (emit-cue! g 'stagger)
-                 (say! g (string-append "The " (creature-name target) " staggers!"))))
+                 (say! g (string-append (the-name g target "The") " staggers!"))))
               (apply-weapon-traits! g w target damage))
             (begin
+              (provoke! g target)
               (creature-dodge! target)
               (emit-cue! g 'dodge)
               (callout! g 'dodge "DODGE")
-              (say! g (string-append "The " (creature-name target) " dodges your blow."))))))
+              (say! g (string-append (the-name g target "The") " dodges your blow."))))))
 
     ;; Sends a projectile from the player's eye along their facing, pitch radians
     ;; above level.
@@ -1064,7 +1114,7 @@
               ((bleed)
                (when (creature-alive? target)
                  (add-dot! g target 3 1.0 2 "bleeds")
-                 (say! g (string-append "The " (creature-name target) " bleeds."))))
+                 (say! g (string-append (the-name g target "The") " bleeds."))))
               ((caustic)
                (when (creature-alive? target)
                  (let ((acid (max 2 (quotient damage 3))))
@@ -1077,7 +1127,7 @@
                  (unless (creature-staggered? target)
                    (callout! g 'stagger "STAGGER!"))
                  (creature-stagger! target 1.2)
-                 (say! g (string-append "Whispers unhinge the " (creature-name target) "."))))
+                 (say! g (string-append "Whispers unhinge " (the-name g target) "."))))
               (else #f)))
           (weapon-traits w))))
 
@@ -1089,22 +1139,20 @@
 
     (define (strike! g cr damage)
       (let ((eff (effective-tier-damage g damage)))
+        (provoke! g cr)
         (creature-hurt! cr eff)
         (callout-damage! g damage)
         (if (creature-alive? cr)
-            (say! g (string-append "You hit the " (creature-name cr) " for " (number->string damage) "."))
-            (begin
-              (%kills-set! g (+ (game-kills g) 1))
-              (say! g (string-append "The " (creature-name cr) " falls."))))))
+            (say! g (string-append "You hit " (the-name g cr) " for " (number->string damage) "."))
+            (count-kill! g cr))))
 
     (define (strike-extra! g cr damage label)
       (let ((eff (effective-tier-damage g damage)))
+        (provoke! g cr)
         (creature-hurt! cr eff)
         (if (creature-alive? cr)
-            (say! g (string-append "The " (creature-name cr) " " label " for " (number->string damage) "."))
-            (begin
-              (%kills-set! g (+ (game-kills g) 1))
-              (say! g (string-append "The " (creature-name cr) " falls."))))))
+            (say! g (string-append (the-name g cr "The") " " label " for " (number->string damage) "."))
+            (count-kill! g cr))))
 
     ;; Whimsical spells
 
@@ -1137,7 +1185,7 @@
     ;; The creature a touch or target effect lands on, or #f.
     (define (spell-victim g range)
       (define (nearest-living near?)
-        (nearest (filter (lambda (cr) (and (creature-alive? cr) (near? cr))) (game-creatures g))
+        (nearest (filter (lambda (cr) (and (creature-alive? cr) (near? cr))) (combatants g))
                  (lambda (cr) (distance g (creature-x cr) (creature-y cr)))))
       (case range
         ((touch)
@@ -1260,7 +1308,7 @@
                            (else 'cast)))
         (when gifted
           (say! g (string-append "Your " (effect-spec-name (find-effect-spec id))
-                                 " settles on the " (creature-name gifted) ".")))
+                                 " settles on " (the-name g gifted) ".")))
         (case id
           ((fire-damage poison-damage)
            (unless (bolt-effect? eff)
@@ -1362,7 +1410,12 @@
     (define (active? g x y) (< (distance g x y) active-radius))
 
     (define (active-creatures g)
-      (filter (lambda (cr) (active? g (creature-x cr) (creature-y cr))) (game-creatures g)))
+      (filter (lambda (cr) (active? g (creature-x cr) (creature-y cr))) (combatants g)))
+
+    ;; False for people at peace or in flight.
+    (define (threat? g cr)
+      (let ((p (body-owner g cr)))
+        (or (not p) (and (person-hostile? p) (not (person-coward? p))))))
 
     (define (enemies-near? g)
       (let ((radius (if (> (game-veil-time g) 0.0) (stealth-aggro-radius g) 8.0)))
@@ -1370,6 +1423,7 @@
           (and (pair? cs)
                (or (let ((cr (car cs)))
                      (and (creature-alive? cr)
+                          (threat? g cr)
                           (or (creature-aggro? cr)
                               (and (< (distance g (creature-x cr) (creature-y cr)) radius)
                                    (line-of-sight? (game-world g) (game-px g) (game-py g)
@@ -1477,12 +1531,19 @@
     (define (open-lock-entry! g le)
       (let* ((lock (lock-entry-lock le))
              (lx (lock-entry-x le))
-             (ly (lock-entry-y le))
-             (c (game-character g))
-             (inv (game-inventory g))
-             (parts '()))
+             (ly (lock-entry-y le)))
         (when (eq? (lock-kind lock) 'door)
           (tile-set! (game-world g) (exact (floor lx)) (exact (floor ly)) tile:floor))
+        (let ((loot (collect-loot! g (lock-entry-loot le))))
+          (say! g (string-append "Opened "
+                                 (if (eq? (lock-kind lock) 'door) "the locked door" "the locked chest")
+                                 (if (string=? loot "") "." (string-append " (" loot ").")))))))
+
+    ;; Gives the player (kind . what) entries and lists them in words.
+    (define (collect-loot! g loot)
+      (let ((c (game-character g))
+            (inv (game-inventory g))
+            (parts '()))
         (for-each
           (lambda (entry)
             (case (car entry)
@@ -1500,12 +1561,8 @@
                (let ((a (find-armor (cdr entry))))
                  (inv-add-item! inv a)
                  (set! parts (cons (armor-name a) parts))))))
-          (lock-entry-loot le))
-        (say! g (string-append "Opened "
-                               (if (eq? (lock-kind lock) 'door) "the locked door" "the locked chest")
-                               (if (pair? parts)
-                                   (string-append " (" (join-strings (reverse parts)) ").")
-                                   ".")))))
+          loot)
+        (join-strings (reverse parts))))
 
     (define (reveal-secret-wall! g sw)
       (unless (secret-wall-revealed? sw)
@@ -1587,8 +1644,7 @@
 
     ;; The loose item within reach that the player faces most squarely, or #f.
     (define (aimed-item g reach cone)
-      (nearest (filter (lambda (it) (and (not (npc-item? it))
-                                         (in-front? g (item-x it) (item-y it) reach cone)))
+      (nearest (filter (lambda (it) (in-front? g (item-x it) (item-y it) reach cone))
                        (game-items g))
                (lambda (it) (+ (facing-delta g (item-x it) (item-y it))
                                (* 0.2 (distance g (item-x it) (item-y it)))))))
@@ -1597,16 +1653,22 @@
     ;; anything else in reach, so litter does not block a door, a lock, or a corpse.
     (define square-on 0.35)
 
-    ;; What E would act on: (talk . item), (site . quest-site), (take . item), (harvest . creature),
+    ;; What E would act on: (talk . person), (search . person), (site . quest-site), (take . item), (harvest . creature),
     ;; (lock . lock-entry), (trap . trap-entry), (secret . secret-wall),
     ;; (door . place), (stairs), (stairs-down), (shrine), or #f.
     (define (activation-target g)
       (let* ((reach-mult (beckon-reach-mult g))
-             (items (game-items g))
-             (npc (nearest (filter (lambda (it) (and (npc-item? it)
-                                                     (in-front? g (item-x it) (item-y it) 2.0 0.6)))
-                                   items)
-                           (lambda (it) (distance g (item-x it) (item-y it)))))
+             (nearest-person
+               (lambda (ok? range cone)
+                 (nearest (filter (lambda (p)
+                                    (let ((b (person-body p)))
+                                      (and (ok? p) (in-front? g (creature-x b) (creature-y b) range cone))))
+                                  (game-people g))
+                          (lambda (p) (distance g (creature-x (person-body p)) (creature-y (person-body p)))))))
+             (npc (nearest-person (lambda (p) (and (person-alive? p) (not (person-hostile? p)))) 2.0 0.6))
+             (body (nearest-person (lambda (p) (and (not (person-alive? p))
+                                                    (not (creature-harvested? (person-body p)))))
+                                   1.8 0.75))
              (site (nearest (filter (lambda (s)
                                       (in-front? g (quest-site-x s) (quest-site-y s) 1.8 0.75))
                                     (game-quest-sites g))
@@ -1637,7 +1699,8 @@
              (cy (exact (floor ay)))
              (t (tile-at (game-world g) ax ay))
              (fixture
-               (cond (corpse (cons 'harvest corpse))
+               (cond (body (cons 'search body))
+                    (corpse (cons 'harvest corpse))
                      (lock-t (cons 'lock lock-t))
                      (trap-t (cons 'trap trap-t))
                      ((= t tile:door)
@@ -1664,7 +1727,8 @@
       (let ((target (and (eq? (game-state g) 'explore) (activation-target g))))
         (and target
              (case (car target)
-               ((talk) (string-append "E: Talk to " (npc-title (item->npc-id (cdr target)))))
+               ((talk) (string-append "E: Talk to " (npc-title (person-id (cdr target)))))
+               ((search) (string-append "E: Search " (npc-title (person-id (cdr target)))))
                ((site)
                 (string-append "E: Examine "
                                (faction-quest-title (find-faction-quest (quest-site-quest (cdr target))))))
@@ -1734,7 +1798,8 @@
         (when target
           (case (car target)
             ((talk)
-             (let ((npc (item->npc-id (cdr target))))
+             (let* ((p (cdr target)) (npc (person-id p)))
+               (person-face! p (angle-to (person-body p) (game-px g) (game-py g)))
                (%dialogue-npc-set! g npc)
                (%dialogue-index-set! g 0)
                (%dialogue-text-set! g (npc-greeting npc (game-quest-stage g)))
@@ -1747,6 +1812,12 @@
              (%site-picked-set! g #f)
              (set-state! g 'quest-site))
             ((take) (take! g (cdr target)))
+            ((search)
+             (let* ((b (person-body (cdr target)))
+                    (loot (collect-loot! g (creature-harvest! b))))
+               (say! g (if (string=? loot "")
+                           (string-append (creature-name b) " carried nothing.")
+                           (string-append "You take " loot " from " (creature-name b) ".")))))
             ((harvest)
              (let* ((cr (cdr target))
                     (drops (creature-harvest! cr)))
@@ -2092,7 +2163,7 @@
                      (z (if arrow? (+ z0 (* h (- vz (* 0.5 gravity h)))) z0))
                      (victim (if (enemy-projectile? p)
                                  (and (< (distance g x y) 0.4) 'player)
-                                 (let find ((cs (game-creatures g)))
+                                 (let find ((cs (combatants g)))
                                    (cond ((null? cs) #f)
                                          ((and (creature-alive? (car cs))
                                                (< (+ (square (- x (creature-x (car cs))))
@@ -2181,14 +2252,14 @@
              (callout! g 'block "BLOCK")
              (when (> reduced 0) (hurt! c reduced))
              (exercise-and-tell! g 'block 6)
-             (say! g (string-append "You block the " (creature-name cr) blocked
+             (say! g (string-append "You block " (the-name g cr) blocked
                                     "! (" (number->string reduced) " damage)"))
              #f))
           (else
            (hurt! c damage)
            (%hurt-set! g 0.3)
            (emit-cue! g 'hit)
-           (say! g (string-append "The " (creature-name cr) landed
+           (say! g (string-append (the-name g cr "The") landed
                                   (number->string damage) "."))
            (exercise-and-tell! g 'armor 4)
            (tire-player! g damage)
@@ -2233,11 +2304,11 @@
         ((enemy-bile)
          (launch-at-player! g cr 'enemy-bile 5.0)
          (emit-cue! g 'maw-chomp)
-         (say! g (string-append "The " (creature-name cr) " spits caustic bile!")))
+         (say! g (string-append (the-name g cr "The") " spits caustic bile!")))
         ((gaze-orb)
          (launch-at-player! g cr 'gaze-orb 3.5)
          (emit-cue! g 'cast)
-         (say! g (string-append "The " (creature-name cr) " looses its gaze!")))
+         (say! g (string-append (the-name g cr "The") " looses its gaze!")))
         ((hymn)
          (emit-cue! g 'stagger)
          (when (and (<= (distance g (creature-x cr) (creature-y cr)) hymn-radius)
@@ -2300,7 +2371,7 @@
                                       (and (<= d 6.0)
                                            (line-of-sight? (game-world g) x y
                                                            (creature-x o) (creature-y o)))))))
-                         (game-creatures g))
+                         (combatants g))
                  gap)))
 
     (define creature-gap 0.6)
@@ -2336,26 +2407,40 @@
               (part! a (game-px g) (game-py g) (min (* 2 step) near))))
           (loop (cdr cs)))))
 
+    (define (angle-to cr x y)
+      (atan (- y (creature-y cr)) (- x (creature-x cr))))
+
+    ;; Creatures hunt what they see. People keep to themselves until attacked, and turn
+    ;; to whatever they are fighting, or away from what they flee.
     (define (update-creatures! g creatures dt)
       (let* ((c (game-character g))
              (veil? (> (game-veil-time g) 0.0))
              (stealth-r (stealth-aggro-radius g)))
         (for-each
           (lambda (cr)
-            (let* ((prey (and (creature-frenzied? cr) (frenzy-target g cr)))
-                   (hidden? (and veil?
-                                 (not (creature-aggro? cr))
-                                 (> (distance g (creature-x cr) (creature-y cr)) stealth-r)))
+            (let* ((person (body-owner g cr))
+                   (prey (and (creature-frenzied? cr) (frenzy-target g cr)))
+                   (fleeing? (and person
+                                  (person-coward? person)
+                                  (person-hostile? person)
+                                  (not (creature-frenzied? cr))))
+                   (hidden? (and (not (creature-aggro? cr))
+                                 (or person
+                                     (and veil?
+                                          (> (distance g (creature-x cr) (creature-y cr)) stealth-r)))))
                    (tx (cond (prey (creature-x prey)) (hidden? 9999.0) (else (game-px g))))
                    (ty (cond (prey (creature-y prey)) (hidden? 9999.0) (else (game-py g)))))
               (define singing? (eq? (creature-special cr) 'hymn))
+              (when fleeing? (creature-scare! cr))
+              (when (and person (person-hostile? person))
+                (person-face! person (+ (angle-to cr tx ty) (if fleeing? pi 0))))
               (when (creature-update! cr dt (game-world g) tx ty)
                 (cond
                   (prey
                    (emit-cue! g 'hit)
                    (strike-extra! g prey
                                   (rng-int! (%rng g) (creature-min-damage cr) (creature-max-damage cr))
-                                  (string-append "is mauled by the " (creature-name cr))))
+                                  (string-append "is mauled by " (the-name g cr))))
                   ((roll! (%rng g) (defense-chance c (creature-attack cr)))
                    (let ((damage (absorb-damage
                                    (rng-int! (%rng g) (creature-min-damage cr) (creature-max-damage cr))
@@ -2364,7 +2449,7 @@
                        (creature-stagger! cr 0.35))))
                   (else
                    (emit-cue! g 'miss)
-                   (say! g (string-append "The " (creature-name cr) " misses you.")))))
+                   (say! g (string-append (the-name g cr "The") " misses you.")))))
               (when (and (not singing?) (eq? (creature-special cr) 'hymn))
                 (say! g "A discordant hymn swells! Stagger the singer or fall back!"))
               (resolve-creature-event! g cr)))

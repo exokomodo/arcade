@@ -2,7 +2,7 @@
 ;; every one of them can be reached from what somebody says.
 (import (scheme base) (scheme cxr) (scheme file) (scheme read) (scheme write)
         (scheme process-context) (check)
-        (ashmoor character) (ashmoor dialogue) (ashmoor factions) (ashmoor game))
+        (ashmoor character) (ashmoor dialogue) (ashmoor factions) (ashmoor people) (ashmoor game))
 
 (define north (* -2 (atan 1)))
 (define (press! g . keys) (for-each (lambda (k) (game-key! g k)) keys))
@@ -156,7 +156,7 @@
         (ask! g (topic-key new))
         (loop (cons new asked)))))
   (press! g 'escape))
-(do ((i 0 (+ i 1))) ((= i 3)) (for-each ask-everything! npc-ids))
+(do ((i 0 (+ i 1))) ((= i 3)) (for-each ask-everything! (people-ids)))
 (for-each
   (lambda (npc)
     (talk! g npc)
@@ -164,6 +164,6 @@
               (npc-topics npc (game-quest-stage g)))
     (check-true (list npc 'own-order) (or (not (npc-faction npc)) (offers? g (npc-faction npc))))
     (press! g 'escape))
-  npc-ids)
+  (people-ids))
 
 (check-done)
