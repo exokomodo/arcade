@@ -104,7 +104,7 @@
 ;; ---- 4. People ----
 (for-each
   (lambda (id)
-    (let ((home (person-home id)) (says (npc-topic-response id 'dangers 0)))
+    (let ((home (person-outdoors id)) (says (npc-topic-response id 'dangers 0)))
       (check-true (list id "can be asked") (assq 'dangers (npc-topics id 0)))
       (for-each (lambda (r)
                   (check-true (list id "points to" (name-of r) says)

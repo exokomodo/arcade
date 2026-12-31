@@ -109,8 +109,15 @@
         "bB................................bB" "bB................................bB"
         "hh................................hh"))
 
+    ;; Where a member of a guild keeps their own things.
+    (define locker
+      (let ((side "bBBBBBBBBBBBBBBBBBBb") (panel "bBhhhhhhhhhhhhhhhhBb"))
+        (append (list "bbbbbbbbbbbbbbbbbbbb" side panel) (make-list 4 "bBhBBBBBBBBBBBBBBhBb")
+                (list "bBhBBBBBBBYYBBBBBhBb" "bBhBBBBBBBYYBBBBBhBb") (make-list 4 "bBhBBBBBBBBBBBBBBhBb")
+                (list panel side "bbbbbbbbbbbbbbbbbbbb" "hh................hh"))))
+
     (define (furnishing-art kind)
-      (case kind ((table) table) ((bed) bed) ((signpost) signpost) ((inscription) inscription) ((campfire) campfire) (else shelf)))
+      (case kind ((locker) locker) ((table) table) ((bed) bed) ((signpost) signpost) ((inscription) inscription) ((campfire) campfire) (else shelf)))
 
     (define (recolor rows changes)
       (map (lambda (row)

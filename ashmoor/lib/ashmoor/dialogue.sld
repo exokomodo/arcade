@@ -23,17 +23,18 @@
         (else "The hearth burns again, thanks to you. Cinderfell remembers its friends.")))
 
     ;; Here and below, what someone says can depend on feelings: their disposition toward the
-    ;; player, the player's bounty, and the player's species. Left out, they are as at first,
+    ;; player, the player's bounty, the player's species, and how the player stands in their guild. Left out, they are as at first,
     ;; none, and unknown.
     (define (call-with-feelings npc-id feelings proc)
       (proc (if (pair? feelings) (car feelings) (person-disposition npc-id))
             (if (and (pair? feelings) (pair? (cdr feelings))) (cadr feelings) 0)
-            (and (= (length feelings) 3) (caddr feelings))))
+            (and (>= (length feelings) 3) (caddr feelings))
+            (and (= (length feelings) 4) (cadddr feelings))))
 
     ;; The line for whoever is most like this person, or "".
     (define (shared-line npc-id topic feelings)
       (or (call-with-feelings npc-id feelings
-            (lambda (disposition bounty player) (line-text npc-id topic disposition bounty player)))
+            (lambda (disposition bounty player standing) (line-text npc-id topic disposition bounty player standing)))
           ""))
 
     ;; Begins with what they make of the player's species, if they make anything of it.
@@ -127,7 +128,7 @@
       (let ((own (services-and-own-topics npc-id stage)))
         (append own
                 (let loop ((ts (call-with-feelings npc-id feelings
-                                 (lambda (disposition bounty player) (line-topics npc-id disposition bounty player)))))
+                                 (lambda (disposition bounty player standing) (line-topics npc-id disposition bounty player standing)))))
                   (cond ((null? ts) '())
                         ((assq (caar ts) own) (loop (cdr ts)))
                         (else (cons (car ts) (loop (cdr ts)))))))))

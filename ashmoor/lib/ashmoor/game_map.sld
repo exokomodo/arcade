@@ -13,6 +13,7 @@
 ;;   weapon, armor, organ, clutter, key    a loose thing, named by its id; z is the height it lies at
 ;;   arrow        amount of them lying loose, named by their id
 ;;   table, shelf, bed
+;;   locker       where a member of the guild that owns the building keeps their own things
 ;;   secret       on its tile, with the hint it gives when found
 ;; A locked door, a secret, and a dungeon's stairs down need both the tile and the entity.
 ;; An interior's doors and stairs are tiles alone: (ashmoor place) says where they lead.
@@ -40,7 +41,7 @@
       (list (cons (if (eq? (world-kind w) 'interior) #f tile:stairs-down) 'stairs-down) (cons tile:locked-door 'locked-door) (cons tile:secret 'secret)))
 
     (define item-kinds '(reliquary gold potion crypt-key weapon armor organ clutter key arrow))
-    (define furniture-kinds '(table shelf bed))
+    (define furniture-kinds '(table shelf bed locker))
     (define loot-kinds '(gold organ potion armor clutter key))
 
     ;; The things a map can name. Weapons are those of the shop and the plain ones.

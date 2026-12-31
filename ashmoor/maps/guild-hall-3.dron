@@ -1,0 +1,118 @@
+^World {
+  :width 8
+  :height 5
+  :layers {:tiles (
+      "hhhhhhhh"
+      "h......h"
+      "h......h"
+      "h......h"
+      "hhhDhhhh"
+    )}
+  :entities (
+    {
+      :id 1
+      :kind spawn
+      :x 3.5
+      :y 3.5
+      :z 0.0
+      :angle -90.0
+      :props {:name "The Inner Room"}
+    }
+    {
+      :id 2
+      :kind table
+      :x 4.5
+      :y 1.6
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 3
+      :kind clutter
+      :x 4.3
+      :y 1.5
+      :z 0.35
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 4
+      :kind clutter
+      :x 4.7
+      :y 1.52
+      :z 0.35
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 5
+      :kind clutter
+      :x 4.5
+      :y 1.72
+      :z 0.35
+      :angle 0.0
+      :props {:id cup}
+    }
+    {
+      :id 6
+      :kind shelf
+      :x 1.15
+      :y 2.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 7
+      :kind clutter
+      :x 1.25
+      :y 2.23
+      :z 0.45
+      :angle 0.0
+      :props {:id bottle}
+    }
+    {
+      :id 8
+      :kind clutter
+      :x 1.25
+      :y 2.41
+      :z 0.2
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 9
+      :kind clutter
+      :x 1.25
+      :y 2.59
+      :z 0.45
+      :angle 0.0
+      :props {:id bottle}
+    }
+    {
+      :id 10
+      :kind clutter
+      :x 1.25
+      :y 2.77
+      :z 0.2
+      :angle 0.0
+      :props {:id bottle}
+    }
+    {
+      :id 11
+      :kind bed
+      :x 5.6
+      :y 2.8
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 12
+      :kind chest
+      :x 6.5
+      :y 1.5
+      :z 0.0
+      :angle 0.0
+      :props {:gold 40 :potion 3}
+    }
+  )
+}

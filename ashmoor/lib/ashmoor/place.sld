@@ -166,6 +166,14 @@
                       (make-passage 'barnaby-back-door (end 'barnaby-house 1 6 0 0 1) #f)
                       (make-passage (end 'barnaby-house 1 8 3 -1 0) (end 'barnaby-house 2 6 2 -1 0) #f))))
 
+    ;; Layouts for building entities that are no place of their own. Here and there a lock's hours are
+    ;; a whole number instead: the rank in the guild that owns the building from which it opens.
+    (define plans
+      (list (interior 'guild-hall "Guild Hall" #f 3
+                      (make-passage 'guild-hall-door (end 'guild-hall 1 5 7 0 -1) #f)
+                      (make-passage (end 'guild-hall 1 11 1 -1 0) (end 'guild-hall 2 11 1 -1 0) '(1 45 #f))
+                      (make-passage (end 'guild-hall 2 3 7 0 -1) (end 'guild-hall 3 3 4 0 -1) '(4 65 #f)))))
+
     ;; The place behind a dungeon or building entity. Its ID is that of the entity, which it keeps for good.
     (define (entity-place e)
       (let ((name (entity-prop e 'name)) (tag (string-append (symbol->string (entity-kind e)) "-" (number->string (entity-id e)))))
@@ -182,11 +190,13 @@
                            (building-passages (string->symbol tag) (entity->entrance e) (place-passages plan)) '()
                            (and (not (eq? owner 'none)) owner) #f #f 1 (place-id plan) e)))))
 
-    ;; Those of a plan with one front door, and no lock on it.
+    ;; Those of a plan with one front door. Of its locks, only those that open for a rank come along.
     (define (building-passages id front passages)
       (define (moved e) (make-entrance (cons id (cdr (entrance-location e))) (entrance-door-x e) (entrance-door-y e)
                                        (entrance-x e) (entrance-y e) (entrance-angle e)))
-      (map (lambda (w) (make-passage (if (symbol? (%outer w)) front (moved (%outer w))) (moved (passage-inner w)) #f)) passages))
+      (map (lambda (w) (make-passage (if (symbol? (%outer w)) front (moved (%outer w))) (moved (passage-inner w))
+                                        (let ((l (passage-lock w))) (and l (integer? (car l)) l))))
+           passages))
 
     ;; Every place there is, looked up again when the world changes.
     (define known #f) ; (revision . places)
@@ -196,7 +206,7 @@
       (cdr known))
 
     (define (find-place id) (place-in (places) id))
-    (define (fixed-place id) (place-in table id))
+    (define (fixed-place id) (place-in (append table plans) id))
 
     ;; The interior behind a house-door entity.
     (define (door-place id)

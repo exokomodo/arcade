@@ -41,9 +41,13 @@
       (+ (person-disposition npc) -50 (species-view g npc) (game-liking g npc)))
 
     ;; Whether someone will not trade with the player or teach them. Being liked can win them
-    ;; over; being disliked only costs more.
+    ;; over; being disliked only costs more. Nor will a guild that has put the player out.
     (define (refuses-service? g npc)
-      (<= (+ (species-view g npc) (max 0 (game-liking g npc))) refuses-at))
+      (or (memq (guild-relation g npc) '(suspended expelled))
+          (<= (+ (species-view g npc) (max 0 (game-liking g npc))) refuses-at)))
+
+    ;; How the player stands to someone in their guild; see rank-relation.
+    (define (guild-relation g npc) (rank-relation (game-factions g) (person-guild npc) (person-rank npc)))
 
     ;; Nobody trades or teaches at night, when doors are locked too.
     (define (shops-shut? g) (not (day-hour? (game-hours g))))
@@ -55,7 +59,7 @@
     ;; How someone feels about the player, for (ashmoor dialogue).
     ;; They have heard of a bounty in the settlement they live in.
     (define (feelings g npc)
-      (list (game-disposition g npc) (game-bounty g (home-settlement npc)) (player-species g)))
+      (list (game-disposition g npc) (game-bounty g (home-settlement npc)) (player-species g) (guild-relation g npc)))
 
     ;; The name of the quarter the player is in, or #f.
     (define (game-quarter g)

@@ -27,8 +27,9 @@
 (define (y-of p) (creature-y (person-body p)))
 (define (gap p x y) (sqrt (+ (square (- (x-of p) x)) (square (- (y-of p) y)))))
 (define (home-gap p) (let ((h (person-home (person-id p)))) (gap p (cadr h) (list-ref h 2))))
-(define (settled g) ; those who live in Cinderfell and are no guards
-  (filter (lambda (p) (and (not (person-guard? (person-id p))) (eq? (place-id (person-settlement (person-id p))) 'cinderfell)))
+(define (settled g) ; those who stand in the streets of Cinderfell and are no guards
+  (filter (lambda (p) (and (not (person-guard? (person-id p))) (equal? (car (person-home (person-id p))) town)
+                         (eq? (place-id (person-settlement (person-id p))) 'cinderfell)))
           (game-everyone* g)))
 (define (filter ok? xs) (cond ((null? xs) '()) ((ok? (car xs)) (cons (car xs) (filter ok? (cdr xs)))) (else (filter ok? (cdr xs)))))
 (define (game-everyone* g) (map (lambda (id) (game-person g id)) (people-ids)))

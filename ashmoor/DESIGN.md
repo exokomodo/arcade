@@ -116,6 +116,7 @@ An `into-the-crypt`-style modular room assembler makes a dungeon level from a se
 - **Interiors are places:** each building is a row in the place table, with floors counted from 1, where 1 is the one behind its front door. Each floor is a map file, `ashmoor/maps/<place>-<floor>.dron`, in the same format as a dungeon's. All four of Cinderfell's houses have one, in every kind of run.
 - **Passages:** the table pairs the two ends of every door and staircase, so a building can have any number of doors and floors, and leaving always comes out where one went in. Doors onto the street are `house-door` entities in the outdoor world file.
 - **Locks:** a front door is never locked, or locked by day (06:00 to 20:00) or by night. It takes the same keys, lockpicking, and *Unlatch* as a dungeon's doors, always opens from inside, and stays unlocked once opened. Orlo locks up by night and Mirella by day; each leaves a spare key with a neighbor.
+- **Plans:** a building made in the editor copies the maps of its plan. `guild-hall` is a plan alone, with three floors. The locks between them name a rank in place of hours, and stand open to anyone who holds it in the guild that owns the building.
 - **Furniture:** things lie on tables, shelves, and beds. Barrels and chests hold things, and only some are locked.
 - **People:** a person's home can be any floor of a building. The four townsfolk with houses stand outside by day and sleep in their beds.
 
@@ -299,6 +300,20 @@ Everyone in Cinderfell is a row in the `(ashmoor people)` table: ID, name, speci
 - **Sight:** a person makes out the player from 14 tiles in daylight and 5 in the dark (`game-notice-range`). `dark-sight` keeps the 14 at night, `day-blind` halves it by day, and `keen-ears` hears from 9 whatever the light. An angry person who can no longer make out the player gives up. Eyewitnesses (below) see as far.
 - **Death:** the dead stay dead and offer nothing. `E` searches the body once for what they carried. Killing someone an unfinished quest needs, the reliquary's giver or the last of a guild with quests left, shows a warning, and the game goes on. A faction quest can be reported to any living member of the guild.
 
+**Guild halls and rank (`(ashmoor factions)`, `(ashmoor game_guild)`).** Each guild has a hall in Cinderfell and in one other settlement, with a head of rank 4, a storekeeper of rank 2, and a newcomer of rank 1 (`hall-staff` in `(ashmoor people)`). They are there only while the world file has the building.
+
+| Rank | Opens |
+|---|---|
+| 1 | The members' floor and its supply chests, which fill again after 72 hours; mending potions from the stores |
+| 2 | A bed, which also cures trap statuses and side effects and strengthens for a while; iron arrows |
+| 3 | A chest of one's own, the same in every hall of the guild; a weapon made for members |
+| 4 | The inner room and its supplies; black-glass arrows |
+| 5 | The guild's best weapon |
+
+- **Discount:** each rank takes 4% off what the guild's people ask for goods and lessons, never below what a thing is worth, so buying and selling back never profits.
+- **Duties:** a row of `duties` names who gives it, from which rank, what it asks (slay, bring, visit, or deliver), and what it pays. It can be taken again 72 hours after the report, which any living member of the guild will hear. A guild's own quests earn too little reputation for its top rank.
+- **Standing:** a crime against the guild or a member that is noticed suspends the player, and a second expels them. Trespass alone never expels. Out of good standing the rank is kept in name and counts for nothing: no services, duties, quests, promotions, or open doors. A member of rank 3 or higher takes amends, 50 marks per rank for a suspension and 150 for an expulsion, at most twice per guild. What is in one's own chest can always be taken back out.
+
 **Ownership and theft (`(ashmoor game_theft)`).** A person or a guild can own a building, with everything loose in it and all its chests and barrels (the owner in the `(ashmoor place)` table), or a loose thing in the open (its `:owner` in the world file, or `none`). What the dead owned is anyone's. The prompt says **Steal** where it would say Take or Open.
 
 - **Witnesses:** anyone within their own range of sight, with nothing in the way, sees a theft. They also hear what goes on behind their backs, unless the player sneaks and their ears are not keen. When anyone sees, the owner's liking drops by 20, or the guild's reputation does, which every member feels by half. Only being seen adds to a bounty.
@@ -335,8 +350,9 @@ Dialogue stays keyword-topic based with Personality/reputation-gated lines, and 
 | `bounty` | lives where the player owes at least this much |
 | `duty` | has this duty, which can only be `guard` |
 | `abroad` | lives outside every settlement |
+| `standing` | is in a guild where the player is an `outsider`, `suspended`, or `expelled`, or of a rank `below`, `level` with, or `above` theirs |
 
-The line with the most conditions wins, and one for a person beats any shared one. When counts tie, conditions rank in this order: duty or abroad, bounty, disposition, player, attitude, settlement, rank, guild, species, region. Text can fill in the speaker's name, rank, settlement, and region, the player's species where a condition is about it, the name of any place in `(ashmoor place)`, and directions worked out from the speaker's home to the three nearest dungeon doors there. A line naming an unknown place, species, or guild stops the game at startup. Every topic everyone can be asked needs one line with no conditions.
+The line with the most conditions wins, and one for a person beats any shared one. When counts tie, conditions rank in this order: duty, abroad, or standing, bounty, disposition, player, attitude, settlement, rank, guild, species, region. Text can fill in the speaker's name, rank, settlement, and region, the player's species where a condition is about it, the name of any place in `(ashmoor place)`, and directions worked out from the speaker's home to the three nearest dungeon doors there. A line naming an unknown place, species, or guild stops the game at startup. Every topic everyone can be asked needs one line with no conditions.
 
 **Species attitudes (`(ashmoor attitudes)`).** What the species make of one another is in [`maps/species.dron`](maps/species.dron), checked at startup. The grudges and history there are placeholders until the story is settled, and changing them takes no code.
 
@@ -385,7 +401,7 @@ The line with the most conditions wins, and one for a person beats any shared on
 - **Getting there:** people the player can see walk by the shortest way, through doors. The rest are simply there, as everyone is after a rest or a load.
 - **Exceptions:** guards patrol instead. Hostile people drop their routine, and rows with `stays` have none.
 - **Asleep:** a sleeper notices nothing, witnesses nothing, and says nothing until woken by talk or an attack.
-- **Closed:** services, lessons, and paid travel are shut from 20:00 to 6:00, whoever offers them.
+- **Closed:** services, lessons, guild stores, and paid travel are shut from 20:00 to 6:00, whoever offers them.
 
 The Hearth Shrine in the square grants **Hearth's Warmth** once every 12 in-game hours: it clears trap statuses and alchemy side effects, refills health and fatigue (and magicka, unless `stunted-magicka`), and raises a ward of +5 armor for 90 seconds, or +12 for 240 seconds once the Ember Reliquary is back. Saves keep the hour of the last blessing as the optional character key `blessed-at`. Windows glow from dusk to dawn, and townsfolk who stand still sway in the picture only.
 
@@ -421,6 +437,7 @@ Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versi
 - **People:** everyone is saved by ID. Anyone a save does not mention is as the table has them, and an ID no longer in the table is skipped. Arrows in a person are listed by ID at the end of their row.
 - **Exact potions and growth:** brewed potions save their full recipe results, and characters save the skill increases that drive level-up multipliers.
 - **Stolen things:** the optional character key `stolen` lists each one carried as `(kind thing owner)`. In a save from before theft nothing is stolen, and loose things in houses already visited belong to nobody.
+- **Guilds:** `factions` holds a number for each rank, reputation, and quest. `<guild>-standing` is added once there has been trouble (ten times the amends made, plus 1 if suspended or 2 if expelled), and `duty-<id>` once a duty is taken (progress plus 1, or 1000 plus the hour of the last report). The optional character key `supplies` lists what was opened in guild halls and when, and `chests` the items in the player's own.
 - **Bounties:** the optional character key `bounties` lists `(settlement . marks)`, with the settlement's entity ID in the world file. A save without it owes nothing.
 - **Version 1 to 6 files:** these still load and are written back as version 7. The outdoors was only the region around Cinderfell in version 6, and only the town before that, so everything outdoors moves to where that part now is: the player, the Mark, people, items, the slain, and the explored map.
 - **Version 1 to 4 files:** they get `shifting?` true, so they keep the barrow their seed made.
@@ -503,6 +520,7 @@ Opening a menu or conversation releases the mouse automatically, and closing it 
 | `(ashmoor game_routine)` | Where people are at each hour, and how they walk there |
 | `(ashmoor game_law)` | What each crime costs, and the bounty in each settlement |
 | `(ashmoor game_theft)` | Who notices the player, who owns what, crimes and their eyewitnesses, and picking pockets |
+| `(ashmoor game_guild)` | Guild halls and what rank opens in them, stores, duties, and the player's own chest |
 | `(ashmoor game_guard)` | Guards' patrols, pursuit, and arrest |
 | `(ashmoor game_save)` | Encodes and restores sessions as `(ashmoor save)` data |
 | `(ashmoor game)` | Session state machine tying all headless rules together, and the one public interface to the `game_*` libraries |
@@ -522,7 +540,7 @@ Epic #56 built the systems described above: modular crypts, directional combat, 
 4. **Places and dungeons:** Place IDs (#161), the baked Vel Aruun (#165), Shifting Barrows (#166), and nine dungeons in all (#167) are done.
 5. **World files and editor:** The console in every game (#242), the outdoor world file (#243, complete), editing the moor in place (#244, complete), and editing its dungeons (#245, complete).
 6. **The open moor:** Large outdoor maps (#162), support for the full-size map (#203), the first region with two dungeons (#163), the full-size map's generator (#204), reasons to wander (#188), and the first pass over all six regions with three settlements (#164) are done. Next comes the full set of settlements and dungeons (#205).
-7. **People, buildings, and crime:** Townsfolk as people (#190, done), species (#191, done) and their attitudes (#193, done), shared dialogue (#192, done), guilds (#197, #198), interiors (#194, done), loose items (#195, done), theft (#170, done), and bounties (#196, done).
+7. **People, buildings, and crime:** Townsfolk as people (#190, done), species (#191, done) and their attitudes (#193, done), shared dialogue (#192, done), guild halls and rank (#197, done), more guilds (#198), interiors (#194, done), loose items (#195, done), theft (#170, done), and bounties (#196, done).
 8. **Morrowind systems:** Spoken directions and paid travel (#168), danger by region and fixed unique loot (#169), and books, enchanting, wear, and routines (#172), are done. Next come persuasion and trainers (#171).
 9. **Leaping across the moor:** Seeing over and standing on walls, roofs, and cliffs (#206) and the charged jump (#207) are complete.
 
