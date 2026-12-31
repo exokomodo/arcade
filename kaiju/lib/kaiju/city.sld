@@ -6,7 +6,7 @@
           plan-kind plan-half plan-roads plan-districts plan-blocks plan-landmarks plan-start plan-middle
           capital-water plan-ground plan-block-at plan-blocks-near
           district-id district-kind district-box road-box road-kind landmark-block landmark-title
-          block-kind block-box block-seed block-lots block-details block-marks block-alleys block-filled? block-lawn block-mass block-tall?
+          block-kind block-box block-seed block-streets block-lots block-details block-marks block-alleys block-filled? block-lawn block-mass block-tall?
           block-view block-view-set!
           lot-kind lot-box lot-base lot-height lot-color lot-style lot-owner lot-view lot-view-set! lot-east-west?
           box-x0 box-y0 box-x1 box-y1 box-gap nearest-wall)
