@@ -62,7 +62,7 @@
   (put-down! here (lambda () (town-frame world (- last-town 1)))))
 
 (define (spawn-kinds)
-  (if flight encounter-species-list '(tank helicopter jet destroyer mech rival ruler progenitor)))
+  (if flight encounter-species-list '(police armed soldier armored hunter tank helicopter jet destroyer mech rival ruler progenitor)))
 (define (spawn-reach) (floor (* 0.95 (army-reach))))
 (define (spawn-enemy! kind meters)
   (cond (flight
@@ -74,7 +74,7 @@
 ;; Straight ahead, or the nearest direction to it with water for a ship or land for a tank.
 (define (spawn-spot kind meters)
   (define (spot turn) (frame-up (frame-walk frame (sin (+ facing turn)) (cos (+ facing turn)) (/ meters (planet-radius)))))
-  (define (suits? up) (case kind ((destroyer) (sea-at? up)) ((tank) (not (sea-at? up))) (else #t)))
+  (define (suits? up) (case kind ((destroyer) (sea-at? up)) ((police armed soldier armored hunter tank) (not (sea-at? up))) (else #t)))
   (let loop ((i 0))
     (cond ((= i 16) (spot 0.0))
           ((suits? (spot (* i (/ pi 16.0)))) (spot (* i (/ pi 16.0))))
@@ -218,8 +218,8 @@
 
 (dev-entry freeze-enemies! "(freeze-enemies! #t)" "WORLD" "Freeze enemies" "stop enemies, and send no more"
            '(flag) (lambda () enemies-frozen?) (lambda (on?) (set! enemies-frozen? on?)))
-(dev-entry alert! "(alert! 5)" "WORLD" "Alert" "set the alert level, from 0 to 5"
-           (list (number-arg 0 5 'linear)) (lambda () alert) (lambda (x) (set! alert (inexact x)) (set! trouble-at now)))
+(dev-entry alert! "(alert! 5)" "WORLD" "Alert" "set the alert level, from 0 to 5, and tell the hunters where the kaiju is"
+           (list (number-arg 0 5 'linear)) (lambda () alert) (lambda (x) (set! alert (inexact x)) (set! trouble-at now) (when (> x 0) (hunt-report! hunt (frame-up frame)))))
 (dev-entry people! "(people! 150)" "WORLD" "People around" "keep at least this many people around the kaiju in the capital, and a third of that in towns"
            (list (number-arg 0 400 'whole 150)) (lambda () people-wanted) (lambda (n) (set! people-wanted n)))
 (dev-entry vehicles! "(vehicles! 60)" "WORLD" "Vehicles around" "keep at least this many vehicles around the kaiju in the capital, and a third of that in towns"
@@ -534,7 +534,7 @@
              (if flight
                  (string-append "SPACE, " (planet-name trip-from) " TO " (planet-name (destination)))
                  (string-append (if yard "TEST YARD" (planet-name here)) ", " (meters-text (altitude)) " UP"))
-             (string-append "ALERT " (value-text alert) "  UNITS " (whole (length units))
+             (string-append "ALERT " (value-text alert) "  UNITS " (whole (length units)) "  " (string-upcase (symbol->string (hunt-mood hunt)))
                             (if rival (string-append "  RIVAL " (whole (rival-health rival)) "%") ""))
              (string-append "SPEED " (value-text (km/speed)) "x  GROWTH " (value-text growth-rate) "x"))
        '())

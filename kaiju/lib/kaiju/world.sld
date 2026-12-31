@@ -17,7 +17,7 @@
           bare-radius town-middle town-plan town-plan! town-around town-level town-spot town-direction town-east town-north district-frame
           node-world node-plot plot-lot plot-block node-axes node-size node-area node-standing? node-eat! node-revive! node-props
           node-large? node-breakable? node-wreck node-wreck! node-parts node-broke! rebuild-seconds rebuild-some! world-damage damage-world!
-          block-level detail-level city-cell? city-cell-things block-node box-axes town-things wall-near lot-standing?)
+          block-level detail-level city-cell? city-cell-things block-node box-axes town-things wall-near sight-clear? lot-standing?)
   (import (scheme base) (scheme inexact) (kaiju sphere) (kaiju math_util) (kaiju city) (kaiju wreck))
   (begin
     ;; How many times wider this planet is than the 2 km one that cells and things were tuned on.
@@ -771,10 +771,11 @@
                  (foot (case kind
                          ((pier ship) (- (sea-radius) 1.0))
                          ((crossing dash) (+ road 0.03))
-                         ((car) (if (plan-block-at (town-plan! town) (* 0.5 (+ (box-x0 b) (box-x1 b))) (* 0.5 (+ (box-y0 b) (box-y1 b)))) (+ road kerb) road))
+                         ((car manhole)
+                          (+ (if (plan-block-at (town-plan! town) (* 0.5 (+ (box-x0 b) (box-x1 b))) (* 0.5 (+ (box-y0 b) (box-y1 b)))) (+ road kerb) road) (if (eq? kind 'car) 0.0 0.03)))
                          (else (+ road kerb (lot-base lot)))))
                  (tall (case kind ((pier) (- (+ road kerb) foot)) (else (lot-height lot))))
-                 (small? (or small? (memq kind '(crossing dash)))) (mass (block-node world town block))
+                 (small? (or small? (memq kind '(crossing dash manhole)))) (mass (block-node world town block))
                  ;; A building is drawn with its block, even if its own middle is in the next cell.
                  (node (plot-node world town block lot b (if small? (detail-level) (block-level))
                                   (and (not small?) (vector (node-face mass) (node-i mass) (node-j mass))) foot
@@ -1049,6 +1050,23 @@
                                (way (add (scale (town-east town) (vector-ref w 1)) (scale (town-north town) (vector-ref w 2)))))
                           (vector (vector-ref w 0) (normalize (add way (scale up (- (dot way up)))))
                                   (if (lot-wreck lot) (+ (node-radius node) (- (vector-ref w 3) (lot-base lot))) (roof-radius node)) node)))))))))
+    ;; Whether nothing stands between two points that aren't far apart. In a town that is its buildings, holes and all,
+    ;; and elsewhere the ground.
+    (define (sight-clear? world from to)
+      (let* ((town (and (plans? world) (town-around world (normalize to)))) (foot (if town (+ (planet-radius) (town-level town) kerb) 0.0)) (high (lambda (p) (- (sqrt (dot p p)) foot))))
+        (if town
+            (let-values (((x0 y0) (town-spot town (normalize from))) ((x1 y1) (town-spot town (normalize to))))
+              (plan-sight? (town-plan! town) x0 y0 (high from) x1 y1 (high to) lot-solids))
+            (let loop ((i 1))
+              (or (= i 6)
+                  (let ((p (add (scale from (- 1.0 (/ i 6.0))) (scale to (/ i 6.0)))))
+                    (and (> (sqrt (dot p p)) (terrain-radius world (normalize p))) (loop (+ i 1)))))))))
+    ;; What is left of a lot, as (box low . high) in meters above the pavement.
+    (define (lot-solids lot)
+      (let ((n (lot-view lot)) (w (lot-wreck lot)))
+        (cond ((and n (thing-eaten? (node-thing n))) '())
+              ((and w (> (wreck-broken w) 0)) (map (lambda (p) (cons (part-box w p) (cons (part-low w p) (+ (part-low w p) (part-tall w p))))) (wreck-parts w)))
+              (else (list (cons (lot-box lot) (cons 0.0 (if n (thing-height (node-thing n)) (lot-height lot)))))))))
     (define (wall-parts node z)
       (let ((w (node-wreck node)))
         (let loop ((ps (wreck-parts w)) (out '()))

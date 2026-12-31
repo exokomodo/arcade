@@ -112,8 +112,11 @@
 (set! health 100.0)
 (set! alert 3.0)
 (set! units '())
+(hunt-report! hunt (frame-up frame))
 (run! 10 '())
 (check-true "units arrive" (pair? units))
+;; It takes them a while to drive here from their bases.
+(do ((i 0 (+ i 1))) ((or (= i 40) (< health 100.0))) (set! alert 3.0) (run! 1 '()))
 (check-true "and hurt" (< health 100.0))
 (let ((tank (make-unit 'tank (ahead 6.0) 8.0 0.5)))
   (set! units (list tank))

@@ -3,9 +3,9 @@
 ;; What comes depends on size and on how much trouble the kaiju has caused.
 (check-equal "calm" 0 (wanted-units 0.0))
 (check-true "more alert, more units" (< (wanted-units 1.0) (wanted-units 3.0) (wanted-units 5.0)))
-(check-equal "small kaiju meet tanks" 'tank (pick-kind 8.0 0.99))
-(check-equal "then helicopters too" 'helicopter (pick-kind 60.0 0.99))
-(check-equal "then jets" 'jet (pick-kind 250.0 0.99))
+(check-equal "small kaiju meet tanks" 'tank (pick-kind 8.0 5.0 0.99))
+(check-equal "then helicopters too" 'helicopter (pick-kind 60.0 5.0 0.99))
+(check-equal "then jets" 'jet (pick-kind 250.0 5.0 0.99))
 
 ;; Tanks close in, stop at range, and open fire.
 (define here #(0.0 1.0 0.0))
@@ -35,20 +35,20 @@
   (check-true "and come around again" (< 300.0 far 3000.0)))
 
 ;; Destroyers spawn at sea and mechs come for giants. Everything else is as it was.
-(check-equal "ships at sea" 'destroyer (spawn-kind 60.0 3.0 0.1 #t #f #f))
-(check-false "never on land" (eq? 'destroyer (spawn-kind 60.0 5.0 0.0 #f #t #f)))
-(check-false "tanks don't start in the sea" (spawn-kind 8.0 1.0 0.99 #t #f #f))
-(check-equal "on land, the usual" 'tank (spawn-kind 8.0 5.0 0.99 #f #f #f))
+(check-equal "ships at sea" 'destroyer (spawn-kind 60.0 3.0 0.1 #t #f #f #t))
+(check-false "never on land" (eq? 'destroyer (spawn-kind 60.0 5.0 0.0 #f #t #f #t)))
+(check-false "tanks don't start in the sea" (spawn-kind 8.0 1.0 0.99 #t #f #f #t))
+(check-equal "on land, the usual" 'tank (spawn-kind 8.0 5.0 0.99 #f #f #f #t))
 (define (ships alert ocean?)
   (let loop ((i 0) (n 0))
     (if (= i 100) n
-        (loop (+ i 1) (if (eq? 'destroyer (spawn-kind 60.0 alert (/ i 100.0) #t ocean? #f)) (+ n 1) n)))))
+        (loop (+ i 1) (if (eq? 'destroyer (spawn-kind 60.0 alert (/ i 100.0) #t ocean? #f #t)) (+ n 1) n)))))
 (check-true "more ships as alert rises" (< (ships 1.0 #t) (ships 4.0 #t)))
 (check-true "and on ocean worlds" (< (ships 2.0 #f) (ships 2.0 #t)))
-(check-equal "a mech at stage 4" 'mech (spawn-kind 250.0 3.5 0.5 #f #f #f))
-(check-false "not before" (eq? 'mech (spawn-kind 249.9 5.0 0.5 #f #f #f)))
-(check-false "nor when calm" (eq? 'mech (spawn-kind 250.0 3.4 0.5 #f #f #f)))
-(check-false "one at a time" (eq? 'mech (spawn-kind 250.0 5.0 0.5 #f #f #t)))
+(check-equal "a mech at stage 4" 'mech (spawn-kind 250.0 3.5 0.5 #f #f #f #t))
+(check-false "not before" (eq? 'mech (spawn-kind 249.9 5.0 0.5 #f #f #f #t)))
+(check-false "nor when calm" (eq? 'mech (spawn-kind 250.0 3.4 0.5 #f #f #f #t)))
+(check-false "one at a time" (eq? 'mech (spawn-kind 250.0 5.0 0.5 #f #f #t #t)))
 
 ;; Destroyers sail into range and fire, and stay off the land.
 (define (off meters) (frame-up (frame-walk fr 1.0 0.0 (/ meters (planet-radius)))))

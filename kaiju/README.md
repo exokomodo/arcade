@@ -35,18 +35,49 @@ Pass `-- --seed 3` for a different solar system seed. The default build works to
 | `J` | Switch between save slots 1, 2, and 3 |
 | `Esc` | Pause: menu and scale comparison chart |
 | `M` | Mute / unmute audio |
+| `B` | At a manhole, below 6 m tall: climb into the [sewers](#being-hunted), or out again |
 | `B` | Reset the [test yard](#test-yard-yard), while in it |
 | `~` | Open / close the [console](../README.md#console). `(editor)` there opens the [dev menu](#dev-menu-editor) |
 
 You hatch at 1.8 m in an alley of Home's capital, and can grow to 267,000 km. Sprinting covers 12 body heights a second at first and eases down to 1 by 250 m. Full jumps last 3 to 10 seconds unless they escape.
 
-Walk into anything shorter than about three quarters of your height to eat it and grow. Taller things block you until you [break them](#breaking-buildings). Eating is digested over time, so growth has a top speed. Food is worth less as you outgrow it. The `MOLT` bar shows how much of this stage is done, with what you are still digesting in a paler color, and what your last bites gave. When it fills, you molt into the next of nine stages, which begin at 1.8, 6, 40, and 250 m, then 1.25, 12.5, 125, 1,250, and 12,500 km. Wrecking towns raises an alert that brings tanks, then helicopters and jets as you grow, destroyers wherever there's sea, and past 250 m a giant defense mech that takes many hits to bring down; red chevrons at the screen edge show where they are. Shells take about a second to land, so keep moving. Eating or staying out of trouble restores health. If you're beaten, you wake at the egg having lost some growth, but never a stage.
+Walk into anything shorter than about three quarters of your height to eat it and grow. Taller things block you until you [break them](#breaking-buildings). Eating is digested over time, so growth has a top speed. Food is worth less as you outgrow it. The `MOLT` bar shows how much of this stage is done, with what you are still digesting in a paler color, and what your last bites gave. When it fills, you molt into the next of nine stages, which begin at 1.8, 6, 40, and 250 m, then 1.25, 12.5, 125, 1,250, and 12,500 km. Making trouble gets you [hunted](#being-hunted). Eating or staying out of trouble restores health. If you're beaten, you wake at the egg having lost some growth, but never a stage.
 
 Once you reach 25 m, one rival kaiju roams the planet; a purple horned diamond at the screen edge points to it. It leaves you alone until you come close or hurt it. The ground lights up red where it is about to strike: jump over claws and tail or dodge through them, and step out of its fire. Each planet has its own rival with its own breath; frost slows you for a moment. Beat it and walk over it to devour it, which heals you and gives you about 2% of the stage. The next one turns up a couple of minutes later.
 
 In a town, people walk the sidewalks and cars, vans, buses, and trams follow the streets, stopping at the lights. Being near you scares them, and more so once you have made trouble. They run, freeze, hide indoors, film you, or drive off, and the fright spreads from one to the next until it fades. Your claws can grab anyone, but below about 2.3 m you are too small to swallow them, and they break free. Vehicles too tall to eat block you until you claw or burn them down. The bigger you get, the more simply the crowd is drawn: people one by one, then streams of dots, then moving lights.
 
 Jump on top of a building or rock to stand on it; walk off the edge to drop. Eaten trees, cars, and animals grow back after a minute, and buildings [after half an hour](#breaking-buildings).
+
+### Being hunted
+
+At first nobody knows about you. Once you make trouble, anyone who sees you may call the police, which takes them two and a half seconds. Eat them, grab them, or get out of sight before the call is through and nothing comes of it.
+
+The panel under the `MOLT` bar shows what they know, by an icon, a word, and a color, and how high the alert is:
+
+| Icon | Word | Meaning |
+| --- | --- | --- |
+| Shut eye | `UNSEEN` | Nobody is looking for you |
+| Magnifying glass | `SEARCHED FOR` | They go to where you were last seen, which is marked on the ground, and search wider and wider around it |
+| Open eye | `SEEN` | Somebody has you in sight, and they may shoot |
+
+To get away, put something between you and them: a building, an alley, or the edge of a roof. After two seconds out of sight they lose you. Stay hidden and out of trouble, and the alert falls until they give up and drive home. In the capital there is a manhole in every alley, and more in the roads. `B` climbs down, up to 6 m tall. Nobody can see or hurt you in the sewers, which run under all roads and alleys, but you can only walk there, and only get out at a manhole. From 40 m you are too big to hide.
+
+Who comes depends on your size and on how much trouble you made:
+
+| Your height | From little trouble to a lot |
+| --- | --- |
+| Below 6 m | Police cars, then vans of armed police |
+| 6 to 15 m | Also soldiers with rockets, armored cars, and tanks |
+| 15 to 40 m | Armed police, soldiers, armored cars, tanks, and helicopters |
+| From 40 m | Tanks, helicopters, and jets from 80 m, and destroyers wherever there's sea |
+| From 250 m | Also a giant defense mech, which takes many hits to bring down |
+
+Below 40 m, a lot of trouble also brings a special hunter about as tall as you. It climbs walls and crosses roofs to get at you, and its blows need it close by, so keep running or fight it.
+
+They come from real places. The capital has five police stations and two army bases, Shore Barracks and Fort Halden, and units drive from there along the streets or fly. Wreck a station or base and it is out of action for five minutes: help has to come from the next one, more slowly and only half as much. It also tells everyone where you are.
+
+Markers at the screen edge show where units are. Shells take about a second to land, so keep moving.
 
 ### Breaking buildings
 
@@ -165,7 +196,7 @@ Everything in it is also a command, listed by `(help)`. A bad argument gets a me
 | Size | `(height! 900)` in meters |
 | Place | `(go! 'ember)` for a planet, a part of the capital such as `'downtown` or `'long-dock`, a landmark such as `'magma-well`, or `'start`; `(town! 3)` for a town on this planet; `(yard!)` for the [test yard](#test-yard-yard) |
 | Kaiju | `(god! #t)`, `(breath! #t)`, `(unlock! #t)`, `(growth! 10)` from 1 to 100, `(load-dev!)` |
-| World | `(drop! 'car)` puts something to pick up in front of you, `(topple!)` brings down the nearest building over 10 m tall, `(rebuild!)` puts back all that is broken on this planet, `(freeze-enemies! #t)`, `(alert! 5)`, `(spawn! 'tank 50)`, `(spawn-distance! 50)` for the menu's spawn buttons, `(people! 150)` and `(vehicles! 60)` for the fewest kept around you in the capital (towns get a third) |
+| World | `(drop! 'car)` puts something to pick up in front of you, `(topple!)` brings down the nearest building over 10 m tall, `(rebuild!)` puts back all that is broken on this planet, `(freeze-enemies! #t)`, `(alert! 5)`, which also reports where you are, `(spawn! 'tank 50)`, `(spawn-distance! 50)` for the menu's spawn buttons, `(people! 150)` and `(vehicles! 60)` for the fewest kept around you in the capital (towns get a third) |
 | Time | `(pause! #t)` stays paused with the menu closed, `(step! 1)`, `(speed! 0.5)` from 0.1 to 8 |
 | View | `(free-camera! #t)`, `(shapes! #t)`, `(hit-areas! #t)`, `(frame-time! #t)`, `(draw-count! #t)` |
 | Tune | `(tune 'jump-full 10)`, `(load-tuning!)`, `(reset-tuning!)`, `(print-tuning)`. See [Tuning](#tuning-tune) |
@@ -184,7 +215,7 @@ The first change marks the run, and `DEV RUN` shows in the bottom left corner. A
 bazel run -c opt //kaiju -- --eval "(start! 'skyline)"
 ```
 
-A snapshot keeps the exact moment: where you are and how you are moving, attacks under way, enemies and shells, a trip through space, and everything knocked down or eaten on the planet you are on. Only what you were locked on to, people and traffic, dust, debris, loose rubble, and marks on the ground are left out, and a tower on its way down has already landed, and what happens next still depends on luck. Using a name again replaces its snapshot, and `(snapshots)` lists them. They are kept in `~/.kaiju-snapshots.scm`, in the save format with an extra `moment` section. Taking one doesn't mark the run, but going back to one does.
+A snapshot keeps the exact moment: where you are and how you are moving, attacks under way, enemies and shells, what the hunters know, a trip through space, and everything knocked down or eaten on the planet you are on. Only what you were locked on to, people and traffic, dust, debris, loose rubble, and marks on the ground are left out, and a tower on its way down has already landed, and what happens next still depends on luck. Using a name again replaces its snapshot, and `(snapshots)` lists them. They are kept in `~/.kaiju-snapshots.scm`, in the save format with an extra `moment` section. Taking one doesn't mark the run, but going back to one does.
 
 To add a start, add it to [`lib/kaiju/starts.sld`](lib/kaiju/starts.sld). A new variable that a snapshot should keep goes in both [`lib/kaiju/moment.sld`](lib/kaiju/moment.sld) and `moment-table` in `main.scm`. To add an entry to the menu, add a `dev-entry` to the list in [`overlays/dev.scm`](overlays/dev.scm).
 
@@ -269,7 +300,7 @@ Press `K` to open Comfort & Accessibility settings (also accessible in space):
 
 Slams, a rival's claws and tail, and beating a rival or space kaiju freeze the action for a few hundredths of a second. Shake Scale shortens that freeze, down to none at `0%`, and Flash Scale thins out flying debris and fades the marks that breath and slams leave on the ground.
 
-Markers at the screen edge differ by shape and label as well as color: a chevron for the army, a horned diamond for the rival, a four-point star for space kaiju, and a ringed circle for your destination.
+Markers at the screen edge differ by shape and label as well as color: a chevron for the police and army, a horned diamond for the rival, a four-point star for space kaiju, and a ringed circle for your destination.
 
 Audio includes element-matched breath sounds (`fire`, `frost`, `plasma`, `acid`), `roar` (rivals & space kaiju), `asteroid` (impacts & smashes), `chime` (waking a monument), and `whoosh` (rolls, swings, throws, slam start, and planet escape), alongside `step`, `eat`, `smash`, `land`, `jump`, `swing`, `shot`, and `boom`. Quiet looping beds play underneath: `wind` on the ground, blending into `space_amb` as you leave the planet.
 
@@ -300,18 +331,19 @@ To make a stage longer or shorter, change its row in [`lib/kaiju/stages.sld`](li
 - [`lib/kaiju/walls.sld`](lib/kaiju/walls.sld): taking hold of walls, moving on them, rounding corners, going over the top, and jumping off.
 - [`lib/kaiju/camera.sld`](lib/kaiju/camera.sld): the camera's angle and distance, keeping it out of walls and the ground, and how far the haze lets it see.
 - [`lib/kaiju/view.sld`](lib/kaiju/view.sld): the shapes of the ground, buildings, and props, as triangles for meshes.
-- [`lib/kaiju/city.sld`](lib/kaiju/city.sld): plans of the capital and smaller towns, with roads, blocks, buildings, and where the walls are.
+- [`lib/kaiju/city.sld`](lib/kaiju/city.sld): plans of the capital and smaller towns, with roads, blocks, buildings, and where the walls are, police stations and bases, sewers, and what can be seen from where.
 - [`lib/kaiju/wreck.sld`](lib/kaiju/wreck.sld): what is broken of a building, what still holds, and which way it falls.
 - [`lib/kaiju/rubble.sld`](lib/kaiju/rubble.sld): loose pieces, and what a falling tower hits and when.
 - [`lib/kaiju/combat.sld`](lib/kaiju/combat.sld): fighting styles, combos, launches, whose turn it is to attack, and who can be eaten.
 - [`lib/kaiju/grab.sld`](lib/kaiju/grab.sld): what can be picked up, how it flies when thrown, what it is good for, and how fast it wears out.
-- [`lib/kaiju/crowd.sld`](lib/kaiju/crowd.sld): the people and traffic on a city plan, and how fright spreads through them.
+- [`lib/kaiju/crowd.sld`](lib/kaiju/crowd.sld): the people and traffic on a city plan, how fright spreads through them, and the way along the streets for those who hunt you.
 - [`lib/kaiju/world.sld`](lib/kaiju/world.sld): seeded planet, terrain quadtree, towns, and standing objects.
 - [`lib/kaiju/attack.sld`](lib/kaiju/attack.sld): fire/element gauge, flame cone, reach, jump strength, and aiming.
 - [`lib/kaiju/stages.sld`](lib/kaiju/stages.sld): the nine stages, and every number that sets how long they take.
 - [`lib/kaiju/growth.sld`](lib/kaiju/growth.sld): what food and big rewards are worth, and how fast food is digested.
 - [`lib/kaiju/pacing.sld`](lib/kaiju/pacing.sld): how long the campaign takes, and the assumptions behind that.
-- [`lib/kaiju/army.sld`](lib/kaiju/army.sld): alert, military units, and damage.
+- [`lib/kaiju/army.sld`](lib/kaiju/army.sld): police, military units, and special hunters, which of them suit your size and deeds, how they move and attack, and damage.
+- [`lib/kaiju/hunt.sld`](lib/kaiju/hunt.sld): being unseen, searched for, or seen, how far everyone can see, and which station or base sends help.
 - [`lib/kaiju/rival.sld`](lib/kaiju/rival.sld): rival kaiju AI, planetary rulers, the Prime Progenitor's phases, telegraphed attacks, and damage.
 - [`lib/kaiju/campaign.sld`](lib/kaiju/campaign.sld): what a run has done so far, for the victory summary, saves, and New Game+.
 - [`lib/kaiju/space.sld`](lib/kaiju/space.sld): swimming through open space, the pull of worlds, rolls, kicks, asteroids, and moons.

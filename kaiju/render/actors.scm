@@ -112,14 +112,17 @@
                 (case (unit-kind u)
                   ((destroyer) (draw-destroyer! u))
                   ((mech) (draw-mech! u))
+                  ((hunter) (draw-walker! u '#(92 98 116) '#(38 42 54) '#(226 62 58)))
+                  ((soldier) (draw-soldier! u))
+                  ((police armed armored) (draw-patrol! u))
                   ((jet) (draw-jet! u))
                   ((tank) (draw-tank! u))
                   (else (draw-helicopter! u)))))
             units))
 (define (unit-hidden? u) (and (unit-ground? u) (> (sunk (unit-up u)) 0.0)))
 
-(define speck 15.0) ; smallest a unit is drawn, in pixels
-(define (unit-length u) (max (unit-size u) (/ speck (max 1e-6 (px (project cam (unit-point u)))))))
+(define speck 15.0) ; smallest a unit is drawn, in pixels, and less for those as small as people and cars
+(define (unit-length u) (max (unit-size u) (/ (case (unit-kind u) ((soldier) 7.0) ((police armed armored) 10.0) (else speck)) (max 1e-6 (px (project cam (unit-point u)))))))
 ;; Turns `x` right, `y` ahead, and `z` above a unit, in unit lengths, into a point. One in somebody's hands or in the
 ;; air is where `unit-posed` says: #(unit point up ahead).
 (define unit-posed #f)
@@ -153,7 +156,9 @@
 (define armor '#(150 156 168))
 (define armor-dark '#(84 90 106))
 (define hazard '#(236 172 52))
-(define (draw-mech! u)
+(define (draw-mech! u) (draw-walker! u armor armor-dark hazard))
+;; A machine on two legs: a mech, or a special hunter in its armor.
+(define (draw-walker! u armor armor-dark hazard)
   (let* ((k (unit-length u)) (at (unit-space u k)) (ready (unit-windup u))
          (box! (lambda (x0 x1 y0 y1 z0 z1 taper color) (box-at! at x0 x1 y0 y1 z0 z1 taper color 1.0 255)))
          ;; Its legs keep time with the ground they cover, and one lifts for a stomp.
@@ -207,7 +212,7 @@
         (ball! gun (* 0.32 ready k) #(255 90 60) 1.2 130)
         (ball! gun (* 0.15 ready k) #(255 236 190) 1.3 240)))
     (draw-zone! (make-frame (unit-up u) (unit-heading u))
-                (zone-circle 0.0 (if (eq? (unit-attack u) 'stomp) (stomp-radius u) (* 0.6 (unit-size u)))) '(0.0 . 0.0)
+                (zone-circle 0.0 (case (unit-attack u) ((stomp) (stomp-radius u)) ((swipe) (* 0.8 (+ (unit-size u) (* 0.4 height)))) (else (* 0.6 (unit-size u))))) '(0.0 . 0.0)
                 (* 0.03 (unit-size u)) (exact (round (+ 40 (* 90 (unit-windup u))))) #(255 90 70))))
 
 ;; Only for those that have been hurt. One that is weak enough to eat says so.
@@ -239,6 +244,67 @@
     (call-with-values (lambda () (unit-aim u))
       (lambda (side ahead up)
         (beam! (at 0.0 0.0 0.38) (at (* 0.7 side) (* 0.7 ahead) (+ 0.38 (* 0.7 (max 0.0 up)))) (* 0.07 k) #(80 86 58) 1.0 255)))))
+
+;; A police car, a van of armed police, or an armored car with a gun on top. The first two have a light bar that flashes.
+(define (draw-patrol! u)
+  (let* ((kind (unit-kind u)) (k (unit-length u)) (at (unit-space u k)) (box! (lambda (x0 x1 y0 y1 z0 z1 taper color) (box-at! at x0 x1 y0 y1 z0 z1 taper color 1.0 255)))
+         (paint (case kind ((police) '#(236 240 246)) ((armed) '#(40 52 84)) (else '#(96 104 72)))) (dark '#(28 32 42)) (glass '#(120 160 190)))
+    (for-each (lambda (y) (for-each (lambda (x) (box! (- x 0.04) (+ x 0.04) (- y 0.08) (+ y 0.08) 0.0 0.15 1.0 dark)) '(-0.18 0.18))) '(-0.3 0.3)) ; wheels
+    (case kind
+      ((police)
+       (box! -0.2 0.2 -0.5 0.5 0.06 0.19 0.96 paint)
+       (box! -0.205 0.205 -0.16 0.2 0.07 0.18 1.0 dark) ; doors
+       (box! -0.18 0.18 -0.32 0.18 0.19 0.31 0.8 glass))
+      ((armed)
+       (box! -0.2 0.2 -0.5 0.5 0.06 0.4 0.94 paint)
+       (box! -0.17 0.17 0.36 0.5 0.24 0.36 1.0 glass)
+       (box! -0.205 0.205 -0.5 0.5 0.17 0.21 1.0 '#(236 240 246)))
+      (else
+       (box! -0.21 0.21 -0.5 0.5 0.08 0.3 0.8 paint)
+       (box! -0.1 0.1 -0.14 0.12 0.3 0.4 0.8 '#(120 128 92))
+       (call-with-values (lambda () (unit-aim u))
+         (lambda (side ahead up) (beam! (at 0.0 0.0 0.36) (at (* 0.4 side) (* 0.4 ahead) (+ 0.36 (* 0.4 (max 0.0 up)))) (* 0.04 k) dark 1.0 255)))))
+    (unless (eq? kind 'armored)
+      (let ((top (if (eq? kind 'police) 0.31 0.4)) (left? (or (reduced-motion-on?) (< (- (* 2.0 now) (floor (* 2.0 now))) 0.5))))
+        (box! -0.15 0.0 -0.1 -0.02 top (+ top 0.05) 1.0 (if left? '#(255 70 60) '#(96 30 34)))
+        (box! 0.0 0.15 -0.1 -0.02 top (+ top 0.05) 1.0 (if left? '#(28 44 110) '#(80 130 255)))))))
+;; A soldier with a rocket launcher over one shoulder.
+(define (draw-soldier! u)
+  (let* ((k (unit-length u)) (at (unit-space u k)) (green '#(86 98 66)) (step (* 0.12 (sin (* 5.0 (meters-from (frame-up frame) (unit-up u)))))))
+    (for-each (lambda (x y) (beam! (at x y 0.0) (at x 0.0 0.45) (* 0.13 k) '#(62 70 50) 1.0 255)) '(-0.08 0.08) (list step (- step)))
+    (box-at! at -0.16 0.16 -0.1 0.1 0.42 0.8 0.9 green 1.0 255)
+    (ball! (at 0.0 0.0 0.89) (* 0.12 k) green 1.0 255)
+    (call-with-values (lambda () (unit-aim u))
+      (lambda (side ahead up)
+        (beam! (at (- 0.17 (* 0.25 side)) (* -0.25 ahead) (- 0.82 (* 0.25 up))) (at (+ 0.17 (* 0.4 side)) (* 0.4 ahead) (+ 0.82 (* 0.4 up))) (* 0.12 k) '#(44 50 40) 1.0 255)))))
+
+;; -- The hunt ----------------------------------------------------------------------------------
+;; Where they last saw it, as a dashed ring on the ground with a line up from it.
+(define (hunt-edge up radius)
+  (let ((fr (level-frame up)))
+    (lambda (i) (let* ((a (* i (/ pi 16.0))) (v (frame-up (frame-walk fr (sin a) (cos a) (/ radius (planet-radius)))))) (scale v (+ (terrain-radius world v) (* 0.05 height)))))))
+(define (draw-hunt!)
+  (when (and (eq? 'searched (hunt-mood hunt)) (can-hide? height))
+    (let* ((last (hunt-last hunt)) (edge (hunt-edge last (max 2.0 (* 0.8 height)))) (wide (max 0.12 (* 0.05 height))) (at (scale last (terrain-radius world last))))
+      (do ((i 0 (+ i 2))) ((>= i 32)) (beam! (edge i) (edge (+ i 1)) wide #(255 190 70) 1.2 220))
+      (beam! at (add at (scale last (max 8.0 (* 2.0 height)))) wide #(255 190 70) 1.2 160))))
+(define (draw-hunt-labels!)
+  (define (label! point text r g b)
+    (let ((p (project cam point))) (when (seen? p) (ed-text-cx text (sx p) (- (sy p) 12.0) 1.3 r g b))))
+  (when (and (eq? 'searched (hunt-mood hunt)) (can-hide? height))
+    (let ((last (hunt-last hunt))) (label! (scale last (+ (terrain-radius world last) (max 2.0 height))) "LAST SEEN HERE" 255 200 90)))
+  (when caller
+    (let ((p (project cam (street-point (person-x caller) (person-y caller) 2.4))) (part (clamp (/ (- now called-at) call-seconds) 0.0 1.0)))
+      (when (seen? p)
+        (ed-text-cx "CALLING THE POLICE" (sx p) (- (sy p) 24.0) 1.2 255 226 120)
+        (km/rect (- (sx p) 30.0) (- (sy p) 10.0) 60 5 8 12 22 200)
+        (km/rect (- (sx p) 30.0) (- (sy p) 10.0) (* 60.0 part) 5 255 190 70 255)))))
+;; Under the street, all there is to see of it is where it is and which way it goes.
+(define (draw-in-sewer!)
+  (let* ((up (frame-up frame)) (edge (hunt-edge up (* 0.6 height))) (fr (frame-turn frame facing)) (color #(150 236 200))
+         (at (lambda (x y) (let ((v (frame-up (frame-walk fr x y (/ (* height (sqrt (+ (* x x) (* y y)))) (planet-radius)))))) (scale v (+ (terrain-radius world v) (* 0.06 height)))))))
+    (do ((i 0 (+ i 1))) ((= i 32)) (beam! (edge i) (edge (+ i 1)) (* 0.05 height) color 1.2 230))
+    (tri! (at 0.0 0.45) (at -0.25 -0.25) (at 0.25 -0.25) color 1.2 230)))
 
 (define (draw-unit-shadow! u)
   (when (or (mech? u) (not (unit-ground? u)))
@@ -287,7 +353,7 @@
           (tri! o1 s1 o2 s2 o3 s3)
           (tri! o1 (- s1) o2 (- s2) o3 (- s3)))
         (case kind
-          ((army) (both! 1.6 0.0 -0.8 1.1 0.1 0.0)) ; chevron
+          ((army police) (both! 1.6 0.0 -0.8 1.1 0.1 0.0)) ; chevron
           ((rival) ; horned diamond
            (both! 0.9 0.0 -1.1 0.0 -0.1 0.9)
            (both! 1.6 0.95 -0.1 0.9 0.5 0.35))
@@ -298,7 +364,7 @@
            (both! 1.6 0.0 0.0 0.35 -1.6 0.0)
            (both! 0.0 1.4 0.35 0.0 -0.35 0.0)))
         (let ((inward (+ size 28.0)))
-          (ed-text-cx (case kind ((army) "ARMY") ((rival) "RIVAL") ((destination) "GOAL") ((devour) "DEVOUR") (else "SPACE"))
+          (ed-text-cx (case kind ((army) "ARMY") ((police) "POLICE") ((rival) "RIVAL") ((destination) "GOAL") ((devour) "DEVOUR") (else "SPACE"))
                       (- cx (* inward x)) (- cy (* inward y) 4.0) 1.0 r g b))))))
 
 ;; -- Drawing the rival -------------------------------------------------------------------------
