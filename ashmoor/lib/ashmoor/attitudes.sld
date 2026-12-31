@@ -93,7 +93,7 @@
     (define (person-attitude id target)
       (or (look-up (field data 'people) id target)
           (species-attitude (person-species id) target
-                            (place-region (find-place (car (car (person-home id))))))))
+                            (place-region (person-settlement id)))))
 
     (define refuses-at (field data 'refuses-at))
 

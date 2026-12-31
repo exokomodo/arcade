@@ -5,7 +5,7 @@
           entity-kinds moor-problems)
   (import (scheme base) (scheme file) (scheme inexact) (scheme process-context) (scheme read)
           (except (ashmoor world) make-world) (ashmoor items)
-          (only (ashmoor character) races race-id) (only (ashmoor creature) creature-kinds make-creature)
+          (only (ashmoor character) races race-id skills) (only (ashmoor creature) creature-kinds make-creature)
           (only (komodo world) make-world world-put-entity! entity-with world-load world-width world-height world-layer world-entities world-revision
                 entity-id entity-kind entity-x entity-y entity-angle entity-prop entity-props))
   (begin
@@ -22,7 +22,9 @@
       (append
        (list ;; Anyone without a row in (ashmoor people).
             (list 'townsfolk '(name . text) (cons 'species (map race-id races))
-                  '(guild none hearth-keepers graft-guild deep-watchers) '(level . #(1 50)) '(response flee fight))
+                  '(guild none hearth-keepers graft-guild deep-watchers) '(level . #(1 50)) '(response flee fight)
+                  '(service none graft-bench buy-potion brew-alchemy open-spellmake) ; see (ashmoor people)
+                  (cons 'lesson (cons 'none skills))) ; which they teach up to ten times their level
             ;; One of each, with a row in (ashmoor people).
             '(person (id ilsa orlo mirella barnaby bosk dolm tansy yarrick pell cinna))
             '(house-door (id ilsa-door orlo-door mirella-door barnaby-door barnaby-back-door)) ; one of each
@@ -32,6 +34,8 @@
             '(table)
             (list 'clutter (cons 'id (map (lambda (c) (cdr (assq 'id c))) clutter-catalog))
                   '(owner none ilsa orlo mirella barnaby hearth-keepers graft-guild deep-watchers))
+            '(gold (amount . #(1 100)))
+            '(potion (amount . #(1 5)))
             '(signpost (text . text)) ; "Skarn Kiln east, Cinderfell west"
             '(landmark (name . text) (radius . #(1 64))) ; the screen names it this near, in tiles
             '(settlement (name . text) (radius . #(1 64))) ; the same

@@ -4,7 +4,7 @@
 (define-library (ashmoor generate)
   (export read-land generate-land merge-land! run-generate)
   (import (scheme base) (scheme cxr) (scheme file) (scheme inexact) (summa dron) (ashmoor rng)
-          (only (ashmoor world) char->tile) (only (ashmoor moor) moor-problems)
+          (only (ashmoor world) char->tile) (only (ashmoor creature) creature-kinds) (only (ashmoor items) clutter-catalog) (only (ashmoor moor) moor-problems)
           (only (ashmoor attitudes) plain) (only (ashmoor moor_editor) moor-check walkable-byte? flood!)
           (prefix (komodo world) km:))
   (begin
@@ -27,11 +27,14 @@
     (define known-fields
       '((name . text) (x . number) (y . number) (ground . tiles) (cliffs . tiles) (rough . number) (pools . tiles) (wet . number)
         (stones . tiles) (stony . number) (settlements . number) (dungeons . number) (places . number)
-        (landmark . art) (landmarks . texts)))
+        (landmark . art) (landmarks . texts) (creatures . creatures) (lairs . number) (pack . number) (folk . texts)))
+    (define stop-fields '((name . text) (picture . art) (holds . things)))
 
     (define (all? ok? xs) (or (null? xs) (and (ok? (car xs)) (all? ok? (cdr xs)))))
     (define (tiles? s) (and (string? s) (< 0 (string-length s)) (all? char->tile (string->list s))))
     (define (amount? n) (and (real? n) (>= n 0)))
+
+    (define things (append '(gold potion) (map (lambda (c) (cdr (assq 'id c))) clutter-catalog))) ; what a stop can hold
 
     ;; A file like maps/regions.dron, which says what each field means, once it makes sense.
     (define (read-land path)
@@ -39,8 +42,8 @@
         (define (get row key what)
           (let ((f (and (list? row) (assq key row)))) (if f (cdr f) (fail what " has no :" (symbol->string key)))))
         (define size (get land 'size "the list"))
-        (define (check-region r)
-          (let ((name (get r 'name "a region")))
+        (define (check-fields r what fields)
+          (let ((name (get r 'name what)))
             (for-each
               (lambda (known)
                 (let ((v (get r (car known) name)))
@@ -49,13 +52,16 @@
                             ((number) (amount? v))
                             ((tiles) (tiles? v))
                             ((texts) (and (list? v) (all? string? v)))
+                            ((creatures) (and (pair? v) (all? (lambda (kind) (assq kind creature-kinds)) v)))
+                            ((things) (and (pair? v) (<= (length v) (length spots)) (all? (lambda (id) (memq id things)) v)))
                             (else (and (list? v) (all? string? v) (all? (lambda (row) (<= (string-length row) 11)) v) (<= (length v) 11)
                                        (= 1 (apply + (map (lambda (row) (length (filter (lambda (c) (char=? c #\@)) (string->list row)))) v))))))
                     (fail name " has a bad :" (symbol->string (car known))))))
-              known-fields)
-            (for-each (lambda (f) (unless (assq (car f) known-fields) (fail name " has the unknown field :" (symbol->string (car f))))) r)))
+              fields)
+            (for-each (lambda (f) (unless (assq (car f) fields) (fail name " has the unknown field :" (symbol->string (car f))))) r)))
         (unless (and (exact-integer? size) (<= 256 size 32768) (= 0 (modulo size block))) (fail "the :size must be a multiple of " block))
-        (for-each check-region (get land 'regions "the list"))
+        (for-each (lambda (r) (check-fields r "a region" known-fields)) (get land 'regions "the list"))
+        (for-each (lambda (r) (check-fields r "a stop" stop-fields)) (get land 'stops "the list"))
         (when (null? (get land 'regions "the list")) (fail "the list has no regions"))
         (for-each (lambda (a)
                     (unless (all? (lambda (key) (let ((n (get a key "a hand-made area"))) (and (exact-integer? n) (= 0 (modulo n block)))))
@@ -65,6 +71,9 @@
         land))
 
     (define (of row key) (cdr (assq key row)))
+
+    ;; Where in its tile each thing at a stop lies.
+    (define spots '((0.25 . 0.25) (0.75 . 0.25) (0.5 . 0.75)))
 
     ;; ── Noise ──
 
@@ -387,12 +396,11 @@
       ;; 9. What marks each site. In a picture . is left alone, # is the region's own stone, and @ is where the site is.
       (define pictures
         '((settlement "@") (dungeon ".###." "##.##" "..@.." ".....") (place "#..#" ".@.." "...." "#..#")))
-      (define (build! site)
-        (let* ((kind (car site)) (r (vector-ref regions (list-ref site 4)))
-               (rows (if (eq? kind 'landmark) (of r 'landmark) (cdr (assq kind pictures))))
-               (x0 (- (+ (* block (caddr site)) 4) (quotient (string-length (car rows)) 2)))
-               (y0 (- (+ (* block (cadddr site)) 4) (quotient (length rows) 2)))
-               (at #f))
+      ;; Draws a picture around the middle of a block of a region, and returns the tile of its @, as (x . y).
+      (define (draw-picture! rows r bx by)
+        (let ((x0 (- (+ (* block bx) 4) (quotient (string-length (car rows)) 2)))
+              (y0 (- (+ (* block by) 4) (quotient (length rows) 2)))
+              (at #f))
           (let row-loop ((rows rows) (y y0))
             (when (pair? rows)
               (do ((i 0 (+ i 1))) ((= i (string-length (car rows))))
@@ -401,10 +409,109 @@
                         ((or (char=? c #\.) (= road (tile-ref x y))))
                         (else (tile-put! x y (if (char=? c #\#) (first-byte r 'stones) (byte c)))))))
               (row-loop (cdr rows) (+ y 1))))
-          (let ((x (+ (car at) 0.5)) (y (+ (cdr at) 0.5)) (name (cadr site)))
-            (if (eq? kind 'landmark)
-                (list 'landmark name x y (list (cons 'name name) (cons 'radius 8)))
-                (list 'site name x y (list (cons 'use kind) (cons 'name name)))))))
+          at))
+      (define (landmark name x y radius) (list 'landmark name x y (list (cons 'name name) (cons 'radius radius))))
+      (define (build! site)
+        (let* ((kind (car site)) (r (vector-ref regions (list-ref site 4))) (name (cadr site))
+               (at (draw-picture! (if (eq? kind 'landmark) (of r 'landmark) (cdr (assq kind pictures))) r (caddr site) (cadddr site)))
+               (x (+ (car at) 0.5)) (y (+ (cdr at) 0.5)))
+          (if (eq? kind 'landmark)
+              (landmark name x y 8)
+              (list 'site name x y (list (cons 'use kind) (cons 'name name))))))
+
+      ;; Is there a road within this many blocks?
+      (define (road-near? bx by reach)
+        (let loop ((i (- reach)) (j (- reach)))
+          (cond ((> j reach) #f)
+                ((> i reach) (loop (- reach) (+ j 1)))
+                (else (let ((x (+ bx i)) (y (+ by j)))
+                        (or (and (< -1 x across) (< -1 y across) (= 1 (bytevector-u8-ref road-blocks (+ x (* across y)))))
+                            (loop (+ i 1) j)))))))
+      (define (middle-of b) (+ 4 (* block b)))
+      (define (clear-of? xys x y tiles) (all? (lambda (at) (>= (away x y (car at) (cdr at)) tiles)) xys))
+
+      ;; 11. Small places to stop at, wherever a road would go on for too long with nothing beside it. known is where there
+      ;; is something already, as (x . y). Returns the entities of each.
+      (define stop-spacing 56) ; tiles. Blocks up to 5 away are within it, so a new stop always covers the road it is for
+      (define (place-stops! known)
+        (define rings
+          (map (lambda (r)
+                 (let loop ((i (- r)) (j (- r)) (acc '()))
+                   (cond ((> j r) acc)
+                         ((> i r) (loop (- r) (+ j 1) acc))
+                         (else (loop (+ i 1) j (if (= r (max (abs i) (abs j))) (cons (cons i j) acc) acc))))))
+               '(2 3 4 5)))
+        ;; Every pairing of a region's folk with a kind of stop, so that no name is used twice.
+        (define names
+          (list->vector
+            (map (lambda (r)
+                   (define pairs (apply append (map (lambda (who) (map (lambda (stop) (cons who stop)) (of land 'stops))) (of r 'folk))))
+                   (vector->list (shuffle (list->vector pairs))))
+                 (of land 'regions))))
+        (define (free? bx by)
+          (and (= open (kind-of bx by)) (reached? (+ bx (* across by))) (= 0 (bytevector-u8-ref taken (+ bx (* across by))))
+               (not (road-near? bx by 1))))
+        (define (find-spot b)
+          (let next-ring ((rings rings))
+            (and (pair? rings)
+                 (let loop ((ds (vector->list (shuffle (list->vector (car rings))))))
+                   (cond ((null? ds) (next-ring (cdr rings)))
+                         ((free? (+ (modulo b across) (caar ds)) (+ (quotient b across) (cdar ds)))
+                          (+ b (caar ds) (* across (cdar ds))))
+                         (else (loop (cdr ds))))))))
+        (define (build-stop! b)
+          (let* ((bx (modulo b across)) (by (quotient b across)) (ri (region-of bx by)) (r (vector-ref regions ri)) (left (vector-ref names ri)))
+            (when (null? left) (fail (of r 'name) " needs more names in :folk for the stops along its roads"))
+            (vector-set! names ri (cdr left))
+            (bytevector-u8-set! taken b 1)
+            (do ((y (* by block) (+ y 1))) ((= y (* (+ by 1) block))) ; what rocks there were
+              (do ((x (* bx block) (+ x 1))) ((= x (* (+ bx 1) block))) (tile-put! x y (first-byte r 'ground))))
+            (let* ((stop (cdr (car left))) (at (draw-picture! (of stop 'picture) r bx by)))
+              (cons (landmark (string-append (car (car left)) " " (of stop 'name)) (+ (car at) 0.5) (+ (cdr at) 0.5) 5)
+                    (map (lambda (id spot)
+                           (let ((x (+ (car at) (car spot))) (y (+ (cdr at) (cdr spot))))
+                             (case id
+                               ((gold) (list 'gold #f x y (list (cons 'amount (rng-int! rng 5 25)))))
+                               ((potion) (list 'potion #f x y '((amount . 1))))
+                               (else (list 'clutter #f x y (list (cons 'id id) '(owner . none)))))))
+                         (of stop 'holds) spots)))))
+        (let loop ((b 0) (known known) (made '()))
+          (if (= b n)
+              made
+              (let ((spot (and (= 1 (bytevector-u8-ref road-blocks b))
+                               (clear-of? known (middle-of (modulo b across)) (middle-of (quotient b across)) stop-spacing)
+                               (find-spot b))))
+                (if spot
+                    (let ((stop (build-stop! spot)))
+                      (loop (+ b 1) (cons (cons (caddr (car stop)) (cadddr (car stop))) known) (append made stop)))
+                    (loop (+ b 1) known made))))))
+
+      ;; 12. Lairs, away from roads and from anything people would visit. A lair is one block, with up to :pack creatures at
+      ;; its corners, where there is never a rock.
+      (define (place-lairs! known)
+        (define homes (map (lambda (s) (cons (middle-of (caddr s)) (middle-of (cadddr s)))) (filter (lambda (s) (eq? 'settlement (car s))) sites)))
+        (define (settle r b)
+          (let loop ((left (rng-int! rng 1 (of r 'pack))) (corners '((0 . 0) (7 . 7) (7 . 0) (0 . 7))) (acc '()))
+            (if (or (= left 0) (null? corners))
+                acc
+                (loop (- left 1) (cdr corners)
+                      (cons (list (rng-pick! rng (of r 'creatures)) #f
+                                  (+ (* block (modulo b across)) (caar corners) 0.5) (+ (* block (quotient b across)) (cdar corners) 0.5) '())
+                            acc)))))
+        (define made '())
+        (each-region
+          (lambda (ri)
+            (define r (vector-ref regions ri))
+            (define blocks (blocks-of ri))
+            (let loop ((i 0) (left (of r 'lairs)) (lairs '()))
+              (when (> left 0)
+                (when (>= i (vector-length blocks)) (fail "There is no room for the :lairs of " (of r 'name) ". Lower them, or try another seed"))
+                (let* ((b (vector-ref blocks i)) (bx (modulo b across)) (by (quotient b across)) (x (middle-of bx)) (y (middle-of by)))
+                  (if (and (= open (kind-of bx by)) (= 0 (bytevector-u8-ref taken b)) (not (road-near? bx by 2)) (not (near-area? x y 32))
+                           (clear-of? known x y 24) (clear-of? homes x y 80) (clear-of? lairs x y 40))
+                      (begin (set! made (append (settle r b) made)) (loop (+ i 1) (- left 1) (cons (cons x y) lairs)))
+                      (loop (+ i 1) left lairs)))))))
+        made)
 
       ;; 10. Ground that nobody can walk to becomes rock.
       (define (fill-pockets! starts)
@@ -432,9 +539,19 @@
                                  (filter (lambda (s) (eq? 'settlement (car s))) sites)))))
           (when (pair? (cdr ends)) (join! (list (car ends)) (cdr ends))))
         (drop-rocks!)
-        (let ((entities (map build! (reverse sites))))
+        (let* ((built (map build! (reverse sites)))
+               ;; Hand-made things elsewhere do not count, or a second run would find its own.
+               (known (append (map (lambda (e) (cons (km:entity-x e) (km:entity-y e)))
+                                   (filter (lambda (e) (and (memq (km:entity-kind e) '(landmark settlement dungeon-entrance))
+                                                            (near-area? (km:entity-x e) (km:entity-y e) 0)))
+                                           (vector->list (km:world-entities current))))
+                              (landmark-spots built)))
+               (stops (place-stops! known)))
           (fill-pockets! (map car (car ends)))
-          (values tiles entities))))
+          (values tiles (append built stops (place-lairs! (append known (landmark-spots stops))))))))
+
+    (define (landmark-spots entities)
+      (map (lambda (e) (cons (caddr e) (cadddr e))) (filter (lambda (e) (eq? 'landmark (car e))) entities)))
 
     ;; ── Edits ──
 
@@ -453,7 +570,10 @@
                       (bytevector-u8-set! made i new)
                       (tile-loop (+ i 1) kept))
                     (begin (bytevector-u8-set! made i hand-made) (tile-loop (+ i 1) (+ kept 1)))))))
-        (define (same-thing? e new) (and (eq? (km:entity-kind e) (car new)) (equal? (km:entity-prop e 'name) (cadr new))))
+        ;; What has no name, such as a creature, is known by where it is.
+        (define (same-thing? e new)
+          (and (eq? (km:entity-kind e) (car new)) (equal? (km:entity-prop e 'name) (cadr new))
+               (or (cadr new) (and (= (km:entity-x e) (caddr new)) (= (km:entity-y e) (cadddr new))))))
         (define (find ok? xs) (cond ((null? xs) #f) ((ok? (car xs)) (car xs)) (else (find ok? (cdr xs)))))
         (define next-id (max (km:world-next-id current) (km:world-next-id record)))
         (define old (vector->list (km:world-entities record)))
@@ -509,7 +629,7 @@
             (km:world-save record (path "moor-generated.dronb"))
             (let ((problems (moor-check current)))
               (string-append
-                "Wrote " (path "moor.dronb") " with " (number->string (length entities)) " sites and landmarks.\n"
+                "Wrote " (path "moor.dronb") " with " (number->string (length entities)) " sites, landmarks, creatures, and things.\n"
                 "Kept " (number->string kept) " tiles and " (number->string edits) " entities as people left them.\n"
                 (if (null? problems)
                     "Everything can be walked to.\n"

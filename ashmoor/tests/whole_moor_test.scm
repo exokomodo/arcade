@@ -2,13 +2,16 @@
 (import (scheme base) (scheme inexact) (check)
         (only (komodo world) world-load world-width world-height world-layer world-cell world-entities entity-id entity-kind entity-x entity-y entity-prop)
         (ashmoor world) (ashmoor moor) (ashmoor moor_editor) (ashmoor attitudes) (ashmoor generate) (ashmoor character)
-        (ashmoor place) (ashmoor creature) (ashmoor game))
+        (ashmoor place) (ashmoor creature) (ashmoor people) (ashmoor lines) (ashmoor dialogue) (ashmoor game))
 
 (define (byte c) (char->integer c))
 (define (cell v) (exact (floor v)))
 (define (keep ok? xs)
   (cond ((null? xs) '()) ((ok? (car xs)) (cons (car xs) (keep ok? (cdr xs)))) (else (keep ok? (cdr xs)))))
 (define land (read-land (string-append maps-dir "/regions.dron")))
+(define (find-text s part)
+  (let ((n (string-length part)))
+    (let loop ((i 0)) (and (<= (+ i n) (string-length s)) (or (string=? (substring s i (+ i n)) part) (loop (+ i 1)))))))
 (define regions (cdr (assq 'regions land)))
 (define size (cdr (assq 'size land)))
 (define tiles (world-layer moor 'tiles))
@@ -34,7 +37,9 @@
           (append (string->list "~^=%") (map (lambda (r) (string-ref (cdr (assq 'ground r)) 0)) regions)))
 
 ;; ---- Sites ----
-(check-equal "a site for each settlement, dungeon, and small place" (list (total 'settlements) (total 'dungeons) (total 'places))
+(define settlements (moor-entities 'settlement))
+(define built (- (length settlements) 1)) ; on sites of their own; Cinderfell never had one
+(check-equal "a site for each settlement, dungeon, and small place" (list (- (total 'settlements) built) (total 'dungeons) (total 'places))
              (map (lambda (use) (length (sites-for use))) '(settlement dungeon place)))
 
 ;; ---- Roads ----
@@ -49,7 +54,81 @@
     (flood! roads seen size (list (+ x0 100 (* size (+ y0 100)))) 0))
   (for-each (lambda (e) (check-equal (list "a road leads to" (entity-prop e 'name)) 1
                                      (bytevector-u8-ref seen (+ (cell (entity-x e)) (* size (cell (entity-y e)))))))
-            (sites-for 'settlement)))
+            (append settlements (sites-for 'settlement))))
+
+(define (away e o) (sqrt (+ (square (- (entity-x e) (entity-x o))) (square (- (entity-y e) (entity-y o))))))
+(define (within xs e tiles) (keep (lambda (o) (<= (away e o) tiles)) xs))
+;; ---- Something to stop for along every stretch of road ----
+(define landmarks (moor-entities 'landmark))
+(define loot (moor-entities 'gold 'potion 'clutter))
+(define sights (map (lambda (e) (cons (entity-x e) (entity-y e))) (append landmarks settlements (moor-entities 'dungeon-entrance))))
+(define (near-sight? s x y) (<= (+ (square (- x (car s))) (square (- y (cdr s)))) 4096))
+;; The sight nearest the last bit of road is tried first, because it is mostly the same one.
+(let loop ((i 0) (last (car sights)) (lonely '()))
+  (cond ((= i (* size size)) (check-equal "no road goes on for 64 tiles without a sight" '() lonely))
+        ((not (eq? 61 (bytevector-u8-ref tiles i))) (loop (+ i 1) last lonely))
+        (else
+         (let ((x (+ 0.5 (modulo i size))) (y (+ 0.5 (quotient i size))))
+           (if (near-sight? last x y)
+               (loop (+ i 1) last lonely)
+               (let ((found (let find ((ss sights)) (and (pair? ss) (if (near-sight? (car ss) x y) (car ss) (find (cdr ss)))))))
+                 (loop (+ i 1) (or found last) (if found lonely (cons (list x y) lonely)))))))))
+(define stops (keep (lambda (e) (= 5 (entity-prop e 'radius))) landmarks))
+(check-true "many stops" (> (length stops) 100))
+(check-true "no two of one name" (distinct? (map (lambda (e) (entity-prop e 'name)) landmarks)))
+(for-each (lambda (e) (check-true (list (entity-prop e 'name) "holds something") (pair? (within loot e 1)))) stops)
+
+;; ---- What lives in each region ----
+(define wild (apply moor-entities (map car creature-kinds)))
+(define (region-creatures r) (cdr (assq 'creatures r)))
+(check-true "no two regions have the same creatures" (distinct? (map region-creatures regions)))
+;; The health of a lair's worth of them.
+(define (danger r)
+  (/ (* (cdr (assq 'pack r)) (apply + (map (lambda (k) (caddr (assq k creature-kinds))) (region-creatures r)))) (length (region-creatures r))))
+(check-true "or the same danger" (distinct? (map danger regions)))
+(for-each (lambda (r)
+            (for-each (lambda (kind)
+                        (check-true (list kind "live in" (cdr (assq 'name r)))
+                                    (pair? (keep (lambda (e) (and (eq? kind (entity-kind e))
+                                                                  (<= (sqrt (+ (square (- (entity-x e) (cdr (assq 'x r)))) (square (- (entity-y e) (cdr (assq 'y r)))))) 500)))
+                                                 wild))))
+                      (region-creatures r)))
+          regions)
+(for-each (lambda (s) (check-equal (list "nothing hunts in" (entity-prop s 'name)) '() (map entity-id (within wild s 40)))) settlements)
+(for-each (lambda (s) (check-equal (list "or at" (entity-prop s 'name)) '() (map entity-id (within wild s 8)))) landmarks)
+
+;; ---- Settlements ----
+(define (residents id) (keep (lambda (p) (eq? id (place-id (person-settlement p)))) (people-ids)))
+(define (skills-taught id) (apply append (map (lambda (p) (map car (person-lessons p))) (residents id))))
+(define (unique xs) (cond ((null? xs) '()) ((member (car xs) (cdr xs)) (unique (cdr xs))) (else (cons (car xs) (unique (cdr xs))))))
+(check-equal "three on the map" 3 (length settlements))
+(for-each
+  (lambda (id)
+    (let* ((name (place-name (find-place id))) (e (car (keep (lambda (s) (string=? name (entity-prop s 'name))) settlements))) (folk (residents id)))
+      (check-equal "is not a map of its own" #f (location? (cons id 0)))
+      (check-true (list name "has people") (>= (length folk) 6))
+      (check-true (list name "of several species") (>= (length (unique (map person-species folk))) 4))
+      (check-true (list name "has several services") (>= (length (unique (apply append (map person-services folk)))) 2))
+      (check-true (list name "teaches what Cinderfell does not") (>= (length (keep (lambda (s) (not (memq s (skills-taught 'cinderfell)))) (skills-taught id))) 3))
+      (check-true (list name "has a signpost") (pair? (within (moor-entities 'signpost) e 24)))
+      (for-each
+        (lambda (p)
+          (check-true (list p "knows where they live") (assq id (npc-topics p 0)))
+          (for-each (lambda (t) (unless (service? (car t)) (check-true (list p "answers" t) (> (string-length (npc-topic-response p (car t) 0)) 0))))
+                    (npc-topics p 0)))
+        folk)))
+  '(hushwick brinehook))
+;; Every way a signpost names is right.
+(define named (append landmarks settlements))
+(for-each
+  (lambda (s)
+    (for-each (lambda (e)
+                  (let* ((name (entity-prop e 'name)) (text (entity-prop s 'text)) (at (find-text text (string-append name " "))))
+                    (when at
+                      (check-true (list text "points to" name)
+                                  (find-text text (string-append name " " (compass (- (entity-x e) (entity-x s)) (- (entity-y e) (entity-y s)))))))))
+              named))
+  (moor-entities 'signpost))
 
 ;; ---- Hand-made land is known to be hand-made ----
 (let ((record (world-load (string-append maps-dir "/moor-generated.dronb"))))
@@ -66,6 +145,23 @@
 (let ((far (car (keep (lambda (e) (> (entity-id e) 75)) (moor-entities 'landmark)))))
   (game-teleport! g (entity-x far) (entity-y far) 0.0)
   (check-equal "and landmarks far away" (entity-prop far 'name) (game-place-name g)))
+
+;; ---- In Hushwick ----
+(define hesper (car (keep (lambda (p) (equal? "Hesper Lull" (person-name p))) (people-ids))))
+(let ((home (person-home hesper)))
+  (game-teleport! g (+ (cadr home) 1) (car (cddr home)) (* 4 (atan 1)))
+  (check-equal "named on the screen" "Hushwick" (game-place-name g))
+  (check-equal "someone to talk to" "E: Talk to Hesper Lull" (game-prompt g))
+  (game-key! g 'e)
+  (check-true "who sells" (assoc 'buy-potion (game-current-dialogue-topics g)))
+  (check-true "and teaches" (assoc '(train sneak) (game-current-dialogue-topics g)))
+  (game-key! g 'escape))
+
+;; ---- At a stop ----
+(let* ((it (car (moor-entities 'potion))) (had (game-potions g)))
+  (game-teleport! g (- (entity-x it) 0.3) (entity-y it) 0.0)
+  (game-key! g 'e)
+  (check-equal "a potion to take" (+ had 1) (game-potions g)))
 
 ;; ---- Lava burns ----
 (define (health) (character-health (game-character g)))

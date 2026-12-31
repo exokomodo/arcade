@@ -62,7 +62,7 @@
   (check-equal "town items, not the crypt's"
                (map item-kind (game-items (let ((g (make-game))) (start-run! g 42 (car classes)) g)))
                (map item-kind (game-items g2)))
-  (check-equal "all the townsfolk" 10 (length (game-people g2)))
+  (check-equal "all the townsfolk" 24 (length (game-people g2)))
   (check-equal "only the moor's creatures" (map creature-id (wild-creatures)) (map creature-id (game-creatures g2))))
 
 ;; ---- 2. Every old name for a location ----
@@ -151,8 +151,9 @@
     (check-equal "on its road" '(1302.5 1268.5 #t)
                  (list (game-px g) (game-py g) (= tile:road (tile-at (game-world g) (game-px g) (game-py g)))))
     (check-true "having explored it" (explored? (game-world g) 1302 1268))
-    (check-equal "gold lies where it fell" '((1288.5 1306.5))
-                 (map (lambda (it) (list (item-x it) (item-y it))) (filter (lambda (it) (eq? 'gold (item-kind it))) (game-items g))))
+    (check-true "gold lies where it fell"
+                (member '(1288.5 1306.5)
+                        (map (lambda (it) (list (item-x it) (item-y it))) (filter (lambda (it) (eq? 'gold (item-kind it))) (game-items g)))))
     (check-equal "the dead lie where they fell" '((42 1145.5 1350.5))
                  (map (lambda (c) (list (creature-id c) (creature-x c) (creature-y c)))
                       (filter (lambda (c) (not (creature-alive? c))) (game-creatures g))))

@@ -20,6 +20,21 @@
   ;   :landmark :landmarks              a picture of its landmarks, and the name of each. In the picture . is
   ;                                     left as it is, # is the first of :stones, and @ is where one stands to
   ;                                     read the name. At most 11 by 11.
+  ;   :creatures                        what lives there. One named twice is twice as common
+  ;   :lairs :pack                      how many lairs, well away from roads, and the most creatures in each
+  ;   :folk                             whose the stops along its roads are. Each has at most one of each stop
+  ; What stands beside a road that would otherwise go on for too long with nothing to stop for. The picture is as
+  ; for :landmark, at most 7 by 7 to leave a way around it. What it :holds lies at the @: up to three of gold,
+  ; potion, and the clutter in lib/ashmoor/items.sld.
+  :stops (
+    {:name "Camp" :picture (".#.#." "....." "..@.." "#...#") :holds (gold cup plate)}
+    {:name "Shrine" :picture ("..P.." ".#.#." "..@..") :holds (candle potion candle)}
+    {:name "Well" :picture (".###." ".#~#." ".#.#." "..@..") :holds (cup gold)}
+    {:name "Cairn" :picture ("..#.." ".###." "..I.." "..@..") :holds (gold candle)}
+    {:name "Hut" :picture ("hhhhh" "h...h" "h.@.h" "hh.hh") :holds (plate potion bottle)}
+    {:name "Forge" :picture ("##I##" "#...#" "#.@..") :holds (hammer tongs gold)}
+  )
+
   :regions (
     {
       :name "The Cinder Moor" :x 1216 :y 1344
@@ -34,6 +49,8 @@
         "...@..."
       )
       :landmarks ("The Old Hearth" "The Leaning Kiln" "Widow's Cairn")
+      :creatures (rat rat skeleton gulp-hound) :lairs 60 :pack 1
+      :folk ("Old Marl's" "Widow Tench's" "Grinder Holt's" "The Last Mason's" "Peat Annie's" "The Lamplighter's" "Cinder Nell's" "Deaf Morrow's")
     }
     {
       :name "The Burn" :x 1790 :y 760
@@ -49,6 +66,8 @@
         "...@..."
       )
       :landmarks ("The First Mouth" "The Second Mouth" "The Mouth That Sings")
+      :creatures (ocular-sentinel lantern-maw chitin-stalker hollow-choir) :lairs 60 :pack 3
+      :folk ("Nobody's" "Scorched Bettany's" "The Glassblower's" "Ember Joss's" "Two-Kettle Tam's" "The Late Arrival's" "Mother Clinker's" "Burnt Elias's")
     }
     {
       :name "The Grey Acres" :x 1060 :y 620
@@ -63,6 +82,8 @@
         "..@.."
       )
       :landmarks ("The Nail" "The Candle That Was" "Four and One")
+      :creatures (skeleton skeleton pale-choirist) :lairs 60 :pack 2
+      :folk ("The Gravedigger's" "Quiet Osk's" "The Third Son's" "Sexton Weir's" "Mother Pallor's" "The Patient Widow's" "Bell-Ringer Moth's" "Old Nobody's")
     }
     {
       :name "Heatherback" :x 540 :y 1060
@@ -78,6 +99,8 @@
         ".I.I.I."
       )
       :landmarks ("The Ring of Aunts" "The Counting Stones" "The Deaf Choir")
+      :creatures (gulp-hound gulp-hound rat) :lairs 60 :pack 3
+      :folk ("Shepherd Lorn's" "The Beekeeper's" "Aunt Farrow's" "Long Hob's" "The Piper's" "Two Sisters'" "Honest Rook's" "The Goat Bishop's")
     }
     {
       :name "Loper's Mire" :x 900 :y 1940
@@ -92,6 +115,8 @@
         "...@..."
       )
       :landmarks ("The Sleeper's Back" "The Drowned Loaf" "Grandmother Moss")
+      :creatures (mire-shoggoth sunken-thrall lantern-maw) :lairs 60 :pack 2
+      :folk ("Eel Maggie's" "The Ferryman's" "Damp Corwin's" "Reedcutter Pim's" "Grandfather Sog's" "Toad Hettie's" "The Leech Doctor's" "Wet Silas's")
     }
     {
       :name "The Salt Strand" :x 1960 :y 1700
@@ -105,6 +130,8 @@
         "P.....P"
       )
       :landmarks ("The Long Whale" "The Dry Pier" "The Teeth of the Tide")
+      :creatures (chitin-stalker chitin-stalker sunken-thrall) :lairs 60 :pack 2
+      :folk ("The Salter's" "Captain Brack's" "Gull Tibby's" "The Drowned Cook's" "Netmender Isk's" "The Wrecker's" "Barnacle Joan's" "Low Tide Peder's")
     }
   )
 }

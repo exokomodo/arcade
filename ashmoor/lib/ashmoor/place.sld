@@ -4,7 +4,7 @@
   (export places find-place place-id place-kind place-name place-region region-name place-depth-count place-owner place-entrances
           level-name dungeon-levels dungeon-index
           entrance-location entrance-door-x entrance-door-y entrance-x entrance-y entrance-angle
-          location? dungeon-at
+          location? dungeon-at settlement-at
           place-passages passage-outer passage-inner passage-lock passage-from)
   (import (scheme base) (scheme inexact) (ashmoor moor)
           (only (komodo world) entity-x entity-y entity-angle entity-prop))
@@ -13,7 +13,7 @@
       (make-place id kind name region depth-count passages level-names owner)
       place?
       (id place-id)
-      (kind place-kind) ; exterior, town, dungeon, or interior
+      (kind place-kind) ; exterior, town, settlement (one that stands in a town's outdoors), dungeon, or interior
       (name place-name)
       (region place-region)
       (depth-count place-depth-count) ; levels of a dungeon or floors of an interior, else 0
@@ -72,13 +72,17 @@
     (define (dungeon id name . level-names)
       (make-place id 'dungeon name 'ashmoor (length level-names) '() level-names #f))
 
+    ;; People and what they say know it by the settlement of this name in the world file.
+    (define (settlement id name region)
+      (make-place id 'settlement name region 0 '() '() #f))
+
     (define (entity->entrance e)
       (let ((x (entity-x e)) (y (entity-y e)) (angle (degrees->radians (entity-angle e))))
         (make-entrance '(cinderfell . 0) (exact (floor x)) (exact (floor y))
                        (+ x (cos angle)) (+ y (sin angle)) angle)))
 
     ;; (id . name)
-    (define regions '((ashmoor . "Ashmoor")))
+    (define regions '((ashmoor . "Ashmoor") (heatherback . "Heatherback") (salt-strand . "the Salt Strand")))
 
     ;; #f for an unknown region.
     (define (region-name id)
@@ -113,6 +117,8 @@
 
     (define places
       (list (make-place 'cinderfell 'town "Cinderfell" 'ashmoor 0 '() '() #f) ; and all of the moor around it
+            (settlement 'hushwick "Hushwick" 'heatherback)
+            (settlement 'brinehook "Brinehook" 'salt-strand)
             (dungeon 'vel-aruun "Vel Aruun Barrow" "Sunken Ossuary" "Whispering Catacombs" "Abyssal Nave")
             (dungeon 'skarn-kiln "Skarn Kiln" "Cold Flues" "Drowned Hearth")
             (dungeon 'anvil-delve "Anvil Delve" "Upper Workings" "Dropped Seam")
@@ -150,7 +156,20 @@
              (and p
                   (if (> (place-depth-count p) 0)
                       (<= 1 (cdr x) (place-depth-count p))
-                      (= (cdr x) 0))))))
+                      (and (= (cdr x) 0) (not (eq? (place-kind p) 'settlement))))))))
+
+    ;; The settlement around a spot, or else the location's own place.
+    (define (settlement-at location x y)
+      (define (around? p)
+        (and (eq? (place-kind p) 'settlement)
+             (let loop ((es (moor-entities 'settlement)))
+               (and (pair? es)
+                    (or (and (string=? (entity-prop (car es) 'name) (place-name p))
+                             (<= (+ (square (- x (entity-x (car es)))) (square (- y (entity-y (car es))))) (square (entity-prop (car es) 'radius))))
+                        (loop (cdr es)))))))
+      (or (and (equal? location '(cinderfell . 0))
+               (let loop ((ps places)) (and (pair? ps) (if (around? (car ps)) (car ps) (loop (cdr ps))))))
+          (find-place (car location))))
 
     ;; Where the door or stairs at cell (x, y) come out: the other end of their passage, or #f.
     (define (passage-from location x y)

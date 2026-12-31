@@ -310,11 +310,10 @@
     ;; The loose things that the world file puts in the open. The floor is an exact 0.
     (define (town-items)
       (map (lambda (e)
-             (let ((thing (find-clutter (entity-prop e 'id))))
-               (make-item (thing-kind thing) (entity-x e) (entity-y e) 1
-                          (if (= (entity-z e) 0) 0 (entity-z e)) thing (entity-id e)
-                          (let ((owner (entity-prop e 'owner))) (and (not (eq? owner 'none)) owner)))))
-           (moor-entities 'clutter)))
+             (let* ((kind (entity-kind e)) (thing (and (eq? kind 'clutter) (find-clutter (entity-prop e 'id)))) (owner (entity-prop e 'owner)))
+               (make-item (if thing (thing-kind thing) kind) (entity-x e) (entity-y e) (or (entity-prop e 'amount) 1)
+                          (if (= (entity-z e) 0) 0 (entity-z e)) thing (entity-id e) (and (not (eq? owner 'none)) owner))))
+           (moor-entities 'clutter 'gold 'potion)))
 
     (define (town-furniture)
       (map (lambda (e) (make-furnishing (entity-kind e) (entity-x e) (entity-y e)))
