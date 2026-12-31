@@ -35,7 +35,7 @@
 (define (face-off kind gap . origin)
   (let ((g (make-game)))
     (apply start-run! g 42 (car classes) origin)
-    (game-teleport! g 11.5 14.5 (* 0.5 pi))
+    (game-teleport! g 111.5 114.5 (* 0.5 pi))
     (game-key! g 'e)
     (let* ((lane (find-lane (game-world g) gap))
            (cr (make-creature kind (+ (car lane) gap) (cdr lane))))

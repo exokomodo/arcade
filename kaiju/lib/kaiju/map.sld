@@ -3,7 +3,7 @@
 (define-library (kaiju map)
   (export globe-project globe-unproject
           surface-angle surface-distance
-          planet-landmarks landmark-ids
+          planet-landmarks landmark-ids landmark-kinds landmark-quest-kind
           make-landmark landmark? landmark-id landmark-name landmark-kind landmark-up
           landmark-discovered? landmark-discovered-set!
           discover-nearby! discovered-landmarks nearest-landmark
@@ -122,6 +122,12 @@
            (sunken-trench "Sunken Trench" trench)))))
 
     (define (landmark-ids planet-idx) (map car (landmark-catalog planet-idx)))
+    (define (landmark-kinds planet-idx) (map (lambda (e) (list-ref e 2)) (landmark-catalog planet-idx)))
+    ;; The world quest that waking one advances, or #f.
+    (define (landmark-quest-kind kind)
+      (cond ((memq kind '(monolith spire citadel gate vault)) 'ancient-monolith)
+            ((memq kind '(forest nest town basin)) 'dying-forest)
+            (else #f)))
 
     ;; Produces 6 deterministic, well-spaced landmarks on a planet using a seeded rotated
     ;; octahedron with bounded tangent jitter (< 0.25 rad), guaranteeing > 1.07 rad separation.

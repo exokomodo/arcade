@@ -18,10 +18,11 @@
           save-path dev-save-path write-save-file! read-save-file read-old-build
           snapshot-path read-snapshots write-snapshot!
           build->alist parse-build encode-build decode-build
+          tuning-path read-tuning-file keep-number!
           max-rivals rival-pool-path rival-pool-add load-rival-pool save-rival-pool!)
   (import (scheme base) (scheme char) (scheme file) (scheme inexact)
           (scheme process-context) (scheme read) (scheme write)
-          (kaiju build) (kaiju campaign) (kaiju moment)
+          (kaiju build) (kaiju campaign) (kaiju moment) (kaiju tuning)
           (only (kaiju sphere) min-height max-height)
           (only (kaiju progression) make-progression progression? progression->sexp sexp->progression)
           (only (kaiju map) landmark-ids)
@@ -334,6 +335,30 @@
 
     (define (read-save-file . opt-path)
       (read-either (if (pair? opt-path) (car opt-path) (save-path)) sexp->save))
+
+    ;; -- Tuned numbers -----------------------------------------------------------------------
+    ;; What the dev menu changed, as (kaiju-tuning (name . value) ...). Nothing reads this file until
+    ;; the player asks for it.
+    (define (tuning-path) (home-path ".kaiju-tuning.scm"))
+    (define (sexp->tuning sexp)
+      (and (list? sexp) (pair? sexp) (eq? (car sexp) 'kaiju-tuning)
+           (let loop ((es (cdr sexp)) (out '()))
+             (cond ((null? es) (reverse out))
+                   ;; Skips numbers the game no longer has, or no longer allows.
+                   ((and (pair? (car es)) (find-knob (caar es)) (knob-takes? (find-knob (caar es)) (cdar es)))
+                    (loop (cdr es) (cons (car es) out)))
+                   (else (loop (cdr es) out))))))
+    (define (read-tuning-file) (read-either (tuning-path) sexp->tuning)) ; or #f
+    ;; Changes one number in the file. The others stay as earlier sessions left them.
+    (define (keep-number! name value)
+      (let loop ((es (or (read-tuning-file) '())) (out (list (cons name value))))
+        (cond ((pair? es) (loop (cdr es) (if (eq? name (caar es)) out (cons (car es) out))))
+              ((tuning-path)
+               (let ((port (open-output-string)))
+                 (write (cons 'kaiju-tuning out) port)
+                 (newline port)
+                 (write-staged! (tuning-path) (get-output-string port))))
+              (else #f))))
 
     ;; The body in an old save, or #f if there is none or a current save has taken its place.
     (define (read-old-build path)

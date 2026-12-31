@@ -53,7 +53,8 @@
           game-spellmake-note %spellmake-note-set! %class-draft %blessed-at %blessed-at-set!
           game-list-top %list-top-set! game-site-picked? %site-picked-set!
           game-shifting? %shifting-set! game-topics %topics-set! game-transcript %transcript-set!
-          game-transcript-top %transcript-top-set! %likings %likings-set! %offer %offer-set! make-starter-inventory
+          game-transcript-top %transcript-top-set! %likings %likings-set! %standings %standings-set! %muttered %muttered-set!
+          %mutter-wait %mutter-wait-set! %offer %offer-set! make-starter-inventory
           make-game emit-cue! game-drain-audio-cues! game-organs game-brewed-potions
           game-spells game-active-spell game-select-spell! indoors? in-dungeon? current-level
           game-crypt-tier game-crypt-tier-name game-tier-hp-scale
@@ -109,7 +110,7 @@
                   step-acc audio-cues
                   custom-spells swift-time buff-mags class-draft blessed-at
                   list-top site-picked topics transcript transcript-top likings offer
-                  arrow-choice pitch everyone people-index)
+                  arrow-choice pitch everyone people-index standings muttered mutter-wait)
       game?
       (state game-state %state-set!)
       (seed-input game-seed-input %seed-input-set!)
@@ -164,7 +165,7 @@
       (blocking? game-blocking? %blocking-set!)
       (block-time game-block-time %block-time-set!)
       (strike-kind game-strike-kind %strike-kind-set!)
-      (vault-z game-vault-z %vault-z-set!) ; tiles off the ground, however the player left it
+      (vault-z game-vault-z %vault-z-set!) ; how high the player's feet are, in tiles above the ground
       (vault-vz %vault-vz %vault-vz-set!)
       (vault-time game-vault-time %vault-time-set!)
       (detect-time game-detect-time %detect-time-set!)
@@ -228,7 +229,10 @@
       (likings %likings %likings-set!) ; what persuasion added to dispositions, as (npc . points)
       (offer %offer %offer-set!) ; marks offered for the item being traded, or #f for the asking price
       (everyone game-everyone %everyone-set!) ; people everywhere, dead or alive
-      (people-index %people-index %people-index-set!)) ; see people-grid
+      (people-index %people-index %people-index-set!) ; see people-grid
+      (standings %standings %standings-set!) ; what each species makes of the player's deeds, as (species . points)
+      (muttered %muttered %muttered-set!) ; IDs of people already overheard
+      (mutter-wait %mutter-wait %mutter-wait-set!)) ; seconds until someone else is
 
     (define (make-starter-inventory weapon)
       (let ((inv (make-inventory))
@@ -259,7 +263,7 @@
                   '() 0.0 '()
                   (make-class-draft "Oath-Stitcher" 'combat '() '() '() 'name 0) #f
                   #f #f '() '() #f '() #f
-                  #f 0.0 '() #f))
+                  #f 0.0 '() #f '() '() 0.0))
 
     (define (emit-cue! g cue)
       (%audio-cues-set! g (cons cue (%audio-cues g))))
@@ -300,8 +304,7 @@
            (tier-for-depth (game-crypt-depth g))))
 
     (define (game-crypt-tier-name g)
-      (let ((t (game-crypt-tier g)))
-        (and t (tier-name t))))
+      (and (in-dungeon? g) (level-name (game-location g))))
 
     (define (game-tier-hp-scale g)
       (let ((t (game-crypt-tier g)))
@@ -476,13 +479,13 @@
     (define (halt! g)
       (%vx-set! g 0.0)
       (%vy-set! g 0.0)
-      (%vault-z-set! g 0.0)
+      (%vault-z-set! g (footing (game-world g) (game-px g) (game-py g)))
       (%vault-vz-set! g 0.0))
 
     ;; A saved or marked spot can be wall if the crypt's layout has changed since;
-    ;; the player lands at the stairs instead.
+    ;; the player lands at the stairs instead. Outdoors they stand on top of the wall.
     (define (enter-world! g w x y angle)
-      (let ((stuck? (solid? w x y)))
+      (let ((stuck? (>= (ground-height w x y) 1e30)))
         (%world-set! g w)
         (%px-set! g (if stuck? (world-spawn-x w) x))
         (%py-set! g (if stuck? (world-spawn-y w) y))

@@ -17,7 +17,7 @@
 ;; Red of each wall column and billboard, seen from one spot.
 (define (view race depth)
   (start-run! game 42 (car classes) race)
-  (game-teleport! game 11.5 14.5 (* 0.5 pi))
+  (game-teleport! game 111.5 114.5 (* 0.5 pi))
   (game-key! game 'e)
   (do ((d 1 (+ d 1))) ((= d depth)) (game-descend-crypt! game))
   (let ((a (game-angle game)))

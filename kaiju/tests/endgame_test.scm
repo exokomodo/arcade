@@ -74,12 +74,12 @@
 (check-false "crush limit too" (food? (thing-of 90.0)))
 ;; In play: something just out of the usual reach.
 (define (eats-sample?)
-  (settle! 0 100.0)
+  (settle! 0 80.0) ; any taller and it eats whole blocks
   (set! split-budget 100000)
   (look-around!)
   (let ((n (find (lambda (n) (and (building? n) (< (thing-height (node-thing n)) 60.0))))))
     (go-to! (frame-up (frame-walk (make-frame (node-center n) (frame-ahead frame)) 0.0 1.0
-                                  (/ (+ (collision-radius n) (* 1.12 jaws)) (planet-radius)))))
+                                  (/ (+ (collision-radius n) (* 1.12 0.8 jaws)) (planet-radius)))))
     (set! facing 0.0) ; the jaws are on the far side
     (set! feet (ground-here))
     (set! footing feet)

@@ -31,7 +31,7 @@
   (game-update! g 1.0 0 0 0))
 
 (define (enter-crypt! g)
-  (game-teleport! g 11.5 14.5 south)
+  (game-teleport! g 111.5 114.5 south)
   (press! g 'e))
 
 ;; The toughest creature, with the player standing dist to its west, facing it.
@@ -152,7 +152,7 @@
 ;; ---- Spellmaking at Brother Barnaby ----
 
 (define (visit-barnaby! g)
-  (game-teleport! g 14.5 7.8 north)
+  (game-teleport! g 114.5 107.8 north)
   (press! g 'e)
   (let loop ((ts (game-current-dialogue-topics g)))
     (cond ((null? ts) (check-true "Barnaby offers spellmaking" #f))

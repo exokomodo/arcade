@@ -1,0 +1,125 @@
+; How the species see one another, and who holds what against whom. All of it is placeholder until
+; the story is settled, and all of it can be changed here without touching code. The game checks
+; this file when it starts. DESIGN.md explains each section.
+^Species {
+  ; What a species adds to its people's disposition toward another, from -50 to 50.
+  :toward {
+    :ashlander     {:tide-born -5 :hollow-kin -5 :spore-folk 0 :lantern-child 5 :quarry-kin 10 :thornback 0 :marsh-loper -5 :harkener 5 :kiln-born -10}
+    :tide-born     {:ashlander -15 :hollow-kin 5 :spore-folk 10 :lantern-child 0 :quarry-kin -10 :thornback 0 :marsh-loper 10 :harkener 5 :kiln-born -30}
+    :hollow-kin    {:ashlander -5 :tide-born 5 :spore-folk -15 :lantern-child 5 :quarry-kin -5 :thornback 0 :marsh-loper 0 :harkener -25 :kiln-born 0}
+    :spore-folk    {:ashlander -5 :tide-born 10 :hollow-kin 0 :lantern-child -5 :quarry-kin 10 :thornback 5 :marsh-loper 5 :harkener 5 :kiln-born -20}
+    :lantern-child {:ashlander -5 :tide-born 0 :hollow-kin 5 :spore-folk 10 :quarry-kin 0 :thornback -25 :marsh-loper -5 :harkener 10 :kiln-born 5}
+    :quarry-kin    {:ashlander 5 :tide-born -5 :hollow-kin -10 :spore-folk 5 :lantern-child 0 :thornback 5 :marsh-loper -10 :harkener 0 :kiln-born 15}
+    :thornback     {:ashlander 0 :tide-born -5 :hollow-kin 0 :spore-folk 5 :lantern-child -15 :quarry-kin 5 :marsh-loper -25 :harkener -5 :kiln-born 10}
+    :marsh-loper   {:ashlander -5 :tide-born 10 :hollow-kin 0 :spore-folk 5 :lantern-child -5 :quarry-kin -10 :thornback -20 :harkener 5 :kiln-born -10}
+    :harkener      {:ashlander 0 :tide-born 5 :hollow-kin -20 :spore-folk 10 :lantern-child 5 :quarry-kin -10 :thornback 0 :marsh-loper 5 :kiln-born 5}
+    :kiln-born     {:ashlander -5 :tide-born -20 :hollow-kin 0 :spore-folk -15 :lantern-child 5 :quarry-kin 15 :thornback 10 :marsh-loper -10 :harkener 5}
+  }
+
+  ; Where a region's people see it differently.
+  :regions {
+    :ashmoor {
+      :tide-born {:ashlander -5}
+      :ashlander {:hollow-kin -10}
+    }
+  }
+
+  ; Those who differ from their own people, for better or worse.
+  :people {
+    :orlo     {:ashlander 0 :harkener -10}
+    :mirella  {:ashlander 0}
+    :barnaby  {:ashlander 0}
+    :yarrick  {:thornback 10}
+    :pell     {:hollow-kin -35}
+  }
+
+  ; Someone who sees the player this badly, or worse, will not trade with them or teach them.
+  :refuses-at -25
+
+  ; The disposition a guild's member must have toward the player before swearing them in.
+  :guilds {
+    :hearth-keepers {:ashlander 30 :tide-born 50 :hollow-kin 50 :spore-folk 30 :lantern-child 30 :quarry-kin 30 :thornback 30 :marsh-loper 30 :harkener 30 :kiln-born 60}
+    :graft-guild    {:ashlander 30 :tide-born 30 :hollow-kin 20 :spore-folk 50 :lantern-child 30 :quarry-kin 50 :thornback 30 :marsh-loper 30 :harkener 60 :kiln-born 30}
+    :deep-watchers  {:ashlander 40 :tide-born 30 :hollow-kin 30 :spore-folk 30 :lantern-child 20 :quarry-kin 30 :thornback 60 :marsh-loper 60 :harkener 30 :kiln-born 30}
+  }
+
+  ; Who lives where in a settlement. :area is x and y from, then x and y to. A spot in several is in
+  ; the first, so the houses of Hearthside folk among the Kilns come before the Kilns.
+  :quarters (
+    {:settlement cinderfell :name "the Hearthside" :species (ashlander hollow-kin lantern-child harkener) :area (103 100 119 106)}
+    {:settlement cinderfell :name "the Hearthside" :species (ashlander hollow-kin lantern-child harkener) :area (104 109 116 113)}
+    {:settlement cinderfell :name "the Kilns" :species (kiln-born quarry-kin thornback) :area (100 100 108.5 118)}
+    {:settlement cinderfell :name "the Hearthside" :species (ashlander hollow-kin lantern-child harkener) :area (108.5 100 116 118)}
+    {:settlement cinderfell :name "the Wet End" :species (tide-born spore-folk marsh-loper) :area (116 100 124 118)}
+  )
+
+  ; Past events, which become topics once someone names them. Each needs accounts under :lines.
+  :history (
+    {:id long-cold :title "the Long Cold"}
+    {:id drained-fen :title "the Drained Fen"}
+  )
+
+  ; Rows for (ashmoor lines): a topic, conditions, and text. `player` in the text is the player's
+  ; species. An `aside` comes before a greeting, and a `mutter` is overheard in passing.
+  :lines (
+    {:topic aside :when {:attitude (-50 -10)} :say ("A " player ". I will keep my hands where I can see yours.")}
+    {:topic aside :when {:attitude (10 50)} :say ("A " player "! Good. This town could use more of you.")}
+    {:topic aside :when {:attitude (-50 -10) :disposition (75 100)} :say ("For a " player ", you are decent company.")}
+    {:topic aside :when {:species ashlander :player kiln-born} :say "Kiln-Born. Mind where you stand, that floor is rushes."}
+    {:topic aside :when {:species ashlander :player hollow-kin} :say "Hollow-Kin. Do not hum near the shrine."}
+    {:topic aside :when {:species ashlander :player tide-born} :say "Tide-Born. You are dripping on my step."}
+    {:topic aside :when {:species tide-born :player kiln-born} :say "Kiln-Born. Stay back from the jars, they boil."}
+    {:topic aside :when {:species hollow-kin :player harkener} :say "Harkener. Yes, I hum. No, I will not stop."}
+    {:topic aside :when {:species hollow-kin :player spore-folk} :say "Spore-Folk. Please do not breathe near my ribs."}
+    {:topic aside :when {:species lantern-child :player thornback} :say "Thornback. My wings, friend. Please think of my wings."}
+    {:topic aside :when {:species thornback :player marsh-loper} :say "Marsh-Loper. Keep those arms folded."}
+    {:topic aside :when {:species marsh-loper :player thornback} :say "Thornback. I lost a sleeve to your cousin."}
+    {:topic aside :when {:species kiln-born :player tide-born} :say "Tide-Born. One splash and I crack, so mind yourself."}
+
+    {:topic refusal :when {} :say "No. Not for you, not today. Take your marks somewhere else."}
+    {:topic refusal :when {:attitude (-50 -10)} :say ("I do not serve a " player ". There are others in town who are less particular.")}
+    {:topic refusal :when {:species tide-born :player kiln-born} :say "My people lost a fen to Kiln-Born fires. I will not sell to you, dearie. Try the Kilns."}
+
+    {:topic quarters :when {} :say "We live where we are let alone. It is the same everywhere."}
+    {:topic quarters :when {:settlement cinderfell} :say "Fired clay, stone, and quills keep to the Kilns in the west. The damp folk have the Wet End, in the east. Everybody else crowds around the shrine and calls it the Hearthside."}
+    {:topic quarters :when {:settlement cinderfell :species kiln-born} :say "They gave us the Kilns, by the west wall, so that the sparks would blow away from the thatch. Nobody asked where the damp folk's water would run."}
+    {:topic quarters :when {:settlement cinderfell :species tide-born} :say "The Wet End is ours, in the east. It is not wet. That is what they call a joke on the Hearthside."}
+
+    {:topic peoples :when {} :say "There are all sorts out here. I was brought up not to count them."}
+    {:topic peoples :when {:species ashlander} :say "We took everybody in after the Long Cold, and we have been told off for how we did it ever since."}
+    {:topic peoples :when {:species tide-born} :say "Most of them mean well. Not the Kiln-Born. Ask any of us about the Drained Fen, and bring a chair."}
+    {:topic peoples :when {:species hollow-kin} :say "The Harkeners cross the road when I breathe. They have never forgiven us for the Long Cold."}
+    {:topic peoples :when {:species spore-folk} :say "I like people. I like them less when they carry coals. The Drained Fen was home to my grandmother, all forty yards of her."}
+    {:topic peoples :when {:species lantern-child} :say "Everyone is lovely from a little way off. With Thornbacks, make it a long way off."}
+    {:topic peoples :when {:species quarry-kin} :say "The Kiln-Born are cousins, of a quick sort. The Marsh-Lopers lean on us and think that we do not notice."}
+    {:topic peoples :when {:species thornback} :say "A Marsh-Loper will reach over your fence and call it neighborly. We remember the Long Cold, and who reached for the bread."}
+    {:topic peoples :when {:species marsh-loper} :say "Thornbacks think every arm is after their supper. The Tide-Born are decent. We shared the Drained Fen, when it was only the fen."}
+    {:topic peoples :when {:species harkener} :say "You cannot sleep near Hollow-Kin. In the Long Cold we could not sleep at all, and I know whose fault that was."}
+    {:topic peoples :when {:species kiln-born} :say "We are welcome all winter and blamed all summer. Somebody will tell you about the Drained Fen. They tell it wrong."}
+    {:topic peoples :when {:person yarrick} :say "I married a Thornback. My cousins still ask how. Slowly, I tell them, and in a thick coat."}
+
+    {:topic long-cold :when {:species ashlander} :say "One winter the mountain went quiet for a year. We opened our doors to every people on the moor, and nobody who knocked was turned away."}
+    {:topic long-cold :when {:species hollow-kin} :say "The year the mountain slept. We sang to wake it, every night, until our throats split. It woke. Nobody has thanked us."}
+    {:topic long-cold :when {:species harkener} :say "The mountain slept because the Hollow-Kin sang it to sleep. We heard them do it. We told everybody, and nobody wished to know."}
+    {:topic long-cold :when {:species kiln-born} :say "The year without fire. The Ashlanders opened their doors, yes, and then they sat us in the hearth and burned us for warmth. Slowly. They called it hospitality."}
+    {:topic long-cold :when {:species thornback} :say "The bread was shared out by who could reach it. Marsh-Lopers ate well that year. We are not tall."}
+    {:topic long-cold :when {:species quarry-kin} :say "It was one cool afternoon. The rest of you make a great deal of it."}
+
+    {:topic drained-fen :when {:species tide-born} :say "There was a fen where the clay pits are. The Kiln-Born baked it dry to dig themselves more children. We were in it at the time."}
+    {:topic drained-fen :when {:species kiln-born} :say "The fen was dry before we came. We dug in cracked mud, and we asked first. The Tide-Born had already sold the water."}
+    {:topic drained-fen :when {:species spore-folk} :say "It went dry in one summer. I do not know who did it. I know who was standing there warm."}
+    {:topic drained-fen :when {:species marsh-loper} :say "The Tide-Born and the Kiln-Born both cut channels. I walked over them. Nobody asks me, because then neither would be right."}
+
+    {:topic mutter :when {} :say "They let anybody in through that gate."}
+    {:topic mutter :when {:species ashlander} :say "Clay footprints on the shrine step again."}
+    {:topic mutter :when {:species tide-born} :say "I can smell that kiln from here."}
+    {:topic mutter :when {:species hollow-kin} :say "She plugs her ears when I walk by. I can see her do it."}
+    {:topic mutter :when {:species spore-folk} :say "Somebody should put that clay fellow out."}
+    {:topic mutter :when {:species lantern-child} :say "Quills. In a crowd. Who would do that?"}
+    {:topic mutter :when {:species quarry-kin} :say "If one more Marsh-Loper leans on me, I shall sit down."}
+    {:topic mutter :when {:species thornback} :say "Long arms, light fingers. Count your spoons."}
+    {:topic mutter :when {:species marsh-loper} :say "Quarry-Kin, blocking the whole road, thinking about Tuesday."}
+    {:topic mutter :when {:species harkener} :say "There he goes again, humming through his ribs."}
+    {:topic mutter :when {:species kiln-born} :say "It drips. All day it drips, and they say the smoke is rude."}
+  )
+}

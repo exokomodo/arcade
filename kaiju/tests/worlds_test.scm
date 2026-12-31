@@ -29,7 +29,7 @@
 (define (visit! i h far)
   (define (note text) (string-append (planet i 0) " at " (number->string h) " m, " (number->string far) " away: " text))
   (alone!)
-  (set! frame (frame-walk (world-landing world) 0.6 0.8 far))
+  (set! frame (frame-walk (town-middle world 0) 0.6 0.8 far))
   (grow-to! h)
   (let* ((near (lambda (reach) (lambda (n) (touching? n (frame-up frame) (* reach h)))))
          (tall (lambda (n) (/ (thing-height (node-thing n)) h)))
@@ -47,7 +47,7 @@
    (for-each (lambda (h) (for-each (lambda (far) (visit! i h far)) '(0.0 0.5 1.7))) (list tall (* 3.0 tall) (* 9.8 tall)))
    ;; Something to climb: taller than the kaiju, and wide enough to stand on.
    (alone!)
-   (set! frame (world-landing world))
+   (set! frame (town-middle world 0))
    (for-each
     (lambda (h)
       (let ((best 0.0))
@@ -74,7 +74,7 @@
   (let* ((w #f) (cells 0)
          (made (seconds (lambda () (set! w (make-world 7 look (body-theme b))))))
          (looked (seconds (lambda ()
-                            (visit-world w (frame-up (world-landing w)) (/ (* 40.0 (arrive-height (planet-radius))) (planet-radius)) (max-level) 100000
+                            (visit-world w (frame-up (town-middle w 0)) (/ (* 40.0 (arrive-height (planet-radius))) (planet-radius)) (max-level) 100000
                                          (lambda (n) (set! cells (+ cells 1))) (lambda (n) #f))))))
     (list cells made looked)))
 (let ((looks (map first-look worlds)))
@@ -86,14 +86,13 @@
    looks))
 
 ;; -- Towns by place ------------------------------------------------------------------------------------------
-;; Every spot agrees with a search of the whole planet about whether it is in a town. A small planet has few enough to list.
-(use-planet-radius! 10000.0)
+;; What a cell knows about the towns around it agrees with what a spot in it does.
+(use-planet-radius! 1e5)
 (let* ((w (make-world 7 home-look)) (n (town-count w))
-       (starts (let loop ((k 0) (out '())) (if (= k n) out (loop (+ k 1) (cons (frame-up (frame-walk (town-frame w k) 0.0 1.0 0.006)) out)))))
+       (starts (let loop ((k 0) (out '())) (if (= k n) out (loop (+ k 1) (cons (frame-up (frame-walk (town-frame w k) 0.0 1.0 0.06)) out)))))
        (inside 0) (wrong 0))
   (check-true "several towns" (> n 20))
   (check-equal "each is just ahead of where a visit to it starts" n (count (lambda (up) (town-near? w up)) starts))
-  ;; What a cell knows about towns and what a spot does.
   (visit-world w #(0.0 1.0 0.0) pi 6 1000000
                (lambda (node)
                  (let ((here? (town-near? w (node-center node)))

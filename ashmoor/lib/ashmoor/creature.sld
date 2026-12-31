@@ -1,10 +1,10 @@
 ;; Barrow denizens & Lovecraftian horrors: stats, organ harvest tables,
 ;; telegraphed windups, special attacks, stagger states, and wake-on-sight AI.
 (define-library (ashmoor creature)
-  (export creature-kinds make-creature make-body creature? creature-kind creature-name
+  (export creature-kinds roam make-creature make-body creature? creature-kind creature-name creature-id
           creature-x creature-y creature-hp creature-max-hp creature-attack creature-defense
           creature-min-damage creature-max-damage creature-scale creature-height creature-flash
-          creature-alive? creature-aggro? creature-hurt! creature-heal! creature-wake! creature-scare! creature-update! move-with-collision
+          creature-alive? creature-aggro? creature-hurt! creature-heal! creature-wake! creature-scare! creature-update! move-with-collision footing
           creature-drops creature-harvested? creature-harvest! creature-restore! creature-restore-slain!
           creature-arrows creature-lodge! creature-pull-arrows!
           creature-windup creature-windup-duration creature-winding?
@@ -59,7 +59,8 @@
       (%make-creature kind stats x y hp aggro cooldown flash harvested windup stagger
                       special special-cooldown event dash dash-x dash-y
                       frenzy-timer dodge dodge-side
-                      knock-x knock-y fatigue down side flee fled walked arrows)
+                      knock-x knock-y fatigue down side flee fled walked arrows
+                      post homing)
       creature?
       (kind creature-kind)
       (stats %stats)
@@ -94,19 +95,25 @@
       (flee %flee %flee-set!) ; seconds left of running away, done only once
       (fled %fled? %fled-set!)
       (walked %walked %walked-set!) ; tiles
-      (arrows creature-arrows %arrows-set!)) ; whole ones stuck in it, newest first
+      (arrows creature-arrows %arrows-set!) ; whole ones stuck in it, newest first
+      (post %post) ; #(id x y) of its entity in the outdoor world file, or #f in a dungeon
+      (homing %homing? %homing-set!)) ; called off a chase that led too far from its post
 
-    (define (make-creature kind x y)
+    ;; Given an entity ID, one that lives at (x, y) in the open and stays around there.
+    (define (make-creature kind x y . id)
       (let ((entry (assq kind creature-kinds)))
         (unless entry (error "unknown creature kind" kind))
-        (make-body kind (cdr entry) x y)))
+        (apply make-body kind (cdr entry) x y id)))
+
+    (define (creature-id c) (and (%post c) (vector-ref (%post c) 0)))
 
     ;; A creature with stats of its own, listed as in creature-kinds from the name on.
-    (define (make-body kind stats x y)
+    (define (make-body kind stats x y . id)
       (%make-creature kind stats x y (list-ref stats 1) #f 0.5 0.0 #f 0.0 0.0
                       #f 2.0 #f 0.0 0.0 0.0 0.0 0.0 1
                       0.0 0.0 (max-fatigue-for (list-ref stats 1)) 0.0
-                      (if (even? (exact (floor (+ x y)))) 1 -1) 0.0 #f 0.0 '()))
+                      (if (even? (exact (floor (+ x y)))) 1 -1) 0.0 #f 0.0 '()
+                      (and (pair? id) (vector (car id) x y)) #f))
 
     ;; Shooters advance at half pace while the target is in their firing band.
     (define (walk-speed c dist)
@@ -163,6 +170,7 @@
     (define (creature-hurt! c amount)
       (%hp-set! c (max 0 (- (creature-hp c) amount)))
       (%aggro-set! c #t)
+      (%homing-set! c #f)
       (%flash-set! c 0.2)
       (when (and (creature-alive? c)
                  (not (%fled? c))
@@ -273,15 +281,25 @@
 
     (define radius 0.25)
 
-    (define (clear? w x y)
-      (not (or (solid? w (- x radius) (- y radius)) (solid? w (+ x radius) (- y radius))
-               (solid? w (- x radius) (+ y radius)) (solid? w (+ x radius) (+ y radius)))))
+    ;; Whether a body whose feet are z up fits at (x, y): over whatever is no higher.
+    (define (clear? w x y z)
+      (define (open? x y) (or (not (solid? w x y)) (<= (ground-height w x y) z)))
+      (and (open? (- x radius) (- y radius)) (open? (+ x radius) (- y radius))
+           (open? (- x radius) (+ y radius)) (open? (+ x radius) (+ y radius))))
 
-    ;; Moves along each axis separately so bodies slide along walls.
-    ;; Returns the new position as a pair.
-    (define (move-with-collision w x y dx dy)
-      (let* ((nx (if (clear? w (+ x dx) y) (+ x dx) x))
-             (ny (if (clear? w nx (+ y dy)) (+ y dy) y)))
+    ;; How high up a body at (x, y) stands: on the highest thing under any of it.
+    (define (footing w x y)
+      (define (under x y)
+        (let ((h (ground-height w x y))) (if (< h 1e30) h 0.0)))
+      (max (under (- x radius) (- y radius)) (under (+ x radius) (- y radius))
+           (under (- x radius) (+ y radius)) (under (+ x radius) (+ y radius))))
+
+    ;; Moves along each axis separately so bodies slide along walls. The body's feet are on
+    ;; the ground, or as high as given. Returns the new position as a pair.
+    (define (move-with-collision w x y dx dy . feet)
+      (let* ((z (if (pair? feet) (car feet) 0.0))
+             (nx (if (clear? w (+ x dx) y z) (+ x dx) x))
+             (ny (if (clear? w nx (+ y dy) z) (+ y dy) y)))
         (cons nx ny)))
 
     ;; Moves a creature in steps too short to cross a wall.
@@ -322,20 +340,20 @@
             (%knock-y-set! c (* left ky))))))
 
     ;; True when the creature's special is ready and the target is in its band.
-    (define (special-ready? c w px py dist)
+    (define (special-ready? c w px py pz dist)
       (let ((sp (usable-special c)))
         (and sp
              (<= (%special-cooldown c) 0.0)
              (<= (list-ref sp 2) dist (list-ref sp 3))
-             (line-of-sight? w (creature-x c) (creature-y c) px py))))
+             (line-of-sight? w (creature-x c) (creature-y c) px py 0.5 (+ 0.5 pz)))))
 
     ;; Dashes for up to dt in short steps, so a slow frame cannot cross a wall or
     ;; the target. Returns #t when the pounce reaches the target.
-    (define (dash! c dt w px py)
+    (define (dash! c dt w px py pz)
       (let loop ((left (min dt (%dash c))))
         (let ((dx (- px (creature-x c))) (dy (- py (creature-y c))))
           (cond
-            ((<= (sqrt (+ (* dx dx) (* dy dy))) (* 0.8 (reach c)))
+            ((<= (sqrt (+ (* dx dx) (* dy dy) (* pz pz))) (* 0.8 (reach c)))
              (%dash-set! c 0.0)
              #t)
             ((<= left 0.0) #f)
@@ -366,11 +384,31 @@
              #f))
           (else (%event-set! c special) #f))))
 
-    ;; Steps the creature toward (px, py) with telegraphed windups and stagger. It
+    (define roam 16) ; tiles from its post that a creature in the open will go
+
+    ;; Walks a creature that is after nobody back to its post.
+    ;; ponytail: in a straight line, sliding along walls; it stays wherever that gets it stuck
+    (define (go-home! c dt w)
+      (let ((post (%post c)))
+        (when post
+          (let* ((dx (- (vector-ref post 1) (creature-x c))) (dy (- (vector-ref post 2) (creature-y c)))
+                 (left (sqrt (+ (* dx dx) (* dy dy)))))
+            (if (or (< left 0.5)
+                    (not (stride! c w (* (speed c) dt (/ dx left)) (* (speed c) dt (/ dy left)))))
+                (%homing-set! c #f))))))
+
+    (define (too-far-from-post? c)
+      (let ((post (%post c)))
+        (and post
+             (> (+ (square (- (creature-x c) (vector-ref post 1))) (square (- (creature-y c) (vector-ref post 2))))
+                (square roam)))))
+
+    ;; Steps the creature toward (px, py), and pz up if given, with telegraphed windups and stagger. It
     ;; circles between attacks, and may run when badly hurt.
     ;; Returns #t when a melee strike or pounce lands; see creature-event for
     ;; the other specials.
-    (define (creature-update! c dt w px py)
+    (define (creature-update! c dt w px py . up)
+      (define pz (if (pair? up) (car up) 0.0))
       (%event-set! c #f)
       (%flash-set! c (max 0.0 (- (creature-flash c) dt)))
       (%dodge-set! c (max 0.0 (- (%dodge c) dt)))
@@ -388,13 +426,15 @@
          #f)
         (else
          (let* ((dx (- px (creature-x c))) (dy (- py (creature-y c)))
-                (dist (sqrt (+ (* dx dx) (* dy dy)))))
-           (when (and (not (creature-aggro? c)) (< dist 8)
-                      (line-of-sight? w (creature-x c) (creature-y c) px py))
+                (dist (sqrt (+ (* dx dx) (* dy dy) (* pz pz)))))
+           (when (and (not (creature-aggro? c)) (not (%homing? c)) (< dist 8)
+                      (line-of-sight? w (creature-x c) (creature-y c) px py 0.5 (+ 0.5 pz)))
              (%aggro-set! c #t))
-           (when (> dist 14)
+           (when (too-far-from-post? c) (%homing-set! c #t))
+           (when (or (> dist 14) (%homing? c))
              (%aggro-set! c #f)
              (interrupt! c))
+           (unless (creature-aggro? c) (go-home! c dt w))
            (and (creature-aggro? c)
                 (cond
                   ((and (> (%flee c) 0.0) (> dist 0.001) (not (creature-frenzied? c)))
@@ -403,7 +443,7 @@
                      (unless (stride! c w (- (* step dx)) (- (* step dy)))
                        (%flee-set! c 0.0)))
                    #f)
-                  ((> (%dash c) 0.0) (dash! c dt w px py))
+                  ((> (%dash c) 0.0) (dash! c dt w px py pz))
                   ((creature-winding? c)
                    (let ((remaining (- (creature-windup c) dt)))
                      (if (<= remaining 0.0)
@@ -411,7 +451,7 @@
                          (begin
                            (%windup-set! c remaining)
                            #f))))
-                  ((special-ready? c w px py dist)
+                  ((special-ready? c w px py pz dist)
                    (let ((sp (special-of c)))
                      (%special-set! c (list-ref sp 1))
                      (%windup-set! c (list-ref sp 4))

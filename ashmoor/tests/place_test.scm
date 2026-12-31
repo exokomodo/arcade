@@ -45,7 +45,7 @@
     (check-equal "only dungeons have entrances" (eq? (place-kind p) 'dungeon)
                  (pair? (place-entrances p))))
   places)
-(check-false "no dungeon behind the shrine" (dungeon-at '(cinderfell . 0) 10 6))
+(check-false "no dungeon behind the shrine" (dungeon-at '(cinderfell . 0) 110 106))
 
 ;; ---- 2. Every quest names an anchor its level has, and no two share one ----
 (let loop ((qs faction-quests) (seen '()))

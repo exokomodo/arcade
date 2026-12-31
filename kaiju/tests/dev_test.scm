@@ -48,7 +48,7 @@
 (check-equal "whole sliders snap" 3 (slider->value (number-arg 1 12 'whole) 3.4))
 (check-equal "linear ones don't" 3.5 (slider->value (number-arg 1 12 'linear) 3.5))
 
-(check-equal "numbers as typed" '("900" "1.8" "0.25" "267000000") (map value-text '(900.0 1.8 0.25 267e6)))
+(check-equal "numbers as typed" '("900" "1.8" "0.25" "0.035" "267000000") (map value-text '(900.0 1.8 0.25 0.035 267e6)))
 (check-equal "wraps" '("one two" "three" "extraordinary") (wrap-text "one two three extraordinary" 8))
 (check-equal "wraps nothing" '("") (wrap-text "" 8))
 (check-done)

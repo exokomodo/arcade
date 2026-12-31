@@ -1,7 +1,7 @@
-;; Older saves are converted: v3 made locations (place . depth), v4 added people, and v5 says
-;; whether dungeons are generated from the run's seed.
+;; Older saves are converted: v3 made locations (place . depth), v4 added people, v5 says
+;; whether dungeons are generated from the run's seed, and v6 put the moor around Cinderfell.
 (import (scheme base) (scheme cxr) (scheme file) (scheme process-context) (scheme write) (check)
-        (ashmoor character) (ashmoor creature) (ashmoor save) (ashmoor world) (ashmoor game_crypt) (ashmoor game))
+        (ashmoor character) (ashmoor creature) (ashmoor save) (ashmoor world) (ashmoor moor) (ashmoor game_crypt) (ashmoor game))
 
 (define save-file
   (string-append (or (get-environment-variable "TEST_TMPDIR") "/tmp") "/save-v3.scm"))
@@ -27,9 +27,9 @@
 ;; ---- 1. A real v2 file ----
 (let ((d (sexp->save v2)))
   (check-true "v2 parses" (save-data? d))
-  (check-equal "becomes v5" 5 (save-data-version d))
+  (check-equal "becomes v6" 6 (save-data-version d))
   (check-equal "location" '(vel-aruun . 2) (save-data-location d))
-  (check-equal "mark" '((location . (cinderfell . 0)) (x . 5.5) (y . 6.25) (angle . 1.5707963267948966))
+  (check-equal "mark" '((location . (cinderfell . 0)) (x . 105.5) (y . 106.25) (angle . 1.5707963267948966))
                (save-data-mark d))
   (check-equal "crypts are the barrow's"
                (map (lambda (e) (cons (cons 'vel-aruun (car e)) (cdr e))) (field v2 'crypts))
@@ -44,8 +44,8 @@
   (check-equal "y" (field v2 'y) (game-py g))
   (check-false "the kill stands" (creature-alive? (cadr (game-creatures g))))
   (check-true "saves" (game-save! g save-file))
-  (check-true "loads as v5" (game-load! g2 save-file))
-  (check-equal "v5 round trip" (save->sexp (game->save-data g)) (save->sexp (game->save-data g2)))
+  (check-true "loads as v6" (game-load! g2 save-file))
+  (check-equal "v6 round trip" (save->sexp (game->save-data g)) (save->sexp (game->save-data g2)))
   (game-set-creatures! g2 '())
   (let ((c (game-character g2)))
     (let loop ((n 0))
@@ -57,12 +57,12 @@
         (loop (+ n 1)))))
   (check-equal "Recall returns to town" '(cinderfell . 0) (game-location g2))
   (check-true "in the town's world" (eq? (game-world g2) (game-town g2)))
-  (check-equal "at the marked spot" '(5.5 6.25) (list (game-px g2) (game-py g2)))
+  (check-equal "at the marked spot" '(105.5 106.25) (list (game-px g2) (game-py g2)))
   (check-equal "town items, not the crypt's"
                (map item-kind (game-items (let ((g (make-game))) (start-run! g 42 (car classes)) g)))
                (map item-kind (game-items g2)))
   (check-equal "all the townsfolk" 10 (length (game-people g2)))
-  (check-equal "no creatures in town" '() (game-creatures g2)))
+  (check-equal "only the moor's creatures" (map creature-id (wild-creatures)) (map creature-id (game-creatures g2))))
 
 ;; ---- 2. Every old name for a location ----
 (for-each
@@ -91,11 +91,12 @@
     (let ((g (make-game)))
       (check-true "town save loads" (game-load! g save-file))
       (check-equal "in town" '(cinderfell . 0) (game-location g))
-      (check-equal "same spot" '(3.25 12.75) (list (game-px g) (game-py g)))))
+      (check-equal "same spot" '(103.25 112.75) (list (game-px g) (game-py g)))))
   (list v1 v2))
 
 ;; ---- 3. Runs from before v5 keep the dungeons their seed made ----
-(define v5 (save->sexp (sexp->save v2)))
+(define v6 (save->sexp (sexp->save v2)))
+(define v5 (swap v6 'version 5)) ; the barrow is where it was, so only a Mark in town would differ
 (define v4 (without (swap v5 'version 4) 'shifting?))
 (define v3 (without (swap v4 'version 3) 'people))
 (for-each
@@ -108,7 +109,35 @@
                    (world-tiles (game-world g)))))
   (list v1 v2 v3 v4))
 
-;; ---- 4. Bad files are refused ----
+;; ---- 4. v5 measured the outdoors from the old town's corner ----
+(define (in-town . deltas) (list (cons '(cinderfell . 0) deltas)))
+(let* ((bits (make-bytevector (* 24 18) 0))
+       (person (lambda (id x y location) (list id location x y 0.0 0 #f #f)))
+       (old (swap (swap (swap (swap (swap (swap v5 'location '(cinderfell . 0)) 'x 3.25) 'y 12.75)
+                              'mark (mark-at '(location . (cinderfell . 0))))
+                        'people (list (person 'ilsa 9.5 4.5 '(cinderfell . 0)) (person 'orlo 9.5 4.5 '(vel-aruun . 1))))
+                  'crypts '())))
+  (bytevector-u8-set! bits (+ 3 (* 24 12)) 1)
+  (let* ((level (in-town '(slain) '(opened) '(traps) '(secrets) '(items (gold 4.5 12.5 7))
+                         (cons 'explored (flags->runs bits))))
+         (d (sexp->save (swap old 'crypts level))))
+    (check-true "a v5 save in town parses" d)
+    (check-equal "the player" '(103.25 112.75) (list (save-data-x d) (save-data-y d)))
+    (check-equal "the mark" '(105.5 106.25)
+                 (map (lambda (k) (cdr (assq k (save-data-mark d)))) '(x y)))
+    (check-equal "people in town, and nobody else" (list (person 'ilsa 109.5 104.5 '(cinderfell . 0)) (person 'orlo 9.5 4.5 '(vel-aruun . 1)))
+                 (save-data-people d))
+    (let* ((moved (cdar (save-data-crypts d))) (seen (make-bytevector (* 256 256) 0)))
+      (check-equal "things on the ground" '((gold 104.5 112.5 7)) (cdr (assq 'items moved)))
+      (runs->flags! (cdr (assq 'explored moved)) seen)
+      (check-equal "what was explored" 1 (bytevector-u8-ref seen (+ 103 (* 256 112))))
+      (check-equal "and nothing more" 1
+                   (let count ((i 0) (n 0)) (if (= i (* 256 256)) n (count (+ i 1) (+ n (bytevector-u8-ref seen i)))))))
+    (check-equal "a mark underground stays put" '(5.5 6.25)
+                 (let ((m (save-data-mark (sexp->save (swap old 'mark (mark-at '(location . (vel-aruun . 1))))))))
+                   (map (lambda (k) (cdr (assq k m))) '(x y))))))
+
+;; ---- 5. Bad files are refused ----
 (define delta (cdar (field v5 'crypts)))
 (for-each
   (lambda (c) (check-false (car c) (sexp->save (cdr c))))
@@ -118,6 +147,7 @@
         (cons "v4 marked v3" (swap v4 'version 3))
         (cons "v2 marked v3" (swap v2 'version 3))
         (cons "v2 marked v5" (swap v2 'version 5))
+        (cons "v2 marked v6" (swap v2 'version 6))
         (cons "v3 marked v4" (swap v3 'version 4))
         (cons "v4 marked v5" (swap v4 'version 5))
         (cons "v5 with a bad shifting?" (swap v5 'shifting? 'yes))

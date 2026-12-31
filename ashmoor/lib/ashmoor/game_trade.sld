@@ -108,6 +108,7 @@
       (case (game-state g)
         ((dialogue)
          (and (memq 'buy-potion (person-services (game-dialogue-npc g)))
+              (not (refuses-service? g (game-dialogue-npc g)))
               (list (game-dialogue-npc g) #t potion-value (game-potion-price g))))
         ((graft)
          (case (game-graft-tab g)
@@ -459,13 +460,15 @@
                  (inv-unequip! inv (armor-slot thing))
                  (inv-remove-item! inv thing)))))))
 
-    ;; Open ground in front of the player, clear of other items if there is room.
+    ;; A spot in front of the player that is no higher than their feet, clear of other items
+    ;; if there is room.
     (define (drop-spot g)
-      (let* ((x (game-px g)) (y (game-py g)) (w (game-world g))
+      (let* ((x (game-px g)) (y (game-py g)) (z (game-vault-z g)) (w (game-world g))
              (open (filter
                      (lambda (p)
-                       (and (not (solid? w (car p) (cdr p)))
-                            (line-of-sight? w x y (car p) (cdr p))))
+                       (let ((h (ground-height w (car p) (cdr p))))
+                         (and (<= h z)
+                              (line-of-sight? w x y (car p) (cdr p) (+ 0.5 z) (+ 0.5 h)))))
                      (apply append
                             (map (lambda (reach)
                                    (map (lambda (turn)
@@ -494,7 +497,8 @@
            (do ((i 0 (+ i 1))) ((= i n)) (remove-carried! g thing))
            (let* ((spot (drop-spot g)) (x (car spot)) (y (cdr spot)))
              (add-items! g (list (make-item (thing-kind thing) x y n
-                                            (surface-height (game-furniture g) x y)
+                                            (+ (exact (ground-height (game-world g) x y))
+                                               (surface-height (game-furniture g) x y))
                                             (and (not (eq? thing 'mending)) thing)))))
            (say! g (string-append "You drop " (stack-name thing n) ".")))
           ((> have 0) (say! g "You will not walk the moor empty-handed.")))

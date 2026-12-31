@@ -10,11 +10,12 @@
           save-data-journal save-data-kills save-data-potions
           save-data-reliquary? save-data-crypts save-data-people save-data-shifting?
           save->sexp sexp->save
-          save-path write-save-file! read-save-file)
+          save-path write-save-file! read-save-file
+          flags->runs runs->flags!)
   (import (scheme base) (scheme file) (scheme inexact) (scheme process-context)
           (scheme read) (scheme write) (ashmoor place))
   (begin
-    (define save-version 5)
+    (define save-version 6)
     (define save-tag 'ashmoor-save)
     (define save-filename ".ashmoor-save.scm")
 
@@ -162,7 +163,7 @@
              max-health health max-magicka magicka max-fatigue fatigue gold))
 
     (define character-optional-keys
-      '(skill-xp level-progress increases spells traits factions blessed-at topics dispositions arrow))
+      '(skill-xp level-progress increases spells traits factions blessed-at topics dispositions standings arrow))
 
     (define (valid-character? ch)
       (and (alist-keys-valid? ch character-required-keys character-optional-keys)
@@ -201,6 +202,8 @@
                (symbol-list? (alist-ref ch 'topics)))
            (or (not (alist-has? ch 'dispositions)) ; absent before persuasion
                (valid-bounded-int-alist? (alist-ref ch 'dispositions) -100 100 #f))
+           (or (not (alist-has? ch 'standings)) ; absent before species kept count
+               (valid-bounded-int-alist? (alist-ref ch 'standings) -100 100 #f))
            (or (not (alist-ref ch 'arrow)) ; absent before arrows ran out, or #f when none is picked
                (symbol? (alist-ref ch 'arrow)))
            (or (not (alist-has? ch 'spells))
@@ -301,7 +304,7 @@
 
     ;; What differs from the level as its map or seed has it, as (location . alist).
     ;; Places in the open have them too.
-    ;;   slain    (index x y harvested?), index into the level's creatures, then the IDs
+    ;;   slain    (index x y harvested?), index into the level's creatures or the ID of one in the world file, then the IDs
     ;;            of arrows in the body, if any
     ;;   opened   (x y) cells of opened locks
     ;;   traps    (x y detected? disarmed? triggered?)
@@ -485,11 +488,87 @@
                             (loop (cdr fields))))
                      (else (cons (car fields) (loop (cdr fields)))))))))
 
-    ;; Older fields become v5 fields, one version at a time; those of any other version pass
+    ;; Tiles seen, as an automap keeps them and a save lists them
+
+    (define block 64)
+    (define blocks (list (make-bytevector block 0) (make-bytevector block 1)))
+
+    ;; Bytes of 0 and 1 as alternating run lengths, starting with a run of 0. Whole blocks
+    ;; are passed over at once, since a large map has millions of tiles.
+    (define (flags->runs flags)
+      (let ((n (bytevector-length flags)))
+        (define (solid-block? i flag)
+          (and (= 0 (modulo i block))
+               (<= (+ i block) n)
+               (equal? (bytevector-copy flags i (+ i block)) (list-ref blocks flag))))
+        (let loop ((i 0) (flag 0) (start 0) (acc '()))
+          (cond ((= i n) (reverse (cons (- n start) acc)))
+                ((not (= flag (bytevector-u8-ref flags i))) (loop i (- 1 flag) i (cons (- i start) acc)))
+                ((solid-block? i flag) (loop (+ i block) flag start acc))
+                (else (loop (+ i 1) flag start acc))))))
+
+    (define (runs->flags! runs flags)
+      (let ((n (bytevector-length flags)))
+        (let loop ((runs runs) (flag 0) (start 0))
+          (when (pair? runs)
+            (let ((end (min n (+ start (car runs)))))
+              (bytevector-copy! flags start (make-bytevector (- end start) flag))
+              (loop (cdr runs) (- 1 flag) end))))))
+
+    ;; Before v6 the outdoors was Cinderfell alone, 24 tiles by 18. It is now this far in from
+    ;; the corner of a map 256 tiles square.
+    (define town-w 24)
+    (define town-h 18)
+    (define town-x 100)
+    (define town-y 100)
+    (define moor-size 256)
+
+    (define (move-outdoors fields)
+      (define (outdoors? location) (equal? location '(cinderfell . 0)))
+      ;; A row with its x at index i and its y after it.
+      (define (move-row row i)
+        (if (= i 0)
+            (append (list (+ (car row) town-x) (+ (cadr row) town-y)) (cddr row))
+            (cons (car row) (move-row (cdr row) (- i 1)))))
+      (define (move-runs runs)
+        (let ((town (make-bytevector (* town-w town-h) 0)) (moor (make-bytevector (* moor-size moor-size) 0)))
+          (runs->flags! runs town)
+          (do ((y 0 (+ y 1))) ((= y town-h) (flags->runs moor))
+            (bytevector-copy! moor (+ town-x (* moor-size (+ y town-y))) town (* y town-w) (* (+ y 1) town-w)))))
+      (define (move-xy alist)
+        (map (lambda (f)
+               (case (car f)
+                 ((x) (cons 'x (+ (cdr f) town-x)))
+                 ((y) (cons 'y (+ (cdr f) town-y)))
+                 (else f)))
+             alist))
+      (map (lambda (f)
+             (let ((v (cdr f)))
+               (cons (car f)
+                     (case (car f)
+                       ((mark) (if (and v (outdoors? (alist-ref v 'location))) (move-xy v) v))
+                       ((people) (map (lambda (row) (if (outdoors? (cadr row)) (move-row row 2) row)) v))
+                       ((crypts)
+                        (map (lambda (level)
+                               (if (outdoors? (car level))
+                                   (cons (car level)
+                                         (map (lambda (d)
+                                                (case (car d)
+                                                  ((items slain) (cons (car d) (map (lambda (row) (move-row row 1)) (cdr d))))
+                                                  ((explored) (cons 'explored (move-runs (cdr d))))
+                                                  (else d)))
+                                              (cdr level)))
+                                   level))
+                             v))
+                       (else v)))))
+           (if (outdoors? (alist-ref fields 'location)) (move-xy fields) fields)))
+
+    ;; Older fields become v6 fields, one version at a time; those of any other version pass
     ;; through. A v1 crypt forgets its changes, as it always did, and is generated afresh.
     ;; Before v3 there was one town and one barrow. A town position keeps its x and y, which
-    ;; are now measured within Cinderfell. Before v4 nobody could be hurt, so nobody was saved.
-    ;; Before v5 every dungeon came from the run's seed, and those runs keep theirs.
+    ;; are then measured within Cinderfell. Before v4 nobody could be hurt, so nobody was saved.
+    ;; Before v5 every dungeon came from the run's seed, and those runs keep theirs. v6 added
+    ;; the moor around Cinderfell.
     (define (migrate-fields fields)
       (case (alist-ref fields 'version)
         ((1) (upgrade fields 2 'crypts '()))
@@ -506,6 +585,7 @@
                 fields)))
         ((3) (upgrade fields 4 'people '()))
         ((4) (upgrade fields 5 'shifting? #t))
+        ((5) (map (lambda (f) (if (eq? (car f) 'version) (cons 'version 6) f)) (move-outdoors fields)))
         (else fields)))
 
     ;; Moves on to a version that added a field. A file that already has it is not of the

@@ -4,7 +4,10 @@
         (ashmoor world) (ashmoor raycast) (ashmoor lighting) (ashmoor character) (ashmoor combat)
         (ashmoor creature) (ashmoor creature_art) (ashmoor people) (ashmoor items) (ashmoor item_art) (ashmoor dialogue) (ashmoor weapons) (ashmoor magic)
         (ashmoor alchemy) (ashmoor factions) (ashmoor dungeon_interact)
-        (ashmoor save) (ashmoor audio) (ashmoor game) (ashmoor menu))
+        (ashmoor save) (ashmoor audio) (ashmoor game) (ashmoor menu) (ashmoor moor_editor) (ashmoor editor)
+        (only (ashmoor moor) moor-problems)
+        (only (komodo world) world-width world-height world-layer world-entities world-revision world-entity
+              entity-id entity-kind entity-x entity-y entity-z entity-angle entity-prop))
 
 (define game (make-game))
 (define audio-mixer (make-audio-mixer))
@@ -29,7 +32,10 @@
 (define focal (/ (/ screen-w 2) plane-len))
 (define col-w 4)
 (define columns (quotient screen-w col-w))
-(define zbuf (make-vector columns 1e30))
+
+;; For each column of the last walls drawn, what covers things behind it, nearest first:
+;; (distance . y), where anything farther is hidden from y down.
+(define covers (make-vector columns '()))
 
 (define (clamp v lo hi) (max lo (min hi v)))
 (define (lerp a b t) (+ a (* (- b a) t)))
@@ -51,7 +57,7 @@
       (set! columns (max 1 (quotient (+ screen-w (- col-w 1)) col-w)))
       (set! focal (* (/ screen-h 540.0) 640.0))
       (set! plane-len (/ (/ screen-w 2.0) focal))
-      (set! zbuf (make-vector columns 1e30))
+      (set! covers (make-vector columns '()))
       (let ((max-pitch (int (* 0.34 screen-h))))
         (set! look-pitch (clamp look-pitch (- max-pitch) max-pitch)))
       (set! horizon (+ base-horizon look-pitch))
@@ -145,6 +151,9 @@
 
 (define (km-update frame-dt)
   (sync-viewport!)
+  (unless (editing?) (update-game! frame-dt)))
+
+(define (update-game! frame-dt)
   (when (and (eq? (game-state game) 'title) (km/key-pressed? 27))
     (exit))
   (let ((dt (min frame-dt 1/30))
@@ -222,7 +231,7 @@
 ;; Pixels the horizon rocks by, once per stride. The crosshair moves with it, so
 ;; aim is unaffected.
 (define (view-bob)
-  (if (> (game-vault-z game) 0.1)
+  (if (game-airborne? game)
       0
       (* 4 (ui-scale) (game-pace game) (cos (* 2 pi (game-stride game))))))
 
@@ -250,7 +259,7 @@
   (unless (memq (game-state game) '(title chargen custom-class))
     (let ((c (game-character game)))
       (km/set-state! "seed" (game-seed game))
-      (km/set-state! "location" (world-name (game-world game)))
+      (km/set-state! "location" (if (outdoors?) (game-place-name game) (world-name (game-world game))))
       (km/set-state! "quest-stage" (game-quest-stage game))
       (km/set-state! "level" (character-level c))
       (km/set-state! "health" (character-health c))
@@ -754,27 +763,32 @@
     (set! floor-py py)))
 
 ;; shade maps a depth to the floor's (r g b); contrast is how far the joints
-;; and alternating courses stray from it up close.
-(define (draw-floor shade contrast)
+;; and alternating courses stray from it up close,
+;; and opacity maps it to how solid the floor is.
+(define (draw-floor shade contrast opacity)
   (track-floor!)
   (km/draw-rects-instanced
     (map (lambda (b)
            (let* ((z (caddr b))
                   (mark (case (cadddr b) ((joint) -2.5) ((dark) -0.6) ((light) 0.6) (else 0)))
                   (n (+ 1 (* contrast mark (clamp (- 1 (/ z 14)) 0 1))))
-                  (c (shade z)))
-             ;; One pixel of overlap hides seams; the nearer band covers it.
-             (list 0 (car b) screen-w (+ 1 (cadr b))
+                  (c (shade z))
+                  (y (car b)) (h (cadr b)) (solid (opacity z))
+                  (faint? (< solid 1)))
+             ;; One pixel of overlap hides seams; the nearer band covers it. It would show
+             ;; through a faint band, so those meet on whole pixels.
+             (list 0 (if faint? (round y) y) screen-w (if faint? (- (round (+ y h)) (round y)) (+ 1 h))
                    (int (clamp (* n (car c)) 0 255)) (int (clamp (* n (cadr c)) 0 255))
-                   (int (clamp (* n (caddr c)) 0 255)) 255)))
-         (floor-bands horizon screen-h focal (+ 0.5 (eye-z)) floor-phase))))
+                   (int (clamp (* n (caddr c)) 0 255)) (int (* 255 solid)))))
+         (filter (lambda (b) (> (opacity (caddr b)) 0))
+                 (floor-bands horizon screen-h focal (+ 0.5 (eye-z)) floor-phase)))))
 
-;; Ash and packed dirt, hazing toward the pale horizon.
+;; Ash and packed dirt, which gives way to the far land.
 (define (draw-town-floor light)
   (draw-floor (lambda (z)
                 (let ((t (clamp (/ z 16) 0 1)))
-                  (map (lambda (near far) (* light (lerp near far t))) '(58 46 38) '(98 82 67))))
-              0.12))
+                  (map (lambda (near far) (* light (lerp near far t))) '(58 46 38) (land-color tile:floor))))
+              0.12 view-fade))
 
 (define (draw-crypt-floor depth-lvl)
   (let ((falloff (crypt-falloff depth-lvl))
@@ -782,7 +796,7 @@
     (draw-floor (lambda (z)
                   (let ((n (/ 1 (+ 1 (* falloff z z)))))
                     (map (lambda (c) (+ 3 (* n c))) stone)))
-                0.3)))
+                0.3 (lambda (z) 1))))
 
 ;; Lights
 
@@ -839,7 +853,8 @@
 
 ;; Brightness added to a 0-255 color channel by nearby lights.
 (define (light-boost x y)
-  (map (lambda (c) (* 150 c)) (light-at light-grid x y (km/time))))
+  (let ((light (light-at light-grid x y (km/time))))
+    (if (eq? light unlit) unlit (map (lambda (c) (* 150 c)) light))))
 
 ;; Walls
 
@@ -851,9 +866,14 @@
       (* (clamp (/ (- 0.65 light) 0.15) 0 1)
          (+ 0.86 (* 0.09 (sin (+ phase (* 5 time)))) (* 0.05 (sin (+ (* 2 phase) (* 13 time))))))))
 
-;; Nothing is drawn this many tiles away, and the last stretch before it fades into view.
+;; Nothing is drawn in detail this many tiles away, and the last stretch before it fades
+;; into the far land.
 (define view-limit 64)
 (define fade-depth 16)
+;; Walls lower than the eye are flat color past here, where their texture would only shimmer.
+(define texture-limit 20)
+(define flat-colors (make-vector (* 2 view-limit 3 32) #f)) ; see shared-color; there are under 32 tiles
+(define side-shades (vector 0.7 0.55 1)) ; about the average of a texture, and all of a roof
 (define (view-fade depth) (clamp (/ (- view-limit depth) fade-depth) 0 1))
 
 ;; One column of a wall's texture, from top to bottom on the screen. line is the height of
@@ -868,6 +888,106 @@
                        0 #f #f r g b a))
           (loop y))))))
 
+;; The far land: roads, water, regions, and settlements as flat colors, in one picture
+;; with a pixel for each block of tiles. The engine draws it as a mesh, under everything else.
+;; ponytail: tall landmarks lie flat past view-limit; give them meshes if that shows.
+
+(define land-colors ; of each tile from above
+  (let ((colors (make-vector 256 '(98 82 67))))
+    (for-each (lambda (entry) (vector-set! colors (car entry) (cdr entry)))
+              `((,tile:stone 112 104 96) (,tile:house 142 74 46) (,tile:cliff 84 70 58)
+                (,tile:house-door 142 74 46) (,tile:door 112 104 95) (,tile:shrine 150 140 125) (,tile:moss 70 100 58)
+                (,tile:road 160 136 102) (,tile:water 52 80 98) (,tile:marsh 68 82 48)))
+    colors))
+(define (land-color tile) (vector-ref land-colors tile))
+
+(define land-block 4)     ; tiles to a pixel
+(define land-reach 20000) ; how far the cliff around the map goes on
+(define land-world #f)
+(define land-texture #f)
+(define land-mesh #f)
+(define rim-mesh #f)
+
+;; The color of the block at column bx and row by: that of its middle, unless a road or a
+;; building is in it. The tiles on its diagonal are looked at, which no straight road slips
+;; between, since a large map has hundreds of thousands of blocks.
+(define (land-block-color w bx by)
+  (let ((ww (world-w w)) (wh (world-h w)) (x (* land-block bx)) (y (* land-block by)))
+    (land-color (block-tile (world-tiles w) (+ x (* ww y)) (+ ww 1)
+                            (min land-block (- ww x) (- wh y))))))
+
+;; The tile that stands for the n of them starting at i and step apart.
+(define (block-tile tiles i step n)
+  (let loop ((i i) (left n) (tile tile:floor))
+    (if (= left 0)
+        tile
+        (let ((t (bytevector-u8-ref tiles i)))
+          (cond ((or (= t tile:house) (= t tile:house-door)) t)
+                ((or (= t tile:road) (and (= left (quotient (+ n 1) 2)) (not (= tile tile:road))))
+                 (loop (+ i step) (- left 1) t))
+                (else (loop (+ i step) (- left 1) tile)))))))
+
+(define (paint-land! w tex bx across by)
+  (when (< bx across)
+    (let ((c (land-block-color w bx by)))
+      (km/texture-set-pixel! tex bx by (car c) (cadr c) (caddr c) 255))
+    (paint-land! w tex (+ bx 1) across by)))
+
+;; Paints the picture when the player comes to a new outdoor map. It is kept while they are
+;; in a dungeon. ponytail: later changes to the map do not show from afar.
+(define (sync-land!)
+  (let ((w (game-world game)))
+    (when (and (outdoors?) (not (eq? w land-world)))
+      (let ((across (quotient (+ (world-w w) (- land-block 1)) land-block))
+            (down (quotient (+ (world-h w) (- land-block 1)) land-block)))
+        ;; Textures cannot be freed, so a map of the same size reuses them.
+        (unless (and land-texture (= across (km/texture-width land-texture))
+                     (= down (km/texture-height land-texture)))
+          (set! land-texture (km/create-texture across down "nearest")))
+        (do ((by 0 (+ by 1))) ((= by down))
+          (paint-land! w land-texture 0 across by))
+        (when land-mesh (km/free-mesh! land-mesh))
+        (when rim-mesh (km/free-mesh! rim-mesh))
+        (let* ((ww (world-w w)) (wh (world-h w)) (far land-reach)
+               (u (/ ww (* land-block across))) (v (/ wh (* land-block down)))
+               (rim (land-color tile:cliff)))
+          (set! land-mesh (flat-mesh 0 0 ww wh 0 '(255 255 255) (list 0 0 u 0 u v 0 v) land-texture))
+          ;; Just under the map, so that no gap shows between them.
+          (set! rim-mesh (flat-mesh (- far) (- far) (+ ww far) (+ wh far) -0.5 rim))))
+      (set! land-world w))))
+
+;; A mesh of one level rectangle, height tiles up.
+(define (flat-mesh x0 y0 x1 y1 height color . uvs+texture)
+  (apply km/create-mesh
+         (list x0 height y0 x1 height y0 x1 height y1 x0 height y1)
+         '(0 1 0 0 1 0 0 1 0 0 1 0)
+         (append color color color color)
+         '(0 1 2 0 2 3)
+         uvs+texture))
+
+;; How far off haze starts and is thickest. The air is clearer higher up.
+(define (haze-range)
+  (let ((clear (+ 1 (* 0.3 (max 0 (eye-z))))))
+    (list (* 5 clear) (* 23 clear))))
+
+;; The haze over something this far away, from 0 to 1.
+(define (haze-at dist range) (clamp (/ (- dist (car range)) (- (cadr range) (car range))) 0 1))
+
+(define (draw-land light)
+  (let* ((a (game-angle game)) (dx (cos a)) (dy (sin a)) (px (game-px game)) (py (game-py game))
+         (range (haze-range)) (tint (* 255 light)) (fog (map int (sky-horizon light)))
+         ;; Looking up slides the picture down the screen, so lower the land with distance.
+         (k (/ (- base-horizon horizon) focal))
+         (lean (list 1 0 0 0
+                     (* k dx) 1 (* k dy) (- (* k (+ (* px dx) (* py dy))))
+                     0 0 1 0)))
+    (km/camera! px (+ 0.5 (eye-z)) py dx 0 dy (* 2 (atan (/ (/ screen-h 2) focal))))
+    (km/ambient! 255 255 255)
+    (km/sun! 0 1 0 0 0 0)
+    (km/haze! (car range) (cadr range) (car fog) (cadr fog) (caddr fog))
+    (km/draw-mesh rim-mesh lean tint tint tint)
+    (km/draw-mesh land-mesh lean tint tint tint)))
+
 (define (draw-walls)
   (let* ((a (game-angle game)) (dx (cos a)) (dy (sin a))
          (plx (* (- dy) plane-len)) (ply (* dx plane-len))
@@ -881,11 +1001,58 @@
          (flicker (+ 0.93 (* 0.07 (sin (* 11 (km/time))))))
          (depth-lvl (dungeon-depth))
          (falloff (crypt-falloff depth-lvl))
+         (range (haze-range))
+         (lowest (/ (- horizon screen-h) focal))
          (red (cond (outside? 255) ((>= depth-lvl 3) 180) ((= depth-lvl 2) 195) (else 255)))
          (green (cond (outside? 255) ((>= depth-lvl 3) 205) ((= depth-lvl 2) 225) (else 215)))
          (blue (cond (outside? 255) ((>= depth-lvl 3) 245) ((= depth-lvl 2) 205) (else 170))))
-    (define (top-of h)
-      (- horizon (* (- (vector-ref h 4) eye) (/ focal (max (vector-ref h 0) 0.05)))))
+    (define (y-of height dist) (- horizon (* (- height eye) (/ focal (max dist 0.05)))))
+    ;; How far away the highest part of a hit is, on the screen, and where.
+    (define (end-of h) (vector-ref h (if (= (vector-ref h 2) 2) 3 0)))
+    (define (top-of h) (if outside? (y-of (vector-ref h 4) (end-of h)) -1e30))
+    ;; The (r g b a) of something flat, dist away, with shade of its color's light.
+    (define (flat-color tile shade dist)
+      (let ((color (land-color tile)) (haze (* 0.85 (haze-at dist range))) (n (* light shade)))
+        (list (int (lerp (* n (car color)) (car fog) haze))
+              (int (lerp (* n (cadr color)) (cadr fog) haze))
+              (int (lerp (* n (caddr color)) (caddr fog) haze))
+              (int (* 255 (view-fade dist))))))
+    ;; The same for side 0, 1, or 2 of a tile, worked out once a frame for each half tile away.
+    (define (shared-color tile side dist)
+      (let ((i (+ (int (* 2 dist)) (* 2 view-limit (+ side (* 3 tile))))))
+        (or (vector-ref flat-colors i)
+            (let ((color (flat-color tile (vector-ref side-shades side) dist)))
+              (vector-set! flat-colors i color)
+              color))))
+    ;; Adds a flat piece of the column to rects: a roof, ground of its own color, or a wall
+    ;; seen from above and far off.
+    (define (add-flat x top bottom color rects)
+      (if (< (- bottom top) 0.5) ; too thin to see
+          rects
+          (cons (cons x (cons top (cons col-w (cons (- bottom top) color)))) rects)))
+    ;; cover is as in draw-hit, and top is the y where the hit ends.
+    (define (add-top h x top rdx rdy cover rects)
+      (let ((dist (vector-ref h 3)) (height (vector-ref h 4)) (tile (vector-ref h 1))
+            (low (min screen-h (or cover screen-h))))
+        ;; A long one is drawn in pieces, nearest first, since haze thickens along it.
+        (let loop ((near (vector-ref h 0)) (rects rects))
+          (let* ((far (max (+ near 2) (* 1.2 near)))
+                 (last? (>= far dist))
+                 (far (if last? dist far))
+                 (rects
+                   (add-flat x (if last? top (y-of height far)) (min low (y-of height near))
+                             ;; Neighboring cells differ a little up close, to show motion.
+                             (if (< far 12)
+                                 (let* ((middle (/ (+ near far) 2))
+                                        (odd (if (odd? (+ (int (+ px (* middle rdx))) (int (+ py (* middle rdy))))) -1 1)))
+                                   (flat-color tile (+ 1 (* 0.06 odd (- 1 (/ far 12)))) near))
+                                 (shared-color tile 2 near))
+                             rects)))
+            (if last? rects (loop far rects))))))
+    (define (add-face h x top cover rects)
+      (let ((dist (vector-ref h 0)))
+        (add-flat x top (min screen-h (y-of 0 dist) (or cover screen-h))
+                  (shared-color (vector-ref h 1) (vector-ref h 2) dist) rects)))
     ;; Draws one wall, and returns its haze added to fog-rects. cover is the top of the
     ;; nearer wall that hides its foot, or #f.
     (define (draw-hit h x rdx rdy cover fog-rects)
@@ -898,14 +1065,14 @@
                    (boost (light-boost (+ px (* (- hit-dist 0.01) rdx)) (+ py (* (- hit-dist 0.01) rdy))))
                    (line (/ focal dist))
                    (bottom (+ horizon (* eye line)))
-                   (top (top-of h))
+                   (top (y-of (vector-ref h 4) dist))
                    (tx (int (* (vector-ref h 3) 32)))
                    (tx (if (or (and (= side 0) (> rdx 0)) (and (= side 1) (< rdy 0))) (- 31 tx) tx))
                    (side-shade (if (= side 1) 0.8 1.0))
                    (shade (if outside?
                               (* light side-shade)
                               (/ (* side-shade flicker) (+ 1 (* falloff dist dist)))))
-                   (haze (if outside? (clamp (/ (- dist 5) 18) 0 0.85) 0)))
+                   (haze (if outside? (min 0.85 (haze-at dist range)) 0)))
               (draw-wall-column (vector-ref wall-textures tile) tx x top bottom line
                                 (int (min 255 (+ (car boost) (* red shade))))
                                 (int (min 255 (+ (cadr boost) (* green shade))))
@@ -923,6 +1090,7 @@
                               (car fog) (cadr fog) (caddr fog) (int (* 255 haze fade)))
                         fog-rects)
                   fog-rects)))))
+    (vector-fill! flat-colors #f)
     (let loop ((c 0) (fog-rects '()))
       (if (= c columns)
           (when outside? (km/draw-rects-instanced fog-rects))
@@ -930,17 +1098,28 @@
                  (cam (- (/ (* 2 (+ x (/ col-w 2.0))) screen-w) 1))
                  (rdx (+ dx (* plx cam))) (rdy (+ dy (* ply cam))))
             ;; Far to near, so that nearer walls cover the feet of taller ones.
-            (let hits ((hs (cast-ray w px py rdx rdy sight view-limit)) (nearest view-limit)
-                       (fog-rects fog-rects))
-              (if (null? hs)
-                  (begin
-                    ;; ponytail: what stands behind the nearest wall is hidden even if it
-                    ;; is tall enough to show over it; #206 needs that sight.
-                    (vector-set! zbuf c nearest)
-                    (loop (+ c 1) fog-rects))
-                  (hits (cdr hs) (max (vector-ref (car hs) 0) 0.05)
-                        (draw-hit (car hs) x rdx rdy
-                                  (and (pair? (cdr hs)) (top-of (cadr hs))) fog-rects)))))))))
+            ;; Roofs are drawn after every wall, but only where nothing nearer covers them.
+            ;; y is where the first of hs ends on the screen.
+            (let* ((hs (cast-ray w px py rdx rdy sight view-limit lowest))
+                   (y (and (pair? hs) (top-of (car hs)))))
+              (let hits ((hs hs) (y y) (behind '()) (fog-rects fog-rects))
+                (if (null? hs)
+                    (begin
+                      (vector-set! covers c behind)
+                      (loop (+ c 1) fog-rects))
+                    (let* ((h (car hs)) (cover (and (pair? (cdr hs)) (top-of (cadr hs)))))
+                      (hits (cdr hs) cover (cons (cons (max (end-of h) 0.05) y) behind)
+                            (cond ((= (vector-ref h 2) 2) (add-top h x y rdx rdy cover fog-rects))
+                                  ((and (> (vector-ref h 0) texture-limit) (< (vector-ref h 4) eye))
+                                   (add-face h x y cover fog-rects))
+                                  (else (draw-hit h x rdx rdy cover fog-rects)))))))))))))
+
+;; The y at and below which something this far away is hidden in column c.
+(define (cover-y c depth)
+  (let loop ((cs (vector-ref covers c)) (y 1e30))
+    (if (and (pair? cs) (<= (caar cs) depth))
+        (loop (cdr cs) (min y (cdar cs)))
+        y)))
 
 ;; Billboards: (kind x y height elevation flash windup-frac staggered? alive? harvested? frenzied?),
 ;; and for creatures and people their art as well. The kind of a person is 'person.
@@ -1034,7 +1213,7 @@
     (map (lambda (p) (list (projectile-kind p) (projectile-x p) (projectile-y p)
                            (if (eq? (projectile-kind p) 'gaze-orb) 0.32 0.2)
                            ;; Arrows are drawn around where they are.
-                           (if (eq? (projectile-kind p) 'arrow) (- (projectile-z p) 0.1) 0.35)
+                           (- (projectile-z p) (if (eq? (projectile-kind p) 'arrow) 0.1 0.15))
                            0 0.0 #f #t #t #f))
          (game-projectiles game))
     (map (lambda (st) (list 'quest-site (quest-site-x st) (quest-site-y st)
@@ -1168,13 +1347,14 @@
                                        (list r g bl) (light-boost (cadr b) (caddr b)))))))
             (do ((c (max 0 (int (/ left col-w))) (+ c 1)))
                 ((or (>= c columns) (> (* c col-w) (+ left wpx))))
-              (when (< depth (vector-ref zbuf c))
-                (let ((sx (clamp (int (* aw (/ (- (+ (* c col-w) (/ col-w 2.0)) left) wpx))) 0 (- aw 1))))
-                  (km/sprite tex sx 0 1 ah (* c col-w) top col-w hpx 0 #f #f
-                             (car rgb) (cadr rgb) (caddr rgb) (int (* 255 fade))))))
+              (let ((shown (min 1 (/ (- (cover-y c depth) top) hpx)))) ; how much, from the top down
+                (when (> shown 0)
+                  (let ((sx (clamp (int (* aw (/ (- (+ (* c col-w) (/ col-w 2.0)) left) wpx))) 0 (- aw 1))))
+                    (km/sprite tex sx 0 1 (* shown ah) (* c col-w) top col-w (* shown hpx) 0 #f #f
+                               (car rgb) (cadr rgb) (caddr rgb) (int (* 255 fade)))))))
             (when sconce?
               (let ((col (int (/ cx col-w))))
-                (when (and (<= 0 col) (< col columns) (< depth (vector-ref zbuf col)))
+                (when (and (<= 0 col) (< col columns) (< (+ top (* 0.3 hpx)) (cover-y col depth)))
                   (for-each
                     (lambda (size alpha)
                       (km/circle cx (+ top (* 0.3 hpx)) (* size hpx)
@@ -1188,7 +1368,7 @@
                          (ex (+ cx (* 0.3 wpx (cos spin))))
                          (ey (+ (- top (* 0.14 hpx)) (* 0.05 hpx (sin spin))))
                          (col (int (/ ex col-w))))
-                    (when (and (<= 0 col) (< col columns) (< depth (vector-ref zbuf col)))
+                    (when (and (<= 0 col) (< col columns) (< ey (cover-y col depth)))
                       (km/circle ex ey (* 1.8 size) 140 50 200 70)
                       (km/circle ex ey size 200 120 255 200)
                       (km/circle ex ey (* 0.45 size) 30 5 45 230))))))
@@ -1485,9 +1665,10 @@
       (text-center sline (- screen-h (* 32 s)) (* 1.2 s) 160 215 245 235)))
   (let* ((s (ui-scale))
          (loc-label (if (> (dungeon-depth) 0)
-                        (string-append (game-crypt-tier-name game)
+                        (string-append (game-place-name game)
                                        " (Depth " (number->string (dungeon-depth)) ")")
-                        (world-name (game-world game))))
+                        (string-append (game-place-name game)
+                                       (if (game-quarter game) (string-append ", " (game-quarter game)) ""))))
          (where (string-append loc-label "   " (hours->clock (game-hours game)))))
     (text where (- screen-w (* 12 s) (* 6 (* 1.2 s) (string-length where)))
           (- screen-h (* 32 s)) (* 1.2 s) 230 210 160 220)
@@ -1569,7 +1750,7 @@
 (define (tally-row explored tiles i end n)
   (cond ((>= i end) n)
         ((= 0 (bytevector-u8-ref explored i)) (tally-row explored tiles (+ i fine-block) end n))
-        ((= tile:floor (bytevector-u8-ref tiles i)) (tally-row explored tiles (+ i fine-block) end (+ n 1)))
+        ((ground-tile? (bytevector-u8-ref tiles i)) (tally-row explored tiles (+ i fine-block) end (+ n 1)))
         (else (tally-row explored tiles (+ i fine-block) end (+ n 257)))))
 
 ;; Paints the blocks that hold tiles from (x0, y0) to (x1, y1).
@@ -1641,7 +1822,9 @@
     (define (color-at x y)
       (and (explored? w x y)
            (let ((t (tile-at w x y)))
-             (cond ((= t tile:floor) map-ground)
+             (cond ((= t tile:road) '(215 190 140 255))
+                   ((= t tile:water) '(95 130 150 255))
+                   ((ground-tile? t) map-ground)
                    ((or (= t tile:door) (= t tile:house-door) (= t tile:stairs)) '(230 140 40 255))
                    ((= t tile:stairs-down) '(70 215 225 255))
                    ((= t tile:locked-door) '(235 195 60 255))
@@ -1650,9 +1833,9 @@
     (km/rect (- left 6) (- top 6) (+ 12 (* cell shown-w)) (+ 12 (* cell shown-h)) 30 24 18 220)
     (km/rect-lines (- left 6) (- top 6) (+ 12 (* cell shown-w)) (+ 12 (* cell shown-h)) 1 200 170 120 220)
     (let ((label (if (> (dungeon-depth) 0)
-                     (string-append (game-crypt-tier-name game)
+                     (string-append (game-place-name game)
                                     " (D" (number->string (dungeon-depth)) ")")
-                     (string-append (world-name w) (if (pair? (cdr (map-spans w))) "   - = zoom" "")))))
+                     (string-append (game-place-name game) (if (pair? (cdr (map-spans w))) "   - = zoom" "")))))
       (text label (- left 4) (- top (* 16 s)) (* 1.0 s) 235 215 170 235))
     (if picture
         (let ((n (car picture)))
@@ -1743,11 +1926,14 @@
 
 (define (draw-world)
   (sync-lights!)
+  (sync-land!)
   (sync-map!)
   (if (outdoors?)
-      (let ((light (daylight)))
+      (let* ((light (daylight)) (fog (map int (sky-horizon light))))
+        (km/clear (car fog) (cadr fog) (caddr fog)) ; past where the land ends
         (gradient 0 horizon (sky-top light) (sky-horizon light) 16)
         (draw-volcano light)
+        (draw-land light)
         (draw-town-floor light))
       (let ((d (dungeon-depth)))
         (cond ((>= d 3)
@@ -2626,6 +2812,15 @@
           (text (string-append "Rep " (number->string rep) "   Disp " (number->string disp))
                 (+ px (* 400 s)) fy (* 1.08 s) 210 210 190 255))
         (loop (cdr fids) (+ fy (* 16 s)))))
+    ;; What each species makes of the player, in two columns of five
+    (text "STANDING" (+ px (* 556 s)) (+ py (* 284 s)) (* 1.2 s) 240 200 120 255)
+    (let loop ((rs races) (i 0))
+      (when (pair? rs)
+        (let ((x (+ px (* (+ 556 (* 130 (quotient i 5))) s)))
+              (y (+ py (* (+ 299 (* 11 (modulo i 5))) s))))
+          (text (race-name (car rs)) x y (* 0.95 s) 230 215 185 255)
+          (text (number->string (game-standing game (race-id (car rs)))) (+ x (* 90 s)) y (* 0.95 s) 210 210 190 255))
+        (loop (cdr rs) (+ i 1))))
     (text "SPELLBOOK (1-9 / 0 / [] select, F cast, H Mend Flesh)"
           (+ px (* 18 s)) (+ py (* 358 s)) (* 1.2 s) 240 200 120 255)
     ;; Twelve at a time, scrolled by the active spell or the wheel.
@@ -2843,6 +3038,9 @@
 
 (define (km-draw)
   (sync-viewport!)
+  (if (editing?) (draw-editor!) (draw-game)))
+
+(define (draw-game)
   (km/clear 10 8 8)
   (case (game-state game)
     ((title) (draw-title))
@@ -2885,3 +3083,6 @@
                        (- (/ screen-h 2) (* 10 s)) (* 1.5 s) 230 200 180 255))))))
   (draw-buttons)
   (draw-pointer))
+;; The world editor
+
+(include "ashmoor/editor.scm")

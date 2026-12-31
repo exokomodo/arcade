@@ -2,6 +2,7 @@
 ;; Pure library: never mutates (kaiju sphere)'s active planet radius.
 (define-library (kaiju solar)
   (export solar-bodies solar-body-count solar-body-ref
+          planet->solar-idx solar->planet-idx
           body? body-name body-radius body-leave-height body-arrive-height body-nutrition
           body-look body-atmosphere body-theme body-orbit-radius body-orbit-speed body-ring-color
           can-leave-body? can-visit-body? reachable-destinations route-trip-length route-seed
@@ -73,6 +74,12 @@
 
     (define (solar-body-ref idx)
       (vector-ref solar-bodies idx))
+
+    ;; Planets are numbered HOME, EMBER, FROST, MOON, PELAGIA, SLEEPER everywhere else, and in saves.
+    (define (planet->solar-idx p)
+      (case p ((0) 1) ((1) 3) ((2) 4) ((3) 0) ((4) 2) ((5) 5) (else 1)))
+    (define (solar->planet-idx s)
+      (case s ((0) 3) ((1) 0) ((2) 4) ((3) 1) ((4) 2) ((5) 5) (else 0)))
 
     (define (destinations-from from-idx)
       (let ((n (solar-body-count)))

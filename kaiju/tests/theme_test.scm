@@ -16,19 +16,22 @@
                (d (vector (* r (cos a)) y (* r (sin a)))))
           (loop (+ i 1) (if (<= (terrain-radius w d) (sea-radius)) (+ wet 1) wet))))))
 
-;; The kinds of things around the first town: big ones far out, small ones close by.
+;; The kinds of things around the first two towns: big ones far out, small ones close by. In a town, only
+;; the buildings count.
 (define (kinds w)
   (let* ((found '())
          (see! (lambda (n)
                  (let ((k (thing-kind (node-thing n))))
                    (unless (memq k found) (set! found (cons k found)))))))
-    (let* ((start (world-start w)) (town (world-landing w))
+    (let* ((start (town-frame w 1)) (town (town-middle w 0))
            (look! (lambda (fr far coarser)
                     (visit-world w (frame-up fr) (/ (* far (natural-size)) (planet-radius)) (- (max-level) coarser) 100000
                                  (lambda (n) #f) see!))))
       (look! start 120.0 0)
       (look! town 300.0 3)
-      (look! start 2500.0 6))
+      (look! start 2500.0 6)
+      (look! town 2500.0 4)
+      (for-each (lambda (n) (when (eq? 'building (thing-kind (node-thing n))) (see! n))) (town-things w (frame-up town) (frame-up town) 140.0 #t #f)))
     found))
 (define (check-kinds name w has lacks)
   (let ((found (kinds w)))
@@ -54,9 +57,9 @@
 (do ((seed 1 (+ seed 1))) ((> seed 12))
   (do ((body 0 (+ body 1))) ((= body 6))
     (let* ((w (themed seed body)) (start (world-start w))
-           (town (world-landing w)))
+           (town (town-middle w 0)))
       (check-true "dry themed start" (> (terrain-radius w (frame-up start)) (sea-radius)))
-      (check-true "themed town ahead" (town-near? w (frame-up town))))))
+      (check-true "themed town to land in" (town-near? w (frame-up town))))))
 
 ;; The moon has craters: bowls well below the ground just past their rims.
 (let* ((w (themed 7 0)) (start (world-start w)) (low 1e9) (high 0.0))

@@ -5,9 +5,10 @@
 ;; include resolves against the runfiles root, where Bazel runs tests.
 (import (scheme base) (scheme inexact) (scheme time) (scheme write) (scheme process-context) (check)
         (ashmoor rng) (ashmoor people) (ashmoor save)
+        (only (prefix (komodo world) km:) km:make-world km:world-add-entity! km:world-cell-set! km:world-put-entity! km:entity-with)
         (only (ashmoor game_crypt) make-level level-creatures level-items level-world make-item)
         (only (ashmoor game_save) game->save-data encode-level apply-level-delta!)
-        (only (ashmoor game_state) %levels %levels-set! enter-world! creatures-near items-near people-near))
+        (only (ashmoor game_state) %levels %levels-set! enter-world! %vault-z-set! creatures-near items-near people-near))
 (include "ashmoor/main.scm")
 
 (define perf? (get-environment-variable "ASHMOOR_PERF"))
@@ -138,12 +139,14 @@
 (define frames (if perf? 61 3))
 (define (insert x xs) (if (or (null? xs) (<= x (car xs))) (cons x xs) (cons (car xs) (insert x (cdr xs)))))
 (define (frame-ms)
+  (when (> height 0) (%vault-z-set! game (inexact height)))
   (let ((start (current-jiffy)))
     (game-turn! game (/ 6.283 frames))
     (character-health-set! (game-character game) (max-health (game-character game)))
     (km-update 1/60)
     (km-draw)
     (ms-since start)))
+(define height 0) ; tiles up that each frame is seen from
 (define (median-frame spot)
   (go! (car spot) (cadr spot) 0.0)
   (frame-ms)
@@ -157,6 +160,18 @@
 (go! 1280.5 1280.5 0.0)
 (timed "first frame on the map" 1000 (km-update 1/60) (km-draw))
 (report! "a frame" (slowest-frame! #f) 8)
+(for-each
+  (lambda (view)
+    (set! height (car view))
+    (set! look-pitch (cadr view))
+    (report! (string-append "a frame from " (number->string height) " tiles up, looking "
+                            (if (< look-pitch 0) "down" "ahead"))
+             ;; ponytail: this map is denser than a moor will be, so roofs and pillars a few
+             ;; tiles below the eye cost a little more than the 8 ms that high views keep to.
+             (slowest-frame! #f) (if (>= height 30) 8 10)))
+  '((2 0) (2 -183) (10 0) (10 -183) (30 0) (30 -183) (320 0) (320 -183)))
+(set! height 0)
+(set! look-pitch 0)
 
 ;; Everything explored.
 (explore! moor 1280 1280 3)
@@ -205,5 +220,39 @@
   (check-true "loads" (game-load! game path))
   (check-true "the town's automap is kept" (equal? before (world-explored (game-town game))))
   (check-equal "its people stay" people (length (game-people game))))
+;; The world editor on a map as large, with as many things on it: a frame of the fly view with
+;; a tile painted, one with an entity moved, and one in flight. The engine times its own map view.
+(let ((w (km:make-world size size '((tiles . #\.)))) (cells (make-bytevector (* size size) 46)))
+  (do ((i 0 (+ i 1))) ((= i (* size size)))
+    (unless (eq? (bytevector-u8-ref tiles i) 0) (bytevector-u8-set! cells i (if (even? i) 35 83))))
+  (bytevector-copy! (world-layer w 'tiles) 0 cells)
+  (for-each (lambda (s) (km:world-add-entity! w 'clutter (cadr s) (caddr s) 0.0 0.0 '((id . cup)))) item-spots)
+  (km:world-add-entity! w 'spawn 1280.5 1280.5 0.0 0.0 '((name . "Test Moor")))
+  (set! ed-draft w))
+(define (editor-frames name height change!)
+  (define (frame i)
+    (let ((start (current-jiffy)))
+      (change! i)
+      (km-update 1/60)
+      (km-draw)
+      (ms-since start)))
+  (editor-goto! ed 'fly (list 1280.5 1280.5 height 30.0 -25.0) #f)
+  (frame 0)
+  (let loop ((i 1) (times '()))
+    (if (> i frames)
+        (report! name (list-ref times (quotient frames 2)) 8)
+        (loop (+ i 1) (insert (frame i) times)))))
+(editor)
+(for-each
+  (lambda (height)
+    (define (at what) (string-append what " in the editor, " (number->string height) " tiles up"))
+    (editor-frames (at "painting") height (lambda (i) (km:world-cell-set! ed-draft 'tiles (+ 1285 i) 1290 (if (even? i) 46 35))))
+    (editor-frames (at "moving an entity") height
+                   (lambda (i) (km:world-put-entity! ed-draft (km:entity-with (vector-ref (world-entities ed-draft) 5) 'x (+ 1285.5 i)))))
+    (editor-frames (at "flying") height
+                   (lambda (i) (editor-goto! ed 'fly (list (+ 1280.5 i) 1280.5 height 30.0 -25.0) #f))))
+  '(6.0 80.0))
+(check-true "picks a tile from up there" (ed-screen->world (editor-camera ed) (/ (km/width) 2) (/ (km/height) 2)))
+(editor-close! ed)
 
 (check-done)

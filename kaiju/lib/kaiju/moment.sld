@@ -41,7 +41,10 @@
       (row (apply one-of encounter-species-list) number? number? number? number? number? positive? (one-of 'approach 'stalk 'attack 'retreat 'dead)
            (one-of 'ram 'breath 'hurl #f) number? number? number? number? positive? number? number? boolean? number?))
     (define eaten? (row planet? (whole 20) number? number? number?))
+    (define town-change? (row (one-of 'town) (whole 299) (whole 9999) (maybe (whole 9999)) number? (maybe number?)))
     (define (change? x)
+      (or (town-change? x) (cell-change? x)))
+    (define (cell-change? x)
       (and ((row (whole 20) (whole 5) exact-integer? exact-integer? number? (maybe number?)) x)
            (let ((cells (expt 2 (car x)))) (and (< -1 (list-ref x 2) cells) (< -1 (list-ref x 3) cells)))))
 

@@ -97,7 +97,7 @@
 (check-drawn "Brew")
 (game-key! game 'escape)
 
-(game-teleport! game 9.5 11.8 (* -0.5 pi))
+(game-teleport! game 109.5 111.8 (* -0.5 pi))
 (game-key! game 'e)
 (check-drawn "Close")
 (game-key! game 'return)
@@ -163,7 +163,7 @@
 (check-true "look resumes" (km/mouse-captured?))
 
 ;; Closing with a click must not swing, even while the button stays down.
-(game-teleport! game 9.5 11.8 (* -0.5 pi))
+(game-teleport! game 109.5 111.8 (* -0.5 pi))
 (step! 101)
 (check-equal "talking" 'dialogue (game-state game))
 (check-false "talk frees the mouse" (km/mouse-captured?))
@@ -294,7 +294,7 @@
 (game-key! game 'escape)
 
 ;; Screens that once were keyboard-only draw their buttons too.
-(game-teleport! game 14.5 7.8 (* -0.5 pi))
+(game-teleport! game 114.5 107.8 (* -0.5 pi))
 (game-key! game 'e)
 (game-key! game 'return)
 (check-equal "spellmaking" 'spellmake (game-state game))

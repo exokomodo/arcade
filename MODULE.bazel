@@ -9,3 +9,12 @@ local_path_override(
     module_name = "summa",
     path = "third_party/summa",
 )
+
+# The engine's world editor as source, which Ashmoor adds to; see //ashmoor:editor.
+new_local_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:local.bzl", "new_local_repository")
+
+new_local_repository(
+    name = "summa_editor",
+    build_file_content = 'exports_files(["editor.sld"])',
+    path = "third_party/summa/komodo/lisp/komodo",
+)
