@@ -163,7 +163,7 @@
              max-health health max-magicka magicka max-fatigue fatigue gold))
 
     (define character-optional-keys
-      '(skill-xp level-progress increases spells traits factions blessed-at topics dispositions arrow))
+      '(skill-xp level-progress increases spells traits factions blessed-at topics dispositions standings arrow))
 
     (define (valid-character? ch)
       (and (alist-keys-valid? ch character-required-keys character-optional-keys)
@@ -202,6 +202,8 @@
                (symbol-list? (alist-ref ch 'topics)))
            (or (not (alist-has? ch 'dispositions)) ; absent before persuasion
                (valid-bounded-int-alist? (alist-ref ch 'dispositions) -100 100 #f))
+           (or (not (alist-has? ch 'standings)) ; absent before species kept count
+               (valid-bounded-int-alist? (alist-ref ch 'standings) -100 100 #f))
            (or (not (alist-ref ch 'arrow)) ; absent before arrows ran out, or #f when none is picked
                (symbol? (alist-ref ch 'arrow)))
            (or (not (alist-has? ch 'spells))

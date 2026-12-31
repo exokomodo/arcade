@@ -1548,7 +1548,8 @@
          (loc-label (if (> (dungeon-depth) 0)
                         (string-append (game-place-name game)
                                        " (Depth " (number->string (dungeon-depth)) ")")
-                        (game-place-name game)))
+                        (string-append (game-place-name game)
+                                       (if (game-quarter game) (string-append ", " (game-quarter game)) ""))))
          (where (string-append loc-label "   " (hours->clock (game-hours game)))))
     (text where (- screen-w (* 12 s) (* 6 (* 1.2 s) (string-length where)))
           (- screen-h (* 32 s)) (* 1.2 s) 230 210 160 220)
@@ -2691,6 +2692,15 @@
           (text (string-append "Rep " (number->string rep) "   Disp " (number->string disp))
                 (+ px (* 400 s)) fy (* 1.08 s) 210 210 190 255))
         (loop (cdr fids) (+ fy (* 16 s)))))
+    ;; What each species makes of the player, in two columns of five
+    (text "STANDING" (+ px (* 556 s)) (+ py (* 284 s)) (* 1.2 s) 240 200 120 255)
+    (let loop ((rs races) (i 0))
+      (when (pair? rs)
+        (let ((x (+ px (* (+ 556 (* 130 (quotient i 5))) s)))
+              (y (+ py (* (+ 299 (* 11 (modulo i 5))) s))))
+          (text (race-name (car rs)) x y (* 0.95 s) 230 215 185 255)
+          (text (number->string (game-standing game (race-id (car rs)))) (+ x (* 90 s)) y (* 0.95 s) 210 210 190 255))
+        (loop (cdr rs) (+ i 1))))
     (text "SPELLBOOK (1-9 / 0 / [] select, F cast, H Mend Flesh)"
           (+ px (* 18 s)) (+ py (* 358 s)) (* 1.2 s) 240 200 120 255)
     ;; Twelve at a time, scrolled by the active spell or the wheel.

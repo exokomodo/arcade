@@ -1,7 +1,7 @@
 ;; People come from a table: a row alone makes someone who can be met, fought, killed, and saved.
 (import (scheme base) (scheme cxr) (scheme file) (scheme inexact) (scheme process-context)
         (scheme write) (check)
-        (ashmoor character) (ashmoor creature) (ashmoor dialogue) (ashmoor factions) (ashmoor people)
+        (ashmoor attitudes) (ashmoor character) (ashmoor creature) (ashmoor dialogue) (ashmoor factions) (ashmoor people)
         (ashmoor save) (ashmoor world) (ashmoor game) (ashmoor game_social))
 
 (define save-file
@@ -85,7 +85,7 @@
 
 (define g (new-run))
 (check-equal "in town" 12 (length (game-people g)))
-(check-equal "disposition" 40 (game-disposition g 'tam))
+(check-equal "disposition" (+ 40 (person-attitude 'tam 'ashlander)) (game-disposition g 'tam))
 (check-equal "faces as the row says" 0.0 (person-angle (game-person g 'tam)))
 (approach! g 'tam)
 (check-equal "prompt" "E: Talk to Tam Reed" (game-prompt g))
@@ -107,7 +107,7 @@
 (approach! g 'wren)
 (press! g 'e)
 (check-equal "a person with nothing to offer can still be persuaded, and asked the everyday things"
-             (+ 5 (length persuade-approaches))
+             (+ 7 (length persuade-approaches))
              (length (game-current-dialogue-topics g)))
 (press! g 'escape)
 

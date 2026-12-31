@@ -34,7 +34,7 @@
           game-accept-faction-quest! game-resolve-faction-quest!
           game-quest-sites quest-site-quest quest-site-x quest-site-y
           game-site-choices game-site-quest game-site-index game-site-picked? game-quest-objective
-          game-potion-price game-weapon-price game-armor-price game-offer game-disposition
+          game-potion-price game-weapon-price game-armor-price game-offer game-disposition game-standing game-quarter
           game-organ-sell-price game-weapon-sell-price
           game-strike-kind game-charge game-charging? game-blocking? game-block-time
           game-begin-charge! game-release-charge! game-swing! game-set-block!
@@ -68,7 +68,7 @@
           game-row-item game-worn-item game-compared-item game-item-stats
           game-topics game-transcript game-transcript-top game-set-transcript-top! game-turn! game-set-pitch! game-teleport! game-set-creatures! game-update! hours->clock)
   (import (scheme base) (scheme char) (scheme cxr) (scheme inexact)
-          (only (komodo world) entity-x entity-y entity-prop) (ashmoor rng) (ashmoor world) (ashmoor raycast)
+          (only (komodo world) entity-x entity-y entity-prop) (ashmoor attitudes) (ashmoor rng) (ashmoor world) (ashmoor raycast)
           (ashmoor character) (ashmoor combat) (ashmoor creature) (ashmoor dialogue)
           (ashmoor people) (ashmoor weapons) (ashmoor magic) (ashmoor alchemy) (ashmoor factions)
           (ashmoor dungeon_interact) (ashmoor moor) (ashmoor place) (ashmoor items) (ashmoor game_crypt) (ashmoor game_map) (ashmoor game_state) (ashmoor game_body)
@@ -222,6 +222,8 @@
         (%blessed-at-set! g #f)
         (%topics-set! g '())
         (%likings-set! g '())
+        (%standings-set! g '())
+        (hush! g)
         (%regen-acc-set! g 0.0)
         (go-to! g '(cinderfell . 0))
         (say! g "You arrive in Cinderfell as the ash falls.")
@@ -584,13 +586,16 @@
              out)))))
 
     (define (price-topics g base-topics)
+      (define refused? (refuses-service? g (game-dialogue-npc g)))
       (map (lambda (entry)
-             (if (eq? (car entry) 'buy-potion)
-                 (cons 'buy-potion
-                       (string-append "Buy Mending Potion ("
-                                      (number->string (or (game-offer g) (game-potion-price g)))
-                                      " marks)"))
-                 entry))
+             (cond ((and refused? (service? (car entry)))
+                    (cons (car entry) (string-append (cdr entry) " [refused]")))
+                   ((eq? (car entry) 'buy-potion)
+                    (cons 'buy-potion
+                          (string-append "Buy Mending Potion ("
+                                         (number->string (or (game-offer g) (game-potion-price g)))
+                                         " marks)")))
+                   (else entry)))
            base-topics))
 
     ;; Adds a reply to the transcript, under the topic asked if any, and learns the
@@ -620,9 +625,6 @@
                 (filter last? topics)
                 (social-topics g npc))))
 
-    ;; How someone feels about the player, for (ashmoor dialogue). There are no bounties until #196.
-    (define (feelings g npc) (list (game-disposition g npc) 0))
-
     (define (known-topics g npc topics)
       (let* ((stage (game-quest-stage g))
              (base (price-topics g (filter (lambda (t)
@@ -639,7 +641,10 @@
                    (actions
                      (if (= rank 0)
                          (list (cons (list 'faction-join fid)
-                                     (string-append "[Join " (faction-name f) "]")))
+                                     (string-append "[Join " (faction-name f) "]"
+                                                    (if (guild-admits? g npc fid)
+                                                        ""
+                                                        (string-append " (needs Disp " (number->string (join-terms g fid)) ")")))))
                          (append
                            (if (< rank 5)
                                (list (cons (list 'faction-advance fid) "[Request Advancement]"))
@@ -674,6 +679,9 @@
                                  (loop (cdr ts)
                                        (cons (cons (list 'faction-topic fid tid) title) acc))))))))
               (append base actions lore)))))
+
+    ;; The disposition a guild asks before it swears in the player.
+    (define (join-terms g fid) (guild-asks fid (race-id (character-race (game-character g)))))
 
     ;; Keeps the topic just asked selected as the list grows around it.
     (define (select-topic! g id)
@@ -742,6 +750,10 @@
                                      " marks for a potion of mending."))
               #f))))
 
+    ;; What finishing a quest does for the player's standing with the species of who set it.
+    (define guild-quest-deed 10)
+    (define main-quest-deed 15)
+
     (define (dialogue-key! g key)
       (let* ((npc (game-dialogue-npc g))
              (stage (game-quest-stage g))
@@ -755,20 +767,28 @@
           ((return space e)
            (let* ((idx (modulo (game-dialogue-index g) n))
                   (id (car (list-ref ts idx))))
-             (if (pair? id)
+             (cond
+               ((and (or (service? id) (and (pair? id) (eq? (car id) 'train))) (refuses-service? g npc))
+                (%dialogue-text-set! g (shared-line npc 'refusal (feelings g npc))))
+               ((pair? id)
                  (case (car id)
                    ((persuade) (%dialogue-text-set! g (persuade! g npc (cadr id))))
                    ((train) (%dialogue-text-set! g (train! g npc (cadr id))))
                    ((faction-join)
                     (let* ((fid (cadr id))
                            (fst (game-factions g)))
-                      (if (game-join-faction! g fid)
-                          (%dialogue-text-set! g
-                            (string-append "You swear the mark of "
-                                           (faction-name (find-faction fid))
-                                           " and stand as "
-                                           (faction-rank-name fst fid) "."))
-                          (%dialogue-text-set! g "You already walk in our ranks."))))
+                      (%dialogue-text-set! g
+                        (cond ((not (guild-admits? g npc fid))
+                               (string-append "Not yet. " (faction-name (find-faction fid)) " would ask why I let in a "
+                                              (race-name (character-race (game-character g)))
+                                              ", and I have no answer. Earn my trust first. (Disposition "
+                                              (number->string (join-terms g fid)) ")"))
+                              ((game-join-faction! g fid)
+                               (string-append "You swear the mark of "
+                                              (faction-name (find-faction fid))
+                                              " and stand as "
+                                              (faction-rank-name fst fid) "."))
+                              (else "You already walk in our ranks.")))))
                    ((faction-advance)
                     (let* ((fid (cadr id))
                            (fst (game-factions g))
@@ -789,6 +809,7 @@
                     (let* ((qid (cadr id))
                            (choice (quest-choice (game-factions g) qid))
                            (out (game-resolve-faction-quest! g qid choice)))
+                      (when out (change-standing! g (person-species npc) guild-quest-deed))
                       (%dialogue-text-set! g
                         (if out
                             (quest-outcome-journal out)
@@ -798,7 +819,8 @@
                            (tid (list-ref id 2))
                            (fst (game-factions g)))
                       (%dialogue-text-set! g
-                        (faction-topic-response fst (game-character g) fid tid (game-favor g npc))))))
+                        (faction-topic-response fst (game-character g) fid tid (game-favor g npc)))))))
+               (else
                  (let ((action (npc-topic-action npc id stage)))
                    (%dialogue-text-set! g (apply npc-topic-response npc id stage (feelings g npc)))
                    (cond
@@ -808,6 +830,7 @@
                         (%reliquary-set! g #f)
                         (let ((c (game-character g)))
                           (character-gold-set! c (+ (character-gold c) quest-reward)))
+                        (change-standing! g (person-species npc) main-quest-deed)
                         (say! g "Quest complete: The Ember Reliquary.")))
                      ((eq? action 'open-graft)
                       (%graft-tab-set! g 'graft)
@@ -825,7 +848,7 @@
                       (set-state! g 'inventory))
                      ((eq? action 'buy-potion)
                       (unless (close-deal! g (lambda (offer) (buy-potion! g offer)))
-                        (%dialogue-text-set! g (caar (game-messages g))))))))
+                        (%dialogue-text-set! g (caar (game-messages g)))))))))
              (learn-topic! g (topic-key id))
              (hear! g (cdr (list-ref ts idx)) (game-dialogue-text g))
              (select-topic! g id)))
@@ -881,11 +904,15 @@
           (string-append (if (pair? article) (car article) "the") " " (creature-name cr))))
 
     ;; Someone attacked while calm thinks less of the player, and fights or runs.
+    ;; Deeds also change the player's standing with the person's whole species.
     (define attack-offense 30)
+    (define attack-deed -5)
+    (define kill-deed -15)
     (define (provoke! g cr)
       (let ((p (body-owner g cr)))
         (when (and p (person-alive? p) (not (person-hostile? p)))
           (change-liking! g (person-id p) (- attack-offense))
+          (change-standing! g (person-species (person-id p)) attack-deed)
           (creature-wake! cr)
           (say! g (string-append (creature-name cr)
                                  (if (person-coward? p) " cries out and runs!" " turns on you!"))))))
@@ -894,6 +921,7 @@
     (define (count-kill! g cr)
       (let ((p (body-owner g cr)))
         (%kills-set! g (+ (game-kills g) 1))
+        (when p (change-standing! g (person-species (person-id p)) kill-deed))
         (say! g (string-append (the-name g cr "The") " falls."))
         (when (and p (quests-need? g (person-id p)))
           (say! g (string-append "With " (creature-name cr)
@@ -2098,6 +2126,7 @@
           (update-dots! g dt)
           (update-bile-burn! g dt)
           (tend-people! g dt)
+          (mutter! g dt)
           (when (> live 0)
             (let ((creatures (active-creatures g)))
               (update-creatures! g creatures live)
