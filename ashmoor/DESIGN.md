@@ -8,7 +8,7 @@ A first-person, whimsical Lovecraftian RPG set on a volcanic moor. You are an ou
 
 Ashmoor is strange, tactile, and slightly dry-humored rather than grimdark. It keeps the systems that made old-school first-person RPGs feel like lived-in places, and swaps sterile loot tables for wet anatomy you can bolt onto a hilt.
 
-Ashmoor should feel and play like *Morrowind*. Today it is one walled town and one three-level barrow. The [open moor](#the-open-moor-planned), [Shifting Barrows](#baked-dungeons-and-shifting-barrows), and anything else marked *planned* are not built yet, and the [roadmap](#roadmap) lists the issues that add them.
+Ashmoor should feel and play like *Morrowind*. Today it is one walled town and one three-level barrow. The [open moor](#the-open-moor-planned) and anything else marked *planned* are not built yet, and the [roadmap](#roadmap) lists the issues that add them.
 
 ---
 
@@ -47,7 +47,7 @@ The crypt generator below is an authoring tool as well as a runtime system.
 
 - **Baked dungeons:** in the standard game, each dungeon is generated once from a chosen seed, written to a map file, and edited by hand. It is then the same for every player, and unique items have fixed locations. All three levels of Vel Aruun are baked. Next come 8–10 carefully made dungeons and about 90 smaller ones (planned).
 - **Map files:** `bazel run //ashmoor:bake -- <dungeon> <seed> <depth>` writes one level to `ashmoor/maps/<dungeon>-<depth>.dron`, a `(komodo world)` file. Its `tiles` layer is drawn in characters, and its entities are the spawn, stairs down, anchors, creatures, items, furniture, locks, traps, and secrets. `(ashmoor game_map)` lists the characters and entity kinds, and refuses a map with an unknown one, or with a door, secret, or stairs whose tile and entity disagree.
-- **Shifting Barrows (the option is planned):** a New Game option that generates every dungeon interior from the run's seed instead. The moor, the entrances, and the quests stay the same. The save stores the choice, and older saves keep their generated barrow.
+- **Shifting Barrows:** a New Game option, chosen on the title screen, that generates every dungeon interior from the run's seed instead. The moor, the entrances, and the quests stay the same. The save stores the choice, and older saves keep their generated barrow.
 - **Named anchors:** quests refer to places such as `boss-room` or `shrine`, never to coordinates, so every quest can be finished in either mode.
 
 ### Modular Tiled Crypts (`(ashmoor crypt)`, `(ashmoor world)`)
@@ -325,7 +325,7 @@ Epic #56 built the systems described above: modular crypts, directional combat, 
 1. **Mouse and conversation (complete):** Mouse support in every menu (#152, #153), scrolling conversations (#154), and the paper doll inventory (#155).
 2. **Combat feel (complete):** Swing phases (#156), movement weight (#157), trained starting weapons and visible dodges (#158), knockback and knockdowns (#159), and creature frames (#160).
 3. **Movement and bows:** Jump (#199), sprint (#200), Skyrim-style bows (#201, complete), and arrows as items (#202).
-4. **Places and dungeons:** Place IDs (#161) and the baked Vel Aruun (#165) are done. Next come Shifting Barrows (#166) and the remaining dungeons (#167).
+4. **Places and dungeons:** Place IDs (#161), the baked Vel Aruun (#165), and Shifting Barrows (#166) are done. Next come the remaining dungeons (#167).
 5. **World files and editor:** The console in every game (#242), the outdoor world file (#243), and editing the moor (#244) and its dungeons (#245) in place.
 6. **The open moor:** Large outdoor maps (#162) are done. Next come the first region with two dungeons (#163), and reasons to wander (#188). Then the full-size map (#203), its generator (#204), the remaining regions (#164), and the full set of settlements and dungeons (#205).
 7. **People, buildings, and crime:** Townsfolk as people (#190, done), species and their attitudes (#191, #193), shared dialogue (#192), guilds (#197, #198), interiors (#194), loose items (#195), theft (#170), and bounties (#196).
@@ -339,5 +339,5 @@ Epic #56 built the systems described above: modular crypts, directional combat, 
 - **Flat ground, for now.** Outdoor ground stays flat, and cliffs, ruins, and tall landmarks give the moor its shape. Hills and slopes would need new drawing support in `summa`.
 - **Pure twitch melee.** Positioning, direction, and charge matter, while melee hits, blocks, and casts stay rooted in RPG rolls and fatigue. Bows are the exception: aim decides whether an arrow hits.
 - **A world that scales to the player.** Danger will depend on the place.
-- **Randomized dungeons by default.** They will be an option, and the standard game will be the same for everyone.
+- **Randomized dungeons by default.** They are an option, and the standard game is the same for everyone.
 - **Settled lore.** Names, history, and quest plots are placeholders until the story is decided.

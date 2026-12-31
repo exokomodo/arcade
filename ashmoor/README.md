@@ -12,7 +12,7 @@ bazel run -c opt //ashmoor
 
 Keep the `-c opt`: a town frame takes about 3.5 ms of script time in an optimized build on an M2 Pro, and several times that without it. A 256x256 outdoor map takes 2 to 3 ms, plus about 2 ms with the automap open.
 
-Type an optional seed on the title screen, then build your outlander across three columns: **Class** (6 presets, or **+ Custom Class** to build your own), **Race** (5 weird moor lineages), and **Birthsign** (6 trade-off constellations). Default selection remains **Ashguard / Ashlander / The Wanderer**.
+Type an optional seed on the title screen, then build your outlander across three columns: **Class** (6 presets, or **+ Custom Class** to build your own), **Race** (5 weird moor lineages), and **Birthsign** (6 trade-off constellations). `Tab` on the title screen picks the world: **Standard World**, with the same dungeons for every player, or **Shifting Barrows**, which generates every dungeon from your seed. Default selection remains **Ashguard / Ashlander / The Wanderer**.
 
 In Cinderfell, seek out **Ilsa Marrow** (north, *The Ember Reliquary*), **Orlo the Bone-Graft** (west, grafting bench & weapon shop), **Mirella the Odd-Broker** (east, mending potions & odd rumors), and **Brother Barnaby** (by the shrine, falling stars & cosmic lore).
 
@@ -60,13 +60,13 @@ In Cinderfell, seek out **Ilsa Marrow** (north, *The Ember Reliquary*), **Orlo t
 | `M` / `J` / `C` | Automap / journal / character sheet |
 | `O` / `L` | Quick-save chronicle / load chronicle |
 | `V` | Toggle audio mute (`[MUTED]` badge on HUD) |
-| `Tab` | Switch tabs in Orlo's Bench & Shop or Inventory (or close menus) |
+| `Tab` | Choose the standard world or Shifting Barrows on the title screen; switch tabs in Orlo's Bench & Shop or Inventory (or close menus) |
 | `Esc` | Release mouse; pause / close panel |
 | `~` | Open / close the [console](../README.md#console) |
 
 ## Edit the dungeons
 
-Each dungeon level is a text map in [`maps/`](maps/), the same for every player. To replace one with a newly generated level, give the dungeon's ID, a seed, and a depth:
+Each dungeon level is a text map in [`maps/`](maps/), the same for every player unless they choose Shifting Barrows. To replace one with a newly generated level, give the dungeon's ID, a seed, and a depth:
 
 ```bash
 bazel run //ashmoor:bake -- vel-aruun 42 1 --force

@@ -232,13 +232,16 @@
               (list (target (rect (ui-scale-for w h) (chargen-x w h) h 768 -32 120 24)
                             '(key return) "Begin"))))
 
-    (define (title-targets w h)
+    (define (title-targets g w h)
       (define (button y action label)
         (target (rect (ui-scale-for w h) (/ w 2) 0 -110 y 220 22) action label))
-      (cons (button 360 '(key return) "ENTER: Start Journey")
-            (if (game-save-exists?)
-                (list (button 388 '(key l) "L: Load Chronicle"))
-                '())))
+      (append
+        (list (button 360 '(key return) "ENTER: Start Journey")
+              (button 388 '(key tab)
+                      (if (game-new-shifting? g) "TAB: Shifting Barrows" "TAB: Standard World")))
+        (if (game-save-exists?)
+            (list (button 416 '(key l) "L: Load Chronicle"))
+            '())))
 
     (define (pause-targets w h)
       (define (button i action label)
@@ -379,7 +382,7 @@
 
     (define (menu-targets g w h)
       (case (game-state g)
-        ((title) (title-targets w h))
+        ((title) (title-targets g w h))
         ((chargen) (chargen-targets w h))
         ((dialogue)
          (let ((win (menu-window g)))
