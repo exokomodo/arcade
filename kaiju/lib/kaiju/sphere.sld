@@ -1,10 +1,11 @@
-;; Math for living on a ball: how big things get, tangent frames, speeds, jumps, and the tilted overhead camera.
+;; Math for living on a ball: how big things get, tangent frames, speeds, jumps, and cameras.
 ;; Vectors are #(x y z) in meters from the planet's center.
 (define-library (kaiju sphere)
   (export min-height max-height planet-radius use-planet-radius! leave-height height-to-leave pi dot cross scale add normalize
           make-frame frame-up frame-ahead frame-right frame-walk frame-turn
           sprint-speed walk-speed stride-rate jump-speed escape-speed fall-step fall-seconds air-rate-for stage-of
-          make-camera camera-eye project)
+          aim-camera orbit-eye make-camera jolt-camera
+          camera-eye camera-right camera-up camera-forward project)
   (import (scheme base) (scheme inexact))
   (begin
     (define pi (acos -1.0))
@@ -37,7 +38,7 @@
               (+ (vector-ref a 2) (vector-ref b 2))))
     (define (normalize a) (scale a (/ 1.0 (sqrt (dot a a)))))
 
-    ;; A frame is where you stand (unit up) and which way the top of the screen points (unit
+    ;; A frame is where you stand (unit up) and which way the camera faces (unit
     ;; tangent). There is no latitude or longitude, so the poles are ordinary places.
     (define (make-frame up ahead)
       (let* ((u (normalize up)))
@@ -46,7 +47,7 @@
     (define frame-ahead cdr)
     (define (frame-right fr) (cross (cdr fr) (car fr)))
 
-    ;; Walk `angle` radians toward the unit screen direction (mx my), carrying the frame along.
+    ;; Walk `angle` radians toward the unit direction (mx my), right and ahead, carrying the frame along.
     (define (frame-walk fr mx my angle)
       (let* ((u (car fr)) (f (cdr fr))
              (m (add (scale (frame-right fr) mx) (scale f my)))
@@ -104,36 +105,45 @@
       (let loop ((n 1) (limits '(25.0 80.0 250.0 800.0 2500.0)))
         (if (or (null? limits) (< height (car limits))) n (loop (+ n 1) (cdr limits)))))
 
-    ;; Camera `distance` from a point at radius r above the frame, tilted 30 degrees from
-    ;; straight down with a 40 degree vertical field of view.
-    (define tilt-cos (cos (/ pi 6.0)))
-    (define tilt-sin (sin (/ pi 6.0)))
-    (define (make-camera fr r distance width height . opt-tilt-deg)
-      (let* ((u (car fr)) (f (cdr fr))
-             (has-tilt? (pair? opt-tilt-deg))
-             (rad (if has-tilt? (* (inexact (car opt-tilt-deg)) (/ pi 180.0)) (/ pi 6.0)))
-             (tc (if has-tilt? (cos rad) tilt-cos))
-             (ts (if has-tilt? (sin rad) tilt-sin))
-             (back (add (scale u tc) (scale f (- ts))))
-             (eye (add (scale u r) (scale back distance)))
-             (rt (frame-right fr))
-             (up (add (scale f tc) (scale u ts))))
+    ;; A camera is #(eye right up forward pixels-per-radian center-x center-y), flattened.
+    (define (aim-camera eye right forward width height fov) ; vertical field of view in degrees
+      (let* ((f (normalize forward)) (rt (normalize (add right (scale f (- (dot right f)))))) (up (cross rt f)))
         (vector (vector-ref eye 0) (vector-ref eye 1) (vector-ref eye 2)
                 (vector-ref rt 0) (vector-ref rt 1) (vector-ref rt 2)
                 (vector-ref up 0) (vector-ref up 1) (vector-ref up 2)
-                (- (vector-ref back 0)) (- (vector-ref back 1)) (- (vector-ref back 2))
-                (/ height 2.0 (tan (/ pi 9.0))) (/ width 2.0) (/ height 2.0))))
+                (vector-ref f 0) (vector-ref f 1) (vector-ref f 2)
+                (/ height 2.0 (tan (* fov (/ pi 360.0)))) (/ width 2.0) (/ height 2.0))))
+    ;; The point `distance` behind and above one at radius r above the frame. `look` is how many
+    ;; degrees above, up to 90.
+    (define (orbit-eye fr r distance look)
+      (let ((a (* look (/ pi 180.0))))
+        (add (scale (frame-up fr) (+ r (* distance (sin a)))) (scale (frame-ahead fr) (- (* distance (cos a)))))))
+    ;; A camera there, looking at that point.
+    (define (make-camera fr r distance width height look fov)
+      (let ((a (* look (/ pi 180.0))))
+        (aim-camera (orbit-eye fr r distance look) (frame-right fr)
+                    (add (scale (frame-up fr) (- (sin a))) (scale (frame-ahead fr) (cos a))) width height fov)))
+    ;; Turns a camera a little to its right, up, and clockwise, in radians.
+    (define (jolt-camera cam right up roll)
+      (let* ((axis (lambda (i) (camera-axis cam i)))
+             (f (add (axis 9) (add (scale (axis 3) right) (scale (axis 6) up))))
+             (new (aim-camera (camera-eye cam) (add (axis 3) (scale (axis 6) (- roll))) f 0.0 0.0 90.0)))
+        (do ((i 12 (+ i 1))) ((= i 15) new) (vector-set! new i (vector-ref cam i)))))
+    (define (camera-axis cam i) (vector (vector-ref cam i) (vector-ref cam (+ i 1)) (vector-ref cam (+ i 2))))
+    (define (camera-right cam) (camera-axis cam 3))
+    (define (camera-up cam) (camera-axis cam 6))
+    (define (camera-forward cam) (camera-axis cam 9))
     (define (camera-eye cam)
       (vector (vector-ref cam 0) (vector-ref cam 1) (vector-ref cam 2)))
 
     ;; World point -> #(screen-x screen-y pixels-per-meter). Pixels per meter is <= 0 behind the
-    ;; camera, and grows as things get nearer, so it also serves as the depth-sort key.
+    ;; camera, and grows as things get nearer.
     (define (project cam p)
       (let* ((x (- (vector-ref p 0) (vector-ref cam 0)))
              (y (- (vector-ref p 1) (vector-ref cam 1)))
              (z (- (vector-ref p 2) (vector-ref cam 2)))
              (depth (+ (* x (vector-ref cam 9)) (* y (vector-ref cam 10)) (* z (vector-ref cam 11)))))
-        (if (< depth 0.5)
+        (if (< depth 0.05)
             (vector 0.0 0.0 -1.0)
             (let ((k (/ (vector-ref cam 12) depth)))
               (vector (+ (vector-ref cam 13)

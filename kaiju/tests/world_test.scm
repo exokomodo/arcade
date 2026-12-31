@@ -5,7 +5,7 @@
 (let* ((w (make-world 7 home-look)) (fr (world-start w)) (ground 0.0) (count 0) (tall 0.0) (wide 0.0) (red 0)
        (see! (lambda (angle level)
                (visit-world w (frame-up fr) angle level 100000
-                            (lambda (n) (set! red (+ red (vector-ref (node-color n) 0))))
+                            (lambda (n) (set! red (+ red (vector-ref (ground-color w n (node-center n) (node-radius n)) 0))))
                             (lambda (n)
                               (set! count (+ count 1))
                               (set! tall (+ tall (thing-full-height (node-thing n))))
@@ -18,7 +18,7 @@
   (check-equal "home things" 1226 count)
   (check-near "their heights" 39099.28558617866 tall)
   (check-near "their widths" 8149.34 wide)
-  (check-equal "home colors" 350060 red))
+  (check-equal "home colors" 519248 red))
 
 (define world (make-world 7 home-look))
 (define start (world-start world))
@@ -101,10 +101,10 @@
               (floor-radius world (list tower) up (+ roof 1.0) 0.0 (lambda (t) #f))))
 
 (check-equal "same seed, same planet"
-             (node-color (car (car near)))
+             (node-radius (car (car near)))
              (let ((world2 (make-world 7 home-look)) (first #f))
                (visit-world world2 (frame-up start) 0.03 8 100000 (lambda (n) (set! first n)) (lambda (n) #f))
-               (node-color first)))
+               (node-radius first)))
 
 ;; Ground cells get coarser as the kaiju grows, and stop at the coarsest level.
 (define (level-at h) (call-with-values (lambda () (ground-level h)) (lambda (level room) level)))

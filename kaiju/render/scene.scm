@@ -1,75 +1,297 @@
-;; The scene: stars, planet, ground, standing things, monuments, and asteroids. Included by main.scm,
-;; whose state it reads.
+;; The scene: light, sky, planet, standing things, monuments, and asteroids. Included by main.scm, whose
+;; state it reads.
 
-(define cam #f)
+(define cam #f) ; what the frame is drawn with, for putting HUD markers over the world
+(define eye-radius 0.0)
 
-(define (quad a b c d r g bl al)
-  (km/triangle (sx a) (sy a) (sx b) (sy b) (sx c) (sy c) r g bl al)
-  (km/triangle (sx a) (sy a) (sx c) (sy c) (sx d) (sy d) r g bl al))
-(define (shaded-quad a b c d color light al)
-  (quad a b c d (tint color 0 light) (tint color 1 light) (tint color 2 light) al))
-(define (disc p radius color light al)
-  (km/circle (sx p) (sy p) radius (tint color 0 light) (tint color 1 light) (tint color 2 light) al))
 (define (ed-text-cx str cx y scale r g b)
   (km/text str (- cx (* 3.0 scale (string-length str))) y scale r g b))
 
-;; Every point is off the same edge of the screen.
-(define (off-screen? a b c d)
-  (let ((w (km/width)) (h (km/height)))
-    (or (< (max (sx a) (sx b) (sx c) (sx d)) 0) (> (min (sx a) (sx b) (sx c) (sx d)) w)
-        (< (max (sy a) (sy b) (sy c) (sy d)) 0) (> (min (sy a) (sy b) (sy c) (sy d)) h))))
+;; -- Light, sky, and haze --------------------------------------------------------------------------
 
-(define (draw-space!)
-  (km/clear 8 10 24)
-  (do ((i 0 (+ i 1))) ((= i 90))
-    ;; In space the stars slide by, brighter ones faster.
-    (let* ((bright (modulo (* i 53) 180)) (k (* 0.12 bright)) (slide (lambda (meters) (exact (round (* k meters))))))
-      (km/rect (modulo (- (* i 7919) (slide star-x)) (exact (round (km/width))))
-               (modulo (+ (* i i 311) (slide star-y)) (exact (round (km/height))))
-               2 2 200 205 230 (+ 60 bright))))
-  ;; Atmosphere: the planet's outline sits a little off the projected center, so aim between edges.
-  ;; Horizons are measured at sea level, because a small kaiju's camera can be lower than the hills.
-  (let* ((glow (planet here 2)) (eye (camera-eye cam)) (out (sqrt (dot eye eye))) (reach (acos (/ (sea-radius) out)))
-         (fr (make-frame eye (frame-ahead frame)))
-         (edge (lambda (dir) (project cam (scale (frame-up (frame-walk fr 0.0 dir reach)) (sea-radius)))))
-         (top (edge 1.0)) (bottom (edge -1.0)))
-    (when (and (seen? top) (seen? bottom) (planet-in-view? cam))
-      (let* ((radius (* 0.5 (- (sy bottom) (sy top)))) (x (* 0.5 (+ (sx bottom) (sx top)))) (y (* 0.5 (+ (sy bottom) (sy top)))))
-        (km/circle x y (* 1.05 radius) (tint glow 0 1.0) (tint glow 1 1.0) (tint glow 2 1.0) 70)
-        (km/circle x y (* 1.02 radius) (tint glow 0 1.4) (tint glow 1 1.4) (tint glow 2 1.4) 90)))))
+(define (use-camera! c)
+  (let ((eye (camera-eye c)) (f (camera-forward c)) (up (camera-up c)))
+    (km/camera! (vector-ref eye 0) (vector-ref eye 1) (vector-ref eye 2) (vector-ref f 0) (vector-ref f 1) (vector-ref f 2)
+                (* 2.0 (atan (/ (vector-ref c 14) (vector-ref c 12)))) (vector-ref up 0) (vector-ref up 1) (vector-ref up 2))))
+;; It is always day where the kaiju is. The sun leans the same way as it walks, so shading holds still.
+(define sun-lean '#(0.55 0.6 0.58))
+(define (shine! up)
+  (let ((s (add (scale up 0.75) (scale sun-lean 0.8))))
+    (km/sun! (vector-ref s 0) (vector-ref s 1) (vector-ref s 2) 150 140 118)
+    (km/ambient! 138 144 158)))
 
-;; Some planets have rings of their own, seen from space. The far half is drawn before the planet and
-;; the near half after it.
-(define (draw-planet-rings! near?)
+(define space-color '#(8 10 24))
+(define (sky-color darkness)
+  (let ((air (planet here 2)))
+    (vector-map (lambda (a s) (exact (round (+ (* (- 1.0 darkness) (+ (* 0.55 a) 92.0)) (* darkness s))))) air space-color)))
+(define haze-reach #f) ; how far away anything can be made out, in meters, or #f in space
+
+;; Starts a frame: from here on, meshes can be drawn.
+(define (begin-scene!)
+  (let* ((altitude (- eye-radius (sea-radius))) (darkness (sky-darkness altitude)) (sky (sky-color darkness)))
+    (set! haze-reach (haze-end altitude))
+    (km/clear (vector-ref sky 0) (vector-ref sky 1) (vector-ref sky 2))
+    (use-camera! cam)
+    (shine! (frame-up frame))
+    (when haze-reach (km/haze! (* 0.12 haze-reach) haze-reach (vector-ref sky 0) (vector-ref sky 1) (vector-ref sky 2)))
+    (when (> darkness 0.0) (draw-stars! darkness))
+    (when (and (> darkness 0.5) (planet-in-view? cam))
+      (let ((r (* 1.025 (sea-radius))))
+        (draw! planet-mesh (vector r 0.0 0.0) (vector 0.0 r 0.0) (vector 0.0 0.0 r) nowhere (planet here 2) 1.2
+               (exact (round (* 90.0 (- darkness 0.5)))))))))
+
+;; Behind everything, facing the camera. In space they slide by, brighter ones faster.
+(define (draw-stars! darkness)
+  (let* ((far (* 2.5 (+ eye-radius (planet-radius)))) (k (/ far (vector-ref cam 12))) (w (exact (round (km/width)))) (h (exact (round (km/height))))
+         (right (camera-right cam)) (up (camera-up cam)) (ahead (add (camera-eye cam) (scale (camera-forward cam) far)))
+         (a (scale right (* 1.6 k))) (b (scale (camera-forward cam) k)) (c (scale up (* 1.6 k))))
+    (do ((i 0 (+ i 1))) ((= i 90))
+      (let* ((bright (modulo (* i 53) 180)) (slide (lambda (meters) (exact (round (* 0.12 bright meters)))))
+             (x (- (modulo (- (* i 7919) (slide star-x)) w) (/ w 2.0))) (y (- (/ h 2.0) (modulo (+ (* i i 311) (slide star-y)) h))))
+        (km/draw-mesh small-ball-mesh (transform a b c (add ahead (add (scale right (* k x)) (scale up (* k y)))))
+                      200 205 230 (exact (round (* darkness (+ 60 bright)))))))))
+
+;; -- The ground and what stands on it ---------------------------------------------------------------
+;; Each chunk of ground being drawn has a view: its mesh, and copies of the things that stand there.
+;; Both are made once and kept while the chunk is near.
+;;   #(mesh near small small-copies step stamp fresh? born clutter)
+;; `near` and `small-copies` are lists of (mesh . copies). The small things are the finest ones in the
+;; chunk. They grow from nothing as it nears, a step at a time, so nothing pops into view. A chunk that
+;; was made late starts them from nothing too.
+(define near-depth 2)       ; levels of things in a chunk that are always there
+(define grow-steps 10)
+(define grow-frames 30)
+(define far-chunk 300.0)    ; things in chunks wider than this many meters are drawn plainly
+(define views '())          ; nodes that have one
+(define viewed-world #f)    ; and the world they are in
+(define view-count 0)
+(define max-views 1100)
+(define views-a-frame 2)    ; made per frame, so new ground doesn't stall one
+(define view-budget 100000) ; unlimited for the first frame on a planet
+(define view-stamp 0)
+
+(define (forget-views!)
+  (for-each (lambda (n) (km/free-mesh! (vector-ref (node-view n) 0)) (node-view-set! n #f)) views)
+  (set! views '())
+  (set! view-count 0)
+  (set! view-budget 100000))
+;; Frees the views that haven't been needed for a while.
+(define (trim-views!)
+  (when (and (> view-count max-views) (= 0 (modulo view-stamp 60)))
+    (let loop ((ns views) (keep '()) (n 0))
+      (cond ((null? ns) (set! views keep) (set! view-count n))
+            ((< (vector-ref (node-view (car ns)) 5) (- view-stamp 120))
+             (km/free-mesh! (vector-ref (node-view (car ns)) 0))
+             (node-view-set! (car ns) #f)
+             (loop (cdr ns) keep n))
+            (else (loop (cdr ns) (cons (car ns) keep) (+ n 1)))))))
+
+(define (make-view! node)
+  (call-with-values (lambda () (chunk-shape world node))
+    (lambda (positions normals colors)
+      (let ((view (vector (km/create-mesh positions normals colors chunk-indices chunk-uvs ground-texture) '() '() '() -1 view-stamp #f
+                          (if (> view-budget 1000) (- view-stamp grow-frames) view-stamp) #f)))
+        (node-view-set! node view)
+        (set! views (cons node views))
+        (set! view-count (+ view-count 1))
+        view))))
+
+;; Something in this cell changed, so whatever shows it has to be made again.
+(define (thing-changed! node)
+  (for-each (lambda (n) (when (node-view n) (vector-set! (node-view n) 6 #f))) (node-path world node)))
+
+;; Copies on their way to the views, by mesh.
+(define (put-copy! piles mesh copy)
+  (let ((pile (assv mesh (cdr piles))))
+    (if pile
+        (set-cdr! pile (cons copy (cdr pile)))
+        (set-cdr! piles (cons (list mesh copy) (cdr piles))))))
+
+(define (furnish! node view)
+  (let* ((size (cell-size (node-level node))) (far? (> size far-chunk))
+         (up (node-center node)) (cleared (cleared-near up size)) (near (list 'near)) (small '()))
+    (chunk-things world node (+ near-depth 1)
+                  (lambda (n down)
+                    (unless (and (pair? cleared) (overgrown? n cleared))
+                      (if (> down near-depth) (set! small (cons n small)) (copy-thing! near n 1.0 far?)))))
+    (vector-set! view 1 (cdr near))
+    (vector-set! view 2 small)
+    (vector-set! view 4 -1)
+    (vector-set! view 6 #t)))
+(define (grow-small! node view step)
+  (unless (= step (vector-ref view 4))
+    (vector-set! view 4 step)
+    (let ((grown (/ (inexact step) grow-steps)) (piles (list 'small)))
+      (when (> step 0)
+        (for-each (lambda (n) (copy-thing! piles n grown (> (cell-size (node-level node)) far-chunk))) (vector-ref view 2))
+        (when (= (node-level node) (deepest-chunk)) (copy-clutter! piles node view (* grown (clutter-size)))))
+      (vector-set! view 3 (cdr piles)))))
+
+;; The matrix for a mesh `wide` by `tall` by `deep` meters at the middle of a cell, turned with it and
+;; then by `turn` radians, followed by its tint.
+(define (standing-copy node p x y z tall color light)
+  (append (transform x (scale y tall) z p) (list (tint color 0 light) (tint color 1 light) (tint color 2 light) 255)))
+(define (cell-axes node)
+  (let* ((up (node-center node)) (flat (lambda (v) (add v (scale up (- (dot v up))))))
+         (a (node-direction node 0 0)) (b (node-direction node 1 0)) (c (node-direction node 1 1)) (d (node-direction node 0 1))
+         (k (* 0.25 (planet-radius))))
+    (values (flat (scale (minus (add b c) (add a d)) k)) (flat (scale (minus (add c d) (add a b)) k)))))
+(define (building-shape node far?)
+  (cond (far? slab-mesh)
+        ((> (cell-size (node-level node)) 45.0) tower-mesh)
+        ((> (cell-size (node-level node)) 22.0) block-mesh)
+        ((> (cell-size (node-level node)) 11.0) flats-mesh)
+        (else cottage-mesh)))
+(define (copy-thing! piles node grown far?)
+  (call-with-values (lambda () (cell-axes node))
+    (lambda (ex ez)
+      (let* ((t (node-thing node)) (up (node-center node)) (kind (thing-kind t)) (full (thing-full-height t)) (color (thing-color t))
+             (key (node-key node)) (roll (apply hash 77 key)) (light (+ 0.88 (* 0.2 roll)))
+             ;; What has been knocked down sinks into the ground.
+             (p (scale up (+ (node-radius node) (- (* grown (thing-height t)) (* grown full)))))
+             (w (* grown (thing-width t)))
+             (box! (lambda (mesh) (put-copy! piles mesh (standing-copy node p (scale ex w) up (scale ez w) (* grown full) color light))))
+             (round! (lambda (mesh p radius tall color light)
+                       (let* ((a (* 2.0 pi roll)) (x (normalize ex)) (z (cross x up)) (c (cos a)) (s (sin a)))
+                         (put-copy! piles mesh (standing-copy node p (scale (add (scale x c) (scale z s)) radius) up
+                                                              (scale (add (scale z c) (scale x (- s))) radius) tall color light))))))
+        (case kind
+          ((building) (box! (building-shape node far?)))
+          ((car) (box! car-mesh))
+          ((dome) (box! dome-mesh))
+          ((antenna) (box! mast-mesh))
+          ((spire) (box! spire-mesh))
+          ((crystal) (box! crystal-mesh))
+          ((rock) (box! rock-mesh))
+          ((tree)
+           (let ((leaves (if far? far-leaves-mesh leaves-mesh)) (tall (* grown full)))
+             (round! trunk-mesh p (* 0.12 w) (* 0.6 tall) '#(104 80 58) light)
+             (round! leaves (add p (scale up (* 0.55 tall))) w (* 0.34 tall) color (* 0.92 light))
+             (round! leaves (add p (scale up (* 0.84 tall))) (* 0.7 w) (* 0.22 tall) color (* 1.1 light))))
+          (else (round! cow-mesh p (* 0.9 w) (* grown full) color light)))))))
+
+;; Grass and stones to stand next to. A kaiju 12 m tall has outgrown them.
+(define clutter-patches 34)
+(define (clutter-size) (clamp (/ (- 12.0 camera-h) 6.0) 0.0 1.0))
+(define (copy-clutter! piles node view grown)
+  (when (> grown 0.0)
+    (unless (vector-ref view 8) (vector-set! view 8 (clutter-in node)))
+    (for-each (lambda (patch) ; #(mesh point x-axis up-axis z-axis . color)
+                (put-copy! piles (vector-ref patch 0)
+                           (append (transform (scale (vector-ref patch 2) grown) (scale (vector-ref patch 3) grown) (scale (vector-ref patch 4) grown) (vector-ref patch 1))
+                                   (vector-ref patch 5))))
+              (vector-ref view 8))))
+(define (clutter-in node)
+  (define key (node-key node))
+  (define lush? (memq (world-theme world) '(temperate ocean)))
+  (define (patch i)
+    (let* ((d (node-direction node (apply hash 91 i key) (apply hash 92 i key))) (r (terrain-radius world d))
+           (kind (ground-kind world node d r)) (roll (apply hash 93 i key)) (color (ground-color world node d r))
+           (put (lambda (mesh wide tall light)
+                  (call-with-values (lambda () (across d))
+                    (lambda (x z)
+                      (let ((c (* wide (cos (* 6.28 roll)))) (s (* wide (sin (* 6.28 roll)))))
+                        (vector mesh (scale d r) (add (scale x c) (scale z s)) (scale d tall) (add (scale z c) (scale x (- s)))
+                                (list (tint color 0 light) (tint color 1 light) (tint color 2 light) 255))))))))
+      (cond ((= kind 0) #f)
+            ((and lush? (memv kind '(6 7))) (put tuft-mesh (+ 0.7 (* 0.7 roll)) (+ 0.22 (* 0.34 roll)) (+ 1.05 (* 0.3 roll))))
+            ((< roll (if (= kind 1) 0.25 0.6)) (put pebbles-mesh 1.2 1.2 (+ 0.7 (* 0.5 roll))))
+            (else #f))))
+  (let loop ((i 0) (out '()))
+    (if (= i clutter-patches) out
+        (loop (+ i 1) (let ((p (patch i))) (if p (cons p out) out))))))
+
+;; Nothing stands where a monument does, or it could be buried in a boulder too big to get past.
+(define (cleared-near up size)
+  (let loop ((lms (current-landmarks)) (out '()))
+    (cond ((null? lms) out)
+          ((< (meters-from up (landmark-up (car lms))) (+ size monument-height)) (loop (cdr lms) (cons (landmark-up (car lms)) out)))
+          (else (loop (cdr lms) out)))))
+(define (overgrown? node cleared)
+  (and (pair? cleared)
+       (or (touching? node (car cleared) (* 0.5 monument-height)) (overgrown? node (cdr cleared)))))
+
+;; Could anything within `radius` of a point be on screen? The planes at the edges of the screen are
+;; worked out once per camera, as (inward normal . distance), because this is asked a lot.
+(define edges-cam #f)
+(define edges '())
+(define (screen-edges)
+  (let* ((k (vector-ref cam 12)) (f (camera-forward cam)) (eye (camera-eye cam))
+         (edge (lambda (axis half) (let ((n (normalize (add axis (scale f (/ half k)))))) (cons n (dot n eye))))))
+    (append (map (lambda (axis half) (edge axis half))
+                 (list (camera-right cam) (scale (camera-right cam) -1.0) (camera-up cam) (scale (camera-up cam) -1.0))
+                 (list (vector-ref cam 13) (vector-ref cam 13) (vector-ref cam 14) (vector-ref cam 14)))
+            (list (cons f (dot f eye))))))
+(define (on-screen? p radius)
+  (unless (eq? edges-cam cam)
+    (set! edges-cam cam)
+    (set! edges (screen-edges)))
+  (let loop ((es edges))
+    (or (null? es) (and (> (- (dot (caar es) p) (cdar es)) (- radius)) (loop (cdr es))))))
+(define (chunk-point node) (scale (node-center node) (node-radius node)))
+(define (chunk-seen? node)
+  (let ((size (cell-size (node-level node)))) (on-screen? (chunk-point node) (+ (* 0.8 size) (min 180.0 (* 2.5 size))))))
+
+(define (draw-planet!)
+  (define later '())
+  (define (ready? node)
+    (cond ((node-view node) #t)
+          ((not (chunk-seen? node)) (set! later (cons node later)) #t)
+          ((> view-budget 0) (set! view-budget (- view-budget 1)) (make-view! node) #t)
+          (else #f)))
+  (define (piles! piles) (for-each (lambda (pile) (km/draw-meshes (car pile) (cdr pile))) piles))
+  (define (view-of node) ; ready to draw, or #f if it is out of sight
+    (let ((view (node-view node)))
+      (and view
+           (begin
+             (vector-set! view 5 view-stamp)
+             (and (chunk-seen? node)
+                  (begin (unless (vector-ref view 6) (furnish! node view)) view))))))
+  (unless (eq? viewed-world world)
+    (forget-views!)
+    (set! viewed-world world))
+  (set! view-stamp (+ view-stamp 1))
+  ;; Everything else falls back on the biggest cells, so they always have to be there.
+  (for-each (lambda (root) (unless (node-view root) (make-view! root))) (world-roots world))
+  (visit-view world (camera-eye cam) haze-reach ready?
+              (lambda (node grown)
+                (let ((view (view-of node)))
+                  (when view
+                    (let ((p (chunk-point node)))
+                      (km/draw-mesh (vector-ref view 0) (list (vector-ref p 0) (vector-ref p 1) (vector-ref p 2)))
+                      (grow-small! node view (exact (round (* grow-steps (min grown (/ (- view-stamp (vector-ref view 7)) grow-frames))))))
+                      (piles! (vector-ref view 1))
+                      (piles! (vector-ref view 3))))))
+              ;; What stands on a cell too big to draw whole.
+              (lambda (node)
+                (when (node-thing node)
+                  (let ((view (view-of node))) (when view (piles! (vector-ref view 1)))))))
+  ;; With time to spare, get the ground out of sight ready for turning around.
+  (when (and (= view-budget views-a-frame) (pair? later))
+    (make-view! (car (reverse later))))
+  (set! view-budget views-a-frame)
+  (trim-views!))
+
+;; -- In space ----------------------------------------------------------------------------------------
+
+;; Some planets have rings of their own, seen from space.
+(define (draw-planet-rings!)
   (let ((color (body-ring-color (solar-body-ref (planet->solar-idx here)))) (al (exact (round (* 110 spaciness)))))
     (when (and color (> al 3) (planet-in-view? cam))
-      (let* ((across (normalize (add (frame-right frame) (scale (frame-up frame) 0.45))))
+      (let* ((out (normalize (add (frame-right frame) (scale (frame-up frame) 0.45))))
              (at (lambda (i k)
                    (let ((a (* i (/ pi 24.0))) (r (* k (planet-radius))))
-                     (add (scale across (* r (cos a))) (scale (frame-ahead frame) (* r (sin a)))))))
-             (eye (camera-eye cam)))
+                     (add (scale out (* r (cos a))) (scale (frame-ahead frame) (* r (sin a))))))))
         (do ((i 0 (+ i 1))) ((= i 48))
-          ;; Near means on the eye's side of the planet's outline.
-          (when (eq? near? (> (dot eye (at (+ i 0.5) 1.7)) 0.0))
-            (for-each
-             (lambda (in out light)
-               (let ((a (project cam (at i in))) (b (project cam (at (+ i 1) in)))
-                     (c (project cam (at (+ i 1) out))) (d (project cam (at i out))))
-                 (when (and (seen? a) (seen? b) (seen? c) (seen? d) (not (off-screen? a b c d)))
-                   (quad a b c d (vector-ref color 0) (vector-ref color 1) (vector-ref color 2)
-                         (exact (round (* light al)))))))
-             '(1.4 1.66 1.9) '(1.62 1.87 2.0) '(0.7 1.0 0.5))))))))
+          (for-each (lambda (in out light)
+                      (quad! (at i in) (at (+ i 1) in) (at (+ i 1) out) (at i out) color 1.0 (exact (round (* light al)))))
+                    '(1.4 1.66 1.9) '(1.62 1.87 2.0) '(0.7 1.0 0.5)))))))
 
 (define ring-gold '#(255 206 84))
 (define (draw-ring! ring)
   (do ((i 0 (+ i 1))) ((= i 20))
-    (let ((a (project cam (ring-point ring (* i (/ pi 10.0))))) (b (project cam (ring-point ring (* (+ i 1) (/ pi 10.0))))))
-      (when (and (seen? a) (seen? b))
-        (let ((wide (max 2.0 (* 0.1 body-unit (px a)))))
-          (for-each (lambda (k al)
-                      (km/line (sx a) (sy a) (sx b) (sy b) (* k wide)
-                               (vector-ref ring-gold 0) (vector-ref ring-gold 1) (vector-ref ring-gold 2) al))
-                    '(2.6 1.0) '(70 240)))))))
+    (let ((a (ring-point ring (* i (/ pi 10.0)))) (b (ring-point ring (* (+ i 1) (/ pi 10.0)))))
+      (for-each (lambda (k al) (beam! a b (* k 0.1 body-unit) ring-gold 1.0 al)) '(2.6 1.0) '(70 240)))))
 
 (define ghost-color '#(150 210 255))
 (define (draw-ghost! g)
@@ -77,11 +299,9 @@
          (center (flight-point (vector-ref g 0) (vector-ref g 1))) (look (vector-ref g 2))
          ;; Along and to the side of where it was facing, in body heights.
          (at (lambda (along side)
-               (project cam (add center (sideways (* body-h (+ (* along (sin look)) (* side (cos look))))
-                                                  (* body-h (- (* along (cos look)) (* side (sin look)))))))))
-         (nose (at 0.6 0.0)) (left (at 0.05 -0.19)) (right (at 0.05 0.19)) (tail (at -0.75 0.0)))
-    (when (and (seen? nose) (seen? left) (seen? right) (seen? tail))
-      (quad nose left tail right (vector-ref ghost-color 0) (vector-ref ghost-color 1) (vector-ref ghost-color 2) al))))
+               (add center (sideways (* body-h (+ (* along (sin look)) (* side (cos look))))
+                                     (* body-h (- (* along (cos look)) (* side (sin look)))))))))
+    (quad! (at 0.6 0.0) (at 0.05 -0.19) (at -0.75 0.0) (at 0.05 0.19) ghost-color 1.0 al)))
 
 ;; Streaks from a point near the top of the screen, down and past its edges.
 (define speed-line-color '#(196 224 255))
@@ -97,232 +317,105 @@
                    (vector-ref speed-line-color 0) (vector-ref speed-line-color 1) (vector-ref speed-line-color 2)
                    (exact (round (* 130 (sin (* pi t)))))))))))
 
-(define (draw-ground! node)
-  (let* ((c (node-corners node))
-         (a (project cam (vector-ref c 0))) (b (project cam (vector-ref c 1)))
-         (d (project cam (vector-ref c 2))) (e (project cam (vector-ref c 3))))
-    (when (and (seen? a) (seen? b) (seen? d) (seen? e) (not (off-screen? a b d e)))
-      (let ((k (node-color node)))
-        (quad a b d e (vector-ref k 0) (vector-ref k 1) (vector-ref k 2) 255)))))
-
-(define (size-of node) (if (= (node-level node) finest) shrink 1.0))
-
-;; Shadows fall down and to the right on screen, whatever the hour.
-(define (shadow-offset meters)
-  (add (scale (frame-right frame) (* 0.45 meters)) (scale (frame-ahead frame) (* -0.25 meters))))
-
-;; How much of a thing gets drawn, measured up from its foot.
-;; ponytail: roofs stop below the camera instead of being clipped by it.
-(define eye-radius 0.0)
-(define (drawn-height node)
-  (min (thing-height (node-thing node))
-       (max (* 0.2 (camera-distance)) (- eye-radius (node-radius node) (* 0.45 (camera-distance))))))
-
-;; A box standing in its ground cell. `taper` narrows the roof, which is always level.
-(define (draw-box! node t base taper alpha)
-  (let* ((q (size-of node))
-         (tall (* q (drawn-height node)))
-         (center (scale (node-center node) (- (node-radius node) (* 0.02 tall))))
-         (w (* q (thing-width t)))
-         (spot (lambda (i w)
-                 (add center (scale (add (vector-ref (node-corners node) i) (scale center -1.0)) w))))
-         (foot (lambda (i) (project cam (spot i w))))
-         (roof (lambda (i w) (project cam (scale (normalize (spot i w)) (+ (node-radius node) tall)))))
-         (b0 (foot 0)) (b1 (foot 1)) (b2 (foot 2)) (b3 (foot 3)))
-    (when (and (seen? b0) (seen? b1) (seen? b2) (seen? b3))
-      (let ((tw (* w taper)))
-        (draw-faces! b0 b1 b2 b3 (roof 0 tw) (roof 1 tw) (roof 2 tw) (roof 3 tw) (thing-color t) alpha)))))
-;; The roof of a box and the sides that face the camera, from its projected corners. `more` is a
-;; brightness, and `(on-side a b tb ta)` or #f to decorate each side that shows.
-(define (draw-faces! b0 b1 b2 b3 t0 t1 t2 t3 color alpha . more)
-  (define bright (if (pair? more) (car more) 1.0))
-  (define on-side (and (pair? more) (cadr more)))
-  (when (and (seen? b0) (seen? b1) (seen? b2) (seen? b3) (seen? t0) (seen? t1) (seen? t2) (seen? t3))
-    (let* ((area (lambda (a b c) (- (* (- (sx b) (sx a)) (- (sy c) (sy a)))
-                                    (* (- (sy b) (sy a)) (- (sx c) (sx a))))))
-           (way (area t0 t1 t2))
-           (side (lambda (a b tb ta light)
-                   (when (> (* way (area a b tb)) 0.0)
-                    (shaded-quad a b tb ta color (* bright light) alpha)
-                    (when on-side (on-side a b tb ta))))))
-      (side b0 b1 t1 t0 0.78) (side b1 b2 t2 t1 0.58)
-      (side b2 b3 t3 t2 0.78) (side b3 b0 t0 t3 0.58)
-      (shaded-quad t0 t1 t2 t3 color (* bright 1.08) alpha))))
-
-(define (draw-tree! node t base alpha)
-  (let* ((q (size-of node)) (tall (* q (drawn-height node)))
-         (r (* q (thing-width t)))
-         (mid (project cam (thing-point node (* 0.55 tall))))
-         (top (project cam (thing-point node (* 0.95 tall)))))
-    (when (and (seen? mid) (seen? top))
-      (km/line (sx base) (sy base) (sx mid) (sy mid) (max 1.0 (* 0.3 r (px base))) 84 62 44 alpha)
-      (disc mid (* r (px mid)) (thing-color t) 0.72 alpha)
-      (disc top (* 0.68 r (px top)) (thing-color t) 1.05 alpha))))
-
-(define (draw-cow! node t base)
-  (let ((r (* (size-of node) (thing-width t) (px base))))
-    (disc base r (thing-color t) 1.0 255)
-    (km/circle (+ (sx base) (* 0.9 r)) (- (sy base) (* 0.5 r)) (* 0.5 r) 210 170 150 255)))
-
-(define (draw-shadow! node base)
-  (let* ((t (node-thing node)) (k (px base)) (q (size-of node)) (tall (* q (thing-height t)))
-         (kind (thing-kind t)))
-    (if (or (eq? kind 'tree) (eq? kind 'cow))
-        (km/circle (+ (sx base) (* 0.3 tall k)) (+ (sy base) (* 0.12 tall k))
-                   (* 1.05 q (thing-width t) k) 14 22 34 70)
-        (let* ((w (* 0.5 q (thing-width t) (cell-size (node-level node)) k))
-               (x (sx base)) (y (sy base)) (dx (* 0.4 tall k)) (dy (* 0.2 tall k)))
-          (km/triangle (- x w) (+ y w) (+ x w) (- y w) (+ x w dx) (+ (- y w) dy) 14 22 34 70)
-          (km/triangle (- x w) (+ y w) (+ x w dx) (+ (- y w) dy) (+ (- x w) dx) (+ y w dy) 14 22 34 70)))))
-
-;; Tall things between the camera and the kaiju go see-through.
-(define (alpha-for t base roof me)
-  (let ((reach (+ (* 0.45 body-h (px me)) (* 0.5 (thing-width t) (px base)
-                                             (if (eq? (thing-kind t) 'tree) 2.0 0.0)))))
-    (if (and (> (thing-height t) (* 0.6 body-h)) (> (sy base) (sy me)) (seen? roof)
-             (< (sy roof) (+ (sy me) (* 0.2 body-h (px me))))
-             (< (abs (- (sx roof) (sx me))) (+ reach (* 0.9 body-h (px me)))))
-        85
-        255)))
-
-(define (draw-thing! node base me)
-  (let* ((t (node-thing node))
-         (alpha (if (> (roof-radius node) (+ feet (* 0.6 body-h)))
-                    (alpha-for t base (project cam (thing-point node (drawn-height node))) me)
-                    255)))
-    (case (thing-kind t)
-      ((tree) (draw-tree! node t base alpha))
-      ((cow) (draw-cow! node t base))
-      (else (draw-box! node t base (thing-taper t) alpha)))))
-
-;; -- Monuments at landmarks --------------------------------------------------------------------
-
-(define (landmark-point lm) (scale (landmark-up lm) (terrain-radius world (landmark-up lm))))
-(define (monument-size-at lm p)
-  (monument-size (px p) (max (* 0.2 (camera-distance)) (- eye-radius (terrain-radius world (landmark-up lm)) (* 0.45 (camera-distance))))
-                 camera-h))
-
-;; Adds (projected foot . landmark) for each one this side of the horizon and on screen.
-(define (place-monuments out)
-  (let loop ((lms (if (planet-in-view? cam) (current-landmarks) '())) (out out))
-    (cond ((null? lms) out)
-          ((above-horizon? (camera-eye cam) (landmark-up (car lms)) (sea-radius))
-           (let* ((p (project cam (landmark-point (car lms))))
-                  (room (if (seen? p) (* 1.5 (px p) (monument-size-at (car lms) p)) 0.0)))
-             (loop (cdr lms)
-                   (if (and (seen? p) (< (- room) (sx p) (+ (km/width) room)) (< (- room) (sy p) (+ (km/height) room)))
-                       (cons (cons p (car lms)) out)
-                       out))))
-          (else (loop (cdr lms) out)))))
-
-(define (draw-monument! lm base me)
-  (let* ((up (landmark-up lm)) (foot (landmark-point lm)) (size (monument-size-at lm base))
-         (awake? (landmark-discovered? lm)) (pulse (wake-pulse lm)) (still? (reduced-motion-on?))
-         (fr (make-frame up (if (< (abs (vector-ref up 1)) 0.9) #(0.0 1.0 0.0) #(1.0 0.0 0.0))))
-         (at (lambda (x y z)
-               (project cam (add foot (add (scale up (* z size))
-                                           (add (scale (frame-right fr) (* x size)) (scale (frame-ahead fr) (* y size))))))))
-         (glow (monument-glow (landmark-kind lm) awake?))
-         (throb (if (and awake? (not still?)) (+ 0.9 (* 0.2 (sin (* 3.0 now)))) 1.0))
-         (top (at 0.0 0.0 1.0))
-         ;; See-through when it hides the kaiju.
-         (alpha (if (and (seen? top) (> (sy base) (sy me)) (< (sy top) (sy me))
-                         (< (abs (- (sx base) (sx me))) (+ (* 0.5 size (px base)) (* 0.45 body-h (px me)))))
-                    95 255))
-         (paint (lambda (color) (if (eq? color 'glow) glow color)))
-         (bright (lambda (color) (cond ((eq? color 'glow) throb) (awake? 1.05) (else 0.8))))
-         ;; A flat circle on the ground: (edge i) for i from 0 to 16.
-         (circle (lambda (radius z) (lambda (i) (let ((a (* i (/ pi 8.0)))) (at (* radius (cos a)) (* radius (sin a)) z))))))
-
-    (define (draw-runes! a b tb ta)
-      (let ((on (lambda (u v) ; u along the side, v up it
-                  (let ((mix (lambda (get) (+ (* (- 1.0 v) (+ (* (- 1.0 u) (get a)) (* u (get b))))
-                                              (* v (+ (* (- 1.0 u) (get ta)) (* u (get tb))))))))
-                    (vector (mix sx) (mix sy) 1.0))))
-            (wide (max 1.0 (* 0.022 size (px base)))))
-        (for-each (lambda (r)
-                    (let ((p (on (list-ref r 0) (list-ref r 1))) (q (on (list-ref r 2) (list-ref r 3))))
-                      (km/line (sx p) (sy p) (sx q) (sy q) wide
-                               (tint glow 0 throb) (tint glow 1 throb) (tint glow 2 throb) alpha)))
-                  '((0.3 0.80 0.7 0.80) (0.5 0.80 0.5 0.64) (0.3 0.52 0.7 0.42) (0.3 0.30 0.7 0.30) (0.3 0.30 0.3 0.18)))))
-
-    (define (draw-monument-box! x y w d z0 z1 taper color runes?)
-      (let* ((tw (* w taper)) (td (* d taper))
-             (b0 (at (- x w) (- y d) z0)) (b1 (at (+ x w) (- y d) z0)) (b2 (at (+ x w) (+ y d) z0)) (b3 (at (- x w) (+ y d) z0))
-             (t0 (at (- x tw) (- y td) z1)) (t1 (at (+ x tw) (- y td) z1)) (t2 (at (+ x tw) (+ y td) z1)) (t3 (at (- x tw) (+ y td) z1)))
-        (draw-faces! b0 b1 b2 b3 t0 t1 t2 t3 (paint color) alpha (bright color) (and runes? draw-runes!))))
-
-    (define (draw-ball! x y z radius color cracked?)
-      (let* ((p (at x y z)) (r (* radius size (px p))) (light (bright color)))
-        (when (seen? p)
-          (when (and awake? (eq? color 'glow)) (disc p (* 2.0 r) glow throb 60))
-          (disc p r (paint color) (* 0.85 light) alpha)
-          (disc (vector (- (sx p) (* 0.22 r)) (- (sy p) (* 0.26 r))) (* 0.62 r) (paint color) (* 1.05 light) alpha)
-          (when cracked?
-            (let loop ((ps '((-0.86 . -0.10) (-0.50 . 0.16) (-0.24 . -0.18) (0.08 . 0.20) (0.36 . -0.14) (0.62 . 0.12) (0.88 . -0.06))))
-              (when (pair? (cdr ps))
-                (let ((a (car ps)) (b (cadr ps)))
-                  (km/line (+ (sx p) (* r (car a))) (+ (sy p) (* r (cdr a))) (+ (sx p) (* r (car b))) (+ (sy p) (* r (cdr b)))
-                           (max 1.0 (* 0.09 r)) (tint glow 0 throb) (tint glow 1 throb) (tint glow 2 throb) alpha))
-                (loop (cdr ps))))))))
-
-    (define (draw-pool! radius z color)
-      (let ((c (at 0.0 0.0 z)) (edge (circle radius z)) (k (paint color)) (light (bright color)))
-        (do ((i 0 (+ i 1))) ((= i 16))
-          (let ((a (edge i)) (b (edge (+ i 1))))
-            (when (and (seen? a) (seen? b) (seen? c))
-              (km/triangle (sx c) (sy c) (sx a) (sy a) (sx b) (sy b) (tint k 0 light) (tint k 1 light) (tint k 2 light) alpha))))))
-
-    (define (draw-beam! z)
-      (let* ((a (if still? 0.8 (* 0.9 now))) (tip (at 0.0 0.0 z))
-             (end (lambda (off) (at (* 2.2 (cos (+ a off))) (* 2.2 (sin (+ a off))) (* 0.7 z))))
-             (p (end -0.12)) (q (end 0.12)))
-        (when (and awake? (seen? tip) (seen? p) (seen? q))
-          (km/triangle (sx tip) (sy tip) (sx p) (sy p) (sx q) (sy q) (tint glow 0 1.0) (tint glow 1 1.0) (tint glow 2 1.0) 90))))
-
-    (define (draw-ring! radius al)
-      (let ((edge (circle radius 0.01)))
-        (do ((i 0 (+ i 1))) ((= i 16))
-          (let ((a (edge i)) (b (edge (+ i 1))))
-            (when (and (seen? a) (seen? b))
-              (km/line (sx a) (sy a) (sx b) (sy b) (max 2.0 (* 0.03 size (px base)))
-                       (tint glow 0 1.0) (tint glow 1 1.0) (tint glow 2 1.0) al))))))
-
-    ;; Bottom to top, then far to near.
-    (define (bottom part) (case (car part) ((box) (list-ref part 5)) ((ball) (list-ref part 3)) ((pool) (list-ref part 2)) (else (list-ref part 1))))
-    (define (nearness part) (if (memq (car part) '(box ball)) (px (at (list-ref part 1) (list-ref part 2) (bottom part))) 0.0))
-    (define parts
-      (list-sort (lambda (a b) (or (< (car a) (car b)) (and (= (car a) (car b)) (< (cadr a) (cadr b)))))
-                 (map (lambda (part) (list (bottom part) (nearness part) part)) (monument-parts (landmark-kind lm)))))
-
-    (when pulse
-      (draw-ring! (if still? 0.8 (+ 0.5 (* 1.6 pulse))) (exact (round (* 220.0 (- 1.0 pulse))))))
-    (for-each (lambda (entry)
-                (let ((part (list-ref entry 2)))
-                  (apply (case (car part) ((box) draw-monument-box!) ((ball) draw-ball!) ((pool) draw-pool!) (else draw-beam!))
-                         (cdr part))))
-              parts)))
-
-;; -- Asteroids ---------------------------------------------------------------------------------
-
 (define (rock-color r)
   (case (rock-kind r) ((pebble) #(236 196 96)) ((small) #(166 140 116)) (else #(104 98 122))))
-;; A lumpy nine-sided rock that turns slowly, lit from the upper left like everything else.
-(define (draw-rock! r p)
-  (let* ((kind (rock-kind r)) (radius (* (rock-radius r) body-unit (px p))) (seed (* 40.0 (rock-radius r)))
-         (color (rock-color r))
-         (at (lambda (i k)
-               (let ((a (+ (* i (/ pi 4.5)) seed (* now (/ 0.12 (rock-radius r))))) (lump (* k radius (+ 0.9 (* 0.14 (sin (+ seed (* 2.7 (modulo i 9)))))))))
-                 (vector (+ (sx p) (* lump (cos a))) (+ (sy p) (* lump (sin a))) a))))
-         (x (- (sx p) (* 0.22 radius))) (y (- (sy p) (* 0.26 radius))))
-    (do ((i 0 (+ i 1))) ((= i 9))
-      (let ((a (at i 1.1)) (b (at (+ i 1) 1.1)))
-        (km/triangle (sx p) (sy p) (sx a) (sy a) (sx b) (sy b) 14 14 26 255)))
-    (do ((i 0 (+ i 1))) ((= i 9))
-      (let* ((a (at i 1.0)) (b (at (+ i 1) 1.0))
-             (light (- 0.82 (* 0.3 (cos (- (vector-ref a 2) 0.45))) (* 0.12 (if (odd? i) 1.0 0.0)))))
-        (km/triangle x y (sx a) (sy a) (sx b) (sy b) (tint color 0 light) (tint color 1 light) (tint color 2 light) 255)))
-    (when (eq? kind 'big)
-      (for-each (lambda (a k size)
-                  (let ((c (at a k))) (km/circle (sx c) (sy c) (* size radius) 70 64 88 255)))
-                '(1 4 7) '(0.5 0.62 0.4) '(0.16 0.12 0.2)))))
+;; A lump that turns slowly, small ones faster.
+(define (draw-rock! r)
+  (let ((p (add space-shift (rock-point r))) (radius (* (rock-radius r) body-unit)) (seed (* 40.0 (rock-radius r))) (c (rock-color r)))
+    (km/draw-mesh lump-mesh (list (vector-ref p 0) (vector-ref p 1) (vector-ref p 2)
+                                  (+ seed (* now (/ 0.12 (rock-radius r)))) (* 1.7 seed) (* now (/ 0.05 (rock-radius r))) radius radius radius)
+                  (vector-ref c 0) (vector-ref c 1) (vector-ref c 2))))
+
+;; -- Monuments at landmarks --------------------------------------------------------------------------
+
+(define (landmark-point lm) (scale (landmark-up lm) (terrain-radius world (landmark-up lm))))
+(define (monument-size-at p) (monument-size (max 1e-6 (px (project cam p))) 1e9 camera-h))
+(define (monument-frame lm)
+  (let ((up (landmark-up lm))) (make-frame up (if (< (abs (vector-ref up 1)) 0.9) #(0.0 1.0 0.0) #(1.0 0.0 0.0)))))
+;; Turns monument units into points: x right, y ahead, z up.
+(define (monument-space lm size)
+  (let ((fr (monument-frame lm)) (foot (landmark-point lm)))
+    (lambda (x y z)
+      (add foot (add (scale (frame-up fr) (* z size)) (add (scale (frame-right fr) (* x size)) (scale (frame-ahead fr) (* y size))))))))
+
+(define (monuments-in-view)
+  (filter-list (lambda (lm)
+                 (let ((p (landmark-point lm)))
+                   (and (above-horizon? (camera-eye cam) (landmark-up lm) (- (sea-radius) 40.0))
+                        (or (not haze-reach) (< (length-of (minus p (camera-eye cam))) haze-reach))
+                        (on-screen? p (* 2.5 (monument-size-at p))))))
+               (current-landmarks)))
+(define (draw-monuments!)
+  (for-each (lambda (lm) (draw-monument! lm (monument-size-at (landmark-point lm)))) (monuments-in-view)))
+
+(define (draw-monument! lm size)
+  (let* ((up (landmark-up lm)) (at (monument-space lm size))
+         (awake? (landmark-discovered? lm)) (pulse (wake-pulse lm)) (still? (reduced-motion-on?))
+         (glow (monument-glow (landmark-kind lm) awake?))
+         (throb (if (and awake? (not still?)) (+ 0.9 (* 0.2 (sin (* 3.0 now)))) 1.0))
+         (paint (lambda (color) (if (eq? color 'glow) glow color)))
+         (bright (lambda (color) (cond ((eq? color 'glow) throb) (awake? 1.05) (else 0.8)))))
+
+    ;; Runes on all four sides: lines from (u v) to (u v), across and up each side.
+    (define (draw-runes! x y w d z0 z1 taper)
+      (for-each
+       (lambda (sx sy)
+         (let ((on (lambda (u v)
+                     (let* ((k (* 1.01 (+ 1.0 (* v (- taper 1.0))))) (u (- (* 2.0 u) 1.0)))
+                       (at (+ x (* w k (if (= sx 0.0) u sx))) (+ y (* d k (if (= sy 0.0) u sy))) (+ z0 (* v (- z1 z0))))))))
+           (for-each (lambda (r) (beam! (on (list-ref r 0) (list-ref r 1)) (on (list-ref r 2) (list-ref r 3)) (* 0.022 size) glow throb 255))
+                     '((0.3 0.80 0.7 0.80) (0.5 0.80 0.5 0.64) (0.3 0.52 0.7 0.42) (0.3 0.30 0.7 0.30) (0.3 0.30 0.3 0.18)))))
+       '(0.0 0.0 1.0 -1.0) '(1.0 -1.0 0.0 0.0)))
+
+    (define (draw-monument-box! x y w d z0 z1 taper color runes?)
+      ;; The lowest parts reach into the slope they stand on.
+      (when (= z0 0.0) (box-at! at (- x w) (+ x w) (- y d) (+ y d) -0.12 0.0 1.0 (paint color) (bright color) 255))
+      (box-at! at (- x w) (+ x w) (- y d) (+ y d) z0 z1 taper (paint color) (bright color) 255)
+      (when runes? (draw-runes! x y w d z0 z1 taper)))
+
+    (define (draw-ball! x y z radius color cracked?)
+      (let ((p (at x y z)) (r (* radius size)))
+        (ball! p r (paint color) (bright color) 255)
+        (when (and awake? (eq? color 'glow)) (ball! p (* 1.8 r) glow throb 60))
+        (when cracked? ; all the way around
+          (do ((i 0 (+ i 1))) ((= i 14))
+            (let ((on (lambda (i) (let ((a (* i (/ pi 7.0))) (lift (if (odd? i) 0.16 -0.14)) (k 1.0))
+                                    (at (+ x (* k radius (cos a) (cos lift))) (+ y (* k radius (sin a) (cos lift))) (+ z (* radius (sin lift))))))))
+              (beam! (on i) (on (+ i 1)) (* 0.09 r) glow throb 255))))))
+
+    (define (draw-pool! radius z color) (disc! (at 0.0 0.0 (+ z 0.02)) up (* radius size) (paint color) (bright color) 255))
+
+    (define (draw-sweep! z)
+      (when awake?
+        (let* ((a (if still? 0.8 (* 0.9 now)))
+               (end (lambda (off) (at (* 2.2 (cos (+ a off))) (* 2.2 (sin (+ a off))) (* 0.7 z)))))
+          (tri! (at 0.0 0.0 z) (end -0.12) (end 0.12) glow 1.0 90))))
+
+    (when pulse
+      (let ((radius (if still? 0.8 (+ 0.5 (* 1.6 pulse)))) (al (exact (round (* 220.0 (- 1.0 pulse))))))
+        (do ((i 0 (+ i 1))) ((= i 16))
+          (let ((edge (lambda (i) (let ((a (* i (/ pi 8.0)))) (at (* radius (cos a)) (* radius (sin a)) 0.03)))))
+            (beam! (edge i) (edge (+ i 1)) (* 0.03 size) glow 1.0 al)))))
+    (for-each (lambda (part)
+                (apply (case (car part) ((box) draw-monument-box!) ((ball) draw-ball!) ((pool) draw-pool!) (else draw-sweep!)) (cdr part)))
+              (monument-parts (landmark-kind lm)))))
+
+;; What the camera must stay out of: the big parts, as solids for (kaiju camera).
+(define (monument-solids lm)
+  (let ((at (monument-space lm monument-height)))
+    (let loop ((parts (monument-parts (landmark-kind lm))) (out '()))
+      (if (null? parts)
+          out
+          (loop (cdr parts)
+                (let ((p (car parts)))
+                  (case (car p)
+                    ((box)
+                     (let* ((x (list-ref p 1)) (y (list-ref p 2)) (w (list-ref p 3)) (d (list-ref p 4)) (z0 (list-ref p 5)) (z1 (list-ref p 6))
+                            (o (at 0.0 0.0 0.0))
+                            (plane (lambda (n q) (cons n (dot n q)))) (way (lambda (x y z) (normalize (minus (at x y z) o)))))
+                       (cons (hull (list (plane (way 0.0 0.0 1.0) (at x y z1)) (plane (way 0.0 0.0 -1.0) (at x y (- z0 0.12)))
+                                         (plane (way 1.0 0.0 0.0) (at (+ x w) y z0)) (plane (way -1.0 0.0 0.0) (at (- x w) y z0))
+                                         (plane (way 0.0 1.0 0.0) (at x (+ y d) z0)) (plane (way 0.0 -1.0 0.0) (at x (- y d) z0))))
+                             out)))
+                    ((ball) (cons (ball (at (list-ref p 1) (list-ref p 2) (list-ref p 3)) (* monument-height (list-ref p 4))) out))
+                    (else out))))))))

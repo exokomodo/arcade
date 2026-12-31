@@ -1,6 +1,6 @@
 # Kaiju (prototype)
 
-A small prototype for the kaiju game that is being remade as described in [`DESIGN.md`](DESIGN.md). Walk around small round planets seen from a tilted overhead camera, eat and grow through six stages, customize your kaiju, pick Molt Perks, explore landmarks on a globe minimap, and launch across a five-body solar system to confront cosmic rivals.
+A small prototype for the kaiju game that is being remade as described in [`DESIGN.md`](DESIGN.md). Walk around small round planets seen from behind the kaiju, eat and grow through six stages, customize your kaiju, pick Molt Perks, explore landmarks on a globe minimap, and launch across a five-body solar system to confront cosmic rivals.
 
 ```bash
 bazel run -c opt //kaiju
@@ -12,11 +12,12 @@ Pass `-- --seed 3` for a different solar system seed. The default build works to
 
 | Key | Action |
 | --- | --- |
-| `W` `A` `S` `D` | Walk on the planet (or steer, speed up, and brake in space) |
+| Mouse | Look around, from near the ground to almost overhead |
+| `W` `A` `S` `D` | Walk the way the camera faces (or steer, speed up, and brake in space) |
 | `Shift` | Run on the ground / boost in space |
 | `Q` / `R` | Turn the view (scaled by Comfort turn speed) |
 | `Space` | Jump (tap for a hop, hold up to 1s for higher; hold in midair with wings to glide; dodge in space) |
-| Click or `F` | Attack: claw, claw, tail spin. In the air, slam down |
+| Click or `F` | Attack where the camera points: claw, claw, tail spin. In the air, slam down |
 | Right click or `E` | Breathe fire/frost/plasma/acid while the gauge lasts. Let go to recharge |
 | `C` or `Tab` | Open the Kaiju Editor (shape, parts, paint, presets, build codes) |
 | `P` | Open Molt Perks & Progression (perks, skill mastery, world quests, planet affinity) |
@@ -127,7 +128,9 @@ During interplanetary flights, eat golden pebbles, smash small asteroids, dodge 
 Press `K` to open Comfort & Accessibility settings (also accessible in space):
 - **Shake Scale** (`0%–100%`) and **Flash Scale** (`0%–100%`)
 - **Turn Speed** (`0.4x–2.0x`) for `Q`/`R` camera turning
-- **Camera Tilt** (`20°–50°`, default `30°`)
+- **Mouse Sensitivity** (`0.2x–3.0x`) and **Invert Look**
+- **Field of View** (`45°–90°`, default `60°`) on the ground
+- **Camera Sway** (`0%–100%`): how much the camera bobs with your steps. Reduced Motion turns it off
 - **Mute Audio** (synced with `M`)
 - **SFX Subtitles** (diegetic captions like `[ROAR]`, `[SMASH]`, `[FROST BREATH]`, `[WHOOSH]`, `[ASTEROID]`)
 - **Reduced Motion** (zeroes shake & flash and hides speed lines in space, while remembering your previous values)
@@ -149,7 +152,9 @@ Saves from versions 1 and 2 can't continue. Press `L` on one and the game says s
 
 ## Code
 
-- [`lib/kaiju/sphere.sld`](lib/kaiju/sphere.sld): height limits, planet radius and gravity, tangent frames, the sprint speed table, jumping and time in the air, and tilted camera (optional tilt angle).
+- [`lib/kaiju/sphere.sld`](lib/kaiju/sphere.sld): height limits, planet radius and gravity, tangent frames, the sprint speed table, and jumping and time in the air.
+- [`lib/kaiju/camera.sld`](lib/kaiju/camera.sld): the camera's angle and distance, keeping it out of walls and the ground, and how far the haze lets it see.
+- [`lib/kaiju/view.sld`](lib/kaiju/view.sld): the shapes of the ground, buildings, and props, as triangles for meshes.
 - [`lib/kaiju/world.sld`](lib/kaiju/world.sld): seeded planet, terrain quadtree, and standing objects.
 - [`lib/kaiju/attack.sld`](lib/kaiju/attack.sld): fire/element gauge, flame cone, reach, jump strength, and aiming.
 - [`lib/kaiju/army.sld`](lib/kaiju/army.sld): growth digestion limits, alert, military units, and damage.
@@ -168,10 +173,10 @@ Saves from versions 1 and 2 can't continue. Press `L` on one and the game says s
 - [`lib/kaiju/sizes.sld`](lib/kaiju/sizes.sld): familiar heights, from a man to Earth's moon, and the scale comparison chart's zoom.
 - [`lib/kaiju/dev.sld`](lib/kaiju/dev.sld): what the dev menu's entries accept, and how their sliders scale.
 - [`lib/kaiju/ui_layout.sld`](lib/kaiju/ui_layout.sld): rects and number formats for the editor, star map, molt, and comfort overlays.
-- [`lib/kaiju/pose.sld`](lib/kaiju/pose.sld): the kaiju's body parts for a pose and build, projected and sorted for drawing.
+- [`lib/kaiju/pose.sld`](lib/kaiju/pose.sld): the kaiju's body parts for a pose and build, placed for drawing.
 - [`lib/kaiju/math_util.sld`](lib/kaiju/math_util.sld): clamping, easing, number formatting, and projected-point helpers.
 - [`main.scm`](main.scm): state, input, rules, audio hooks, and the frame loop. It includes the files below, which share its state.
-- [`render/`](render/): drawing for the scene, the kaiju and its enemies, space trips, and the HUD and minimap.
+- [`render/`](render/): drawing for the meshes, the scene, the kaiju and its enemies, space trips, and the HUD and minimap.
 - [`overlays/`](overlays/): input and drawing for the editor, star map, molt, comfort, victory, and pause screens, and the dev menu.
 
 The sounds come from [`sounds/make_sounds.py`](sounds/make_sounds.py).

@@ -11,7 +11,9 @@
 
 (define (see-afresh!)
   (set! split-budget 100000)
-  (unless (planet-idle?) (look-around!)))
+  (set! view-budget 100000)
+  (unless flight (look-around!))
+  (rest-camera!))
 
 (define (resize! h)
   (set! height (inexact h))
@@ -157,7 +159,7 @@
 
 (dev-entry free-camera! "(free-camera! #t)" "VIEW" "Free camera" "leave the camera where the menu drags it"
            '(flag) (lambda () (and free-view #t))
-           (lambda (on?) (set! free-view (and on? (or free-view (vector frame (follow-distance) (comfort-camera-tilt comfort) (* 0.35 camera-h)))))))
+           (lambda (on?) (set! free-view (and on? (or free-view (vector frame (camera-distance) (camera-look) (* 0.35 camera-h)))))))
 (dev-entry shapes! "(shapes! #t)" "VIEW" "Collision shapes" "outline what things collide with"
            '(flag) (lambda () show-shapes?) (lambda (on?) (set! show-shapes? on?)))
 (dev-entry hit-areas! "(hit-areas! #t)" "VIEW" "Hit areas" "outline where attacks land"
@@ -273,7 +275,7 @@
               (when (and (km/mouse-pressed? button) (< (km/mouse-x) panel-x)) (set! dev-drag button)))
             '(0 2))
   (when (and dev-drag (not (km/mouse-down? dev-drag))) (set! dev-drag #f))
-  (let* ((fr (vector-ref free-view 0)) (distance (vector-ref free-view 1)) (tilt (vector-ref free-view 2))
+  (let* ((fr (vector-ref free-view 0)) (distance (vector-ref free-view 1)) (look (vector-ref free-view 2))
          (dx (km/mouse-dx)) (dy (km/mouse-dy))
          (pixel (/ distance (vector-ref (free-camera) 12))) ; meters across, at the middle of the view
          (far (sqrt (+ (* dx dx) (* dy dy)))))
@@ -281,22 +283,10 @@
       (set! fr (frame-walk fr (/ (- dx) far) (/ dy far) (/ (* pixel far) (if flight feet (planet-radius))))))
     (when (eqv? dev-drag 2)
       (set! fr (frame-turn fr (* -0.005 dx)))
-      (set! tilt (clamp (+ tilt (* 0.2 dy)) 0.0 80.0)))
+      (set! look (clamp (+ look (* 0.2 dy)) lowest-look highest-look)))
     (when (< (km/mouse-x) panel-x)
       (set! distance (clamp (* distance (exp (* -0.12 (km/scroll-y)))) 2.0 (max (* 12.0 (planet-radius)) (* 40.0 height)))))
-    (set! free-view (vector fr distance tilt (vector-ref free-view 3)))))
-
-;; From the free camera there is other ground to see than what surrounds the kaiju.
-(define (draw-from-view!)
-  (if (not free-view)
-      (draw-game!)
-      (let ((old-ground ground) (old-things things) (old-shrink shrink) (old-finest finest))
-        (unless (planet-idle?) (look-from! (vector-ref free-view 0) (vector-ref free-view 1)))
-        (draw-game!)
-        (set! ground old-ground)
-        (set! things old-things)
-        (set! shrink old-shrink)
-        (set! finest old-finest))))
+    (set! free-view (vector fr distance look (vector-ref free-view 3)))))
 
 ;; -- Over the game -----------------------------------------------------------------------------
 
@@ -368,8 +358,8 @@
           (list (string-append "FRAME " (value-text (stat 'frame-ms)) " MS  SCRIPT " (value-text (stat 'script-ms)) " MS"))
           '())
       (if show-drawn?
-          (list (string-append "DRAWN: " (whole (stat 'draw-commands)) " COMMANDS, " (whole (length ground)) " GROUND, "
-                               (whole (length things)) " THINGS"))
+          (list (string-append "DRAWN: " (whole (stat 'draw-commands)) " COMMANDS, "
+                               (whole (length things)) " THINGS NEAR"))
           '())))))
 
 ;; The readouts, and the sign that marks a changed run.
