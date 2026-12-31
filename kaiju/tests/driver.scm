@@ -1,5 +1,5 @@
 ;; Loads the real cartridge, with fake keys to drive it.
-(import (scheme base) (scheme inexact) (scheme load) (check) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju army) (kaiju space) (kaiju rival) (kaiju build) (kaiju save) (rename (kaiju solar) (body-radius solar-body-radius)) (kaiju encounter) (kaiju progression) (kaiju map) (kaiju comfort) (kaiju monument))
+(import (scheme base) (scheme inexact) (scheme load) (check) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju army) (kaiju space) (kaiju rival) (kaiju build) (kaiju save) (rename (kaiju solar) (body-radius solar-body-radius)) (kaiju encounter) (kaiju progression) (kaiju map) (kaiju comfort) (kaiju monument) (kaiju campaign) (kaiju powers))
 (load "kaiju/main.scm")
 
 (define held '())
@@ -27,4 +27,8 @@
 (define (building? n) (eq? 'building (thing-kind (node-thing n))))
 
 (km-init)
+;; The moves that most tests use. learning_test is about not having them yet, and about the rest.
+(define (teach!)
+  (for-each (lambda (id) (set! campaign (campaign-mark campaign 'moves id))) '(air-dash glide crusher ride breath scythe wall-dash whip four-arms)))
+(teach!)
 (define town (frame-up (town-middle world 0)))

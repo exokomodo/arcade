@@ -9,6 +9,7 @@
     (tail "TAIL" 0.6 1.5 "Tail reach & power / -speed")
     (jaw  "JAW"  0.7 1.4 "Eat reach & breath power")))
 
+(define (wearable? slot id) (or (not (eq? slot 'claws)) (known-arms? id)))
 (define (ed-prop-get b prop)
   (case prop
     ((bulk) (build-bulk b))
@@ -162,8 +163,8 @@
                  (when (in-rect? mx my (vector-ref rc 0) (vector-ref rc 1) (vector-ref rc 2) (vector-ref rc 3))
                    (set! editor-hover-info
                          (string-append (part-label pt) " (" (number->string (part-cost pt)) " pt, S"
-                                        (number->string (part-stage pt)) "): " (part-summary pt)))
-                   (when (and click? (can-equip? player-build slot id cur-stage))
+                                        (number->string (part-stage pt)) "): " (part-summary pt) (if (wearable? slot id) "" ". Learn it with P")))
+                   (when (and click? (wearable? slot id) (can-equip? player-build slot id cur-stage))
                      (apply-build! (build-with-part player-build slot id))))
                  (cloop (cdr ps) (+ col 1)))))
            (rloop (cdr slots) (+ row 1))))))
@@ -317,9 +318,10 @@
                       (rc (ed-part-rect lay row col (length (parts-for-slot slot))))
                       (x (vector-ref rc 0)) (y (vector-ref rc 1)) (bw (vector-ref rc 2)) (bht (vector-ref rc 3))
                       (sel? (eq? id cur-id))
-                      (locked? (> st cur-stage))
+                      (locked? (or (> st cur-stage) (not (wearable? slot id))))
                       (over? (and (not sel?) (not locked?) (not (can-equip? player-build slot id cur-stage))))
                       (badge (cond (sel? "ON")
+                                   ((not (wearable? slot id)) "LEARN IT (P)")
                                    (locked? (string-append "S" (number->string st) " " (number->string cost) "pt"))
                                    ((= cost 0) "FREE")
                                    (over? (string-append "OVER " (number->string cost)))

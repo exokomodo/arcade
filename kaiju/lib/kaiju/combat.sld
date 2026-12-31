@@ -27,11 +27,11 @@
 
     ;; -- Combos -------------------------------------------------------------------------------------
     ;; `done` is how many attacks this chain has had. Returns the next one, right, left, tail, smash, or launch, and the
-    ;; new count. A heavy attack ends the chain, and so does the last light one.
-    (define (next-attack style button done)
+    ;; new count. A heavy attack ends the chain, and so does the last light one. Longer combos start with two more light ones.
+    (define (next-attack style button done . opt-long?)
       (if (eq? button 'heavy)
           (let ((heavies (style-part style 3))) (values (list-ref heavies (min done (- (length heavies) 1))) 0))
-          (let* ((lights (style-part style 2)) (done (if (>= done (length lights)) 0 done))) (values (list-ref lights done) (+ done 1)))))
+          (let* ((lights (if (and (pair? opt-long?) (car opt-long?)) (append '(right left) (style-part style 2)) (style-part style 2))) (done (if (>= done (length lights)) 0 done))) (values (list-ref lights done) (+ done 1)))))
     ;; In the air a heavy attack always dives.
     (define (air-attack button done)
       (if (eq? button 'heavy) (values 'slam 0) (values (if (odd? done) 'left 'right) (+ done 1))))

@@ -9,13 +9,14 @@
 ;;   stage-times     seconds played in each stage: ((street 12.5) ...)
 ;;   missions        finished ones, by ID
 ;;   checkpoint      (mission step) to go back to, or ()
-;;   moves           learned ones, by ID
+;;   moves           learned ones, by ID from (kaiju powers)
+;;   points          left to spend on them
 ;;   damage          what is broken in towns: ((planet town block lot age run ...) ...), as (kaiju world)'s
 ;;                   `world-damage` lists it
 ;;   eaten-planets   planets that are gone
-;; Nothing in the game fills in missions, moves, or eaten-planets yet. Later tickets of #208 do.
+;; Nothing in the game fills in missions or eaten-planets yet. Later tickets of #208 do.
 (define-library (kaiju campaign)
-  (export new-campaign campaign-ref campaign-add campaign-mark campaign-marked? campaign-win
+  (export new-campaign campaign-ref campaign-add campaign-mark campaign-unmark campaign-marked? campaign-win
           campaign-play stage-seconds campaign-checkpoint campaign-damage max-damage max-damage-numbers fit-damage
           campaign-stages campaign-stage stage-start
           campaign->entries entries->campaign next-seed format-time)
@@ -32,7 +33,7 @@
     (define (new-campaign . opt-cycle)
       (list (cons 'cycle (if (pair? opt-cycle) (car opt-cycle) 0))
             '(time . 0.0) '(visited 0) '(rulers) '(quests . 0) '(rivals . 0) '(space . 0) '(won . #f)
-            '(stage-times) '(missions) '(checkpoint) '(moves) '(damage) '(eaten-planets)))
+            '(stage-times) '(missions) '(checkpoint) '(moves) '(points . 0) '(damage) '(eaten-planets)))
 
     (define (campaign-ref c key) (cdr (assq key c)))
     (define (campaign-set c key value)
@@ -43,6 +44,8 @@
     (define (campaign-mark c key id)
       (if (campaign-marked? c key id) c
           (campaign-set c key (cons id (campaign-ref c key)))))
+    (define (campaign-unmark c key id)
+      (campaign-set c key (let loop ((ids (campaign-ref c key))) (cond ((null? ids) '()) ((eqv? id (car ids)) (loop (cdr ids))) (else (cons (car ids) (loop (cdr ids))))))))
     (define (campaign-win c) (campaign-set c 'won #t))
     (define (campaign-checkpoint c mission step) (campaign-set c 'checkpoint (list mission step)))
     (define (campaign-damage c damage) (campaign-set c 'damage damage))
@@ -87,7 +90,7 @@
         ((checkpoint) (checkpoint? value))
         ((damage) (and (<= (length value) max-damage) (all? damage? value) (<= (apply + (map length value)) max-damage-numbers)))
         ((stage-times) (and (all? stage-time? value) (distinct? (map car value))))
-        ((time) (seconds? value))
+        ((time points) (seconds? value))
         ((won) (boolean? value))
         (else (and (exact-integer? value) (>= value 0)))))
     ;; The campaign, or #f if anything is missing or out of place.

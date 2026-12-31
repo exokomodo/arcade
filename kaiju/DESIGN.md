@@ -89,7 +89,7 @@ Each pillar exists to rule features in or out.
 | Glide | Air dash if unused, slam, wall run, landing |
 | Slam or long fall | Roll into a sprint, charged jump |
 
-The moves on the ground and in the air are built ([#217](https://github.com/exokomodo/arcade/issues/217)): sprint, vault, charged jump, air dash, slam, and roll. Their rules are in `lib/kaiju/moves.sld` and their numbers in the tuning panel. So are wall runs, climbing, and gliding for every body ([#221](https://github.com/exokomodo/arcade/issues/221)), with the rules for walls in `lib/kaiju/walls.sld`. Anything that can list its faces can be climbed, which is how cliffs and larger creatures will join in. Grabbing, carrying, and throwing are built too ([#222](https://github.com/exokomodo/arcade/issues/222)), with their rules in `lib/kaiju/grab.sld`. Combos, launches, dodges, and arms that change in a fight are built ([#224](https://github.com/exokomodo/arcade/issues/224)), with their rules in `lib/kaiju/combat.sld`.
+The moves on the ground and in the air are built ([#217](https://github.com/exokomodo/arcade/issues/217)): sprint, vault, charged jump, air dash, slam, and roll. Their rules are in `lib/kaiju/moves.sld` and their numbers in the tuning panel. So are wall runs, climbing, and gliding for every body ([#221](https://github.com/exokomodo/arcade/issues/221)), with the rules for walls in `lib/kaiju/walls.sld`. Anything that can list its faces can be climbed, which is how cliffs and larger creatures will join in. Grabbing, carrying, and throwing are built too ([#222](https://github.com/exokomodo/arcade/issues/222)), with their rules in `lib/kaiju/grab.sld`. Combos, launches, dodges, and arms that change in a fight are built ([#224](https://github.com/exokomodo/arcade/issues/224)), with their rules in `lib/kaiju/combat.sld`. Everything past the basic moves is learned, with points or from a ruler ([#227](https://github.com/exokomodo/arcade/issues/227)): `lib/kaiju/powers.sld` lists each move with its stage, its price, and what it opens.
 
 ### What to Change
 
@@ -445,7 +445,7 @@ The editor (`C` / `Tab`) runs on an interactive turntable preview with unlimited
 
 ### Editing Surface
 
-> **Current game.** The editor stays. Unlocks are spread over the nine stages in [#227](https://github.com/exokomodo/arcade/issues/227), and arm parts are fighting styles since [#224](https://github.com/exokomodo/arcade/issues/224).
+> **Current game.** The editor stays. Moves are learned over all nine stages since [#227](https://github.com/exokomodo/arcade/issues/227), arms among them. The other parts still unlock over the first three. Arm parts are fighting styles since [#224](https://github.com/exokomodo/arcade/issues/224).
 
 - **Body proportion sliders (4):** `bulk`, `legs`, `tail`, and `jaw` reshape both silhouette and derived stats.
 - **Modular part slots (6 × 4 choices):**
@@ -639,7 +639,7 @@ Deterministic encounters occur **at most once per trip** via `(encounter-spawn-f
 
 ## Molt Perks, Skill Mastery & World Quests (`#20`, `#69`)
 
-> **Current game.** Parts and mastery are extended to nine stages by [#227](https://github.com/exokomodo/arcade/issues/227). World quests are replaced by missions in [#228](https://github.com/exokomodo/arcade/issues/228).
+> **Current game.** Since [#227](https://github.com/exokomodo/arcade/issues/227) new perks turn up at every stage from 2 to 9, and moves are learned with points. Parts other than arms, and their budget, still stop growing early. World quests are replaced by missions in [#228](https://github.com/exokomodo/arcade/issues/228).
 
 Each system owns exactly one job so progression never collapses into redundant numbers:
 
@@ -661,7 +661,7 @@ Each system owns exactly one job so progression never collapses into redundant n
 - **Location & slots:** Three slots stored under `$HOME` with autosave at mission checkpoints, molts, and landings.
 - **Atomic writes:** Always write to a temporary file and rename into place so a crash never corrupts the prior save.
 - **Schema & recovery:** Every file starts with an explicit format version number. This is version 3 ([#212](https://github.com/exokomodo/arcade/issues/212)). Versions 1 and 2 cannot continue, but offer their body for a new run, and only a manual save replaces them. Damaged files are refused and leave the current game as it was.
-- **Campaign:** Height with its stage, play time per stage, finished missions, the last checkpoint, learned moves, city damage, and eaten planets. IDs are checked only for shape until their tickets add catalogs.
+- **Campaign:** Height with its stage, play time per stage, finished missions, the last checkpoint, learned moves, points, city damage, and eaten planets. IDs are checked only for shape until their tickets add catalogs.
 - **Compact planet deltas:** Each planet stores only its `seed` plus a bounded delta log (destroyed landmarks/buildings, craters, defeated rivals, quest flags). Oldest small changes drop first if a size limit is hit. Away planets advance in one coarse catch-up step upon return rather than simulating off-screen.
 
 ### Creature Build Sharing Codes (`#21`, `#67`)
@@ -752,6 +752,7 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 | `(kaiju stages)` | Live | The nine stages, their target hours, and every number that paces growth |
 | `(kaiju growth)` | Live | What food and big rewards are worth, digestion, and what losing costs |
 | `(kaiju pacing)` | Live | Estimated hours per stage, and the assumptions behind them |
+| `(kaiju powers)` | Live | Moves to learn, their stages, prices, and rulers, and what gives points |
 | `(kaiju progression)` | Live | Skill mastery, molt perks, world quests, and planet affinity |
 | `(kaiju save)` | Live | Atomic saves and share codes |
 | `(kaiju solar)` | Live | Six-body catalog, orbits, and routes |

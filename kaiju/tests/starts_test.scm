@@ -45,7 +45,7 @@
                 (if flight (> (flight-y flight) (+ y 2.0)) (> (meters-from at (frame-up frame)) (* 0.5 h)))))
   (run! 1 '(32 119)) ; Space
   (run! 1 '(101 119)) ; E
-  (check-true (string-append name " breathes") (< (gauge-level fire) 1.0))
+  (check-equal (string-append name " breathes, if it has learned to") (knows? 'breath) (< (gauge-level fire) 1.0))
   (start-move! 'right)
   (run! 2 '(119))
   (km-draw)
