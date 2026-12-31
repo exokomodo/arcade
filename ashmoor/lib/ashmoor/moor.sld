@@ -18,6 +18,7 @@
       (append
        (list '(spawn (name . text)) ; where a new game starts
             '(person (id ilsa orlo mirella barnaby))
+            '(house-door (id ilsa-door orlo-door mirella-door barnaby-door barnaby-back-door)) ; the same
             '(dungeon-entrance (to vel-aruun skarn-kiln)) ; stands on the door, facing the way out
             '(settlement (name . text) (radius . number)) ; the screen names it this near, in tiles
             '(landmark (name . text) (radius . number)) ; the same, on open ground beside it
@@ -54,10 +55,12 @@
           (check-tiles w)
           (vector-for-each (lambda (e) (check-entity w e)) (world-entities w))
           (unless (= (length (entities-of w '(spawn))) 1) (fail "it needs one spawn"))
-          (for-each (lambda (id)
-                      (unless (= 1 (count (lambda (e) (eq? (entity-prop e 'id) id)) (entities-of w '(person))))
-                        (fail "it needs one person who is " id)))
-                    (cdr (assq 'id (cdr (assq 'person entity-kinds)))))
+          (for-each (lambda (kind)
+                      (for-each (lambda (id)
+                                  (unless (= 1 (count (lambda (e) (eq? (entity-prop e 'id) id)) (entities-of w (list kind))))
+                                    (fail "it needs one " kind " who is " id)))
+                                (cdr (assq 'id (cdr (assq kind entity-kinds))))))
+                    '(person house-door))
           w)))
 
     ;; What each byte of a map's tiles layer stands for, with 255 for nothing.

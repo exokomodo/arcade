@@ -1,9 +1,9 @@
-;; Things that can be carried or lie loose in the world, and the tables and shelves that
-;; hold them. A thing is a weapon, an armor, a brewed potion, 'mending (the plain potion),
+;; Things that can be carried or lie loose in the world, and the furniture that
+;; holds them. A thing is a weapon, an armor, a brewed potion, 'mending (the plain potion),
 ;; an organ's symbol, or an alist with an id, name, kind, and weight: a key, a keepsake,
 ;; clutter, which also has a value, or an arrow, which has a value, damage, and traits.
 (define-library (ashmoor items)
-  (export clutter-catalog find-clutter arrow-catalog find-arrow arrow? arrow-damage arrow-traits
+  (export clutter-catalog find-clutter house-keys find-key arrow-catalog find-arrow arrow? arrow-damage arrow-traits
           thing-kind thing-name thing-weight thing-value same-thing?
           organ->alchemical-id
           make-furnishing furnishing? furnishing-kind furnishing-x furnishing-y
@@ -50,11 +50,17 @@
     (define (field thing key)
       (let ((p (assq key thing))) (and p (cdr p))))
 
-    (define (find-clutter id)
-      (let loop ((cs clutter-catalog))
-        (cond ((null? cs) (error "unknown clutter" id))
-              ((eq? (field (car cs) 'id) id) (car cs))
-              (else (loop (cdr cs))))))
+    ;; The keys of buildings. Each fits every lock that names its id.
+    (define house-keys
+      (map (lambda (k) (list (cons 'id (car k)) (cons 'name (cdr k)) (cons 'kind 'key) (cons 'weight 0.1)))
+           '((orlo-key . "Orlo's Key") (mirella-key . "Mirella's Key"))))
+
+    (define (find-by-id things id what)
+      (cond ((null? things) (error what id))
+            ((eq? (field (car things) 'id) id) (car things))
+            (else (find-by-id (cdr things) id what))))
+    (define (find-clutter id) (find-by-id clutter-catalog id "unknown clutter"))
+    (define (find-key id) (find-by-id house-keys id "unknown key"))
 
     ;; The kind of world item (see make-item) that a thing becomes when dropped.
     (define (thing-kind thing)
@@ -119,7 +125,7 @@
     (define-record-type <furnishing>
       (make-furnishing kind x y)
       furnishing?
-      (kind furnishing-kind) ; table, shelf, or signpost
+      (kind furnishing-kind) ; table, shelf, bed, or signpost
       (x furnishing-x)
       (y furnishing-y))
 
@@ -128,6 +134,7 @@
       (case kind
         ((table) '(0.35))
         ((shelf) '(0.45 0.2))
+        ((bed) '(0.225))
         ((signpost) '())
         (else (error "unknown furniture" kind))))
 

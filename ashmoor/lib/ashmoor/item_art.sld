@@ -80,8 +80,17 @@
                 (make-list 17 post)
                 (list "..........hhbBhh.........."))))
 
+    (define bed
+      '("bb................................bb" "bB................................bB"
+        "bBwwwww...........................bB" "bBwwwwww..........................bB"
+        "bBgwwwwwRRRRRRRRRRRRRRRRRRRRRRRRRRbB" "bBRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbB"
+        "bBRRRrRRRRRRRrRRRRRRRrRRRRRRRrRRRRbB" "bBrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrbB"
+        "bBbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbB" "bBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBbB"
+        "bB................................bB" "bB................................bB"
+        "hh................................hh"))
+
     (define (furnishing-art kind)
-      (case kind ((table) table) ((signpost) signpost) (else shelf)))
+      (case kind ((table) table) ((bed) bed) ((signpost) signpost) (else shelf)))
 
     (define (recolor rows changes)
       (map (lambda (row)

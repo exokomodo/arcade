@@ -36,6 +36,11 @@
 
 (km-init)
 (check-drawn "ENTER: Start Journey")
+(check-drawn "TAB: Standard World")
+(click! "TAB: Standard World")
+(check-drawn "TAB: Shifting Barrows")
+(check-drawn "New dungeons from your seed. The moor and quests stay the same.")
+(click! "TAB: Shifting Barrows")
 (click! "ENTER: Start Journey")
 (check-drawn "Begin")
 ;; Every species is listed, and the creator's text stays in its columns, box, and window.

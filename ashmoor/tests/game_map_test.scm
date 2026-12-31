@@ -40,7 +40,7 @@
 
 ;; ---- 1. Baking and loading gives back the same dungeon ----
 (define (rebuild location level)
-  (world->level location (km:string->world (km:world->string (level->world level)))))
+  (world->level location (km:string->world (km:world->string (level->world location level)))))
 (for-each
   (lambda (seed)
     (for-each
@@ -57,7 +57,7 @@
 
 ;; A map that would load as something else is refused.
 (define (refuses? change!)
-  (let ((w (level->world (build-crypt-level 42 '(vel-aruun . 1)))))
+  (let ((w (level->world '(vel-aruun . 1) (build-crypt-level 42 '(vel-aruun . 1)))))
     (change! w)
     (guard (e ((error-object? e) #t)) (world->level '(vel-aruun . 1) w) #f)))
 (define (id-of w kind)
@@ -188,7 +188,7 @@
   (lambda (p)
     (do ((depth 1 (+ depth 1))) ((> depth (place-depth-count p)))
       (check-map (cons (place-id p) depth))))
-  places)
+  (filter (lambda (p) (eq? (place-kind p) 'dungeon)) places)) ; buildings_test has the rest
 (let ((first (load-level maps-dir '(vel-aruun . 1))) (count (lambda (kind xs kind-of)
                                                              (length (filter (lambda (x) (eq? (kind-of x) kind)) xs)))))
   (check-equal "Aruun waits on the first level" 1 (count 'wight (level-creatures first) creature-kind))
