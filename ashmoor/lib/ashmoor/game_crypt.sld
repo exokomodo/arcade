@@ -1,15 +1,14 @@
-;; Crypt levels for (ashmoor game): the level record and what stands in it, creature and
-;; loot scaling by tier, and seeded placement of stairs, secrets, locks, traps, and quest sites.
+;; Levels for (ashmoor game): the level record and what stands in it, creature and loot
+;; scaling by tier, and seeded placement of stairs, secrets, locks, traps, and anchors.
 (define-library (ashmoor game_crypt)
   (export lock-entry? lock-entry-lock lock-entry-x lock-entry-y lock-entry-loot trap-entry?
-          trap-entry-trap trap-entry-x trap-entry-y quest-site-quest quest-site-x
+          trap-entry-trap trap-entry-x trap-entry-y make-quest-site quest-site-quest quest-site-x
           quest-site-y game-site-choices level-world level-items %level-items-set!
           level-creatures %level-creatures-set! level-locks level-traps level-secrets
-          level-down-spot level-sites make-item item-kind item-x item-y item-amount
-          placements->items extra-town-npcs placements->creatures crypt-key-id
-          crypt-key-name decorate-crypt-level! build-crypt-level filter)
+          level-down-spot level-anchors make-item item-kind item-x item-y item-amount
+          crypt-key-id crypt-key-name start-levels build-crypt-level filter)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor world)
-          (ashmoor creature) (ashmoor factions) (ashmoor dungeon_interact))
+          (ashmoor creature) (ashmoor place) (ashmoor dungeon_interact))
   (begin
     (define-record-type <lock-entry>
       (make-lock-entry lock x y loot)
@@ -26,8 +25,7 @@
       (x trap-entry-x)
       (y trap-entry-y))
 
-    ;; Where a faction quest is decided. Every level holds its tier's sites from
-    ;; the start; they show only while their quest awaits a choice.
+    ;; Where a faction quest is decided: its anchor's spot on the current level.
     (define-record-type <quest-site>
       (make-quest-site quest x y)
       quest-site?
@@ -37,8 +35,10 @@
 
     (define game-site-choices '(burn spare harvest))
 
+    ;; One level of a dungeon, or all of a town. Quests find their spots by name in
+    ;; anchors, which is ((name x y) ...).
     (define-record-type <crypt-level>
-      (make-crypt-level depth world items creatures locks traps secrets down-spot sites)
+      (make-crypt-level depth world items creatures locks traps secrets down-spot anchors)
       crypt-level?
       (depth level-depth)
       (world level-world)
@@ -48,7 +48,7 @@
       (traps level-traps %level-traps-set!)
       (secrets level-secrets %level-secrets-set!)
       (down-spot level-down-spot)
-      (sites level-sites))
+      (anchors level-anchors))
 
     (define-record-type <item>
       (make-item kind x y amount)
@@ -210,8 +210,9 @@
           "The mortar shimmers like oil on swamp water, and a cold draft whispers through."
           "Scratch marks circle a loose keystone; faint humming leaks from the gap behind."))
 
-    (define (decorate-crypt-level! depth world items creatures rng)
-      (let* ((ww (world-w world))
+    (define (decorate-crypt-level! location world items creatures rng)
+      (let* ((depth (cdr location))
+             (ww (world-w world))
              (wh (world-h world))
              (spawn-cx (exact (floor (world-spawn-x world))))
              (spawn-cy (exact (floor (world-spawn-y world))))
@@ -283,8 +284,8 @@
              (secrets '())
              (locks '())
              (traps '()))
-        ;; 1. Place tile:stairs-down on Tier 1 and Tier 2 in the deepest reachable alcove.
-        (when (< depth 3)
+        ;; 1. Place tile:stairs-down on every level but the last in the deepest reachable alcove.
+        (when (location? (cons (car location) (+ depth 1)))
           (let ((cands (find-wall-candidates 2 #f)))
             (when (pair? cands)
               (let ((best (let loop ((cs (cdr cands)) (b (car cands)))
@@ -360,16 +361,16 @@
                     (mark-used! tx ty)
                     (set! traps (cons (make-trap-entry tr (+ tx 0.5) (+ ty 0.5)) traps))
                     (loop (+ i 1))))))))
-        ;; 6. Place this tier's faction quest sites, preferring deep, open floor, then
-        ;; its Crypt Key. New rolls go last, so they never disturb the ones above.
+        ;; 6. Anchor the shrines, preferring deep, open floor, then place the Crypt Key.
+        ;; New rolls go last, so they never disturb the ones above.
         (let* ((pick-far-cell!
-                 (lambda (sites)
+                 (lambda (spots)
                    (let* ((apart? (lambda (c)
                                     (all? (lambda (s)
-                                            (>= (+ (abs (- (+ (car c) 0.5) (quest-site-x s)))
-                                                   (abs (- (+ (cdr c) 0.5) (quest-site-y s))))
+                                            (>= (+ (abs (- (+ (car c) 0.5) (car s)))
+                                                   (abs (- (+ (cdr c) 0.5) (cadr s))))
                                                 5))
-                                          sites)))
+                                          spots)))
                           (cands (let try ((min-dists '(6 3 1)))
                                    (if (null? min-dists)
                                        (any-floor-candidates)
@@ -377,29 +378,43 @@
                                          (if (pair? cs) cs (try (cdr min-dists)))))))
                           (p (rng-pick! rng cands)))
                      (mark-used! (car p) (cdr p))
-                     p)))
-               (sites
-                 (let loop ((qs (filter (lambda (q) (= (faction-quest-depth q) depth)) faction-quests))
-                            (sites '()))
-                   (if (null? qs)
-                       (reverse sites)
-                       (let ((p (pick-far-cell! sites)))
-                         (loop (cdr qs)
-                               (cons (make-quest-site (faction-quest-id (car qs))
-                                                      (+ (car p) 0.5) (+ (cdr p) 0.5))
-                                     sites))))))
-               (key-cell (pick-far-cell! sites))
-               (key (make-item 'crypt-key (+ (car key-cell) 0.5) (+ (cdr key-cell) 0.5) depth)))
+                     (list (+ (car p) 0.5) (+ (cdr p) 0.5)))))
+               (shrine-1 (pick-far-cell! '()))
+               (shrine-2 (pick-far-cell! (list shrine-1)))
+               (key-spot (pick-far-cell! (list shrine-1 shrine-2)))
+               (key (make-item 'crypt-key (car key-spot) (cadr key-spot) depth))
+               ;; The reliquary's pedestal stands in the middle of every boss room.
+               (boss-room (cdr (assq 'reliquary (world-placements world)))))
           (make-crypt-level depth world (append items (list key)) creatures
-                            (reverse locks) (reverse traps) (reverse secrets) down-spot sites))))
+                            (reverse locks) (reverse traps) (reverse secrets) down-spot
+                            (list (cons 'boss-room boss-room)
+                                  (cons 'shrine-1 shrine-1)
+                                  (cons 'shrine-2 shrine-2))))))
 
-    (define (build-crypt-level seed depth)
-      (let* ((tier-rng (make-rng (+ (* seed 131) (* depth 4099))))
+    ;; ponytail: every dungeon shares Vel Aruun's tiers and seeds; #165 gives each its own maps.
+    (define (build-crypt-level seed location)
+      (let* ((depth (cdr location))
+             (tier-rng (make-rng (+ (* seed 131) (* depth 4099))))
              (tier (tier-for-depth depth))
              (w (generate-dungeon tier-rng (tier-room-count tier) (tier-name tier)))
              (its (placements->tier-items tier (world-placements w)))
              (crs (placements->tier-creatures tier-rng tier (world-placements w))))
-        (decorate-crypt-level! depth w its crs tier-rng)))
+        (decorate-crypt-level! location w its crs tier-rng)))
+
+    ;; The levels a run begins with, as (location . level). rng is the run's own: the
+    ;; barrow's first level comes from it, and play continues from where that leaves it.
+    (define (start-levels seed rng)
+      (let* ((town (make-town))
+             (dungeon (generate-dungeon rng))
+             (items (placements->items (world-placements dungeon)))
+             (creatures (placements->creatures rng (world-placements dungeon))))
+        (list (cons '(cinderfell . 0)
+                    (make-crypt-level 0 town
+                                      (append (placements->items (world-placements town)) (extra-town-npcs))
+                                      '() '() '() '() #f '()))
+              (cons '(vel-aruun . 1)
+                    (decorate-crypt-level! '(vel-aruun . 1) dungeon items creatures
+                                           (make-rng (+ (* seed 31) 1013)))))))
 
     (define (filter keep? xs)
       (cond ((null? xs) '())

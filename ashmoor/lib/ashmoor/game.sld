@@ -47,7 +47,7 @@
           game-spellmake-note game-spellmake-row-kind game-spellmake-naming?
           game-spellmake-preview game-spellmake-price game-craft-spell!
           game-spell-cost game-cast-chance
-          game-mark game-vault-time game-vault-z game-detect-time game-veil-time game-murmur-time
+          game-mark game-location game-vault-time game-vault-z game-detect-time game-veil-time game-murmur-time
           game-crypt-depth game-crypt-tier game-crypt-tier-name
           game-tier-hp-scale game-creature-effective-max-hp
           game-locks game-traps game-secrets game-crypt-keys
@@ -67,7 +67,7 @@
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor world) (ashmoor raycast)
           (ashmoor character) (ashmoor combat) (ashmoor creature) (ashmoor dialogue)
           (ashmoor weapons) (ashmoor magic) (ashmoor alchemy) (ashmoor factions)
-          (ashmoor dungeon_interact) (ashmoor game_crypt) (ashmoor game_state)
+          (ashmoor dungeon_interact) (ashmoor place) (ashmoor game_crypt) (ashmoor game_state)
           (ashmoor game_trade) (ashmoor game_save))
   (begin
     (define pi (* 4 (atan 1)))
@@ -86,35 +86,37 @@
 
     ;; Runs
 
-    (define (ensure-crypt-level! g depth)
-      (let ((existing (assv depth (%crypt-levels g))))
+    (define (ensure-level! g location)
+      (let ((existing (assoc location (%levels g))))
         (if existing
             (cdr existing)
-            (let ((lvl (build-crypt-level (game-seed g) depth)))
-              (%crypt-levels-set! g (cons (cons depth lvl) (%crypt-levels g)))
+            (let ((lvl (build-crypt-level (game-seed g) location)))
+              (%levels-set! g (cons (cons location lvl) (%levels g)))
               lvl))))
+
+    ;; Moves the player to a location, at (x y angle) or else where it is entered.
+    (define (go-to! g location . spot)
+      (let ((w (level-world (ensure-level! g location))))
+        (%location-set! g location)
+        (apply enter-world! g w
+               (if (pair? spot)
+                   spot
+                   (list (world-spawn-x w) (world-spawn-y w) (world-spawn-angle w))))))
+
+    ;; Where the current dungeon's first level comes out.
+    ;; ponytail: always its first entrance, until a dungeon has two
+    (define (way-out g)
+      (car (place-entrances (find-place (car (game-location g))))))
 
     (define (start-run! g seed class . opts)
       (let* ((race (if (pair? opts) (car opts) default-race))
              (sign (if (and (pair? opts) (pair? (cdr opts))) (cadr opts) default-birthsign))
              (rng (make-rng seed))
-             (town (make-town))
-             (dungeon (generate-dungeon rng))
-             (t1-items (placements->items (world-placements dungeon)))
-             (t1-creatures (placements->creatures rng (world-placements dungeon)))
-             (deco-rng (make-rng (+ (* seed 31) 1013)))
-             (t1-level (decorate-crypt-level! 1 dungeon t1-items t1-creatures deco-rng)))
+             (levels (start-levels seed rng)))
         (%seed-set! g seed)
         (%rng-set! g rng)
         (%character-set! g (make-character class race sign))
-        (%town-set! g town)
-        (%dungeon-set! g dungeon)
-        (%crypt-depth-set! g 0)
-        (%crypt-levels-set! g (list (cons 1 t1-level)))
-        (%town-items-set! g (append (placements->items (world-placements town))
-                                    (extra-town-npcs)))
-        (%dungeon-items-set! g (level-items t1-level))
-        (%creatures-set! g t1-creatures)
+        (%levels-set! g levels)
         (%projectiles-set! g '())
         (%dots-set! g '())
         (%stage-set! g 0)
@@ -188,46 +190,40 @@
         (%blessed-at-set! g #f)
         (%topics-set! g '())
         (%regen-acc-set! g 0.0)
-        (enter-world! g town (world-spawn-x town) (world-spawn-y town) (world-spawn-angle town))
+        (go-to! g '(cinderfell . 0))
         (say! g "You arrive in Cinderfell as the ash falls.")
         (say! g "Press E to speak with folk, J for your journal, C for yourself.")
         (set-state! g 'explore)))
 
     (define (game-descend-crypt! g)
-      (let ((d (game-crypt-depth g)))
-        (if (and (> d 0) (< d 3))
-            (let* ((next-d (+ d 1))
-                   (lvl (ensure-crypt-level! g next-d))
-                   (w (level-world lvl)))
-              (%crypt-depth-set! g next-d)
-              (enter-world! g w (world-spawn-x w) (world-spawn-y w) (world-spawn-angle w))
-              (say! g (string-append "You descend into " (tier-name (tier-for-depth next-d))
-                                     " (Depth " (number->string next-d) ")."))
-              (emit-cue! g 'step-stone)
-              #t)
-            #f)))
+      (let ((next (cons (car (game-location g)) (+ (game-crypt-depth g) 1))))
+        (and (in-dungeon? g)
+             (location? next)
+             (begin
+               (go-to! g next)
+               (say! g (string-append "You descend into " (game-crypt-tier-name g)
+                                      " (Depth " (number->string (cdr next)) ")."))
+               (emit-cue! g 'step-stone)
+               #t))))
 
     (define (game-ascend-crypt! g)
       (let ((d (game-crypt-depth g)))
         (cond
           ((= d 1)
-           (%crypt-depth-set! g 0)
-           (enter-world! g (game-town g) 11.5 14.5 (* -0.5 pi))
+           (let ((e (way-out g)))
+             (go-to! g (entrance-location e) (entrance-x e) (entrance-y e) (entrance-angle e)))
            (say! g "You climb back out into the ashfall.")
            (emit-cue! g 'step-ash)
            #t)
           ((> d 1)
-           (let* ((prev-d (- d 1))
-                  (lvl (ensure-crypt-level! g prev-d))
-                  (w (level-world lvl))
-                  (ds (level-down-spot lvl)))
-             (%crypt-depth-set! g prev-d)
+           (let* ((above (cons (car (game-location g)) (- d 1)))
+                  (ds (level-down-spot (ensure-level! g above))))
              (if ds
-                 (enter-world! g w (+ (list-ref ds 2) 0.5) (+ (list-ref ds 3) 0.5)
-                               (atan (list-ref ds 5) (list-ref ds 4)))
-                 (enter-world! g w (world-spawn-x w) (world-spawn-y w) (world-spawn-angle w)))
-             (say! g (string-append "You ascend to " (tier-name (tier-for-depth prev-d))
-                                    " (Depth " (number->string prev-d) ")."))
+                 (go-to! g above (+ (list-ref ds 2) 0.5) (+ (list-ref ds 3) 0.5)
+                         (atan (list-ref ds 5) (list-ref ds 4)))
+                 (go-to! g above))
+             (say! g (string-append "You ascend to " (game-crypt-tier-name g)
+                                    " (Depth " (number->string (cdr above)) ")."))
              (emit-cue! g 'step-stone)
              #t))
           (else #f))))
@@ -1240,15 +1236,13 @@
            (train! 'alteration 10)
            (train! 'acrobatics 6))
           ((mark)
-           (%mark-set! g (vector (game-world g) (game-px g) (game-py g) (game-angle g)
-                                 (game-crypt-depth g)))
+           (%mark-set! g (vector (game-location g) (game-px g) (game-py g) (game-angle g)))
            (say! g "A thread of memory pins this stone.")
            (train! 'mysticism 8))
           ((recall)
            (let ((m (game-mark g)))
-             (%crypt-depth-set! g (if (>= (vector-length m) 5) (vector-ref m 4) 0))
-             (enter-world! g (vector-ref m 0) (vector-ref m 1)
-                           (vector-ref m 2) (vector-ref m 3))
+             (go-to! g (vector-ref m 0) (vector-ref m 1)
+                     (vector-ref m 2) (vector-ref m 3))
              (say! g "The moor folds, yanking you back to your Mark.")
              (train! 'mysticism 10)))
           ((detect-horrors)
@@ -1539,7 +1533,7 @@
 
     ;; What E would act on: (talk . item), (site . quest-site), (take . item), (harvest . creature),
     ;; (lock . lock-entry), (trap . trap-entry), (secret . secret-wall),
-    ;; (door), (stairs), (stairs-down), (shrine), or #f.
+    ;; (door . place), (stairs), (stairs-down), (shrine), or #f.
     (define (activation-target g)
       (let* ((reach-mult (beckon-reach-mult g))
              (items (game-items g))
@@ -1585,7 +1579,9 @@
               (corpse (cons 'harvest corpse))
               (lock-t (cons 'lock lock-t))
               (trap-t (cons 'trap trap-t))
-              ((= t tile:door) (list 'door))
+              ((= t tile:door)
+               (let ((dungeon (dungeon-at (game-location g) cx cy)))
+                 (and dungeon (cons 'door dungeon))))
               ((= t tile:stairs) (list 'stairs))
               ((= t tile:stairs-down) (list 'stairs-down))
               ((= t tile:shrine) (list 'shrine))
@@ -1615,7 +1611,7 @@
                ((trap)
                 (string-append "E: Disarm " (title-words (trap-kind (trap-entry-trap (cdr target))))))
                ((secret) "E: Inspect Cracked Wall")
-               ((door) "E: Enter Vel Aruun Barrow")
+               ((door) (string-append "E: Enter " (place-name (cdr target))))
                ((shrine)
                 (let ((left (blessing-cooldown g)))
                   (if (> left 0)
@@ -1626,7 +1622,8 @@
                                (tier-name (tier-for-depth (+ (game-crypt-depth g) 1)))))
                (else
                 (if (= (game-crypt-depth g) 1)
-                    "E: Climb back to Cinderfell"
+                    (string-append "E: Climb back to "
+                                   (place-name (find-place (car (entrance-location (way-out g))))))
                     (string-append "E: Ascend to "
                                    (tier-name (tier-for-depth (- (game-crypt-depth g) 1))))))))))
 
@@ -1704,12 +1701,9 @@
             ((secret)
              (reveal-secret-wall! g (cdr target)))
             ((door)
-             (let ((lvl (ensure-crypt-level! g 1)))
-               (%crypt-depth-set! g 1)
-               (let ((d (level-world lvl)))
-                 (enter-world! g d (world-spawn-x d) (world-spawn-y d) (world-spawn-angle d))
-                 (emit-cue! g 'step-stone)
-                 (say! g "You descend into Vel Aruun Barrow."))))
+             (go-to! g (cons (place-id (cdr target)) 1))
+             (emit-cue! g 'step-stone)
+             (say! g (string-append "You descend into " (place-name (cdr target)) ".")))
             ((shrine) (receive-blessing! g))
             ((stairs-down) (game-descend-crypt! g))
             ((stairs) (game-ascend-crypt! g))))))
@@ -1743,7 +1737,7 @@
 
     ;; Replaces the current crypt level's creatures, for tests and debugging.
     (define (game-set-creatures! g creatures)
-      (%level-creatures-set! (current-crypt-level g) creatures))
+      (%level-creatures-set! (current-level g) creatures))
 
     (define (game-turn! g radians)
       (%angle-set! g (+ (game-angle g) radians)))
