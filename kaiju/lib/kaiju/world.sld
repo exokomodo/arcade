@@ -11,7 +11,8 @@
           thing-kind thing-height thing-height-set! thing-width thing-full-height
           thing-color thing-eaten? thing-eat! thing-point thing-revive! thing-changes change-thing!
           collision-radius thing-hull thing-canopy barrier
-          roof-radius floor-radius)
+          roof-radius roof-at floor-radius
+          make-thing-of stand-thing thing-fixed?)
   (import (scheme base) (scheme inexact) (kaiju sphere))
   (begin
     ;; How many times wider this planet is than the 2 km one that cells and things were tuned on.
@@ -72,7 +73,7 @@
       world?
       (seed world-seed)
       (look world-look)
-      (theme world-theme) ; moon, temperate, ocean, volcanic, or glacial
+      (theme world-theme) ; moon, temperate, ocean, volcanic, glacial, or yard
       (hills world-hills)
       (relief world-relief) ; craters on the moon, calderas on volcanic planets, ridge waves on glacial ones
       (climate world-climate)
@@ -89,6 +90,7 @@
           ((volcanic) (+ h (craters-at relief d)))
           ((ocean) (- h 36.0)) ; only the hilltops stay dry
           ((glacial) (+ h 12.0 (* 16.0 (max 0.0 (- 1.0 (abs (waves-at relief d)))))))
+          ((yard) 0.0) ; flat, for the test yard
           (else h))))
 
     ;; Craters are #(direction 1/radius^2 depth), from `lo` to `hi` meters in radius.
@@ -144,7 +146,7 @@
         ;; Towns go on dry land. The first is the biggest, and is where the kaiju hatches.
         ;; ponytail: capped, so planets past 10 km have fewer towns for their size. #232 places them by cell.
         (let loop ((n 0) (towns '()))
-          (if (= (length towns) (min 300.0 (round (* 12.0 (square (breadth))))))
+          (if (= (length towns) (if (eq? theme 'yard) 0 (min 300.0 (round (* 12.0 (square (breadth)))))))
               (%world-towns-set! world (reverse towns))
               (let ((d (random-direction seed (+ 1000 n))))
                 (loop (+ n 1)
@@ -284,7 +286,8 @@
              (land (lambda ()
                      (let ((climate (waves-at (world-climate world) d)))
                        (cond ((> climate 0.55) 5) ((< climate -0.45) 6) (else 7))))))
-        (cond ((<= height sea) 0)
+        (cond ((eq? (world-theme world) 'yard) 7)
+              ((<= height sea) 0)
               ((in-town? (node-towns node) d) 1)
               ((> (abs (vector-ref d 1)) 0.9) 2)
               ((< height (+ sea 4.0)) 3)
@@ -369,6 +372,28 @@
     ;; Distance from the planet's center to the top of the thing.
     (define (roof-radius node) (+ (node-radius node) (thing-height (node-thing node))))
 
+    ;; How far from the planet's center a thing would hold up feet at `up`. That is its top, except on a
+    ;; ramp, which rises from corners 0 and 1 to corners 3 and 2. Past an edge, the nearest spot counts.
+    (define (roof-at node up)
+      (if (eq? (thing-kind (node-thing node)) 'ramp)
+          (let* ((low (footprint node 0 1.0)) (run (add (footprint node 3 1.0) (scale low -1.0)))
+                 (along (/ (dot (add (scale up (planet-radius)) (scale low -1.0)) run) (dot run run))))
+            (+ (node-radius node) (* (max 0.0 (min 1.0 along)) (thing-height (node-thing node)))))
+          (roof-radius node)))
+
+    ;; -- Things put down by hand -------------------------------------------------------------------
+    ;; These stand on no cell of the planet, so they can be any size and anywhere: a node of their own,
+    ;; with whatever corners they are given.
+    (define (make-thing-of kind tall color) (%make-thing kind 1.0 tall tall color #f))
+    ;; `at` turns meters right and ahead into a unit vector.
+    (define (stand-thing world at x y wide deep thing)
+      (let ((corner (lambda (sx sy) (let ((d (at (+ x (* sx 0.5 wide)) (+ y (* sy 0.5 deep))))) (scale d (terrain-radius world d))))))
+        (%make-node world (/ (log (/ (face-size) (max wide deep))) (log 2.0)) 0 0 0 (at x y)
+                    (vector (corner -1.0 -1.0) (corner 1.0 -1.0) (corner 1.0 1.0) (corner -1.0 1.0))
+                    #f thing #t '() #f #f)))
+    ;; Neither eaten nor knocked down, whatever the kaiju's size.
+    (define (thing-fixed? t) (and (memq (thing-kind t) '(block ramp dummy)) #t))
+
     ;; How far a thing reaches from the middle of its cell, in meters.
     (define (collision-radius node)
       (let ((t (node-thing node)))
@@ -404,7 +429,7 @@
       (let* ((t (node-thing node)) (w (thing-width t)) (top (roof-radius node))
              (tw (if (eq? (thing-kind t) 'dome) w (* w (thing-taper t))))
              (center (scale (node-center node) (node-radius node))))
-        (let loop ((i 0) (out (list (cons (node-center node) top))))
+        (let loop ((i 0) (out (list (if (eq? (thing-kind t) 'ramp) (ramp-top node) (cons (node-center node) top)))))
           (if (= i 4)
               out
               (let* ((a (footprint node i w)) (b (footprint node (modulo (+ i 1) 4) w))
@@ -412,6 +437,10 @@
                      (n (normalize (cross (add b (scale a -1.0)) (add c (scale a -1.0)))))
                      (n (if (< (dot n (add a (scale center -1.0))) 0.0) (scale n -1.0) n)))
                 (loop (+ i 1) (cons (cons n (dot n a)) out)))))))
+    (define (ramp-top node)
+      (let* ((a (footprint node 0 1.0)) (b (footprint node 1 1.0)) (c (scale (normalize (footprint node 3 1.0)) (roof-radius node)))
+             (n (normalize (cross (add b (scale a -1.0)) (add c (scale a -1.0))))) (n (if (< (dot n a) 0.0) (scale n -1.0) n)))
+        (cons n (dot n a))))
     ;; The leaves of a tree, as (center . radius).
     (define (thing-canopy node)
       (let* ((t (node-thing node)) (tall (thing-height t)) (w (thing-width t)))
@@ -439,9 +468,10 @@
             (let* ((node (car ns)) (t (node-thing node)))
               (loop (cdr ns)
                     (if (and (not (memq (thing-kind t) '(tree cow car))) (solid? t)
-                             (< best (roof-radius node)) (<= (roof-radius node) limit)
+                             ;; Nothing gets under a ramp, so its slope counts however fast it was climbed.
+                             (< best (roof-radius node)) (or (<= (roof-radius node) limit) (eq? (thing-kind t) 'ramp))
                              (over-roof? node up margin))
-                        (roof-radius node)
+                        (max best (roof-at node up))
                         best))))))
 
     ;; How wide a thing's top is, compared with its foot.
@@ -465,6 +495,7 @@
       (define theme (world-theme world))
       (define (boulder chance) (thing 'rock chance 0.55 (* 0.4 (between 0.6 1.2) (cell-size level)) (look 14)))
       (cond
+       ((eq? theme 'yard) #f) ; it brings its own
        ((and town? (eq? theme 'moon)) ; a research base
         (case size
           ((5) (thing 'antenna 0.20 0.16 (between 60.0 110.0) (pick domes)))

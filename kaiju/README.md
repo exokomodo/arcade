@@ -29,6 +29,7 @@ Pass `-- --seed 3` for a different solar system seed. The default build works to
 | `J` | Switch between save slots 1, 2, and 3 |
 | `Esc` | Pause: menu and scale comparison chart |
 | `M` | Mute / unmute audio |
+| `B` | Reset the [test yard](#test-yard-yard), while in it |
 | `~` | Open / close the [console](../README.md#console). `(editor)` there opens the [dev menu](#dev-menu-editor) |
 
 You hatch at 1.8 m, and can grow to 267,000 km. Sprinting covers 12 body heights a second at first and eases down to 1 by 250 m. Full jumps last 3 to 10 seconds unless they escape.
@@ -78,15 +79,16 @@ Everything in it is also a command, listed by `(help)`. A bad argument gets a me
 | --- | --- |
 | Start | `(start! 'skyline)` begins at a stage; `(snapshot! "name")` and `(restore! "name")`, with a box and buttons in the menu |
 | Size | `(height! 900)` in meters |
-| Place | `(go! 'ember)` for a planet, a landmark such as `'magma-well`, or `'start`; `(town! 3)` for a town on this planet |
+| Place | `(go! 'ember)` for a planet, a landmark such as `'magma-well`, or `'start`; `(town! 3)` for a town on this planet; `(yard!)` for the [test yard](#test-yard-yard) |
 | Kaiju | `(god! #t)`, `(breath! #t)`, `(unlock! #t)`, `(growth! 10)` from 1 to 100, `(load-dev!)` |
 | World | `(freeze-enemies! #t)`, `(alert! 5)`, `(spawn! 'tank 50)`, `(spawn-distance! 50)` for the menu's spawn buttons |
 | Time | `(pause! #t)` stays paused with the menu closed, `(step! 1)`, `(speed! 0.5)` from 0.1 to 8 |
 | View | `(free-camera! #t)`, `(shapes! #t)`, `(hit-areas! #t)`, `(frame-time! #t)`, `(draw-count! #t)` |
+| Tune | `(tune 'jump-full 10)`, `(load-tuning!)`, `(reset-tuning!)`, `(print-tuning)`. See [Tuning](#tuning-tune) |
 
 With the free camera on and the menu open, drag the view to move the camera, right-drag to turn and tilt it, and scroll to zoom. It stays there when the menu closes.
 
-While the menu is open or pinned, its readouts list the time played in each stage next to what the [pacing tool](#pacing) expects of a typical player.
+While the menu is open or pinned, its readouts list the time played in each stage next to what the [pacing tool](#pacing) expects of a typical player. The estimate follows the `GROWTH` numbers in the Tune tab.
 
 The first change marks the run, and `DEV RUN` shows in the bottom left corner. A marked run saves to `~/.kaiju-dev-save.scm` and never to your three slots, and hatching again keeps the mark. Loading one of your slots, or starting over with an old save's body, goes back to an unmarked run with everything switched off, and `(load-dev!)` returns to the marked one.
 
@@ -101,6 +103,22 @@ bazel run -c opt //kaiju -- --eval "(start! 'skyline)"
 A snapshot keeps the exact moment: where you are and how you are moving, attacks under way, enemies and shells, a trip through space, and everything knocked down or eaten on the planet you are on. Only dust, debris, and marks on the ground are left out, and what happens next still depends on luck. Using a name again replaces its snapshot, and `(snapshots)` lists them. They are kept in `~/.kaiju-snapshots.scm`, in the save format with an extra `moment` section. Taking one doesn't mark the run, but going back to one does.
 
 To add a start, add it to [`lib/kaiju/starts.sld`](lib/kaiju/starts.sld). A new variable that a snapshot should keep goes in both [`lib/kaiju/moment.sld`](lib/kaiju/moment.sld) and `moment-table` in `main.scm`. To add an entry to the menu, add a `dev-entry` to the list in [`overlays/dev.scm`](overlays/dev.scm).
+
+### Test Yard (`(yard!)`)
+
+A flat place to repeat the same jump. It has walls, platforms with gaps, ledges, ramps, boxes, dummies to hit, and vehicles that drive back and forth. Everything is laid out in body heights and built to your kaiju's size when it opens, so it works the same at 1.8 m and at 10 km. `WALL 8x` is a wall 8 body heights tall, with its size in meters below. Changing size with `(height! 900)` builds it again to fit.
+
+The readouts show your speed, the height and length of the last jump, its time in the air, how high it got up a wall beside it, and the damage done to dummies. A plain claw does 12, and a giant mech has 200.
+
+`B` resets the yard and puts the kaiju back at the start, at the size it came in. Practice there doesn't raise skills, and no rival turns up on its own. Walls, ledges, ramps, and dummies can't be broken. Boxes and vehicles can be eaten once they are small enough. To leave, go to any other place, such as `(go! 'start)`. Snapshots can't be taken there.
+
+### Tuning (`(tune)`)
+
+The Tune tab has a slider for each number that sets how movement, the camera, combat, and growth feel. A change applies at once, everywhere in the game, and marks the run. Lengths are in body heights. At the console, `(tune 'jump-full)` reads a number and `(tune 'jump-full 10)` sets it.
+
+Changed numbers are kept in `~/.kaiju-tuning.scm`. The game never reads that file by itself: every start uses the numbers in the source until you press `LOAD KEPT`. `RESET ALL` goes back to the source's numbers and leaves the file alone, and so does loading one of your slots.
+
+`PRINT` writes every number as Scheme to the terminal, and `(print-tuning)` writes it to the console. Paste it over `defaults` in [`lib/kaiju/tuning.sld`](lib/kaiju/tuning.sld) to make it the game's own. To add a number, add it to `defaults` and `knobs` there, and read it with `(tuned 'name)`.
 
 ## Kaiju Editor (`C` / `Tab`)
 
@@ -199,13 +217,15 @@ How fast they eat, fight, travel, and finish missions is guesswork, and all of i
 - [`lib/kaiju/dev.sld`](lib/kaiju/dev.sld): what the dev menu's entries accept, and how their sliders scale.
 - [`lib/kaiju/starts.sld`](lib/kaiju/starts.sld): the height, body, perks, and practice that each `(start!)` begins with.
 - [`lib/kaiju/moment.sld`](lib/kaiju/moment.sld): what a snapshot holds beyond an ordinary save, and how it is checked.
+- [`lib/kaiju/tuning.sld`](lib/kaiju/tuning.sld): the numbers tuned by feel, with their ranges.
+- [`lib/kaiju/yard.sld`](lib/kaiju/yard.sld): the test yard's layout, vehicle paths, jump readouts, and damage count.
 - [`lib/kaiju/ui_layout.sld`](lib/kaiju/ui_layout.sld): rects and number formats for the editor, star map, molt, and comfort overlays.
 - [`lib/kaiju/pose.sld`](lib/kaiju/pose.sld): the kaiju's body parts for a pose and build, placed for drawing.
 - [`lib/kaiju/math_util.sld`](lib/kaiju/math_util.sld): clamping, easing, number formatting, and projected-point helpers.
 - [`pacing.scm`](pacing.scm): entry point of the pacing tool.
 - [`main.scm`](main.scm): state, input, rules, audio hooks, and the frame loop. It includes the files below, which share its state.
 - [`render/`](render/): drawing for the meshes, the scene, the kaiju and its enemies, space trips, and the HUD and minimap.
-- [`overlays/`](overlays/): input and drawing for the editor, star map, molt, comfort, victory, and pause screens, and the dev menu.
+- [`overlays/`](overlays/): input and drawing for the editor, star map, molt, comfort, victory, and pause screens, the dev menu, and the test yard.
 
 The sounds come from [`sounds/make_sounds.py`](sounds/make_sounds.py).
 

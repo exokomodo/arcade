@@ -672,16 +672,20 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 | `(kaiju view)` | Live | Ground, building, and prop shapes as mesh triangles |
 | `(kaiju world)` | Live | Seeded hash, cube-sphere quadtree terrain, climate/towns, props, roof collision |
 | `(kaiju attack)` | Live | Breath gauge state machine, claw/tail/flame hit volumes, jump charge, ray aim |
-| `(kaiju army)` | Live | Stomach/digestion cap, alert scaling, tank/helicopter/jet/destroyer/mech AI, damage fade, defeat floor |
+| `(kaiju army)` | Live | Alert scaling, tank/helicopter/jet/destroyer/mech AI, damage fade, defeat floor |
 | `(kaiju rival)` | Live | Surface rival AI, telegraphed moves, size-scaled combat, defeat & devour reward |
 | `(kaiju campaign)` | Live | Run record for the victory summary, saves, and New Game+ |
 | `(kaiju space)` | Live | Flight plane steering/boost/dodge, seeded slipstream rings and asteroid belt, bumps, arrival |
 | `(kaiju encounter)` | Live | Space kaiju species, deterministic per-trip spawning, telegraphed attacks, recoil, escape, rewards |
 | `(kaiju build)` | Live | Body proportions, parts, budgets, palettes, and stats |
 | `(kaiju map)`, `(kaiju monument)` | Live | Globe minimap, biomes, and landmark monuments |
+| `(kaiju growth)` | Live | What food and big rewards are worth, and digestion |
+| `(kaiju pacing)` | Live | Estimated hours per stage, and the assumptions behind them |
 | `(kaiju progression)` | Live | Skill mastery, molt perks, world quests, and planet affinity |
 | `(kaiju save)` | Live | Atomic saves and share codes |
 | `(kaiju solar)` | Live | Five-body catalog, orbits, and routes |
+| `(kaiju tuning)` | Live | Numbers tuned by feel, which the dev menu and console change |
+| `(kaiju yard)` | Live | Test yard layout and movement readouts |
 
 ### Performance Budgets (`#38`)
 

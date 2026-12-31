@@ -82,7 +82,7 @@
              (r (add (scale (frame-right ed-stage-frame) (cos editor-yaw))
                      (scale (frame-ahead ed-stage-frame) (- (sin editor-yaw)))))
              (mouth (add (scale u (* 0.76 ed-stage-size)) (scale f (* 0.62 ed-stage-size))))
-             (speed (/ (* (- (* flame-length len-m) 0.5) ed-stage-size) flame-seconds))
+             (speed (/ (* (- (* (flame-length) len-m) 0.5) ed-stage-size) flame-seconds))
              (jitter (lambda () (km/rand-range -1.0 1.0))))
         (do ((i 0 (+ i 1))) ((= i 2))
           (set! editor-flames

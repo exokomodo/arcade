@@ -78,12 +78,12 @@
       (let loop ((ss (cdr strings)) (out (car strings)))
         (if (null? ss) out (loop (cdr ss) (string-append out between (car ss))))))
 
-    ;; A number the way it is typed, to two decimals.
+    ;; A number the way it is typed, to two decimals, or four below 1.
     (define (value-text x)
-      (let ((hundredths (exact (round (* 100 x)))))
-        (if (= 0 (modulo hundredths 100))
-            (number->string (quotient hundredths 100))
-            (number->string (/ hundredths 100.0)))))
+      (let* ((k (if (< (abs x) 1.0) 10000 100)) (n (exact (round (* k x)))))
+        (if (= 0 (modulo n k))
+            (number->string (quotient n k))
+            (number->string (/ n (inexact k))))))
 
     ;; -- Sliders -------------------------------------------------------------------------------
     ;; A log slider stands at the power of ten.

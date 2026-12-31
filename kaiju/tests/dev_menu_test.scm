@@ -1,6 +1,6 @@
 ;; Drives the dev menu in the real cartridge, with fake widgets.
 (import (scheme base) (scheme inexact) (scheme load) (check)
-        (kaiju dev) (kaiju campaign) (kaiju pacing))
+        (kaiju dev) (kaiju campaign) (kaiju pacing) (kaiju tuning))
 (load "kaiju/tests/driver.scm")
 
 ;; -- Fake widgets: `press` names the one being used, and `value` is what it is set to -------------
@@ -13,7 +13,7 @@
 (set! km/ui-slider (lambda (id label at low high) (widget id at value)))
 (set! km/ui-text-input (lambda (id text) (widget id text value)))
 (define tab #f)
-(set! km/ui-tabs (lambda (id labels at) (or tab at)))
+(set! km/ui-tabs (lambda (id labels at) (or (and (equal? id "dev-tabs") tab) at)))
 (define (use! id . opt-value)
   (set! press id)
   (set! value (and (pair? opt-value) (car opt-value)))
@@ -45,7 +45,12 @@
   (let ((shown (lambda (name) (let loop ((ls (dev-readouts))) (cond ((null? ls) "") ((has? (car ls) name) (car ls)) (else (loop (cdr ls))))))))
     (check-true "play time per stage" (and (has? (shown "STREET") " 1:15 ") (has? (shown "GIANT") " 1:02:03 ")))
     (check-true "next to the estimate" (has? (shown "STREET") (format-time (cdr (assq 'street (game-estimate 'typical))))))
-    (check-true "and in total" (has? (shown "TOTAL") " 1:03:18 ")))
+    (check-true "and in total" (has? (shown "TOTAL") " 1:03:18 "))
+    (let ((before (shown "STREET")))
+      (tune! 'nutrition 0.1)
+      (check-false "tuning growth changes the estimate" (equal? before (shown "STREET")))
+      (reset-tuning!)
+      (check-equal "and so does going back" before (shown "STREET"))))
   (check-equal "opening and pinning don't mark the run" '(#f #t) (list dev-marked? dev-pinned?))
   (tap! 27)
   (check-false "Esc closes it" dev-open?)

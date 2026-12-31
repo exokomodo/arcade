@@ -1,27 +1,22 @@
 ;; How the kaiju grows: what food is worth, how fast it is digested, and what the big rewards give.
-;; The game and the pacing tool both use these.
+;; The game and the pacing tool both use these. The numbers for food are in (kaiju tuning).
 (define-library (kaiju growth)
   (export add-meal digest meal-growth rock-growth mech-growth devour-growth grow)
-  (import (scheme base) (scheme inexact) (only (kaiju sphere) max-height))
+  (import (scheme base) (scheme inexact) (only (kaiju sphere) max-height) (only (kaiju tuning) tuned))
   (begin
-    (define nutrition 0.4)         ; mass gained per unit of volume eaten at
-    (define nutrition-height 8.0)  ; this height
-    (define late-nutrition 0.35)   ; how fast that rises with size, and
-    (define giant-nutrition 1.9)   ; how much faster past 80 m, where food gets relatively small
     ;; What eating `volume` is worth, as a fraction of height.
     (define (meal-growth height volume bonus)
-      (/ (* nutrition bonus (expt (/ height nutrition-height) late-nutrition)
-            (expt (max 1.0 (/ height 80.0)) giant-nutrition) volume)
+      (/ (* (tuned 'nutrition) bonus (expt (/ height (tuned 'nutrition-height)) (tuned 'late-nutrition))
+            (expt (max 1.0 (/ height 80.0)) (tuned 'giant-nutrition)) volume)
          (* 3.0 height height height)))
     (define rock-growth 0.006)     ; an asteroid is worth this, whatever the size
 
     ;; A meal is growth waiting to happen, as a fraction of height.
-    (define stomach 0.10)
-    (define digestion 0.011) ; per second, so nonstop eating triples height in 100 seconds
-    (define (add-meal meal more) (min stomach (+ meal more)))
+    ;; It is digested by the second, so nonstop eating triples height in 100 seconds.
+    (define (add-meal meal more) (min (tuned 'stomach) (+ meal more)))
     ;; Returns growth now and the meal left.
     (define (digest meal dt)
-      (let ((now (min meal (* digestion dt)))) (values now (- meal now))))
+      (let ((now (min meal (* (tuned 'digestion) dt)))) (values now (- meal now))))
 
     ;; Growth at once, on top of a full stomach. These multiply height.
     (define mech-growth 1.06)
