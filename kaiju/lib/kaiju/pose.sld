@@ -1,21 +1,23 @@
 ;; The kaiju's body: a string of balls with legs and back plates, in units of body height.
 (define-library (kaiju pose)
   (export make-pose pose? pose-frame pose-feet pose-size pose-look pose-stride pose-move pose-progress
-          pose-crouch pose-glow pose-dip pose-air pose-skin pose-build pose-glide pose-bend
+          pose-crouch pose-glow pose-dip pose-air pose-skin pose-build pose-glide pose-bend pose-spot
           kaiju-parts)
   (import (scheme base) (scheme inexact) (kaiju sphere) (kaiju build) (kaiju math_util) (kaiju moves))
   (begin
     ;; What it takes to draw a kaiju. `progress` is how far through `move` it is, `glow` is fire in the
     ;; mouth, `skin` is #(hide belly dark-hide plate), and everything but `size` and `feet` is 0 at rest.
-    ;; `bend`, from (kaiju moves), leans and stretches the whole body, and can be left out.
+    ;; `bend`, from (kaiju moves), leans and stretches the whole body, and can be left out. So can `spot`, the
+    ;; point it stands on, for when that isn't `feet` up from the planet's center along `frame`.
     (define-record-type <pose>
-      (%make-pose frame feet size look stride move progress crouch glow dip air skin build glide bend)
+      (%make-pose frame feet size look stride move progress crouch glow dip air skin build glide bend spot)
       pose?
       (frame pose-frame) (feet pose-feet) (size pose-size) (look pose-look) (stride pose-stride)
       (move pose-move) (progress pose-progress) (crouch pose-crouch) (glow pose-glow) (dip pose-dip)
-      (air pose-air) (skin pose-skin) (build pose-build) (glide pose-glide) (bend pose-bend))
-    (define (make-pose frame feet size look stride move progress crouch glow dip air skin build glide . opt-bend)
-      (%make-pose frame feet size look stride move progress crouch glow dip air skin build glide (if (pair? opt-bend) (car opt-bend) no-bend)))
+      (air pose-air) (skin pose-skin) (build pose-build) (glide pose-glide) (bend pose-bend) (spot pose-spot))
+    (define (make-pose frame feet size look stride move progress crouch glow dip air skin build glide . opt)
+      (%make-pose frame feet size look stride move progress crouch glow dip air skin build glide (if (pair? opt) (car opt) no-bend)
+                  (if (and (pair? opt) (pair? (cdr opt))) (cadr opt) (scale (frame-up frame) feet))))
 
     ;; Everything to draw for a pose, as points in the world:
     ;;   ball  #(point radius color), the radius in body heights
@@ -24,7 +26,7 @@
     ;; `anim-t` is the clock that sways the tail and beats the wings.
     (define (kaiju-parts b anim-t)
       (let* ((u (frame-up (pose-frame b))) (f (frame-ahead (pose-frame b))) (r (frame-right (pose-frame b)))
-             (feet (pose-feet b)) (body-h (pose-size b)) (look (pose-look b)) (stride (pose-stride b)) (move (pose-move b))
+             (spot (pose-spot b)) (body-h (pose-size b)) (look (pose-look b)) (stride (pose-stride b)) (move (pose-move b))
              (hide (vector-ref (pose-skin b) 0)) (belly (vector-ref (pose-skin b) 1))
              (dark-hide (vector-ref (pose-skin b) 2)) (plate (vector-ref (pose-skin b) 3))
              (bld (pose-build b))
@@ -63,7 +65,7 @@
                    (let* ((x (* wide x)) (y (* wide y)) (z (- (* tall z) pivot))
                           (y2 (+ (* y lc) (* z ls))) (z2 (+ pivot (- (* z lc) (* y ls))))
                           (x3 (+ (* x bc) (* z2 bs))) (z3 (max low (- (* z2 bc) (* x bs)))))
-                     (add (scale u (+ feet (* body-h z3)))
+                     (add (add spot (scale u (* body-h z3)))
                           (add (scale side (* body-h x3)) (scale fwd (* body-h y2)))))))
              (parts '()))
         (define (ball! x y z radius color)

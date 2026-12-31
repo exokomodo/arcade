@@ -53,7 +53,7 @@
       (append
        ;; Everything that is just a number.
        (map (lambda (name) (cons name number?))
-            '(now dash-left hard-left roll-left squash lag rise footing eye-line charge facing stride look move-time combo-until meal hurt-at trouble-at next-unit breath-use-acc
+            '(now no-grip-until corner-turn dash-left hard-left roll-left squash lag rise footing eye-line charge facing stride look move-time combo-until meal hurt-at trouble-at next-unit breath-use-acc
               hitstop shake bite-until message-until hatched-at
               slide climb space-enc-hurt-at space-hurl-dmg space-recoil-x space-recoil-y off-x off-y star-x star-y
               cam-look hurry pace-share spaciness space-pull
@@ -68,6 +68,7 @@
         (cons 'drift point?)
         (cons 'bend (row-vector number? number? positive? number?))
         (cons 'asked (maybe number?))
+        (cons 'wall (maybe point?))
         (cons 'left-edge-at (maybe number?))
         (cons 'boom positive?)
         (cons 'body-unit positive?)

@@ -191,7 +191,7 @@
 (run! dt '(119))
 (check-true "a roll leads into a jump" (and airborne? (= roll-left 0.0)))
 
-;; Low things are vaulted at a run, tall ones stop it.
+;; Low things are vaulted at a run. wall_test has the tall ones.
 (define (run-at! tall keys)
   (let ((p (let loop ((ps pieces)) (if (and (equal? "LEDGE" (piece-word (car ps))) (= 14.0 (piece-x (car ps))) (= tall (piece-tall (car ps)))) (car ps) (loop (cdr ps))))))
     (put! (- (piece-x p) 10.0) (piece-y p))
@@ -205,8 +205,9 @@
                            (check-near "vaults it" tall (car r))
                            (check-true "without slowing" (> (cadr r) 0.99))))
           '(0.5 1.0))
-(check-near "1.5 bodies is a wall" 0.0 (car (run-at! 1.5 '())))
+(check-near "1.5 bodies is a wall to run up" 1.5 (car (run-at! 1.5 '())))
 (set! shift? #f)
+(check-near "that stops a walk" 0.0 (car (run-at! 1.5 '())))
 (check-near "a walk stops at half a body" 0.0 (car (run-at! 0.5 '())))
 
 ;; Off an edge, a jump still counts for a moment.

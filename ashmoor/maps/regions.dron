@@ -1,4 +1,5 @@
-; What the outdoors is made of. The generator reads this; the game does not. See "Generate the moor" in the README.
+; What the outdoors is made of. The generator reads this, and people in the game
+; read :danger from it. See "Generate the moor" in the README.
 ;
 ; Tiles are given as the characters of maps/moor.dron. A string of several goes from the first, at the foot of
 ; a cliff or the most common, to the last. Names are placeholders until the story is settled.
@@ -22,6 +23,8 @@
   ;                                     read the name. At most 11 by 11.
   ;   :creatures                        what lives there. One named twice is twice as common
   ;   :lairs :pack                      how many lairs, well away from roads, and the most creatures in each
+  ;   :danger                           from 1 to 3, by what lives there. People warn of those at 3, and signs that are
+  ;                                     put there by hand should too
   ;   :folk                             whose the stops along its roads are. Each has at most one of each stop
   ; What stands beside a road that would otherwise go on for too long with nothing to stop for. The picture is as
   ; for :landmark, at most 7 by 7 to leave a way around it. What it :holds lies at the @: up to three of gold,
@@ -55,7 +58,7 @@
         "...@..."
       )
       :landmarks ("The Old Hearth" "The Leaning Kiln" "Widow's Cairn")
-      :creatures (rat rat skeleton gulp-hound) :lairs 60 :pack 1
+      :creatures (rat rat skeleton gulp-hound) :lairs 60 :pack 1 :danger 1
       :folk ("Old Marl's" "Widow Tench's" "Grinder Holt's" "The Last Mason's" "Peat Annie's" "The Lamplighter's" "Cinder Nell's" "Deaf Morrow's")
     }
     {
@@ -72,7 +75,7 @@
         "...@..."
       )
       :landmarks ("The First Mouth" "The Second Mouth" "The Mouth That Sings")
-      :creatures (ocular-sentinel lantern-maw chitin-stalker hollow-choir) :lairs 60 :pack 3
+      :creatures (ocular-sentinel lantern-maw chitin-stalker hollow-choir) :lairs 60 :pack 3 :danger 3
       :folk ("Nobody's" "Scorched Bettany's" "The Glassblower's" "Ember Joss's" "Two-Kettle Tam's" "The Late Arrival's" "Mother Clinker's" "Burnt Elias's")
     }
     {
@@ -88,7 +91,7 @@
         "..@.."
       )
       :landmarks ("The Nail" "The Candle That Was" "Four and One")
-      :creatures (skeleton skeleton pale-choirist) :lairs 60 :pack 2
+      :creatures (skeleton skeleton pale-choirist) :lairs 60 :pack 2 :danger 2
       :folk ("The Gravedigger's" "Quiet Osk's" "The Third Son's" "Sexton Weir's" "Mother Pallor's" "The Patient Widow's" "Bell-Ringer Moth's" "Old Nobody's")
     }
     {
@@ -105,7 +108,7 @@
         ".I.I.I."
       )
       :landmarks ("The Ring of Aunts" "The Counting Stones" "The Deaf Choir")
-      :creatures (gulp-hound gulp-hound rat) :lairs 60 :pack 3
+      :creatures (gulp-hound gulp-hound rat) :lairs 60 :pack 3 :danger 2
       :folk ("Shepherd Lorn's" "The Beekeeper's" "Aunt Farrow's" "Long Hob's" "The Piper's" "Two Sisters'" "Honest Rook's" "The Goat Bishop's")
     }
     {
@@ -121,7 +124,7 @@
         "...@..."
       )
       :landmarks ("The Sleeper's Back" "The Drowned Loaf" "Grandmother Moss")
-      :creatures (mire-shoggoth sunken-thrall lantern-maw) :lairs 60 :pack 2
+      :creatures (mire-shoggoth sunken-thrall lantern-maw) :lairs 60 :pack 2 :danger 3
       :folk ("Eel Maggie's" "The Ferryman's" "Damp Corwin's" "Reedcutter Pim's" "Grandfather Sog's" "Toad Hettie's" "The Leech Doctor's" "Wet Silas's")
     }
     {
@@ -136,7 +139,7 @@
         "P.....P"
       )
       :landmarks ("The Long Whale" "The Dry Pier" "The Teeth of the Tide")
-      :creatures (chitin-stalker chitin-stalker sunken-thrall) :lairs 60 :pack 2
+      :creatures (chitin-stalker chitin-stalker sunken-thrall) :lairs 60 :pack 2 :danger 2
       :folk ("The Salter's" "Captain Brack's" "Gull Tibby's" "The Drowned Cook's" "Netmender Isk's" "The Wrecker's" "Barnacle Joan's" "Low Tide Peder's")
     }
   )

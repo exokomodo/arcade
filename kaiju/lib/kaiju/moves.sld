@@ -69,7 +69,7 @@
     (define (bend-bank b) (vector-ref b 1))
     (define (bend-stretch b) (vector-ref b 2))
     (define (bend-roll b) (vector-ref b 3))
-    ;; `state` is run, air, dash, slam, or roll. `ahead` is the speed forward and `rise` upward, as shares
+    ;; `state` is run, air, dash, slam, glide, or roll. `ahead` is the speed forward and `rise` upward, as shares
     ;; of a sprint and a full jump. `push` and `aside` are how hard it speeds up and turns right, -1 to 1.
     ;; `squash` is how hard it just landed, 0 to 1, and `rolled` how far through a roll it is.
     (define (body-bend state ahead push aside rise squash rolled)
@@ -80,6 +80,7 @@
         (case state
           ((dash) (bend 0.95 (* 0.2 aside) -0.08))
           ((slam) (bend 1.1 0.0 0.14))
+          ((glide) (bend 1.0 (* 0.5 aside) 0.06))
           ((air) (bend (+ (* 0.2 ahead) (* -0.3 rise)) (* 0.2 aside) (* 0.16 (abs rise))))
           ((roll) (vector 0.0 0.0 1.0 (* 2.0 pi (clamp rolled 0.0 1.0))))
           (else (bend (+ (* 0.26 ahead) (* 0.16 push)) (* 0.26 aside) (* -0.38 squash))))))

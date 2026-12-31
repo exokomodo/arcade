@@ -11,7 +11,7 @@
           node-view node-view-set!
           thing-kind thing-height thing-height-set! thing-width thing-full-height
           thing-color thing-eaten? thing-eat! thing-point thing-revive! thing-changes change-thing!
-          collision-radius thing-hull thing-canopy barrier
+          collision-radius thing-hull thing-canopy barrier barrier-up
           roof-radius roof-at floor-radius
           make-thing-of stand-thing thing-fixed? thing-flimsy?
           bare-radius town-middle town-plan town-plan! town-around town-level town-spot town-direction town-east town-north district-frame
@@ -664,6 +664,10 @@
     ;; How deep `up` is inside a thing's footprint grown by `margin` meters, and the unit direction
     ;; that is the shortest way out. The depth is negative outside.
     (define (barrier node up margin) (barrier-at node up margin (thing-width (node-thing node))))
+    ;; The same at `feet` from the planet's center, where a thing that tapers is narrower.
+    (define (barrier-up node up feet margin)
+      (let* ((t (node-thing node)) (share (max 0.0 (min 1.0 (/ (- feet (node-radius node)) (max 1e-9 (thing-height t)))))))
+        (barrier-at node up margin (* (thing-width t) (+ 1.0 (* share (- (thing-taper t) 1.0)))))))
     (define (barrier-at node up margin w)
       (let ((t (node-thing node)))
         (if (not (thing-round? t))
