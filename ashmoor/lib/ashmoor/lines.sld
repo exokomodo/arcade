@@ -150,20 +150,27 @@
                ((region) (region-name (place-region (home-place id))))
                (else (directions id))))))
 
-    ;; The way from someone's home to every dungeon that opens near it, and out of the
-    ;; dungeon they live in.
+    ;; The way from someone's home to the three nearest dungeons, and out of the dungeon they
+    ;; live in.
     (define (directions id)
       (let* ((home (person-home id)) (location (car home)))
-        (define (way-to p)
-          (map (lambda (e)
-                 (string-append (place-name p) " lies to the "
-                                (compass (- (+ (entrance-door-x e) 0.5) (cadr home))
-                                         (- (+ (entrance-door-y e) 0.5) (caddr home)))
-                                "."))
-               (filter (lambda (e) (equal? (entrance-location e) location)) (place-entrances p))))
+        (define (east e) (- (+ (entrance-door-x e) 0.5) (cadr home)))
+        (define (south e) (- (+ (entrance-door-y e) 0.5) (caddr home)))
+        (define (far e) (+ (square (east e)) (square (south e))))
+        ;; Every door near enough to know of, as (place . entrance).
+        (define doors
+          (apply append
+                 (map (lambda (p)
+                        (map (lambda (e) (cons p e))
+                             (filter (lambda (e) (equal? (entrance-location e) location)) (place-entrances p))))
+                      places)))
+        (define (near? d)
+          (< (length (filter (lambda (other) (< (far (cdr other)) (far (cdr d)))) doors)) 3))
+        (define (way-to d)
+          (string-append (place-name (car d)) " lies to the " (compass (east (cdr d)) (south (cdr d))) "."))
         (define (way-out e)
           (string-append "The way out leads to " (place-name (find-place (car (entrance-location e)))) "."))
-        (let ((ways (append (apply append (map way-to places))
+        (let ((ways (append (map way-to (filter near? doors))
                             (map way-out (place-entrances (home-place id))))))
           (if (null? ways)
               (string-append "There is nothing near " (place-name (home-place id)) " but open moor.")

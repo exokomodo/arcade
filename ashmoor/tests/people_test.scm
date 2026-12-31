@@ -46,7 +46,7 @@
 (define (refused? row) (guard (e (#t #t)) (add-person! row) #f))
 
 ;; ---- The table ----
-(check-equal "the townsfolk" '(ilsa orlo mirella barnaby bosk dolm tansy yarrick pell cinna guard-76 guard-77) (people-ids))
+(check-equal "the townsfolk" '(ilsa orlo mirella barnaby bosk dolm tansy yarrick pell cinna guard-83 guard-84) (people-ids))
 (for-each
   (lambda (id guild)
     (check-equal (list id 'guild) guild (npc-faction id))

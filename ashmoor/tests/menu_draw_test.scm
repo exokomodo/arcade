@@ -317,7 +317,7 @@
 (check-drawn "Decide: Spare")
 (click! "Leave It Be")
 (add-bounty! game (settlement-here game) 12345)
-(%dialogue-npc-set! game 'guard-76)
+(%dialogue-npc-set! game 'guard-83)
 (%dialogue-index-set! game 0)
 (set-state! game 'arrest)
 (for-each (lambda (choice) (check-drawn (arrest-title game choice))) arrest-choices)
