@@ -7,7 +7,7 @@
 (define (molt-card-rect i) (molt-card-rect-in (molt-layout) i))
 
 (define (next-unpicked-molt-stage)
-  (let ((top (min 6 (stage-of height))))
+  (let ((top (min 6 (open-stage))))
     (if (< top 2)
         2
         (let loop ((s 2))
@@ -26,7 +26,7 @@
   (set! molt-open? #f))
 
 (define (choose-molt-perk! idx)
-  (if (or (< (stage-of height) molt-stage)
+  (if (or (< (open-stage) molt-stage)
           (not (integer? idx)) (< idx 0) (>= idx 3))
       #f
       (let ((choices (molt-choices prog molt-stage world-seed-base)))
@@ -60,7 +60,7 @@
           (begin
             (do ((s 2 (+ s 1))) ((> s 6))
               (let ((sr (molt-stage-rect s)))
-                (when (and (<= s (stage-of height))
+                (when (and (<= s (open-stage))
                            (in-rect? mx my (vector-ref sr 0) (vector-ref sr 1) (vector-ref sr 2) (vector-ref sr 3)))
                   (set! molt-stage s))))
             (do ((i 0 (+ i 1))) ((= i 3))
@@ -76,7 +76,7 @@
          (py (vector-ref lay 3))
          (pw (vector-ref lay 4))
          (ph (vector-ref lay 5))
-         (cur-st (stage-of height))
+         (cur-st (open-stage))
          (unlocked? (>= cur-st molt-stage))
          (choices (molt-choices prog molt-stage world-seed-base))
          (aff (planet-affinity prog here))

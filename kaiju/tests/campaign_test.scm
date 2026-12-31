@@ -16,7 +16,32 @@
 (check-equal "the original is unchanged" 0 (campaign-ref c0 'rivals))
 (check-true "won" (campaign-ref (campaign-win c1) 'won))
 
+;; The nine stages run from a man's height to the end, and each keeps its own play time.
+(check-equal "stages by height"
+             '(street street rooftops skyline giant pelagia ember frost sleeper space space)
+             (map campaign-stage '(1.8 5.99 6.0 40.0 250.0 1250.0 12.5e3 125e3 1.25e6 12.5e6 267e6)))
+(check-equal "every stage is listed" '(street rooftops skyline giant pelagia ember frost sleeper space) campaign-stages)
+(define played (campaign-play (campaign-play (campaign-play c0 'street 2.0) 'skyline 5.0) 'street 1.5))
+(check-near "time in a stage adds up" 3.5 (stage-seconds played 'street))
+(check-near "and is kept apart" 5.0 (stage-seconds played 'skyline))
+(check-near "none in an unseen stage" 0.0 (stage-seconds played 'space))
+(check-near "the total counts all of it" 8.5 (campaign-ref played 'time))
+
+;; What later tickets fill in starts empty.
+(for-each (lambda (key) (check-equal "starts empty" '() (campaign-ref c0 key)))
+          '(missions checkpoint moves damage eaten-planets stage-times))
+(define full
+  (campaign-damage
+   (campaign-checkpoint
+    (campaign-mark (campaign-mark (campaign-mark played 'missions 'first-night) 'moves 'wall-run) 'eaten-planets 3)
+    'the-dam 2)
+   '((0 5 1.0 0.0 0.0 0.5) (4 3 0.0 1.0 0.0 1))))
+(check-equal "checkpoint" '(the-dam 2) (campaign-ref full 'checkpoint))
+(check-equal "a new checkpoint replaces it" '(the-dam 3) (campaign-ref (campaign-checkpoint full 'the-dam 3) 'checkpoint))
+(check-true "learned" (campaign-marked? full 'moves 'wall-run))
+
 ;; Saved form.
+(check-equal "full round trip" full (entries->campaign (campaign->entries full)))
 (check-equal "round trip" (campaign-win c1) (entries->campaign (campaign->entries (campaign-win c1))))
 (define (with key . value)
   (map (lambda (e) (if (eq? (car e) key) (cons key value) e)) (campaign->entries c1)))
@@ -25,7 +50,15 @@
  (list '() '((cycle 0)) 'junk
        (with 'cycle -1) (with 'cycle 1.5) (with 'time -1.0) (with 'time "long") (with 'time +nan.0)
        (with 'rivals 'many) (with 'rivals) (with 'visited '(0 9)) (with 'visited '(0 0)) (with 'rulers 5)
-       (with 'won 1)))
+       (with 'won 1)
+       (with 'missions "x") (with 'missions 4) (with 'missions 'a 'a) (with 'moves 'jump 'jump)
+       (with 'checkpoint 'the-dam) (with 'checkpoint 'the-dam -1) (with 'checkpoint 3 3) (with 'checkpoint 'the-dam 1 1)
+       (with 'eaten-planets 5) (with 'eaten-planets 1 1)
+       (with 'damage '(9 1.0)) (with 'damage '()) (with 'damage 3) (with 'damage '(0 +inf.0)) (with 'damage '(0 hole))
+       (map (lambda (e) (if (eq? (car e) 'damage) '(damage . 7) e)) (campaign->entries c1))
+       (cons (cons 'damage (vector->list (make-vector (+ max-damage 1) '(0 1.0)))) (campaign->entries c1))
+       (with 'stage-times '(attic 1.0)) (with 'stage-times '(street -1.0)) (with 'stage-times '(street +nan.0))
+       (with 'stage-times '(street)) (with 'stage-times '(street 1.0) '(street 2.0))))
 
 ;; Each New Game+ gets another solar system.
 (let loop ((i 0) (seed 7) (seen '()))

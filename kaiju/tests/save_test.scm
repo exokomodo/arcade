@@ -183,10 +183,10 @@
 (define sample-eaten '((0 5 1.0 0.0 0.0) (1 6 0.0 1.0 0.0)))
 (define sample-save (make-save-data 12345 1 180.5 sample-build 72.25 sample-eaten))
 
-(check-equal "save-version is 2" 2 save-version)
+(check-equal "save-version is 3" 3 save-version)
 (check-true "save-data?" (save-data? sample-save))
 (check-false "non-save rejected by save-data?" (save-data? '(1 2 3)))
-(check-equal "accessor version" 2 (save-data-version sample-save))
+(check-equal "accessor version" 3 (save-data-version sample-save))
 (check-equal "accessor seed" 12345 (save-data-seed sample-save))
 (check-equal "accessor planet" 1 (save-data-planet sample-save))
 (check-near "accessor height" 180.5 (save-data-height sample-save))
@@ -197,7 +197,7 @@
 (let* ((sexp (save->sexp sample-save))
        (rt (sexp->save sexp)))
   (check-true "sexp round-trips" (save-data? rt))
-  (check-equal "rt version" 2 (save-data-version rt))
+  (check-equal "rt version" 3 (save-data-version rt))
   (check-equal "rt seed" 12345 (save-data-seed rt))
   (check-equal "rt planet" 1 (save-data-planet rt))
   (check-near "rt height" 180.5 (save-data-height rt))
@@ -238,8 +238,12 @@
    (list 42 '() '(wrong-tag (version 1))
          (sexp-without-field base 'version)
          (sexp-with-field base 'version 0)
-         (sexp-with-field base 'version 3)
-         (sexp-with-field base 'version 2.0)
+         (sexp-with-field base 'version 2)
+         (sexp-with-field base 'version 4)
+         (sexp-with-field base 'version 3.0)
+         (sexp-without-field base 'stage)
+         (sexp-with-field base 'stage 'street)    ; 180.5 m is the skyline
+         (sexp-with-field base 'stage 'attic)
          (sexp-with-field base 'seed 1.5)
          (sexp-with-field base 'planet -1)
          (sexp-with-field base 'planet 5)
@@ -256,7 +260,7 @@
          (sexp-with-field base 'eaten '((0 5 0.0 0.0 0.0)))
          (sexp-with-field base 'eaten too-many-eaten))))
 
-;; -- v2 progression, landmarks & comfort --------------------------------------------------
+;; -- Progression, landmarks & comfort --------------------------------------------------
 (define full-prog (make-progression))
 (record-use! full-prog 'claws 7)
 (record-use! full-prog 'tail 1)
@@ -272,7 +276,7 @@
 (comfort-set-shake! full-comfort 0.4)
 (comfort-set-flash! full-comfort 0.7)
 (comfort-set-turn-speed! full-comfort 1.6)
-(comfort-set-tilt! full-comfort 42.5)
+(comfort-set-field-of-view! full-comfort 72.5)
 (comfort-toggle-mute! full-comfort)
 (comfort-toggle-subtitles! full-comfort)
 (toggle-reduced-motion! full-comfort)
@@ -301,7 +305,7 @@
     (check-equal (string-append label " idle quest") 'idle (quest-state p 'dying-forest 0))
     (check-equal (string-append label " landmarks") full-landmarks (save-data-landmarks data))
     (check-near (string-append label " turn speed") 1.6 (comfort-turn-speed c))
-    (check-near (string-append label " tilt") 42.5 (comfort-camera-tilt c))
+    (check-near (string-append label " field of view") 72.5 (comfort-field-of-view c))
     (check-true (string-append label " muted") (comfort-muted? c))
     (check-true (string-append label " subtitles") (comfort-subtitles? c))
     (check-near (string-append label " reduced shake") 0.0 (comfort-shake-scale c))
@@ -311,22 +315,51 @@
     (check-near (string-append label " restored flash") 0.7 (comfort-flash-scale c))))
 
 (check-default-extras "6-arg constructor" sample-save)
-(check-full-extras "v2 sexp" (sexp->save (save->sexp full-save)))
+(check-full-extras "sexp" (sexp->save (save->sexp full-save)))
 
-;; A real v1 payload, as written before v2.
+;; Real payloads from versions 1 and 2. Neither can continue, but its body can hatch again.
 (define v1-sexp
   '(kaiju-save (version 1) (seed 12345) (planet 1) (height 180.5) (health 72.25)
-               (build (bulk 1.0) (legs 1.0) (tail 1.0) (jaw 1.0) (crest none) (claws standard) (back plates)
-                      (tail-tip taper) (breath fire) (stance biped) (hide 0) (belly 0) (plate 0))
+               (build (bulk 1.2) (legs 1.0) (tail 1.0) (jaw 1.0) (crest none) (claws standard) (back plates)
+                      (tail-tip taper) (breath frost) (stance biped) (hide 0) (belly 0) (plate 0))
                (eaten ((0 5 1.0 0.0 0.0)))))
-(let ((migrated (sexp->save v1-sexp)))
-  (check-true "v1 migrates" (save-data? migrated))
-  (check-equal "v1 becomes v2" 2 (save-data-version migrated))
-  (check-equal "v1 seed kept" 12345 (save-data-seed migrated))
-  (check-near "v1 height kept" 180.5 (save-data-height migrated))
-  (check-equal "v1 eaten kept" '((0 5 1.0 0.0 0.0)) (save-data-eaten migrated))
-  (check-default-extras "v1" migrated)
-  (check-true "migrated save round-trips as v2" (save-data? (sexp->save (save->sexp migrated)))))
+(define v2-sexp
+  (append
+   '(kaiju-save (version 2))
+   (list-tail v1-sexp 2)
+   '((progression (skills (claws 3) (tail 0) (breath 0) (leap 0) (feast 0)) (perks) (quests))
+     (landmarks)
+     (comfort (shake 1.0) (flash 1.0) (turn-speed 1.0) (camera-tilt 30.0) (muted? #f) (subtitles? #f)
+              (reduced-motion #f) (saved-shake 1.0) (saved-flash 1.0))
+     (campaign (cycle 0) (time 9.0) (visited 0 1) (rulers) (quests 0) (rivals 0) (space 0) (won #f)))))
+(define old-body (build-with-part (build-with-prop default-build 'bulk 1.2) 'breath 'frost))
+(for-each
+ (lambda (old)
+   (check-false "an old save can't continue" (sexp->save old))
+   (check-true "its body can be used" (build-equal? old-body (old-save-build old)))
+   (check-false "a damaged body can't" (old-save-build (sexp-with-build-field old 'bulk 2.0)))
+   (check-false "nor a missing one" (old-save-build (sexp-without-field old 'build))))
+ (list v1-sexp v2-sexp))
+(for-each (lambda (other) (check-false "not an old save" (old-save-build other)))
+          (list 42 '() '(kaiju-save) (save->sexp full-save) (sexp-with-field v1-sexp 'version 0)
+                (sexp-with-field v1-sexp 'version 1.0) (sexp-with-field v1-sexp 'version 99)))
+
+;; Both ends of the size range, with every field in use.
+(define full-campaign
+  (campaign-damage
+   (campaign-checkpoint
+    (campaign-mark (campaign-mark (campaign-mark (campaign-play (new-campaign 1) 'street 12.5)
+                                                 'missions 'first-night) 'moves 'wall-run) 'eaten-planets 3)
+    'the-dam 2)
+   '((0 5 1.0 0.0 0.0 0.5))))
+(for-each
+ (lambda (h stage)
+   (let ((rt (sexp->save (save->sexp (make-save-data 7 0 h sample-build 100.0 '() full-prog '() full-comfort full-campaign)))))
+     (check-true "loads at either end of the range" (save-data? rt))
+     (check-equal "exact height" h (save-data-height rt))
+     (check-equal "stage" stage (save-data-stage rt))
+     (check-equal "campaign" full-campaign (save-data-campaign rt))))
+ '(1.8 267e6) '(street space))
 
 ;; Replaces a whole entry, and one entry inside a section.
 (define (with-section sexp key body)
@@ -335,7 +368,7 @@
   (with-section sexp section
                 (map (lambda (e) (if (eq? (car e) key) (cons key body) e)) (cdr (assq section (cdr sexp))))))
 (define full-sexp (save->sexp full-save))
-(define bad-v2
+(define bad-extras
   (let ((prog-with (lambda (key body) (with-nested full-sexp 'progression key body)))
         (lms-with (lambda (body) (with-section full-sexp 'landmarks body)))
         (comfort-with (lambda (key v) (with-nested full-sexp 'comfort key (list v)))))
@@ -383,21 +416,23 @@
           (comfort-with 'saved-flash +inf.0)
           (comfort-with 'turn-speed 0.3)
           (comfort-with 'turn-speed 'fast)
-          (comfort-with 'camera-tilt 51.0)
-          (comfort-with 'camera-tilt -inf.0)
+          (comfort-with 'field-of-view 91.0)
+          (comfort-with 'field-of-view -inf.0)
+          (comfort-with 'look-speed 0.0)
+          (comfort-with 'sway 1.5)
+          (comfort-with 'invert-look? 1)
           (comfort-with 'muted? 1)
           (comfort-with 'subtitles? 'yes)
           (comfort-with 'reduced-motion '())
           (with-section full-sexp 'comfort '((shake 1.0))))))
-(for-each (lambda (bad) (check-false "v2 rejects bad extras" (sexp->save bad))) bad-v2)
+(for-each (lambda (bad) (check-false "bad extras are refused" (sexp->save bad))) bad-extras)
 
-;; The campaign record is optional, so saves from before it still load.
+;; The campaign record.
 (let* ((camp (campaign-win (campaign-mark (campaign-add (new-campaign 1) 'rivals 3) 'visited 2)))
        (sexp (save->sexp (make-save-data 5 2 2500.0 sample-build 100.0 '()
                                          (make-progression) '() (make-comfort) camp))))
   (check-equal "campaign round-trips" camp (save-data-campaign (sexp->save sexp)))
-  (check-equal "older save starts a fresh campaign" (new-campaign)
-               (save-data-campaign (sexp->save (sexp-without-field sexp 'campaign))))
+  (check-false "missing campaign refused" (sexp->save (sexp-without-field sexp 'campaign)))
   (check-false "damaged campaign rejected" (sexp->save (sexp-with-field sexp 'campaign 'junk))))
 
 ;; -- File I/O in TEST_TMPDIR ---------------------------------------------------------------
@@ -635,20 +670,107 @@
    (lambda (bad)
      (call-with-output-file cart-save-path (lambda (port) (write bad port)))
      (check-false "bad save refused" (load-state! cart-save-path)))
-   bad-v2)
+   bad-extras)
   (check-equal "bad saves leave state alone" before (live-state))
   (check-true "bad saves keep live objects"
               (and (eq? old-prog prog) (eq? old-comfort comfort) (eq? old-frame frame))))
 
-;; A v1 file loads with defaults.
-(call-with-output-file cart-save-path (lambda (port) (write v1-sexp port)))
-(check-true "v1 file loads" (load-state! cart-save-path))
-(check-near "v1 file height" 180.5 height)
-(check-equal "v1 file progression" (progression->sexp (make-progression)) (progression->sexp prog))
-(check-equal "v1 file landmarks" '() (discovered-ids))
-(check-equal "v1 file comfort" (comfort->sexp (make-comfort)) (comfort->sexp comfort))
-(check-false "v1 file unmutes" muted?)
-(check-near "v1 file volume" 1.0 volume-set)
+;; An old save in the slot. L explains and offers its body; the file stays until O replaces it.
+(define slot-path (save-path))
+(define (delete-save! path) (when (file-exists? path) (delete-file path)))
+(define (put-save! sexp)
+  (delete-save! slot-path)
+  (call-with-output-file slot-path (lambda (port) (write sexp port))))
+(define (slot-datum) (call-with-input-file slot-path read))
+(define old-hint " Old save kept: O replaces it.")
+(define (ends-with? s end)
+  (let ((n (- (string-length s) (string-length end)))) (and (>= n 0) (string=? end (substring s n (string-length s))))))
+(for-each
+ (lambda (old)
+   (put-save! old)
+   (check-true "the old body is found" (build-equal? old-body (read-old-build slot-path)))
+   (check-false "an old file doesn't load" (load-state! slot-path))
+   (grow-to! 120.0)
+   (set! message "")
+   (set! campaign (campaign-play (new-campaign 2) 'street 30.0))
+   (let ((before (live-state)) (body player-build))
+     (tap-key! 108)
+     (check-equal "L explains" old-save-offer message)
+     (check-equal "and changes nothing yet" before (live-state))
+     (km-draw)
+     ;; The offer lasts as long as its message.
+     (set! message-until now)
+     (tap-key! 108)
+     (check-equal "a late second press asks again" before (live-state))
+     (check-true "still the same body" (eq? body player-build)))
+   (tap-key! 108)
+   (check-near "a second press hatches" 1.8 height)
+   (check-true "with the old body" (build-equal? old-body player-build))
+   (check-equal "at home" 0 here)
+   (check-equal "in a new campaign" 0 (campaign-ref campaign 'cycle))
+   (check-equal "with nothing learned" (progression->sexp (make-progression)) (progression->sexp prog))
+   (check-equal "the old file is kept" old (slot-datum))
+   ;; Autosaves leave it alone and say so.
+   (check-false "autosave holds off" (autosave!))
+   (check-equal "the old file is still kept" old (slot-datum))
+   (check-true "and the player is told" (ends-with? message old-hint))
+   (set! flight (make-flight))
+   (arrive!)
+   (check-equal "landing keeps it too" old (slot-datum))
+   (check-true "landing says so" (ends-with? message old-hint))
+   ;; New Game+ would lose the finished run, so it waits for a save.
+   (let ((seed world-seed-base))
+     (open-victory!)
+     (new-game-plus!)
+     (check-equal "New Game+ waits" seed world-seed-base)
+     (check-false "back in the game to save" victory-open?))
+   (tap-key! 111)
+   (check-true "O saves over it" (save-data? (read-save-file slot-path)))
+   (check-false "and it is gone" (read-old-build slot-path))
+   (check-true "autosave works again" (autosave!)))
+ (list v1-sexp v2-sexp))
+
+;; A new save staged over an old one wins, even if the write was cut short.
+(put-save! v2-sexp)
+(check-true "staged" (write-save-file! sample-save (string-append slot-path ".tmp")))
+(check-true "the staged save loads" (save-data? (read-save-file slot-path)))
+(check-false "so there is no old one" (read-old-build slot-path))
+(delete-save! (string-append slot-path ".tmp"))
+(check-false "no path, no old save" (read-old-build #f))
+
+;; J says what an old save is good for.
+(delete-save! slot-path)
+(call-with-output-file (save-path 2) (lambda (port) (write v1-sexp port)))
+(tap-key! 106)
+(check-equal "slot toast" "Save slot 2: an old save. L starts over with its body." message)
+(tap-key! 106)
+(tap-key! 106)
+
+;; Damaged old files are refused like any other.
+(put-save! (sexp-with-build-field v2-sexp 'claws 'laser-hands))
+(let ((before (live-state)))
+  (tap-key! 108)
+  (tap-key! 108)
+  (check-equal "refused" "No valid save in slot 1." message)
+  (check-equal "nothing changed" before (live-state)))
+(delete-save! slot-path)
+
+;; Play time counts toward the stage the kaiju's height puts it in.
+(reset-run!)
+(run! 1 '())
+(check-near "time in the street" (campaign-ref campaign 'time) (stage-seconds campaign 'street))
+(check-true "about a second" (< 0.9 (stage-seconds campaign 'street) 1.1))
+
+;; Growing into a stage is a molt, and autosaves. So does reaching a mission's checkpoint.
+(check-false "nothing saved yet" (file-exists? slot-path))
+(grow-to! 30.0)
+(km-update (/ 1.0 60.0))
+(check-near "a molt autosaves" 30.0 (save-data-height (read-save-file slot-path)))
+(reach-checkpoint! 'the-dam 2)
+(check-equal "a checkpoint autosaves" '(the-dam 2) (campaign-ref (save-data-campaign (read-save-file slot-path)) 'checkpoint))
+(set! campaign (new-campaign))
+(tap-key! 108)
+(check-equal "and loads" '(the-dam 2) (campaign-ref campaign 'checkpoint))
 
 ;; J cycles slots, and O and L use the active one.
 (for-each (lambda (slot) (when (file-exists? (save-path slot)) (delete-file (save-path slot)))) '(1 2 3))

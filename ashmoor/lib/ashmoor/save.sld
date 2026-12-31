@@ -8,20 +8,20 @@
           save-data-character save-data-inventory save-data-organs
           save-data-weapons save-data-mark save-data-quest-stage
           save-data-journal save-data-kills save-data-potions
-          save-data-reliquary? save-data-crypts
+          save-data-reliquary? save-data-crypts save-data-people save-data-shifting?
           save->sexp sexp->save
           save-path write-save-file! read-save-file)
   (import (scheme base) (scheme file) (scheme inexact) (scheme process-context)
           (scheme read) (scheme write) (ashmoor place))
   (begin
-    (define save-version 3)
+    (define save-version 5)
     (define save-tag 'ashmoor-save)
     (define save-filename ".ashmoor-save.scm")
 
     (define-record-type <save-data>
       (%make-save-data version seed location x y angle hours
                        character inventory organs weapons mark
-                       quest-stage journal kills potions reliquary? crypts)
+                       quest-stage journal kills potions reliquary? crypts people shifting?)
       save-data?
       (version save-data-version)
       (seed save-data-seed)
@@ -40,14 +40,16 @@
       (kills save-data-kills)
       (potions save-data-potions)
       (reliquary? save-data-reliquary?)
-      (crypts save-data-crypts))
+      (crypts save-data-crypts)
+      (people save-data-people)
+      (shifting? save-data-shifting?)) ; every dungeon is generated from the seed
 
     (define (make-save-data seed location x y angle hours
                             character inventory organs weapons mark
-                            quest-stage journal kills potions reliquary? crypts)
+                            quest-stage journal kills potions reliquary? crypts people shifting?)
       (%make-save-data save-version seed location x y angle hours
                        character inventory organs weapons mark
-                       quest-stage journal kills potions reliquary? crypts))
+                       quest-stage journal kills potions reliquary? crypts people shifting?))
 
     ;; Validation primitives
 
@@ -160,7 +162,7 @@
              max-health health max-magicka magicka max-fatigue fatigue gold))
 
     (define character-optional-keys
-      '(skill-xp level-progress increases spells traits factions blessed-at topics dispositions))
+      '(skill-xp level-progress increases spells traits factions blessed-at topics dispositions arrow))
 
     (define (valid-character? ch)
       (and (alist-keys-valid? ch character-required-keys character-optional-keys)
@@ -199,6 +201,8 @@
                (symbol-list? (alist-ref ch 'topics)))
            (or (not (alist-has? ch 'dispositions)) ; absent before persuasion
                (valid-bounded-int-alist? (alist-ref ch 'dispositions) -100 100 #f))
+           (or (not (alist-ref ch 'arrow)) ; absent before arrows ran out, or #f when none is picked
+               (symbol? (alist-ref ch 'arrow)))
            (or (not (alist-has? ch 'spells))
                (let ((sp (alist-ref ch 'spells)))
                  (and (list? sp) (all? valid-spell? sp))))))
@@ -295,8 +299,10 @@
                         (nonempty-string? (cdr entry))))
                  journal)))
 
-    ;; What differs from the town or crypt level first generated, as (location . alist).
-    ;;   slain    (index x y harvested?), index into the level's creatures
+    ;; What differs from the level as its map or seed has it, as (location . alist).
+    ;; Places in the open have them too.
+    ;;   slain    (index x y harvested?), index into the level's creatures, then the IDs
+    ;;            of arrows in the body, if any
     ;;   opened   (x y) cells of opened locks
     ;;   traps    (x y detected? disarmed? triggered?)
     ;;   secrets  (x y) cells of revealed secret walls
@@ -318,7 +324,15 @@
                    (and ((car ps) (car xs)) (loop (cdr ps) (cdr xs))))))))
 
     (define valid-cell? (row-of? nonneg-int? nonneg-int?))
-    (define valid-slain? (row-of? nonneg-int? nonneg-real? nonneg-real? boolean?))
+    ;; The same, with any number of arrow IDs after it.
+    (define (row-with-arrows? . preds)
+      (lambda (row)
+        (and (list? row)
+             (let loop ((ps preds) (xs row))
+               (cond ((null? ps) (symbol-list? xs))
+                     ((null? xs) #f)
+                     (else (and ((car ps) (car xs)) (loop (cdr ps) (cdr xs)))))))))
+    (define valid-slain? (row-with-arrows? nonneg-int? nonneg-real? nonneg-real? boolean?))
     (define valid-trap? (row-of? nonneg-int? nonneg-int? boolean? boolean? boolean?))
     (define (plain-kind? k) (memq k '(gold potion reliquary crypt-key)))
     (define valid-plain-item? (row-of? plain-kind? nonneg-real? nonneg-real? nonneg-int?))
@@ -361,6 +375,18 @@
                                (all? nonneg-int? (alist-ref delta 'explored))))
                         (loop (cdr rest) (cons (car entry) seen))))))))
 
+    ;; People as (id location x y angle health hostile? searched?), then
+    ;; the IDs of arrows in them, if any. Only those that something has happened to are
+    ;; listed. Anyone missing is as the world file and the table in (ashmoor people) have them.
+    (define valid-person?
+      (row-with-arrows? symbol? location? nonneg-real? nonneg-real? finite-real? nonneg-real?
+                        boolean? boolean?))
+
+    (define (valid-people? people)
+      (and (list? people)
+           (all? valid-person? people)
+           (valid-alist? people))) ; no ID twice
+
     (define (valid-save-data? d)
       (and (save-data? d)
            (exact-integer? (save-data-version d))
@@ -381,14 +407,16 @@
            (nonneg-int? (save-data-kills d))
            (nonneg-int? (save-data-potions d))
            (boolean? (save-data-reliquary? d))
-           (valid-crypts? (save-data-crypts d))))
+           (valid-crypts? (save-data-crypts d))
+           (valid-people? (save-data-people d))
+           (boolean? (save-data-shifting? d))))
 
     ;; S-expression conversion
 
     (define expected-envelope-keys
       '(version seed location x y angle hours
                 character inventory organs weapons mark
-                quest-stage journal kills potions reliquary? crypts))
+                quest-stage journal kills potions reliquary? crypts people shifting?))
 
     (define (save->sexp data)
       (guard (e (#t #f))
@@ -411,7 +439,9 @@
                   (list 'kills (save-data-kills data))
                   (list 'potions (save-data-potions data))
                   (list 'reliquary? (save-data-reliquary? data))
-                  (list 'crypts (save-data-crypts data)))
+                  (list 'crypts (save-data-crypts data))
+                  (list 'people (save-data-people data))
+                  (list 'shifting? (save-data-shifting? data)))
             #f)))
 
     (define (parse-envelope-fields fields)
@@ -455,27 +485,37 @@
                             (loop (cdr fields))))
                      (else (cons (car fields) (loop (cdr fields)))))))))
 
-    ;; Older fields become v3 fields; those of any other version pass through. A v1
-    ;; crypt forgets its changes, as it always did, and is generated afresh. Before v3
-    ;; there was one town and one barrow. A town position keeps its x and y, which are
-    ;; now measured within Cinderfell.
+    ;; Older fields become v5 fields, one version at a time; those of any other version pass
+    ;; through. A v1 crypt forgets its changes, as it always did, and is generated afresh.
+    ;; Before v3 there was one town and one barrow. A town position keeps its x and y, which
+    ;; are now measured within Cinderfell. Before v4 nobody could be hurt, so nobody was saved.
+    ;; Before v5 every dungeon came from the run's seed, and those runs keep theirs.
     (define (migrate-fields fields)
       (case (alist-ref fields 'version)
-        ((1)
-         (if (alist-has? fields 'crypts)
-             fields
-             (migrate-fields (append (list (cons 'version 2) (cons 'crypts '())) fields))))
+        ((1) (upgrade fields 2 'crypts '()))
         ((2)
-         (map (lambda (f)
-                (cons (car f)
-                      (case (car f)
-                        ((version) save-version)
-                        ((location) (old-name->location (cdr f)))
-                        ((mark) (migrate-mark (cdr f)))
-                        ((crypts) (map (lambda (e) (cons (cons 'vel-aruun (car e)) (cdr e))) (cdr f)))
-                        (else (cdr f)))))
-              fields))
+         (migrate-fields
+           (map (lambda (f)
+                  (cons (car f)
+                        (case (car f)
+                          ((version) 3)
+                          ((location) (old-name->location (cdr f)))
+                          ((mark) (migrate-mark (cdr f)))
+                          ((crypts) (map (lambda (e) (cons (cons 'vel-aruun (car e)) (cdr e))) (cdr f)))
+                          (else (cdr f)))))
+                fields)))
+        ((3) (upgrade fields 4 'people '()))
+        ((4) (upgrade fields 5 'shifting? #t))
         (else fields)))
+
+    ;; Moves on to a version that added a field. A file that already has it is not of the
+    ;; version it claims, and stays as it is, to be refused.
+    (define (upgrade fields version key value)
+      (if (alist-has? fields key)
+          fields
+          (migrate-fields
+            (cons (cons key value)
+                  (map (lambda (f) (if (eq? (car f) 'version) (cons 'version version) f)) fields)))))
 
     (define (sexp->save sexp)
       (guard (e (#t #f))
@@ -502,7 +542,10 @@
                                 (alist-ref fields 'kills)
                                 (alist-ref fields 'potions)
                                 (alist-ref fields 'reliquary?)
-                                (alist-ref fields 'crypts))))
+                                (alist-ref fields 'crypts)
+                                (alist-ref fields 'people)
+
+                                (alist-ref fields 'shifting?))))
                     (and (valid-save-data? data) data))
                   #f))
             #f)))
@@ -554,7 +597,8 @@
             (if (not sexp)
                 #f
                 (let* ((out (open-output-string))
-                       (_ (begin (write sexp out) (newline out)))
+                       ;; A save has no cycles, and looking for them is slow in a long one.
+                       (_ (begin (write-simple sexp out) (newline out)))
                        (payload (get-output-string out)))
                   (write-text-file! tmp-path payload)
                   (if (not (read-save-file tmp-path))

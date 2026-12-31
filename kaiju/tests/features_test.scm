@@ -1,7 +1,7 @@
 ;; Headless integration tests for Kaiju Wave 3A-2:
 ;; progression (skill mastery, molt perks, world quests, planet affinity),
 ;; orthographic globe minimap (biomes, landmarks, caching, toggle),
-;; comfort settings (overlay, shake/flash/turn/tilt/mute/subtitles/reduced-motion),
+;; comfort settings (overlay, shake/flash/turn/camera/mute/subtitles/reduced-motion),
 ;; 6 new audio WAV triggers, planet-size nutrition pacing, and the pause menu.
 (import (scheme base) (scheme inexact) (scheme load) (scheme process-context) (check)
         (kaiju sphere) (kaiju world) (kaiju attack) (kaiju army)
@@ -350,17 +350,10 @@
      (km-draw)))
  '(0 1 2 3 4))
 
-;; -- 5. Comfort Overlay (K), Mute (M), Tilt, Turn Speed, Shake, Flash & Subtitles ----------
+;; -- 5. Comfort Overlay (K), Mute (M), Camera, Turn Speed, Shake, Flash & Subtitles ----------
 (reset-sandbox!)
 (set! comfort (make-comfort))
 (set! muted? #f)
-;; Verify backwards-compatible 5-arg make-camera matches 6-arg 30.0 deg.
-(let* ((fr (make-frame #(1.0 0.0 0.0) #(0.0 1.0 0.0)))
-       (c5 (make-camera fr 2000.0 100.0 1280.0 720.0))
-       (c6 (make-camera fr 2000.0 100.0 1280.0 720.0 30.0)))
-  (do ((i 0 (+ i 1))) ((= i (vector-length c5)))
-    (check-near "5-arg camera equals 6-arg 30 deg" (vector-ref c5 i) (vector-ref c6 i))))
-
 ;; K (107) opens comfort overlay, pauses world, renders cleanly.
 (let ((now0 now))
   (tap-key! 107)
@@ -369,7 +362,7 @@
   (run! 0.3 '(119))
   (check-near "clock frozen while comfort open" now0 now)
 
-  ;; Click controls in comfort-row-rect rows 0..6.
+  ;; Click controls in comfort-row-rect rows.
   (let* ((r0 (comfort-row-rect 0))
          (rx (vector-ref r0 0)) (ry (vector-ref r0 1))
          (rw (vector-ref r0 2)) (rh (vector-ref r0 3)))
@@ -390,20 +383,23 @@
   (let* ((r3 (comfort-row-rect 3))
          (rx (vector-ref r3 0)) (ry (vector-ref r3 1))
          (rw (vector-ref r3 2)) (rh (vector-ref r3 3)))
-    (click-at! (+ rx (* 0.90 rw)) (+ ry (* 0.5 rh))) ; '+' on camera tilt
-    (check-near "tilt stepped up to 35" 35.0 (comfort-camera-tilt comfort)))
-  (click-rect! (comfort-row-rect 4))
-  (check-true "row 4 toggles mute on" (comfort-muted? comfort))
-  (check-true "muted? synced with comfort" muted?)
-  (click-rect! (comfort-row-rect 5))
-  (check-true "row 5 toggles subtitles on" (comfort-subtitles? comfort))
+    (click-at! (+ rx (* 0.90 rw)) (+ ry (* 0.5 rh))) ; '+' on mouse sensitivity
+    (check-near "mouse sensitivity stepped up to 1.1" 1.1 (comfort-look-speed comfort)))
   (click-rect! (comfort-row-rect 6))
-  (check-true "row 6 enables reduced motion" (reduced-motion-on?))
+  (check-true "row 6 toggles mute on" (comfort-muted? comfort))
+  (check-true "muted? synced with comfort" muted?)
+  (click-rect! (comfort-row-rect 7))
+  (check-true "row 7 toggles subtitles on" (comfort-subtitles? comfort))
+  (click-rect! (comfort-row-rect 8))
+  (check-true "row 8 enables reduced motion" (reduced-motion-on?))
   (check-near "reduced motion zeroes apply-shake" 0.0 (apply-shake comfort 0.8))
   (check-near "reduced motion zeroes apply-flash" 0.0 (apply-flash comfort 180.0))
   (km-draw)
-  (click-rect! (comfort-row-rect 6))
-  (check-false "row 6 disables reduced motion" (reduced-motion-on?))
+  (click-rect! (comfort-row-rect 11))
+  (check-true "row 11 inverts the look" (comfort-invert-look? comfort))
+  (click-rect! (comfort-row-rect 11))
+  (click-rect! (comfort-row-rect 8))
+  (check-false "row 8 disables reduced motion" (reduced-motion-on?))
   (tap-key! 107)
   (check-false "K closes comfort overlay" comfort-open?)
   (tap-key! 107)
@@ -430,13 +426,12 @@
       (let ((ang-fast (surface-angle a1 (frame-ahead frame))))
         (check-true "higher turn-speed rotates faster" (> ang-fast (* 3.0 ang-slow)))))))
 
-;; Camera tilt (20 vs 50 deg) changes (the-camera) eye position.
-(comfort-set-tilt! comfort 20.0)
-(let ((eye20 (camera-eye (the-camera))))
-  (comfort-set-tilt! comfort 50.0)
-  (let* ((eye50 (camera-eye (the-camera)))
-         (diff (add eye50 (scale eye20 -1.0))))
-    (check-true "camera tilt changes camera eye" (> (sqrt (dot diff diff)) 10.0))))
+;; The field of view changes how big things look.
+(comfort-set-field-of-view! comfort 45.0)
+(let ((narrow (vector-ref (the-camera) 12)))
+  (comfort-set-field-of-view! comfort 90.0)
+  (check-true "a narrow view zooms in" (> narrow (* 2.0 (vector-ref (the-camera) 12)))))
+(comfort-set-field-of-view! comfort 60.0)
 
 ;; Subtitles only populate when enabled and render cleanly; reduced motion renders hurt/shake safely.
 (reset-sandbox!)
@@ -563,13 +558,11 @@
 (define (warning-reach kind)
   (breathed-on! kind 1.5)
   (rival-start! rival 'fire)
-  (let ((real km/line) (most 0.0) (from #f))
+  (let ((real beam!) (most 0.0))
     (km-draw)
-    (set! from (project cam (rival-point 0.0)))
-    (set! km/line (lambda (x1 y1 x2 y2 . rest)
-                    (set! most (max most (sqrt (+ (square (- x1 (sx from))) (square (- y1 (sy from)))))))))
+    (set! beam! (lambda (a b . rest) (set! most (max most (length-of (minus a (rival-point 0.0)))))))
     (draw-danger!)
-    (set! km/line real)
+    (set! beam! real)
     most))
 (let ((plain (warning-reach 'fire)))
   (check-true "warning drawn" (> plain 0.0))
@@ -827,7 +820,7 @@
 (pause!)
 (check-true "Esc opens the pause menu" pause-open?)
 (let ((now0 now) (frame0 frame) (feet0 feet) (height0 height))
-  (run! 0.5 '(119 32 61))
+  (run! 0.5 '(119 32))
   (check-equal "clock frozen while paused" now0 now)
   (check-true "position frozen while paused" (eq? frame0 frame))
   (check-equal "feet frozen while paused" feet0 feet)
@@ -1182,11 +1175,11 @@
       (when (> row 0)
         (let ((above (comfort-row-rect (- row 1))))
           (check-true "rows don't overlap" (> (vector-ref rc 1) (+ (vector-ref above 1) (vector-ref above 3)))))))))
-(click-rect! (comfort-row-rect 7))
-(check-true "row 7 turns on sprint toggle" (comfort-sprint-toggle? comfort))
-(check-false "row 7 leaves breath alone" (comfort-breath-toggle? comfort))
-(click-rect! (comfort-row-rect 8))
-(check-true "row 8 turns on breath toggle" (comfort-breath-toggle? comfort))
+(click-rect! (comfort-row-rect 9))
+(check-true "row 9 turns on sprint toggle" (comfort-sprint-toggle? comfort))
+(check-false "row 9 leaves breath alone" (comfort-breath-toggle? comfort))
+(click-rect! (comfort-row-rect 10))
+(check-true "row 10 turns on breath toggle" (comfort-breath-toggle? comfort))
 (km-draw)
 ;; A key pressed in the overlay and still held when it closes isn't a new press.
 (set! shift? #t)
@@ -1214,20 +1207,21 @@
 (check-false "an empty gauge ends the breath" (gauge-burning? fire))
 (check-true "and then it refills" (> (gauge-level fire) 0.0))
 
-;; A right click aims at the mouse for the whole breath, not just the click.
+;; A right click breathes where the camera points for the whole breath, not just the click.
 (fresh-comfort!)
 (comfort-toggle-breath! comfort)
-(let ((button? #t) (mouse-down? km/mouse-down?))
+(let ((button? #t) (mouse-down? km/mouse-down?) (mouse-dx km/mouse-dx) (before (frame-ahead frame)))
   (set! km/mouse-down? (lambda (b) (and button? (= b 2))))
-  (set! mouse-x (* 0.9 (km/width)))
-  (set! mouse-y (* 0.5 (km/height)))
+  (set! facing 2.0)
   (run! 0.05 '())
+  (check-near "faces where the camera does" 0.0 facing)
   (set! button? #f)
-  (let ((was facing))
-    (set! mouse-x (* 0.1 (km/width)))
-    (run! 0.05 '())
-    (check-true "right click latches breath" (gauge-burning? fire))
-    (check-true "latched breath follows the mouse" (> (abs (- facing was)) 1.0)))
+  (set! km/mouse-dx (lambda () 200.0))
+  (run! 0.05 '())
+  (check-true "right click latches breath" (gauge-burning? fire))
+  (check-near "latched breath follows the mouse" 0.0 facing)
+  (check-true "which turned the camera" (> (surface-angle before (frame-ahead frame)) 1.0))
+  (set! km/mouse-dx mouse-dx)
   (set! km/mouse-down? mouse-down?))
 
 ;; The pause menu doesn't take presses.

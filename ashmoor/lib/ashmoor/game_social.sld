@@ -1,12 +1,12 @@
 ;; Winning people over for (ashmoor game): how each person likes the player, persuasion,
 ;; whether a merchant takes an offer, and paid trainers.
 (define-library (ashmoor game_social)
-  (export game-disposition game-liking change-liking! persuade-approaches persuade-chance persuade!
-          haggle-chance merchant-agrees! npc-lessons lesson-hours lesson-price train! social-topics)
+  (export game-disposition game-liking game-favor change-liking! persuade-approaches persuade-chance persuade!
+          haggle-chance merchant-agrees! lesson-hours lesson-price train! social-topics)
   (import (scheme base) (ashmoor character) (ashmoor dialogue) (ashmoor factions)
-          (ashmoor rng) (ashmoor game_crypt) (ashmoor game_state))
+          (ashmoor people) (ashmoor rng) (ashmoor game_crypt) (ashmoor game_state))
   (begin
-    ;; What persuasion and bad offers have added to a person's disposition, -100 to 100.
+    ;; What persuasion, bad offers, and attacks have added to a person's disposition, -100 to 100.
     (define (game-liking g npc)
       (let ((p (assq npc (%likings g)))) (if p (cdr p) 0)))
 
@@ -14,10 +14,14 @@
       (%likings-set! g (cons (cons npc (clamp (+ (game-liking g npc) delta) -100 100))
                              (filter (lambda (p) (not (eq? (car p) npc))) (%likings g)))))
 
-    ;; 0 to 100: their faction's view of the player, Personality, and liking.
+    ;; What a person adds to their faction's view of the player: how they felt at first, and liking.
+    (define (game-favor g npc)
+      (+ (person-disposition npc) -50 (game-liking g npc)))
+
+    ;; 0 to 100: their faction's view of the player, Personality, and favor.
     (define (game-disposition g npc)
       (faction-disposition (game-factions g) (game-character g) (npc-faction npc)
-                           (game-liking g npc)))
+                           (game-favor g npc)))
 
     (define (succeeds? g chance)
       (<= (rng-int! (%rng g) 1 100) chance))
@@ -97,26 +101,17 @@
 
     (define lesson-hours 2)
 
-    ;; What a person teaches, as (skill . their own level).
-    (define (npc-lessons npc)
-      (case npc
-        ((ilsa) '((restoration . 50) (block . 40) (blade . 35)))
-        ((orlo) '((grafting . 60) (short-blade . 45) (blunt . 40)))
-        ((mirella) '((mercantile . 60) (alchemy . 55) (illusion . 40)))
-        ((barnaby) '((mysticism . 60) (alteration . 50) (destruction . 45)))
-        (else '())))
-
     (define (lesson-price g npc skill)
       (merchant-buy-price (* 4 (character-skill (game-character g) skill))
                           (game-character g) (game-factions g) (npc-faction npc)
-                          (game-liking g npc)))
+                          (game-favor g npc)))
 
     ;; Raises a skill by one for gold and time. Returns the trainer's reply.
     (define (train! g npc skill)
       (let* ((c (game-character g))
              (price (lesson-price g npc skill)))
         (cond
-          ((>= (character-skill c skill) (cdr (assq skill (npc-lessons npc))))
+          ((>= (character-skill c skill) (cdr (assq skill (person-lessons npc))))
            (string-append "You know as much of " (title-words skill)
                           " as I do. I have nothing left to teach you."))
           ((< (character-gold c) price)
@@ -138,4 +133,4 @@
                      (string-append "[Train " (title-words (car lesson)) ": "
                                     (number->string (lesson-price g npc (car lesson)))
                                     " marks, " (number->string lesson-hours) "h]")))
-             (npc-lessons npc))))))
+             (person-lessons npc))))))

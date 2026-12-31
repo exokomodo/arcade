@@ -1,6 +1,6 @@
 # Ashmoor
 
-A first-person RPG on a volcanic moor, written in `summa/scheme` for the Komodo engine. It's a spiritual successor to *The Elder Scrolls II: Daggerfall* and *III: Morrowind*: skills improve by use, quests advance through a journal, conversation uses keyword topics, and dungeons are seeded and procedurally generated.
+A first-person RPG on a volcanic moor, written in `summa/scheme` for the Komodo engine. It's a spiritual successor to *The Elder Scrolls II: Daggerfall* and *III: Morrowind*: skills improve by use, quests advance through a journal, conversation uses keyword topics, and dungeons are built from seeded, generated maps edited by hand.
 
 See [`DESIGN.md`](DESIGN.md) for the pillars, systems, and roadmap, including the open moor that is planned but not built yet.
 
@@ -21,6 +21,7 @@ In Cinderfell, seek out **Ilsa Marrow** (north, *The Ember Reliquary*), **Orlo t
 - **Directional & Charged Combat:** Attacks select `Chop` (standing), `Thrust` (moving forward/back), or `Slash` (strafing). Hold Left Click to charge damage and stamina, or tap for a quick strike. Block incoming blows with `B` or Right Click.
 - **Jumping:** `Space` jumps with the speed you left the ground at, for a little fatigue. Acrobatics and Strength carry you higher and farther, a heavy load less so, and *Icarian Vault* adds to it. Jump floor traps, mind the barrow's low ceilings, and expect a long fall to hurt.
 - **Bows:** Hold attack to draw, release to loose, or block to lower the bow. Arrows fly to the crosshair and drop with distance, so aim high at far targets. An arrow that touches its target always hits; Marksman adds damage and draw speed.
+- **Arrows:** Each shot spends an arrow, and a bow without any will not draw. Bone, iron, mandible, gulp-bile, and black-glass arrows differ in damage, weight, and price, and some carry a trait such as `caustic`. Ready another kind with `T`, or from the Misc tab. Misses lie where they landed, and about three in five that hit can be taken from the body with `E`. Orlo sells bundles of ten below his weapons, and more lie in the barrow. Characters who start with a bow get a full quiver.
 - **Lovecraftian Bestiary & Organ Harvesting:** Vel Aruun Barrow spawns Gulp-Hounds, Chitin-Stalkers, Lantern-Maws, Mire-Shoggoths, Sunken Thralls, Pale Choirists, Ocular Sentinels, and The Hollow Choir alongside the Barrow-Wight. Hounds pounce, maws and shoggoths spit bile, sentinels loose gaze orbs, and choirs sing a hymn you can Stagger or outrun. Press `E` near slain corpses to harvest organs.
 - **Organ-Forged Living Weapons:** Bring harvested hilts, edges, and catalysts to Orlo to graft custom living weapons (or buy weapons with marks); the bench compares the graft with your equipped weapon as you swap parts. First-person view renders your equipped weapon directly from its modular pixel-art rows—a `gaping-maw` hilt literally clamps onto the blade in its toothed gullet, chomping shut as you swing or leech, while eyes dart and glands pulse—and living traits (`leech`, `bleed`, `true-sight`, `siphon`, `caustic`, `whisper`) fire on hit.
 - **Readable Combat:** Aim at a living creature within seven tiles to see its name, health bar, and knocked down, staggered, frenzied, or winding badges under the compass. Hits, dodges, blocks, staggers, leeched life, and fully charged `CRIT` strikes pop up briefly by the reticle.
@@ -36,6 +37,7 @@ In Cinderfell, seek out **Ilsa Marrow** (north, *The Ember Reliquary*), **Orlo t
 - **Flagstone Floors & Sconce Light:** Floors recede in depth-graded stone courses that scroll as you walk. Flickering wall sconces (amber, then mossy green, then cold cyan as you descend), the Ember Reliquary, and the Hearth Shrine light nearby walls and creatures, with darkness between the pools.
 - **Responsive Fullscreen Layout:** The raycaster, z-buffer, horizon, first-person weapon, automap, HUD, and menus dynamically scale to the active window size while preserving exact `960x540` geometry for deterministic smoke testing.
 - **Hearth's Warmth:** Press `E` at the Hearth Shrine in Cinderfell once every 12 in-game hours to cure trap statuses and potion side effects, restore health, fatigue, and magicka (unless stunted), and gain a brief ward. Returning the Ember Reliquary makes the ward stronger and longer.
+- **People, Not Props:** Townsfolk have a species, guild, home, health, and an opinion of you. They turn to face you when you talk. Attack one and they fight back or run; kill one and they stay dead, services and all, with a warning if a quest needed them. Search the body with `E`.
 - **Town by Day & Night:** House windows glow a flickering amber from dusk to dawn, and the townsfolk breathe and shift where they stand.
 
 ### Controls
@@ -51,28 +53,40 @@ In Cinderfell, seek out **Ilsa Marrow** (north, *The Ember Reliquary*), **Orlo t
 | `B` / Right Click | Block incoming strikes, or lower a drawn bow without loosing |
 | `1`–`9` / `0` / `[` `]` / Scroll wheel | Select active spell (`0` = *Unlatch*); in menus the wheel scrolls long lists |
 | `F` / `H` | Cast active spell / quick-cast *Mend Flesh* |
-| `E` | Talk, take loot, harvest corpse, pick lock, disarm trap, examine quest shrine, warm yourself at the Hearth Shrine, reveal secret wall, use doors/stairs |
+| `E` | Talk, take loot, harvest or search a corpse, pick lock, disarm trap, examine quest shrine, warm yourself at the Hearth Shrine, reveal secret wall, use doors/stairs |
 | `X` | Cycle equipped weapons (in the inventory: drop one of the selected item) |
+| `T` | Ready the next kind of arrow |
 | `Q` | Drink a potion of mending |
 | `R` | Rest (8 hours; triggers level-up when ready; in the inventory: drop the whole stack) |
 | `I` | Open / close Inventory & Organ Alchemy |
 | `M` / `J` / `C` | Automap / journal / character sheet |
+| `-` / `=` | Zoom the open automap out / in, on maps too large to fit |
 | `O` / `L` | Quick-save chronicle / load chronicle |
 | `V` | Toggle audio mute (`[MUTED]` badge on HUD) |
 | `Tab` | Switch tabs in Orlo's Bench & Shop or Inventory (or close menus) |
 | `Esc` | Release mouse; pause / close panel |
 | `~` | Open / close the [console](../README.md#console) |
 
-## World file
+## Edit the outdoors
 
-The outdoors is in [`world/moor.dronb`](world/moor.dronb), in the engine's [world format](../third_party/summa/komodo/DOCS.md#worlds): the ground, the player's start, people, dungeon entrances, furniture, and loose items. The game loads this binary file. [`world/moor.dron`](world/moor.dron) is a text copy for reading diffs, and `moor_test` fails when the two differ. After changing one, make the other from it:
+The outdoors is in [`maps/moor.dronb`](maps/moor.dronb), in the engine's [world format](../third_party/summa/komodo/DOCS.md#worlds): the ground, the player's start, where people stand, dungeon entrances, furniture, and loose items. The game loads this binary file. [`maps/moor.dron`](maps/moor.dron) is a text copy for reading diffs, and `world_file_test` fails when the two differ. After changing one, make the other from it:
 
 ```bash
-bazel run //:komodo -- dron "$PWD/ashmoor/world/moor.dron" "$PWD/ashmoor/world/moor.dronb" # text to binary
-bazel run //:komodo -- dron "$PWD/ashmoor/world/moor.dronb" "$PWD/ashmoor/world/moor.dron" # binary to text
+bazel run //:komodo -- dron "$PWD/ashmoor/maps/moor.dron" "$PWD/ashmoor/maps/moor.dronb" # text to binary
+bazel run //:komodo -- dron "$PWD/ashmoor/maps/moor.dronb" "$PWD/ashmoor/maps/moor.dron" # binary to text
 ```
 
-[`lib/ashmoor/moor.sld`](lib/ashmoor/moor.sld) lists the kinds of entity and their properties. Saves refer to an entity by its `:id`, so move things freely, but never change an ID or give an old one to something new.
+[`moor.sld`](lib/ashmoor/moor.sld) lists the kinds of entity and their properties. Saves refer to an entity by its `:id`, so move things freely, but never change an ID or give an old one to something new.
+
+## Edit the dungeons
+
+Each dungeon level is a text map in [`maps/`](maps/), the same for every player. To replace one with a newly generated level, give the dungeon's ID, a seed, and a depth:
+
+```bash
+bazel run //ashmoor:bake -- vel-aruun 42 1 --force
+```
+
+Without `--force` it never overwrites a map. Run it with no arguments for the list of dungeons. Then edit the map by hand and run `bazel test //ashmoor:game_map_test`, which checks that everything can be reached. [`game_map.sld`](lib/ashmoor/game_map.sld) explains the characters and entities.
 
 ## Test
 
@@ -80,4 +94,10 @@ bazel run //:komodo -- dron "$PWD/ashmoor/world/moor.dronb" "$PWD/ashmoor/world/
 bazel test //ashmoor/...
 ```
 
-Every library under [`lib/ashmoor/`](lib/ashmoor/) has a headless test in [`tests/`](tests/). `game_test` exercises the core quest, directional combat, organ harvesting, grafting, weapon shopping, whimsical spells, and townsfolk; `jump_test` covers jumping, falls, and landing; `custom_class_test` covers the class creator; `game_modules_test` covers the crypt, trade, and save libraries behind `(ashmoor game)`; `rpg_systems_test` covers armor, alchemy, and factions; `place_test` covers the place table and quest anchors; `moor_test` covers the world file, its errors, and saves made before an edit; `save_v3_test` covers converting older saves; `quest_site_test` covers the in-crypt quest shrines; `hearth_shrine_test` covers the town shrine's blessing; `town_draw_test` covers window light and townsfolk idling; `topics_test` covers learned topics and the conversation transcript; `social_test` covers persuasion, haggling, and trainers; `menu_mouse_test` and `menu_draw_test` cover menu clicks, hit-rect layout on every menu, hover highlights, mouse-look recapture, the scroll wheel, and the inventory's tooltips, double-clicks, and drags; `loose_items_test` covers taking, dropping, selling, and saving an item of every kind; `item_art_test` covers their art and the inventory's Misc tab; `sprint_test` covers sprinting on Shift; `large_map_test` covers updates near the player, haze, wall heights, and the automap on a 256x256 map; `graft_compare_test` covers the Graft Bench's weapon comparison and its text fit; `crypt_save_audio_test` covers multi-level crypts, locks, Crypt Keys, traps, secret walls, full save/load round-trips, and audio cues; `ranged_combat_test` and `bow_draw_test` cover bows, arrow flight, and how they are drawn; and `smoke_test` replays [`tests/smoke.dron`](tests/smoke.dron) twice and requires identical frames (`custom_class_smoke_test` and `menu_mouse_smoke_test` do the same for the creator screen and mouse clicks).
+`moor_test` runs on a 2,560x2,560 map with 10,000 creatures, 10,000 items, and 400 people. To check it against the time budgets as well, on a machine that is otherwise idle:
+
+```bash
+bazel test -c opt //ashmoor:moor_test --test_env=ASHMOOR_PERF=1 --test_output=all
+```
+
+Every library under [`lib/ashmoor/`](lib/ashmoor/) has a headless test in [`tests/`](tests/). `game_test` exercises the core quest, directional combat, organ harvesting, grafting, weapon shopping, whimsical spells, and townsfolk; `jump_test` covers jumping, falls, and landing; `custom_class_test` covers the class creator; `game_modules_test` covers the crypt, trade, and save libraries behind `(ashmoor game)`; `rpg_systems_test` covers armor, alchemy, and factions; `place_test` covers the place table and quest anchors; `people_test` covers adding, fighting, killing, and saving people; `game_map_test` covers baking, loading, and the maps that ship with the game; `save_v3_test` covers converting older saves; `quest_site_test` covers the in-crypt quest shrines; `hearth_shrine_test` covers the town shrine's blessing; `town_draw_test` covers window light and how townsfolk idle, face, and fall; `topics_test` covers learned topics and the conversation transcript; `social_test` covers persuasion, haggling, and trainers; `menu_mouse_test` and `menu_draw_test` cover menu clicks, hit-rect layout on every menu, hover highlights, mouse-look recapture, the scroll wheel, and the inventory's tooltips, double-clicks, and drags; `loose_items_test` covers taking, dropping, selling, and saving an item of every kind; `item_art_test` covers their art and the inventory's Misc tab; `sprint_test` covers sprinting on Shift; `grid_test` covers finding things by area; `large_map_test` covers updates near the player, haze, wall heights, and the automap on a 256x256 map; `graft_compare_test` covers the Graft Bench's weapon comparison and its text fit; `crypt_save_audio_test` covers multi-level crypts, locks, Crypt Keys, traps, secret walls, full save/load round-trips, and audio cues; `ranged_combat_test` and `bow_draw_test` cover bows, arrow flight, and how they are drawn; `arrows_test` covers choosing, spending, breaking, recovering, buying, and saving arrows; and `smoke_test` replays [`tests/smoke.dron`](tests/smoke.dron) twice and requires identical frames (`custom_class_smoke_test` and `menu_mouse_smoke_test` do the same for the creator screen and mouse clicks).

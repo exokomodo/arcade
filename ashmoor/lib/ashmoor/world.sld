@@ -3,9 +3,9 @@
 (define-library (ashmoor world)
   (export tile:floor tile:stone tile:house tile:cliff tile:door tile:stairs tile:shrine tile:moss
           tile:locked-door tile:secret tile:stairs-down tile-set!
-          world? world-kind world-name world-w world-h world-spawn-x world-spawn-y world-spawn-angle
+          make-world world? world-kind world-name world-w world-h world-spawn-x world-spawn-y world-spawn-angle
           world-placements world-tiles tile-at solid? edge-height cell-height tile-height height-set!
-          world-max-height make-world char->tile parse-world generate-dungeon
+          world-max-height char->tile parse-world generate-dungeon
           flood-distances reachable? world-explored explore! explored?)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor crypt))
   (begin
@@ -30,20 +30,24 @@
       (name world-name)
       (w world-w)
       (h world-h)
-      (tiles world-tiles) ; row by row
+      (tiles world-tiles) ; bytes, row by row
       (heights %heights) ; of the walls, in stories
       (max-height world-max-height %max-height-set!)
-      (explored world-explored)
+      (explored world-explored) ; bytes: 1 for a tile the player has been near, else 0
       (spawn-x world-spawn-x)
       (spawn-y world-spawn-y)
       (spawn-angle world-spawn-angle)
       ;; Each is (kind x y) or (kind x y amount); creatures and items alike.
       (placements world-placements))
 
+    ;; A map of tiles, one byte each. Loops over every tile of a large map are slow, so it
+    ;; is loaded, saved, and copied in blocks.
     (define (make-world kind name w h tiles sx sy angle placements)
+      (unless (= (bytevector-length tiles) (* w h))
+        (error "a map needs one tile for each cell" name w h (bytevector-length tiles)))
       (let ((stories (default-height kind)))
         (%make-world kind name w h tiles (make-bytevector (* w h) stories) stories
-                     (make-vector (* w h) #f) sx sy angle placements)))
+                     (make-bytevector (* w h) 0) sx sy angle placements)))
 
     (define (default-height kind) (if (eq? kind 'dungeon) 1 2))
 
@@ -55,13 +59,13 @@
     (define (tile-at w x y)
       (let ((cx (cell x)) (cy (cell y)))
         (if (in-bounds? w cx cy)
-            (vector-ref (world-tiles w) (+ cx (* cy (world-w w))))
+            (bytevector-u8-ref (world-tiles w) (+ cx (* cy (world-w w))))
             tile:cliff)))
 
     (define (tile-set! w x y t)
       (let ((cx (cell x)) (cy (cell y)))
         (when (in-bounds? w cx cy)
-          (vector-set! (world-tiles w) (+ cx (* cy (world-w w))) t))))
+          (bytevector-u8-set! (world-tiles w) (+ cx (* cy (world-w w))) t))))
 
     ;; How tall the wall at a cell is, in stories of one tile. Open floor has a height too,
     ;; which a wall built there takes.
@@ -92,13 +96,13 @@
         (do ((j (- cy radius) (+ j 1))) ((> j (+ cy radius)))
           (do ((i (- cx radius) (+ i 1))) ((> i (+ cx radius)))
             (when (in-bounds? w i j)
-              (vector-set! (world-explored w) (+ i (* j (world-w w))) #t))))))
+              (bytevector-u8-set! (world-explored w) (+ i (* j (world-w w))) 1))))))
 
     (define (explored? w x y)
       (and (in-bounds? w x y)
-           (vector-ref (world-explored w) (+ x (* y (world-w w))))))
+           (= 1 (bytevector-u8-ref (world-explored w) (+ x (* y (world-w w)))))))
 
-    ;; What each character of a map stands for, or #f.
+    ;; What each character of an outdoor map stands for, or #f.
     (define (char->tile c)
       (case c
         ((#\.) tile:floor)
@@ -113,11 +117,11 @@
     (define (parse-world kind name rows)
       (let* ((h (length rows))
              (w (string-length (car rows)))
-             (tiles (make-vector (* w h) tile:floor)))
+             (tiles (make-bytevector (* w h) tile:floor)))
         (let row-loop ((y 0) (rows rows))
           (when (pair? rows)
             (do ((x 0 (+ x 1))) ((= x w))
-              (vector-set! tiles (+ x (* y w)) (or (char->tile (string-ref (car rows) x)) tile:floor)))
+              (bytevector-u8-set! tiles (+ x (* y w)) (or (char->tile (string-ref (car rows) x)) tile:floor)))
             (row-loop (+ y 1) (cdr rows))))
         (make-world kind name w h tiles 1.5 1.5 (* -0.5 pi) '())))
 
@@ -205,13 +209,13 @@
              (dname (if (and (pair? opts) (pair? (cdr opts))) (cadr opts) "Vel Aruun Barrow"))
              (ww (crypt-width crypt))
              (wh (crypt-height crypt))
-             (tiles (crypt-tiles crypt))
+             (tiles (apply bytevector (vector->list (crypt-tiles crypt))))
              (w (make-world 'dungeon dname ww wh tiles 0 0 0 '())))
         ;; Lightly weather plain stone walls with moss before placing stairs.
         (do ((i 0 (+ i 1))) ((= i (* ww wh)))
-          (when (and (= (vector-ref (world-tiles w) i) tile:stone)
+          (when (and (= (bytevector-u8-ref (world-tiles w) i) tile:stone)
                      (< (rng-float! rng) 0.12))
-            (vector-set! (world-tiles w) i tile:moss)))
+            (bytevector-u8-set! (world-tiles w) i tile:moss)))
         (let* ((entrance (crypt-entrance-room crypt))
                (boss (crypt-boss-room crypt))
                (spot (pick-stairs-spot entrance))

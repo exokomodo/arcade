@@ -59,7 +59,10 @@
   ;; Sprinting over open ground, frame by frame.
   (stand-on! radius h)
   (set! blocked? (lambda (from) #f))
+  (set! solids-near (lambda (focus meters) '()))
   (set! shift? #t)
+  (set! hurry 1.0) ; the camera has already pulled back
+  (set! boom 100.0)
   (let ((least 1e9) (most 0.0) (total 0.0) (near 1e9) (far 0.0) (n 60))
     (stroll! n '(119)
              (lambda (moved eye)
@@ -76,6 +79,7 @@
   (run! 0.5 '())
   (stroll! 20 '() (lambda (moved eye) (check-true (note "stands still") (< moved 1e-6))))
   (set! blocked? real-blocked?)
+  (set! solids-near real-solids-near)
   ;; Something as big in the way stops it, without shaking it.
   (stand-on! radius h)
   (set! things '())
@@ -90,6 +94,7 @@
   (set! look-around! real-look-around!)
   (km-draw))
 (define real-blocked? blocked?)
+(define real-solids-near solids-near)
 
 (define (check-exit! radius)
   (define leave (/ radius 8.0))
@@ -127,7 +132,8 @@
 (check-equal "267,000 km leaves anything" 'space (full-jump!))
 (run! 1 '(119))
 (km-draw)
-(run! 0.1 '(93))
+(set! meal 0.1)
+(run! 0.1 '())
 (check-near "and nothing gets bigger" max-height height)
 
 (check-done)

@@ -1,6 +1,7 @@
-;; Save v3: locations are (place . depth), and older saves are converted.
+;; Older saves are converted: v3 made locations (place . depth), v4 added people, and v5 says
+;; whether dungeons are generated from the run's seed.
 (import (scheme base) (scheme cxr) (scheme file) (scheme process-context) (scheme write) (check)
-        (ashmoor character) (ashmoor creature) (ashmoor save) (ashmoor game))
+        (ashmoor character) (ashmoor creature) (ashmoor save) (ashmoor world) (ashmoor game_crypt) (ashmoor game))
 
 (define save-file
   (string-append (or (get-environment-variable "TEST_TMPDIR") "/tmp") "/save-v3.scm"))
@@ -26,7 +27,7 @@
 ;; ---- 1. A real v2 file ----
 (let ((d (sexp->save v2)))
   (check-true "v2 parses" (save-data? d))
-  (check-equal "becomes v3" 3 (save-data-version d))
+  (check-equal "becomes v5" 5 (save-data-version d))
   (check-equal "location" '(vel-aruun . 2) (save-data-location d))
   (check-equal "mark" '((location . (cinderfell . 0)) (x . 5.5) (y . 6.25) (angle . 1.5707963267948966))
                (save-data-mark d))
@@ -43,8 +44,8 @@
   (check-equal "y" (field v2 'y) (game-py g))
   (check-false "the kill stands" (creature-alive? (cadr (game-creatures g))))
   (check-true "saves" (game-save! g save-file))
-  (check-true "loads as v3" (game-load! g2 save-file))
-  (check-equal "v3 round trip" (save->sexp (game->save-data g)) (save->sexp (game->save-data g2)))
+  (check-true "loads as v5" (game-load! g2 save-file))
+  (check-equal "v5 round trip" (save->sexp (game->save-data g)) (save->sexp (game->save-data g2)))
   (game-set-creatures! g2 '())
   (let ((c (game-character g2)))
     (let loop ((n 0))
@@ -60,6 +61,7 @@
   (check-equal "town items, not the crypt's"
                (map item-kind (game-items (let ((g (make-game))) (start-run! g 42 (car classes)) g)))
                (map item-kind (game-items g2)))
+  (check-equal "the four townsfolk" 4 (length (game-people g2)))
   (check-equal "no creatures in town" '() (game-creatures g2)))
 
 ;; ---- 2. Every old name for a location ----
@@ -92,25 +94,45 @@
       (check-equal "same spot" '(3.25 12.75) (list (game-px g) (game-py g)))))
   (list v1 v2))
 
-;; ---- 3. Bad files are refused ----
-(define v3 (save->sexp (sexp->save v2)))
-(define delta (cdar (field v3 'crypts)))
+;; ---- 3. Runs from before v5 keep the dungeons their seed made ----
+(define v5 (save->sexp (sexp->save v2)))
+(define v4 (without (swap v5 'version 4) 'shifting?))
+(define v3 (without (swap v4 'version 3) 'people))
+(for-each
+  (lambda (sexp)
+    (check-true "keeps its own barrow" (save-data-shifting? (sexp->save sexp)))
+    (write-sexp! (swap sexp 'seed 7))
+    (let ((g (make-game)))
+      (check-true "loads" (game-load! g save-file))
+      (check-equal "as seed 7 made it" (world-tiles (level-world (build-crypt-level 7 (game-location g))))
+                   (world-tiles (game-world g)))))
+  (list v1 v2 v3 v4))
+
+;; ---- 4. Bad files are refused ----
+(define delta (cdar (field v5 'crypts)))
 (for-each
   (lambda (c) (check-false (car c) (sexp->save (cdr c))))
-  (list (cons "v3 marked v2" (swap v3 'version 2))
+  (list (cons "v5 marked v2" (swap v5 'version 2))
+        (cons "v5 marked v3" (swap v5 'version 3))
+        (cons "v5 marked v4" (swap v5 'version 4))
+        (cons "v4 marked v3" (swap v4 'version 3))
         (cons "v2 marked v3" (swap v2 'version 3))
+        (cons "v2 marked v5" (swap v2 'version 5))
+        (cons "v3 marked v4" (swap v3 'version 4))
+        (cons "v4 marked v5" (swap v4 'version 5))
+        (cons "v5 with a bad shifting?" (swap v5 'shifting? 'yes))
         (cons "v2 with a numeric location" (swap v2 'location 7))
         (cons "v2 with an empty location" (swap v2 'location ""))
         (cons "v2 crypt depth 4" (swap v2 'crypts (list (cons 4 delta))))
         (cons "v2 crypts not a list" (swap v2 'crypts 7))
         (cons "v2 mark not a list" (swap v2 'mark 7))
         (cons "v2 mark with a bad depth" (swap v2 'mark (mark-at '(location . cinderfell) '(depth . -1))))
-        (cons "unknown place" (swap v3 'location '(atlantis . 1)))
-        (cons "too deep" (swap v3 'location '(vel-aruun . 4)))
-        (cons "a cellar under Cinderfell" (swap v3 'location '(cinderfell . 1)))
-        (cons "mark in an unknown place" (swap v3 'mark (mark-at '(location . (atlantis . 1)))))
-        (cons "crypt in an unknown place" (swap v3 'crypts (list (cons '(atlantis . 1) delta))))
-        (cons "duplicate level" (swap v3 'crypts (list (cons '(vel-aruun . 1) delta)
+        (cons "unknown place" (swap v5 'location '(atlantis . 1)))
+        (cons "too deep" (swap v5 'location '(vel-aruun . 4)))
+        (cons "a cellar under Cinderfell" (swap v5 'location '(cinderfell . 1)))
+        (cons "mark in an unknown place" (swap v5 'mark (mark-at '(location . (atlantis . 1)))))
+        (cons "crypt in an unknown place" (swap v5 'crypts (list (cons '(atlantis . 1) delta))))
+        (cons "duplicate level" (swap v5 'crypts (list (cons '(vel-aruun . 1) delta)
                                                        (cons '(vel-aruun . 1) delta))))))
 
 (when (file-exists? save-file) (delete-file save-file))

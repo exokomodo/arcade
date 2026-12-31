@@ -1,23 +1,26 @@
 ;; The outdoor world file: what the ground is made of, and everything that stands on it. It
 ;; is a (komodo world), so the world editor can change it. Angles are in degrees, as there.
 (define-library (ashmoor moor)
-  (export moor-file moor load-moor moor-entities make-town degrees->radians)
-  (import (scheme base) (scheme file) (scheme inexact) (ashmoor world) (ashmoor items)
+  (export maps-dir moor-file moor load-moor moor-entities make-town degrees->radians)
+  (import (scheme base) (scheme file) (scheme inexact) (scheme process-context) (ashmoor world) (ashmoor items)
           (only (komodo world) world-load world-width world-height world-layer world-entities
-                entity-id entity-kind entity-x entity-y entity-angle entity-props))
+                entity-id entity-kind entity-x entity-y entity-angle entity-prop entity-props))
   (begin
-    ;; From the top of the repository, which is also where Bazel runs the game.
-    (define moor-file "ashmoor/world/moor.dronb")
+    ;; The Bazel rules say where the cartridge is; without them, look from the repository's root.
+    (define maps-dir
+      (string-append (or (get-environment-variable "KOMODO_CARTRIDGE_DIR") "ashmoor") "/maps"))
+    (define moor-file (string-append maps-dir "/moor.dronb"))
 
     ;; Each kind of entity and its properties, all required, as (name value ...) with the
-    ;; values it can have. An entity keeps its ID for good, because saves refer to it.
+    ;; values it can have, or (name . text). An entity keeps its ID for good, because saves
+    ;; refer to it. Dungeon maps use the same names; see (ashmoor game_map).
     (define entity-kinds
-      (list '(player-start)
-            '(person (who ilsa orlo mirella barnaby))
+      (list '(spawn (name . text)) ; where a new game starts
+            '(person (id ilsa orlo mirella barnaby))
             '(dungeon-entrance (to vel-aruun)) ; stands on the door, facing the way out
-            '(furniture (shape shelf table))
-            (list 'loose-item
-                  (cons 'thing (map (lambda (c) (cdr (assq 'id c))) clutter-catalog)))))
+            '(shelf)
+            '(table)
+            (list 'clutter (cons 'id (map (lambda (c) (cdr (assq 'id c))) clutter-catalog)))))
 
     (define (text x)
       (cond ((string? x) x)
@@ -27,14 +30,15 @@
 
     (define (fail . parts) (error (apply string-append (map text parts))))
 
+    (define fix "Restore it with `git checkout -- ashmoor/maps/moor.dronb`.")
+
     ;; The world in a file, once everything in it is known to make sense to the game.
     ;; The fix comes before the reason: the engine cuts a long message short.
     (define (load-moor path)
       (unless (file-exists? path)
-        (fail path " is missing. Start the game with `bazel run -c opt //ashmoor`, or restore the "
-              "file with `git checkout -- " path "`."))
+        (fail path " is missing. " fix))
       (guard (e ((error-object? e)
-                 (fail path " is damaged. Restore it with `git checkout -- " path "`. ("
+                 (fail path " is damaged. " fix " ("
                        (error-object-message e)
                        (if (pair? (error-object-irritants e))
                            (string-append " " (text (car (error-object-irritants e))))
@@ -43,10 +47,14 @@
         (let ((w (world-load path)))
           (check-tiles w)
           (vector-for-each (lambda (e) (check-entity w e)) (world-entities w))
-          (unless (= (length (entities-of w 'player-start)) 1)
-            (fail "it needs one player-start"))
+          (unless (= (length (entities-of w '(spawn))) 1) (fail "it needs one spawn"))
+          (for-each (lambda (id)
+                      (unless (= 1 (count (lambda (e) (eq? (entity-prop e 'id) id)) (entities-of w '(person))))
+                        (fail "it needs one person who is " id)))
+                    (cdr (assq 'id (cdr (assq 'person entity-kinds)))))
           w)))
 
+    ;; ponytail: this and make-town visit each tile, which takes seconds on a full-size map (#204)
     (define (check-tiles w)
       (let ((cells (world-layer w 'tiles)) (width (world-width w)))
         (do ((i 0 (+ i 1))) ((= i (bytevector-length cells)))
@@ -65,30 +73,34 @@
                   (entity-props e))
         (for-each (lambda (known)
                     (let ((p (assq (car known) (entity-props e))))
-                      (unless (and p (memq (cdr p) (cdr known)))
+                      (unless (and p (if (eq? (cdr known) 'text) (string? (cdr p)) (memq (cdr p) (cdr known))))
                         (bad "has no valid " (car known)))))
                   (cdr kind))))
 
-    (define (entities-of w kind)
+    (define (count ok? xs)
+      (let loop ((xs xs) (n 0))
+        (cond ((null? xs) n) ((ok? (car xs)) (loop (cdr xs) (+ n 1))) (else (loop (cdr xs) n)))))
+
+    (define (entities-of w kinds)
       (let ((all (world-entities w)))
         (let loop ((i (- (vector-length all) 1)) (acc '()))
           (cond ((< i 0) acc)
-                ((eq? (entity-kind (vector-ref all i)) kind) (loop (- i 1) (cons (vector-ref all i) acc)))
+                ((memq (entity-kind (vector-ref all i)) kinds) (loop (- i 1) (cons (vector-ref all i) acc)))
                 (else (loop (- i 1) acc))))))
 
     (define moor (load-moor moor-file))
 
     ;; In file order.
-    (define (moor-entities kind) (entities-of moor kind))
+    (define (moor-entities . kinds) (entities-of moor kinds))
 
     (define (degrees->radians a) (* (/ a 180) (* 4 (atan 1))))
 
     (define (make-town)
       (let* ((cells (world-layer moor 'tiles))
              (n (bytevector-length cells))
-             (tiles (make-vector n))
-             (start (car (moor-entities 'player-start))))
+             (tiles (make-bytevector n))
+             (start (car (moor-entities 'spawn))))
         (do ((i 0 (+ i 1))) ((= i n))
-          (vector-set! tiles i (char->tile (integer->char (bytevector-u8-ref cells i)))))
-        (make-world 'town "Cinderfell" (world-width moor) (world-height moor) tiles
+          (bytevector-u8-set! tiles i (char->tile (integer->char (bytevector-u8-ref cells i)))))
+        (make-world 'town (entity-prop start 'name) (world-width moor) (world-height moor) tiles
                     (entity-x start) (entity-y start) (degrees->radians (entity-angle start)) '())))))

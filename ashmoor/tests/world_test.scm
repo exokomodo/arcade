@@ -4,6 +4,7 @@
 
 (check-equal "town size" '(24 18) (list (world-w town) (world-h town)))
 (check-equal "town spawn" '(11.5 13.5) (list (world-spawn-x town) (world-spawn-y town)))
+(check-equal "nothing placed by the map" '() (world-placements town))
 (check-equal "barrow door" tile:door (tile-at town 11 15))
 (check-false "floor before the door" (solid? town 11.5 14.5))
 (check-true "outside the map is solid" (solid? town -1 3))
@@ -63,5 +64,16 @@
   (check-equal "a landmark" 9 (tile-height moor 1.5 1.5))
   (check-equal "the tallest" 9 (world-max-height moor))
   (check-equal "its neighbor is unchanged" 2 (tile-height moor 0 0)))
+
+;; A map can be made straight from its bytes, one to a tile.
+(let* ((tiles (bytevector 0 0 0 0 3 0))
+       (moor (make-world 'exterior "Moor" 3 2 tiles 0.5 0.5 0.0 '())))
+  (check-equal "a cliff" tile:cliff (tile-at moor 1 1))
+  (check-equal "open ground" tile:floor (tile-at moor 2 1))
+  (check-equal "a byte of tiles each" 6 (bytevector-length (world-tiles moor)))
+  (check-equal "a byte of memory each" 6 (bytevector-length (world-explored moor)))
+  (check-true "the wrong number of tiles is refused"
+              (guard (e (#t #t)) (make-world 'exterior "Moor" 3 3 tiles 0.5 0.5 0.0 '()) #f)))
+(check-true "a crypt's tiles are bytes" (bytevector? (world-tiles (generate-dungeon (make-rng 1)))))
 
 (check-done)

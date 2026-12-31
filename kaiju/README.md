@@ -1,6 +1,6 @@
 # Kaiju (prototype)
 
-A small prototype for the kaiju game that is being remade as described in [`DESIGN.md`](DESIGN.md). Walk around small round planets seen from a tilted overhead camera, eat and grow through six stages, customize your kaiju, pick Molt Perks, explore landmarks on a globe minimap, and launch across a five-body solar system to confront cosmic rivals.
+A small prototype for the kaiju game that is being remade as described in [`DESIGN.md`](DESIGN.md). Walk around small round planets seen from behind the kaiju, eat and grow through six stages, customize your kaiju, pick Molt Perks, explore landmarks on a globe minimap, and launch across a five-body solar system to confront cosmic rivals.
 
 ```bash
 bazel run -c opt //kaiju
@@ -12,11 +12,12 @@ Pass `-- --seed 3` for a different solar system seed. The default build works to
 
 | Key | Action |
 | --- | --- |
-| `W` `A` `S` `D` | Walk on the planet (or steer, speed up, and brake in space) |
+| Mouse | Look around, from near the ground to almost overhead |
+| `W` `A` `S` `D` | Walk the way the camera faces (or steer, speed up, and brake in space) |
 | `Shift` | Run on the ground / boost in space |
 | `Q` / `R` | Turn the view (scaled by Comfort turn speed) |
 | `Space` | Jump (tap for a hop, hold up to 1s for higher; hold in midair with wings to glide; dodge in space) |
-| Click or `F` | Attack: claw, claw, tail spin. In the air, slam down |
+| Click or `F` | Attack where the camera points: claw, claw, tail spin. In the air, slam down |
 | Right click or `E` | Breathe fire/frost/plasma/acid while the gauge lasts. Let go to recharge |
 | `C` or `Tab` | Open the Kaiju Editor (shape, parts, paint, presets, build codes) |
 | `P` | Open Molt Perks & Progression (perks, skill mastery, world quests, planet affinity) |
@@ -24,12 +25,11 @@ Pass `-- --seed 3` for a different solar system seed. The default build works to
 | `G` | Toggle the orthographic globe minimap |
 | `V` | Reopen the victory summary, once you have won |
 | `K` | Open Comfort & Accessibility settings |
-| `O` / `L` | Save / load the active slot (also autosaves on planetary landing) |
+| `O` / `L` | Save / load the active slot (also autosaves on molts and landings) |
 | `J` | Switch between save slots 1, 2, and 3 |
 | `Esc` | Pause: menu and scale comparison chart |
-| `-` / `+` | Shrink or grow, for testing. `[` and `]` work too |
 | `M` | Mute / unmute audio |
-| `~` | Open / close the [console](../README.md#console) |
+| `~` | Open / close the [console](../README.md#console). `(editor)` there opens the [dev menu](#dev-menu-editor) |
 
 You hatch at 1.8 m, and can grow to 267,000 km. Sprinting covers 12 body heights a second at first and eases down to 1 by 250 m. Full jumps last 3 to 10 seconds unless they escape.
 
@@ -49,7 +49,7 @@ Reach Stage 6 (2,500 m) on Frost and the **Prime Progenitor** wakes. Its health 
 2. Below 50%, enraged: shorter warnings, and stomps that send a shockwave all around it. Jump over them.
 3. Below 25%, desperate: shorter warnings still, and hardly a pause between attacks.
 
-If it beats you, or you load a save, the fight starts over. Devour it to win. The victory summary shows your time, planets, quests, kills, height, and build code, and offers **Keep Roaming** or **New Game+**: a new 1.8 m hatchling in another solar system that keeps your build, parts, and paint, while perks, mastery, and quests start over. The finished run stays saved until you save or land in the new one, so `L` returns to it.
+If it beats you, or you load a save, the fight starts over. Devour it to win. The victory summary shows your time, planets, quests, kills, height, and build code, and offers **Keep Roaming** or **New Game+**: a new 1.8 m hatchling in another solar system that keeps your build, parts, and paint, while perks, mastery, and quests start over. The finished run stays saved until you save, molt, or land in the new one, so `L` returns to it.
 
 ## Pause Menu (`Esc`)
 
@@ -64,9 +64,30 @@ If it beats you, or you load a save, the fight starts over. Devour it to win. Th
 | Save / Load | `O` / `L` | No |
 | Reset Run | `R` twice | Yes |
 
-Resetting hatches a new 1.8 m kaiju at home in the same solar system and clears growth, build, perks, mastery, and quests. It doesn't touch your save file or comfort settings.
+Resetting hatches a new 1.8 m kaiju at home in the same solar system and clears growth, build, perks, mastery, and quests. It doesn't touch your comfort settings, and your save file stays until you next save, molt, or land.
 
 The scale comparison chart stands your kaiju next to the eight familiar sizes nearest its own, and the radius of the planet you're on. They run from a man to the Earth, Jupiter, and the way to Earth's moon. Bars are true to scale. The chart zooms out as you grow, and bars with stripes near the top are taller than the chart.
+
+## Dev Menu (`(editor)`)
+
+Type `(editor)` at the `~` console to try out any size, place, or fight. To start in the menu, run `bazel run -c opt //kaiju -- --eval "(editor)"`. The game pauses while the menu is open, and `Esc` closes it. `Pin` keeps its readouts on screen during play. Drag a slider, or type a number and press `Enter`.
+
+Everything in it is also a command, listed by `(help)`. A bad argument gets a message with the valid ones.
+
+| Tab | Commands |
+| --- | --- |
+| Size | `(height! 900)` in meters |
+| Place | `(go! 'ember)` for a planet, a landmark such as `'magma-well`, or `'start`; `(town! 3)` for a town on this planet |
+| Player | `(god! #t)`, `(breath! #t)`, `(unlock! #t)`, `(growth! 10)` from 1 to 100, `(load-dev!)` |
+| World | `(freeze-enemies! #t)`, `(alert! 5)`, `(spawn! 'tank 50)`, `(spawn-distance! 50)` for the menu's spawn buttons |
+| Time | `(pause! #t)` stays paused with the menu closed, `(step! 1)`, `(speed! 0.5)` from 0.1 to 8 |
+| View | `(free-camera! #t)`, `(shapes! #t)`, `(hit-areas! #t)`, `(frame-time! #t)`, `(draw-count! #t)` |
+
+With the free camera on and the menu open, drag the view to move the camera, right-drag to turn and tilt it, and scroll to zoom. It stays there when the menu closes.
+
+The first change marks the run, and `DEV RUN` shows in the bottom left corner. A marked run saves to `~/.kaiju-dev-save.scm` and never to your three slots, and hatching again keeps the mark. Loading one of your slots, or starting over with an old save's body, goes back to an unmarked run with everything switched off, and `(load-dev!)` returns to the marked one.
+
+To add an entry, add a `dev-entry` to the list in [`overlays/dev.scm`](overlays/dev.scm).
 
 ## Kaiju Editor (`C` / `Tab`)
 
@@ -107,7 +128,9 @@ During interplanetary flights, eat golden pebbles, smash small asteroids, dodge 
 Press `K` to open Comfort & Accessibility settings (also accessible in space):
 - **Shake Scale** (`0%–100%`) and **Flash Scale** (`0%–100%`)
 - **Turn Speed** (`0.4x–2.0x`) for `Q`/`R` camera turning
-- **Camera Tilt** (`20°–50°`, default `30°`)
+- **Mouse Sensitivity** (`0.2x–3.0x`) and **Invert Look**
+- **Field of View** (`45°–90°`, default `60°`) on the ground
+- **Camera Sway** (`0%–100%`): how much the camera bobs with your steps. Reduced Motion turns it off
 - **Mute Audio** (synced with `M`)
 - **SFX Subtitles** (diegetic captions like `[ROAR]`, `[SMASH]`, `[FROST BREATH]`, `[WHOOSH]`, `[ASTEROID]`)
 - **Reduced Motion** (zeroes shake & flash and hides speed lines in space, while remembering your previous values)
@@ -121,13 +144,17 @@ Audio includes element-matched breath sounds (`fire`, `frost`, `plasma`, `acid`)
 
 ## Save & Load (`O` / `L`)
 
-Press `J` to switch between three save slots (shown in the bottom bar), `O` to save, and `L` to load. Slot 1 is `~/.kaiju-save.scm`; slots 2 and 3 are `~/.kaiju-save-2.scm` and `~/.kaiju-save-3.scm`. Writes are staged in a `.tmp` file for crash recovery. Landing on a planet, and winning, autosaves to the active slot.
+Press `J` to switch between three save slots (shown in the bottom bar), `O` to save, and `L` to load. Slot 1 is `~/.kaiju-save.scm`; slots 2 and 3 are `~/.kaiju-save-2.scm` and `~/.kaiju-save-3.scm`. Writes are staged in a `.tmp` file for crash recovery. Reaching a new stage (a molt), landing on a planet, and winning autosave to the active slot. So will mission checkpoints once there are missions.
 
-A save holds your seed, planet, height, health, build, eaten-object log, skill mastery, Molt Perks, world quests, discovered landmarks, comfort settings, and campaign record (time, planets, quests, kills, fallen rulers, victory). Saves from before version 2 still load, with fresh progression and default comfort settings, and saves without a campaign record start a new one. A damaged or out-of-range save is refused and leaves the current game untouched.
+A save holds your seed, planet, height, health, build, eaten-object log, skill mastery, Molt Perks, world quests, discovered landmarks, comfort settings, and campaign record (total time and time per stage, planets, quests, kills, fallen rulers, victory). It also has room for missions and checkpoints, learned moves, city damage, and eaten planets, which stay empty until the game has them. A damaged or out-of-range save is refused and leaves the current game untouched.
+
+Saves from versions 1 and 2 can't continue. Press `L` on one and the game says so, and pressing `L` again starts a new run with its body. The old file is kept until you press `O` to save over it. Until then nothing autosaves to that slot, and New Game+ asks you to save first.
 
 ## Code
 
-- [`lib/kaiju/sphere.sld`](lib/kaiju/sphere.sld): height limits, planet radius and gravity, tangent frames, the sprint speed table, jumping and time in the air, and tilted camera (optional tilt angle).
+- [`lib/kaiju/sphere.sld`](lib/kaiju/sphere.sld): height limits, planet radius and gravity, tangent frames, the sprint speed table, and jumping and time in the air.
+- [`lib/kaiju/camera.sld`](lib/kaiju/camera.sld): the camera's angle and distance, keeping it out of walls and the ground, and how far the haze lets it see.
+- [`lib/kaiju/view.sld`](lib/kaiju/view.sld): the shapes of the ground, buildings, and props, as triangles for meshes.
 - [`lib/kaiju/world.sld`](lib/kaiju/world.sld): seeded planet, terrain quadtree, and standing objects.
 - [`lib/kaiju/attack.sld`](lib/kaiju/attack.sld): fire/element gauge, flame cone, reach, jump strength, and aiming.
 - [`lib/kaiju/army.sld`](lib/kaiju/army.sld): growth digestion limits, alert, military units, and damage.
@@ -144,12 +171,13 @@ A save holds your seed, planet, height, health, build, eaten-object log, skill m
 - [`lib/kaiju/comfort.sld`](lib/kaiju/comfort.sld): comfort/accessibility scales, toggles, hold-or-toggle input, and reduced motion.
 - [`lib/kaiju/juice.sld`](lib/kaiju/juice.sld): hitstop length, and the capped pools of flying debris and ground decals.
 - [`lib/kaiju/sizes.sld`](lib/kaiju/sizes.sld): familiar heights, from a man to Earth's moon, and the scale comparison chart's zoom.
+- [`lib/kaiju/dev.sld`](lib/kaiju/dev.sld): what the dev menu's entries accept, and how their sliders scale.
 - [`lib/kaiju/ui_layout.sld`](lib/kaiju/ui_layout.sld): rects and number formats for the editor, star map, molt, and comfort overlays.
-- [`lib/kaiju/pose.sld`](lib/kaiju/pose.sld): the kaiju's body parts for a pose and build, projected and sorted for drawing.
+- [`lib/kaiju/pose.sld`](lib/kaiju/pose.sld): the kaiju's body parts for a pose and build, placed for drawing.
 - [`lib/kaiju/math_util.sld`](lib/kaiju/math_util.sld): clamping, easing, number formatting, and projected-point helpers.
 - [`main.scm`](main.scm): state, input, rules, audio hooks, and the frame loop. It includes the files below, which share its state.
-- [`render/`](render/): drawing for the scene, the kaiju and its enemies, space trips, and the HUD and minimap.
-- [`overlays/`](overlays/): input and drawing for the editor, star map, molt, comfort, victory, and pause screens.
+- [`render/`](render/): drawing for the meshes, the scene, the kaiju and its enemies, space trips, and the HUD and minimap.
+- [`overlays/`](overlays/): input and drawing for the editor, star map, molt, comfort, victory, and pause screens, and the dev menu.
 
 The sounds come from [`sounds/make_sounds.py`](sounds/make_sounds.py).
 

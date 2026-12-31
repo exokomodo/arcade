@@ -24,11 +24,12 @@
   :entities (
     {
       :id 1
-      :kind player-start
+      :kind spawn
       :x 11.5
       :y 13.5
       :z 0.0
       :angle -90.0
+      :props {:name "Cinderfell"}
     }
     {
       :id 2
@@ -36,8 +37,8 @@
       :x 9.5
       :y 4.5
       :z 0.0
-      :angle 0.0
-      :props {:who ilsa}
+      :angle 90.0
+      :props {:id ilsa}
     }
     {
       :id 3
@@ -45,8 +46,8 @@
       :x 9.5
       :y 10.5
       :z 0.0
-      :angle 0.0
-      :props {:who orlo}
+      :angle 90.0
+      :props {:id orlo}
     }
     {
       :id 4
@@ -54,8 +55,8 @@
       :x 16.5
       :y 8.5
       :z 0.0
-      :angle 0.0
-      :props {:who mirella}
+      :angle 90.0
+      :props {:id mirella}
     }
     {
       :id 5
@@ -63,8 +64,8 @@
       :x 14.5
       :y 6.5
       :z 0.0
-      :angle 0.0
-      :props {:who barnaby}
+      :angle 90.0
+      :props {:id barnaby}
     }
     {
       :id 6
@@ -77,93 +78,91 @@
     }
     {
       :id 7
-      :kind furniture
+      :kind shelf
       :x 9.15
       :y 9.3
       :z 0.0
       :angle 0.0
-      :props {:shape shelf}
     }
     {
       :id 8
-      :kind furniture
+      :kind table
       :x 17.6
       :y 10.4
       :z 0.0
       :angle 0.0
-      :props {:shape table}
     }
     {
       :id 9
-      :kind loose-item
+      :kind clutter
       :x 9.25
       :y 9.03
       :z 0.45
       :angle 0.0
-      :props {:thing hammer}
+      :props {:id hammer}
     }
     {
       :id 10
-      :kind loose-item
+      :kind clutter
       :x 9.25
       :y 9.21
       :z 0.2
       :angle 0.0
-      :props {:thing bottle}
+      :props {:id bottle}
     }
     {
       :id 11
-      :kind loose-item
+      :kind clutter
       :x 9.25
       :y 9.39
       :z 0.45
       :angle 0.0
-      :props {:thing tongs}
+      :props {:id tongs}
     }
     {
       :id 12
-      :kind loose-item
+      :kind clutter
       :x 9.25
       :y 9.57
       :z 0.2
       :angle 0.0
-      :props {:thing candle}
+      :props {:id candle}
     }
     {
       :id 13
-      :kind loose-item
+      :kind clutter
       :x 17.4
       :y 10.3
       :z 0.35
       :angle 0.0
-      :props {:thing plate}
+      :props {:id plate}
     }
     {
       :id 14
-      :kind loose-item
+      :kind clutter
       :x 17.8
       :y 10.32
       :z 0.35
       :angle 0.0
-      :props {:thing candle}
+      :props {:id candle}
     }
     {
       :id 15
-      :kind loose-item
+      :kind clutter
       :x 17.6
       :y 10.52
       :z 0.35
       :angle 0.0
-      :props {:thing cup}
+      :props {:id cup}
     }
     {
       :id 16
-      :kind loose-item
+      :kind clutter
       :x 18.4
       :y 10.8
       :z 0.0
       :angle 0.0
-      :props {:thing bottle}
+      :props {:id bottle}
     }
   )
 }

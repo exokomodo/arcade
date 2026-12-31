@@ -1,9 +1,9 @@
 ;; Things that can be carried or lie loose in the world, and the tables and shelves that
 ;; hold them. A thing is a weapon, an armor, a brewed potion, 'mending (the plain potion),
 ;; an organ's symbol, or an alist with an id, name, kind, and weight: a key, a keepsake,
-;; or clutter, which also has a value.
+;; clutter, which also has a value, or an arrow, which has a value, damage, and traits.
 (define-library (ashmoor items)
-  (export clutter-catalog find-clutter
+  (export clutter-catalog find-clutter arrow-catalog find-arrow arrow? arrow-damage arrow-traits
           thing-kind thing-name thing-weight thing-value same-thing?
           organ->alchemical-id
           make-furnishing furnishing? furnishing-kind furnishing-x furnishing-y
@@ -21,6 +21,31 @@
             (clutter 'bottle "Empty Bottle" 0.5 2)
             (clutter 'hammer "Iron Hammer" 3.0 8)
             (clutter 'tongs "Smith's Tongs" 2.0 6)))
+
+    ;; damage is added to the bow's before the draw and the archer's skill scale both.
+    ;; traits work like a weapon's.
+    (define (arrow id name weight value damage traits)
+      (list (cons 'id id) (cons 'name name) (cons 'kind 'arrow)
+            (cons 'weight weight) (cons 'value value)
+            (cons 'damage damage) (cons 'traits traits)))
+
+    (define arrow-catalog
+      (list (arrow 'bone-arrow "Bone Arrow" 0.05 1 0 '())
+            (arrow 'iron-arrow "Iron Arrow" 0.1 2 1 '())
+            (arrow 'fang-arrow "Mandible Arrow" 0.1 6 1 '(bleed))
+            (arrow 'bile-arrow "Gulp-Bile Arrow" 0.15 8 0 '(caustic))
+            (arrow 'black-glass-arrow "Black-Glass Arrow" 0.2 10 4 '())))
+
+    (define (arrow? thing) (and (pair? thing) (eq? (field thing 'kind) 'arrow)))
+    (define (arrow-damage a) (field a 'damage))
+    (define (arrow-traits a) (field a 'traits))
+
+    ;; The arrow with this ID, or #f.
+    (define (find-arrow id)
+      (let loop ((as arrow-catalog))
+        (cond ((null? as) #f)
+              ((eq? (field (car as) 'id) id) (car as))
+              (else (loop (cdr as))))))
 
     (define (field thing key)
       (let ((p (assq key thing))) (and p (cdr p))))

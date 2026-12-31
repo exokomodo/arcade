@@ -10,7 +10,6 @@
 (define (keep ok? xs)
   (cond ((null? xs) '()) ((ok? (car xs)) (cons (car xs) (keep ok? (cdr xs)))) (else (keep ok? (cdr xs)))))
 (define (kinds g) (map item-kind (game-items g)))
-(define (loose g) (keep (lambda (it) (not (memq (item-kind it) '(npc npc-orlo npc-mirella npc-barnaby)))) (game-items g)))
 (define (added before after) (keep (lambda (it) (not (memq it before))) after))
 
 ;; A run standing on bare ground in the south of Cinderfell.
@@ -67,8 +66,9 @@
         (check-equal (list kind "picked up alone") (length before) (length (game-items g2)))
         (check-equal (list kind "is the same thing") pack (pack->list g2))
         (check-near (list kind "weighs the same") weight (inv-weight (game-inventory g2))))))
-  (append (list dirk graft helm 'gaping-maw 'chitin-shard brew 'mending key keepsake) clutter-catalog)
-  (append '(weapon weapon armor organ organ brew potion misc misc) (map (lambda (c) 'misc) clutter-catalog)))
+  (append (list dirk graft helm 'gaping-maw 'chitin-shard brew 'mending key keepsake) clutter-catalog arrow-catalog)
+  (append '(weapon weapon armor organ organ brew potion misc misc)
+          (map (lambda (c) 'misc) (append clutter-catalog arrow-catalog))))
 
 (let ((ids (map (lambda (c) (cdr (assq 'id c))) clutter-catalog)))
   (for-each (lambda (id) (check-true (list id "is clutter") (memq id ids))) '(plate candle bottle hammer tongs)))
@@ -219,20 +219,21 @@
     (for-each
       (lambda (f)
         (check-false (list label "stands on open floor") (solid? w (furnishing-x f) (furnishing-y f)))
-        (check-true (list label "holds things") (pair? (keep (lambda (it) (on? it f)) (loose g)))))
+        (check-true (list label "holds things") (pair? (keep (lambda (it) (on? it f)) (game-items g)))))
       fs)
     (for-each
       (lambda (it)
         (check-false (list label "in the open") (solid? w (item-x it) (item-y it)))
         (check-true (list label "nothing floats")
                     (or (= (item-z it) 0) (pair? (keep (lambda (f) (on? it f)) fs)))))
-      (loose g))))
+      (game-items g))))
 
 (check-furnished "town" (new-run))
 (for-each
   (lambda (seed)
     (let ((g (make-game)))
-      (start-run! g seed (car classes))
+      ;; 0 stands for the maps
+      (start-run! g seed (car classes) default-race default-birthsign (> seed 0))
       (game-teleport! g 11.5 14.5 (* 2 (atan 1)))
       (press! g 'e)
       (let down ((depth 1))
@@ -242,7 +243,7 @@
                   '(misc organ))
         (check-true (list seed depth "gear") (or (memq 'weapon (kinds g)) (memq 'armor (kinds g))))
         (when (game-descend-crypt! g) (down (+ depth 1))))))
-  '(1 2 3 42))
+  '(0 1 2 3 42))
 
 ;; What is dropped over a table lies on it.
 (let* ((g (new-run)) (before (game-items g))
@@ -263,7 +264,7 @@
   (define (visit! g)
     (game-teleport! g 11.5 14.5 (* 2 (atan 1)))
     (press! g 'e))
-  (let ((it (car (loose g))))
+  (let ((it (car (game-items g))))
     (game-teleport! g (- (item-x it) 0.3) (item-y it) 0)
     (press! g 'e)
     (check-false "taken from town" (memq it (game-items g))))
@@ -280,7 +281,7 @@
       (check-equal "the crypt's things" crypt (snapshot g2))
       (check-equal "a second save is the same" (save->sexp (game->save-data g)) (save->sexp (game->save-data g2)))
       (game-ascend-crypt! g2)
-      (check-equal "the town's things, and its people" town (snapshot g2)))))
+      (check-equal "the town's things" town (snapshot g2)))))
 
 ;; ---- 8. The way ahead is not blocked by litter ----
 (let ((g (new-run)))

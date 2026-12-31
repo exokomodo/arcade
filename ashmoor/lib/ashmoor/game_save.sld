@@ -3,11 +3,11 @@
 (define-library (ashmoor game_save)
   (export encode-factions weapon->alist encode-inventory encode-class game->save-data
           game-save-exists? game-save! decode-class restore-character restore-weapons
-          restore-inventory restore-factions game-load!)
+          restore-inventory restore-factions encode-level apply-level-delta! game-load!)
   (import (scheme base) (scheme cxr) (scheme file) (ashmoor rng) (ashmoor world)
           (ashmoor character) (ashmoor combat) (ashmoor creature) (ashmoor weapons)
-          (ashmoor magic) (ashmoor alchemy) (ashmoor factions) (ashmoor dungeon_interact)
-          (ashmoor save) (ashmoor game_crypt) (ashmoor game_state) (ashmoor game_trade))
+          (ashmoor magic) (ashmoor alchemy) (ashmoor items) (ashmoor factions) (ashmoor people)
+          (ashmoor dungeon_interact) (ashmoor save) (ashmoor game_crypt) (ashmoor game_map) (ashmoor game_state) (ashmoor game_trade))
   (begin
     ;; Persistent atomic save / load (#74)
 
@@ -179,22 +179,30 @@
 
     (define (cell v) (exact (floor v)))
 
-    ;; A flag vector as alternating run lengths, starting with a run of #f.
+    (define block 64)
+    (define blocks (list (make-bytevector block 0) (make-bytevector block 1)))
+
+    ;; Bytes of 0 and 1 as alternating run lengths, starting with a run of 0. Whole blocks
+    ;; are passed over at once, since a large map has millions of tiles.
     (define (flags->runs flags)
-      (let ((n (vector-length flags)))
-        (let loop ((i 0) (on? #f) (run 0) (acc '()))
-          (cond ((= i n) (reverse (cons run acc)))
-                ((eq? on? (vector-ref flags i)) (loop (+ i 1) on? (+ run 1) acc))
-                (else (loop i (not on?) 0 (cons run acc)))))))
+      (let ((n (bytevector-length flags)))
+        (define (solid-block? i flag)
+          (and (= 0 (modulo i block))
+               (<= (+ i block) n)
+               (equal? (bytevector-copy flags i (+ i block)) (list-ref blocks flag))))
+        (let loop ((i 0) (flag 0) (start 0) (acc '()))
+          (cond ((= i n) (reverse (cons (- n start) acc)))
+                ((not (= flag (bytevector-u8-ref flags i))) (loop i (- 1 flag) i (cons (- i start) acc)))
+                ((solid-block? i flag) (loop (+ i block) flag start acc))
+                (else (loop (+ i 1) flag start acc))))))
 
     (define (runs->flags! runs flags)
-      (let ((n (vector-length flags)))
-        (let loop ((runs runs) (on? #f) (start 0))
+      (let ((n (bytevector-length flags)))
+        (let loop ((runs runs) (flag 0) (start 0))
           (when (pair? runs)
             (let ((end (min n (+ start (car runs)))))
-              (do ((i start (+ i 1))) ((= i end))
-                (vector-set! flags i on?))
-              (loop (cdr runs) (not on?) end))))))
+              (bytevector-copy! flags start (make-bytevector (- end start) flag))
+              (loop (cdr runs) (- 1 flag) end))))))
 
     (define (encode-item it)
       (append (list (item-kind it) (item-x it) (item-y it) (item-amount it))
@@ -210,7 +218,7 @@
         ((misc) (misc-item->save-entry thing))
         (else thing)))
 
-    ;; The item in a saved row, or #f for an armor that no longer exists.
+    ;; The item in a saved row, or #f for an armor or arrow that no longer exists.
     (define (decode-item c row)
       (if (null? (cddddr row))
           (apply make-item row)
@@ -222,9 +230,18 @@
             (and (or thing (not saved))
                  (make-item kind (cadr row) (caddr row) (cadddr row) z thing)))))
 
-    ;; Everything on a level that its seed would not regenerate; crypt-keys in
-    ;; (ashmoor save) describes each row.
-    (define (encode-crypt-level lvl)
+    ;; Living creatures are not saved, so whole arrows in them fall at their feet.
+    (define (lodged-arrows lvl)
+      (apply append
+             (map (lambda (cr)
+                    (map (lambda (a) (arrow-item (level-world lvl) a (creature-x cr) (creature-y cr) 0))
+                         (creature-arrows cr)))
+                  (filter (lambda (cr) (and (creature-alive? cr) (pair? (creature-arrows cr))))
+                          (level-creatures lvl)))))
+
+    ;; Everything on a level that its map or seed would not bring back; crypt-keys in
+    ;; (ashmoor save) describes each row. falling is items in the air above it.
+    (define (encode-level lvl . falling)
       (list
         (cons 'slain
               (let loop ((crs (level-creatures lvl)) (i 0) (acc '()))
@@ -233,7 +250,8 @@
                       (else
                        (let ((cr (car crs)))
                          (loop (cdr crs) (+ i 1)
-                               (cons (list i (creature-x cr) (creature-y cr) (creature-harvested? cr))
+                               (cons (append (list i (creature-x cr) (creature-y cr) (creature-harvested? cr))
+                                             (arrow-ids cr))
                                      acc)))))))
         (cons 'opened
               (map (lambda (le) (list (cell (lock-entry-x le)) (cell (lock-entry-y le))))
@@ -251,14 +269,16 @@
               (map (lambda (sw) (list (secret-wall-x sw) (secret-wall-y sw)))
                    (filter secret-wall-revealed? (level-secrets lvl))))
         (cons 'items
-              (map encode-item (filter (lambda (it) (not (item-id it))) (level-items lvl))))
+              (map encode-item (append (filter (lambda (it) (not (item-id it))) (level-items lvl))
+                                       (lodged-arrows lvl) falling)))
         (cons 'taken (level-taken lvl))
         (cons 'explored (flags->runs (world-explored (level-world lvl))))))
 
-    ;; Replays a saved delta onto a freshly generated level. Rows that match
-    ;; nothing there are skipped. What the world file put there stays unless it was taken; a
-    ;; save without `taken` lists every loose thing itself, so then only townsfolk stay.
-    (define (apply-crypt-delta! c lvl delta)
+    ;; Replays a saved delta onto a freshly built level. Rows that match
+    ;; nothing there are skipped. What the world file put there stays unless it was taken, but
+    ;; a save without `taken` lists every loose thing itself, so then nothing does. c is the
+    ;; player's character, whose skill sets the strength of the oldest brews.
+    (define (apply-level-delta! c lvl delta)
       (let* ((w (level-world lvl))
              (rows (lambda (key) (cdr (assq key delta))))
              (at-cell (lambda (row x y)
@@ -270,17 +290,17 @@
                                             (when (at-cell row (x-of e) (y-of e)) (proc e row)))
                                           entries))
                               (rows key))))
-             (creatures (level-creatures lvl))
+             (creatures (list->vector (level-creatures lvl)))
              (taken (assq 'taken delta))
-             (stays? (lambda (it)
-                       (or (npc-item? it)
-                           (and taken (item-id it) (not (memv (item-id it) (cdr taken))))))))
+             (stays? (lambda (it) (and taken (item-id it) (not (memv (item-id it) (cdr taken)))))))
         (for-each
           (lambda (row)
-            (when (< (car row) (length creatures))
-              (creature-restore-slain! (list-ref creatures (car row))
-                                       (cadr row) (caddr row) (cadddr row))))
+            (when (< (car row) (vector-length creatures))
+              (let ((cr (vector-ref creatures (car row))))
+                (creature-restore-slain! cr (cadr row) (caddr row) (cadddr row))
+                (restore-arrows! cr (cddddr row)))))
           (rows 'slain))
+        (%level-creatures-set! lvl (level-creatures lvl)) ; they have moved
         (for-matches 'opened (level-locks lvl) lock-entry-x lock-entry-y
                      (lambda (le row)
                        (let ((lock (lock-entry-lock le)))
@@ -328,7 +348,8 @@
                            (cons 'factions (encode-factions (game-factions g)))
                            (cons 'blessed-at (%blessed-at g))
                            (cons 'topics (game-topics g))
-                           (cons 'dispositions (%likings g))))
+                           (cons 'dispositions (%likings g))
+                           (cons 'arrow (%arrow-choice g))))
                    (cur-wid (weapon-id (game-weapon g)))
                    (ws (map (lambda (w) (weapon->alist w (eq? (weapon-id w) cur-wid)))
                             (game-weapons g)))
@@ -358,7 +379,12 @@
                 (max 0 (game-kills g))
                 (max 0 (game-potions g))
                 (and (game-has-reliquary? g) #t)
-                (map (lambda (e) (cons (car e) (encode-crypt-level (cdr e)))) (%levels g)))))))
+                (map (lambda (e)
+                       (cons (car e)
+                             (apply encode-level (cdr e) (if (eq? (cdr e) (current-level g)) (flying-arrows g) '()))))
+                     (%levels g))
+                (map person->row (filter person-changed? (game-everyone g)))
+                (and (game-shifting? g) #t))))))
 
     (define (game-save-exists? . opt-path)
       (guard (e (#t #f))
@@ -463,7 +489,7 @@
                    (memq (cdr pair) alchemical-organs)
                    (organ-potion c (car pair) (cdr pair)))))))
 
-    ;; The armor, potion, or misc item in an inventory entry; #f if it no longer exists.
+    ;; The armor, potion, arrow, or misc item in an inventory entry; #f if it no longer exists.
     (define (decode-entry c entry)
       (let* ((field (lambda (key default)
                       (let ((p (assq key entry))) (if p (cdr p) default))))
@@ -472,6 +498,7 @@
              (value-p (assq 'value entry)))
         (case kind
           ((armor) (find-armor-maybe id))
+          ((arrow) (find-arrow id))
           ((brewed-potion) (restore-potion c entry))
           (else
            (append (list (cons 'id id)
@@ -570,7 +597,8 @@
                      (qstage (save-data-quest-stage data))
                      (reliquary? (save-data-reliquary? data))
                      (rng (make-rng seed))
-                     (levels (start-levels seed rng))
+                     (shifting? (save-data-shifting? data))
+                     (levels (run-levels seed rng shifting?))
                      (t1-level (cdr (assoc '(vel-aruun . 1) levels)))
                      (_ (when (or reliquary? (>= qstage 20))
                           (%level-items-set! t1-level
@@ -580,10 +608,10 @@
                                 (let ((hit (assoc loc levels)))
                                   (if hit
                                       (cdr hit)
-                                      (let ((nl (build-crypt-level seed loc)))
+                                      (let ((nl (run-level seed loc shifting?)))
                                         (set! levels (cons (cons loc nl) levels))
                                         nl)))))
-                     (_ (for-each (lambda (e) (apply-crypt-delta! c (get-lvl (car e)) (cdr e)))
+                     (_ (for-each (lambda (e) (apply-level-delta! c (get-lvl (car e)) (cdr e)))
                                   (save-data-crypts data)))
                      (mark-data (save-data-mark data))
                      (mark-vec
@@ -592,13 +620,20 @@
                                     (cdr (assq 'x mark-data))
                                     (cdr (assq 'y mark-data))
                                     (cdr (assq 'angle mark-data)))))
+                     (everyone (make-people))
+                     (_ (for-each (lambda (p)
+                                    (let ((row (assq (person-id p) (save-data-people data))))
+                                      (when row (restore-person! p row))))
+                                  everyone))
                      (target-world (level-world (get-lvl location))))
                 ;; Commit all reconstructed state atomically onto g.
                 (%seed-set! g seed)
                 (%rng-set! g rng)
                 (%character-set! g c)
                 (%levels-set! g levels)
+                (%shifting-set! g shifting?)
                 (%location-set! g location)
+                (%everyone-set! g everyone)
                 (%inventory-set! g inv)
                 (%factions-set! g fst)
                 (%custom-spells-set! g customs)
@@ -616,6 +651,9 @@
                 (%blessed-at-set! g (let ((p (assq 'blessed-at char-alist))) (and p (cdr p))))
                 (%topics-set! g (let ((p (assq 'topics char-alist))) (if p (cdr p) '())))
                 (%likings-set! g (let ((p (assq 'dispositions char-alist))) (if p (cdr p) '())))
+                (let ((p (assq 'arrow char-alist))) ; absent when bows never ran out
+                  (%arrow-choice-set! g (and p (cdr p)))
+                  (unless p (fill-quiver! g)))
                 (%projectiles-set! g '())
                 (%dots-set! g '())
                 (%messages-set! g '())

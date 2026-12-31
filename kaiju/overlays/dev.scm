@@ -1,0 +1,377 @@
+;; The dev menu, which `(editor)` opens from the ~ console, and the commands behind it. Included by main.scm.
+
+(define show-shapes? #f)
+(define show-hits? #f)
+(define show-frame-time? #f)
+(define show-drawn? #f)
+(define spawn-distance 50.0)
+(define last-town 1)
+
+;; -- What the entries do -----------------------------------------------------------------------
+
+(define (see-afresh!)
+  (set! split-budget 100000)
+  (set! view-budget 100000)
+  (unless flight (look-around!))
+  (rest-camera!))
+
+(define (resize! h)
+  (set! height (inexact h))
+  (set! body-h height)
+  (set! camera-h height)
+  (unless (or flight airborne?)
+    (set! perched? #f)
+    (set! feet (ground-here))
+    (set! footing feet))
+  (see-afresh!))
+
+(define planet-ids '(home ember frost moon pelagia)) ; as in `planets`
+(define (landmark-planet id)
+  (let loop ((p 0)) (and (< p (length planet-ids)) (if (memq id (landmark-ids p)) p (loop (+ p 1))))))
+(define (place-ids)
+  (cons 'start (append planet-ids (apply append (map landmark-ids '(0 1 2 3 4))))))
+
+;; Puts the kaiju down on a planet, at `(place)`, or wherever it last was there if that is #f.
+(define (put-down! planet place)
+  (unless flight (vector-set! (vector-ref planets here) 5 frame))
+  (set-foot-on! planet)
+  (when place (set! frame (place)))
+  (center-free-view!)
+  (come-to-rest!)
+  (set! down-until #f)
+  (set! units '())
+  (set! shells '())
+  (lose-rival! 30.0)
+  (set! feet (ground-here))
+  (set! footing feet)
+  (see-afresh!))
+(define (go-to! id)
+  (cond ((eq? id 'start) (put-down! 0 (lambda () (world-start world))))
+        ((memq id planet-ids) (put-down! (- (length planet-ids) (length (memq id planet-ids))) #f))
+        (else (put-down! (landmark-planet id) (lambda () (landmark-frame id))))))
+;; A little short of a landmark, facing it.
+(define (landmark-frame id)
+  (let ((up (let loop ((lms (current-landmarks))) (if (eq? id (landmark-id (car lms))) (landmark-up (car lms)) (loop (cdr lms))))))
+    (frame-walk (frame-at up) 0.0 -1.0 (/ (+ 60.0 height) (planet-radius)))))
+(define (go-to-town! n)
+  (set! last-town (exact n))
+  (put-down! here (lambda () (town-frame world (- last-town 1)))))
+
+(define (spawn-kinds)
+  (if flight encounter-species-list '(tank helicopter jet destroyer mech rival ruler progenitor)))
+(define (spawn-reach) (floor (* 0.95 (army-reach))))
+(define (spawn-enemy! kind meters)
+  (cond (flight
+         (set! space-hurls '())
+         (set! space-enc-event #f)
+         (set! space-enc (make-encounter kind (flight-x flight) (+ (flight-y flight) (/ meters body-unit)))))
+        ((memq kind '(rival ruler progenitor))
+         (spawn-rival! (case kind ((ruler) (apex-for here)) ((progenitor) prime-progenitor) (else #f)) meters))
+        (else (set! units (cons (make-unit kind (spawn-spot kind meters) height (km/rand-range 0.0 0.999)) units)))))
+;; Straight ahead, or the nearest direction to it with water for a ship or land for a tank.
+(define (spawn-spot kind meters)
+  (define (spot turn) (frame-up (frame-walk frame (sin (+ facing turn)) (cos (+ facing turn)) (/ meters (planet-radius)))))
+  (define (suits? up) (case kind ((destroyer) (sea-at? up)) ((tank) (not (sea-at? up))) (else #t)))
+  (let loop ((i 0))
+    (cond ((= i 16) (spot 0.0))
+          ((suits? (spot (* i (/ pi 16.0)))) (spot (* i (/ pi 16.0))))
+          ((suits? (spot (* i (/ pi -16.0)))) (spot (* i (/ pi -16.0))))
+          (else (loop (+ i 1))))))
+
+(define (step-game! n)
+  (km/step! (exact n))
+  (set! dev-steps (+ dev-steps (exact n))))
+
+(define (mark-run!)
+  (unless dev-marked?
+    (set! dev-marked? #t)
+    (set! save-slot 'dev)))
+;; A run loaded from a slot is the player's own again, so nothing stays switched on.
+(define (unmark-run!)
+  (for-each (lambda (e) (when (entry-rest e) (apply (entry-do e) (entry-rest e)))) dev-entries)
+  (set! dev-marked? #f))
+(define (load-dev-save!)
+  (unless (load-state! (dev-save-path)) (error "There is no dev save yet. O makes one, once the menu has changed a run"))
+  (set! save-slot 'dev))
+
+;; -- The list ----------------------------------------------------------------------------------
+;; Each entry makes a command, its line in `(help)`, and its place in the menu:
+;;   (dev-entry command example section label help arguments get do)
+;; `arguments` lists 'flag, (number-arg low high scale [resting value]), or (choice-arg ids). `get` returns
+;; the value now. A flag becomes a checkbox and a number a slider. Anything else ends with a procedure
+;; that lists its buttons, each (label argument ...).
+
+(define dev-entries '())
+(define (run-entry! e args)
+  (let ((wrong (problem e args))) (when wrong (error wrong)))
+  (apply (entry-do e) args)
+  (mark-run!))
+(define (add-dev-entry! . parts)
+  (let ((e (apply make-entry (if (= (length parts) 8) (append parts '(#f)) parts))))
+    (set! dev-entries (append dev-entries (list e)))
+    (km/console-help! (entry-example e) (entry-about e))
+    (lambda args
+      (run-entry! e args)
+      (if (entry-get e) ((entry-get e))))))
+(define-syntax dev-entry
+  (syntax-rules () ((_ name part ...) (define name (add-dev-entry! 'name part ...)))))
+
+(define (id-label id) (string-map (lambda (c) (if (char=? c #\-) #\space c)) (string-upcase (symbol->string id))))
+
+(dev-entry height! "(height! 900)" "SIZE" "Height" "be this many meters tall"
+           (list (number-arg min-height max-height 'log)) (lambda () height) resize!)
+
+(dev-entry go! "(go! 'ember)" "PLACE" "Go to" "go to start, a planet, or a landmark"
+           (list (choice-arg place-ids)) #f go-to!
+           (lambda () (map (lambda (id) (list (id-label id) id)) (cons 'start (append planet-ids (landmark-ids here))))))
+(dev-entry town! "(town! 3)" "PLACE" "Town" "go to a town on this planet, by number"
+           (list (number-arg 1 (lambda () (town-count world)) 'whole)) (lambda () (min last-town (town-count world))) go-to-town!)
+
+(dev-entry god! "(god! #t)" "PLAYER" "Take no damage" "take no damage"
+           '(flag) (lambda () god?) (lambda (on?) (set! god? on?)))
+(dev-entry breath! "(breath! #t)" "PLAYER" "Endless breath" "never run out of breath"
+           '(flag) (lambda () endless-breath?) (lambda (on?) (set! endless-breath? on?) (when on? (set! fire full-gauge))))
+(dev-entry unlock! "(unlock! #t)" "PLAYER" "Everything unlocked" "have every part and perk to choose from"
+           '(flag) (lambda () all-unlocked?) (lambda (on?) (set! all-unlocked? on?)))
+(dev-entry growth! "(growth! 10)" "PLAYER" "Growth" "grow this many times as fast, from 1 to 100"
+           (list (number-arg 1 100 'linear 1.0)) (lambda () growth-rate) (lambda (x) (set! growth-rate (inexact x))))
+(dev-entry load-dev! "(load-dev!)" "PLAYER" "Dev save" "load the save that marked runs write"
+           '() #f load-dev-save! (lambda () '(("LOAD DEV SAVE"))))
+
+(dev-entry freeze-enemies! "(freeze-enemies! #t)" "WORLD" "Freeze enemies" "stop enemies, and send no more"
+           '(flag) (lambda () enemies-frozen?) (lambda (on?) (set! enemies-frozen? on?)))
+(dev-entry alert! "(alert! 5)" "WORLD" "Alert" "set the alert level, from 0 to 5"
+           (list (number-arg 0 5 'linear)) (lambda () alert) (lambda (x) (set! alert (inexact x)) (set! trouble-at now)))
+(dev-entry spawn-distance! "(spawn-distance! 50)" "WORLD" "Spawn distance" "how far away the menu puts enemies, in meters"
+           (list (number-arg 1 spawn-reach 'log)) (lambda () (min spawn-distance (spawn-reach)))
+           (lambda (x) (set! spawn-distance (inexact x))))
+(dev-entry spawn! "(spawn! 'tank 50)" "WORLD" "Spawn" "put an enemy this many meters ahead"
+           (list (choice-arg spawn-kinds) (number-arg 1 spawn-reach 'log)) #f spawn-enemy!
+           (lambda () (map (lambda (id) (list (id-label id) id (min spawn-distance (spawn-reach)))) (spawn-kinds))))
+
+(dev-entry pause! "(pause! #t)" "TIME" "Pause" "keep the game paused with the menu closed"
+           '(flag) (lambda () dev-paused?) (lambda (on?) (set! dev-paused? on?)))
+(dev-entry step! "(step! 1)" "TIME" "Step" "play this many frames"
+           (list (number-arg 1 1000 'whole)) #f step-game!
+           (lambda () '(("STEP 1 FRAME" 1) ("STEP 10" 10) ("STEP 60" 60))))
+(dev-entry speed! "(speed! 0.5)" "TIME" "Speed" "run at this speed, from 0.1 to 8"
+           (list (number-arg 0.1 8 'linear 1.0)) (lambda () (km/speed)) (lambda (x) (km/speed! x)))
+
+(dev-entry free-camera! "(free-camera! #t)" "VIEW" "Free camera" "leave the camera where the menu drags it"
+           '(flag) (lambda () (and free-view #t))
+           (lambda (on?) (set! free-view (and on? (or free-view (vector frame (camera-distance) (camera-look) (* 0.35 camera-h)))))))
+(dev-entry shapes! "(shapes! #t)" "VIEW" "Collision shapes" "outline what things collide with"
+           '(flag) (lambda () show-shapes?) (lambda (on?) (set! show-shapes? on?)))
+(dev-entry hit-areas! "(hit-areas! #t)" "VIEW" "Hit areas" "outline where attacks land"
+           '(flag) (lambda () show-hits?) (lambda (on?) (set! show-hits? on?)))
+(dev-entry frame-time! "(frame-time! #t)" "VIEW" "Frame time" "show how long frames take"
+           '(flag) (lambda () show-frame-time?) (lambda (on?) (set! show-frame-time? on?)))
+(dev-entry draw-count! "(draw-count! #t)" "VIEW" "Things drawn" "show how many things are drawn"
+           '(flag) (lambda () show-drawn?) (lambda (on?) (set! show-drawn? on?)))
+
+;; -- The menu ----------------------------------------------------------------------------------
+
+(define dev-sections
+  (let loop ((es dev-entries) (out '()))
+    (cond ((null? es) (reverse out))
+          ((member (entry-section (car es)) out) (loop (cdr es) out))
+          (else (loop (cdr es) (cons (entry-section (car es)) out))))))
+(define dev-tab 0)
+(define dev-pinned? #f)
+(define dev-note "")
+(define dev-typed '())  ; ((entry . text) ...), for numbers being typed
+(define dev-drag #f)    ; the mouse button moving the free camera
+
+(define (open-dev-menu!)
+  (when editor-open? (close-editor!))
+  (set! starmap-open? #f)
+  (set! molt-open? #f)
+  (set! comfort-open? #f)
+  (set! victory-open? #f)
+  (set! pause-open? #f)
+  (set! dev-note "")
+  (set! dev-typed '())
+  (set! dev-drag #f)
+  (set! dev-open? #t))
+(define (close-dev-menu!)
+  (set! dev-open? #f)
+  (set! dev-closed? #t))
+
+;; What the menu's widgets call. Complaints show up in the menu.
+(define (menu-run! e . args)
+  (set! dev-note "")
+  (guard (c ((error-object? c) (set! dev-note (error-object-message c))))
+    (run-entry! e args)))
+
+(define (dev-panel-width) (min 460.0 (* 0.5 (km/width))))
+
+(define (draw-dev-menu!)
+  (let* ((pw (dev-panel-width)) (x (- (km/width) pw)))
+    (when free-view (drag-free-view! x))
+    (km/ui-begin-panel "DEV MENU" x 0 pw (- (km/height) 30))
+    (km/ui-row 24 3)
+    (when (km/ui-button "dev-body" "KAIJU EDITOR") (close-dev-menu!) (open-editor!))
+    (set! dev-pinned? (km/ui-checkbox "dev-pin" "Pin" dev-pinned?))
+    (when (km/ui-button "dev-close" "CLOSE") (close-dev-menu!))
+    (km/ui-row 24 1)
+    (set! dev-tab (km/ui-tabs "dev-tabs" dev-sections dev-tab))
+    (for-each (lambda (e) (when (equal? (entry-section e) (list-ref dev-sections dev-tab)) (draw-dev-entry! e))) dev-entries)
+    (km/ui-row 16 1)
+    (for-each km/ui-label
+              (wrap-text (cond ((not (string=? dev-note "")) dev-note)
+                               (free-view "Drag the view to move the camera, right-drag to turn it, and scroll to zoom.")
+                               (dev-marked? "This run was changed here, so it saves to its own file and not to your slots.")
+                               (else "The first change marks this run. From then on it saves to its own file and not to your slots."))
+                         (exact (floor (/ (- pw 30.0) (* 0.05 (car (km/ui-measure-text (make-string 20 #\M)))))))))
+    (km/ui-end-panel)))
+
+(define (draw-dev-entry! e)
+  (define id (string-append "dev-" (symbol->string (entry-name e))))
+  (case (entry-kind e)
+    ((flag)
+     (km/ui-row 24 1)
+     (let* ((on? ((entry-get e))) (next (km/ui-checkbox id (entry-label e) on?)))
+       (unless (eq? on? next) (menu-run! e next))))
+    ((number) (draw-dev-number! e id))
+    (else
+     (km/ui-row 18 1)
+     (km/ui-label (entry-label e))
+     (km/ui-row 24 3)
+     (for-each (lambda (b) (when (km/ui-button (string-append id (car b)) (car b)) (apply menu-run! e (cdr b))))
+               ((entry-buttons e))))))
+
+;; A slider, and a box to type in. Enter takes what was typed.
+(define (draw-dev-number! e id)
+  (define spec (car (entry-specs e)))
+  (define value ((entry-get e)))
+  (km/ui-row 18 1)
+  (km/ui-label (entry-label e))
+  (km/ui-row 24 2)
+  (let* ((range (slider-range spec)) (at (value->slider spec value))
+         (next (km/ui-slider id (if (log-scale? spec) "Power of ten" "") at (car range) (cadr range))))
+    ;; The engine keeps sliders in single precision, so an untouched one comes back a little off.
+    (when (> (abs (- next at)) (* 1e-4 (- (cadr range) (car range))))
+      (forget-typed! e)
+      (let ((new (slider->value spec next)))
+        (unless (= new value) (menu-run! e new)))))
+  (let* ((typed (assq e dev-typed)) (shown (if typed (cdr typed) (value-text value)))
+         (next (km/ui-text-input (string-append id "-text") shown)))
+    (unless (string=? next shown)
+      (forget-typed! e)
+      (set! dev-typed (cons (cons e next) dev-typed)))
+    (when (and (assq e dev-typed) (km/key-pressed? 13)) ; Enter
+      (forget-typed! e)
+      (menu-run! e (string->number next)))))
+(define (forget-typed! e)
+  (set! dev-typed (let loop ((ts dev-typed) (out '()))
+                    (cond ((null? ts) out) ((eq? e (caar ts)) (loop (cdr ts) out)) (else (loop (cdr ts) (cons (car ts) out)))))))
+
+;; -- The free camera ---------------------------------------------------------------------------
+
+;; Left of the panel, which starts at `panel-x`: dragging moves the camera, right-dragging turns and tilts
+;; it, and the wheel zooms.
+(define (drag-free-view! panel-x)
+  (for-each (lambda (button)
+              (when (and (km/mouse-pressed? button) (< (km/mouse-x) panel-x)) (set! dev-drag button)))
+            '(0 2))
+  (when (and dev-drag (not (km/mouse-down? dev-drag))) (set! dev-drag #f))
+  (let* ((fr (vector-ref free-view 0)) (distance (vector-ref free-view 1)) (look (vector-ref free-view 2))
+         (dx (km/mouse-dx)) (dy (km/mouse-dy))
+         (pixel (/ distance (vector-ref (free-camera) 12))) ; meters across, at the middle of the view
+         (far (sqrt (+ (* dx dx) (* dy dy)))))
+    (when (and (eqv? dev-drag 0) (> far 0.0))
+      (set! fr (frame-walk fr (/ (- dx) far) (/ dy far) (/ (* pixel far) (if flight feet (planet-radius))))))
+    (when (eqv? dev-drag 2)
+      (set! fr (frame-turn fr (* -0.005 dx)))
+      (set! look (clamp (+ look (* 0.2 dy)) lowest-look highest-look)))
+    (when (< (km/mouse-x) panel-x)
+      (set! distance (clamp (* distance (exp (* -0.12 (km/scroll-y)))) 2.0 (max (* 12.0 (planet-radius)) (* 40.0 height)))))
+    (set! free-view (vector fr distance look (vector-ref free-view 3)))))
+
+;; -- Over the game -----------------------------------------------------------------------------
+
+(define (draw-outline! points r g b)
+  (let loop ((ps points))
+    (when (pair? (cdr ps))
+      (let ((p (car ps)) (q (cadr ps)))
+        (when (and (seen? p) (seen? q)) (km/line (sx p) (sy p) (sx q) (sy q) 1.5 r g b 230)))
+      (loop (cdr ps)))))
+(define (frame-at up) (make-frame up (if (< (abs (vector-ref up 1)) 0.9) #(0.0 1.0 0.0) #(1.0 0.0 0.0))))
+(define (draw-ground-ring! up r radius red green blue)
+  (draw-outline! (ring-outline (ground-at (frame-at up) r 1.0) 0.0 radius 14) red green blue))
+(define (draw-ball-ring! point radius r g b)
+  (let ((p (project cam point)))
+    (when (seen? p) (km/circle-lines (sx p) (sy p) (max 2.0 (* radius (px p))) 1.5 r g b 230))))
+
+;; White around the kaiju, green around food, red around what blocks the way, and purple around enemies.
+(define (draw-shapes!)
+  (when show-shapes?
+    (for-each (lambda (n)
+                (let ((p (project cam (thing-point n 0.0))) (food (food? (node-thing n))))
+                  (when (and (seen? p) (< -50 (sx p) (+ (km/width) 50)) (< -50 (sy p) (+ (km/height) 50)))
+                    (draw-ground-ring! (node-center n) (node-radius n) (collision-radius n) (if food 90 255) (if food 230 80) (if food 120 70)))))
+              things)
+    (for-each (lambda (u) (unless (unit-hidden? u) (draw-ball-ring! (unit-point u) (* 0.5 (unit-size u)) 206 110 255))) units)
+    (when rival (draw-ground-ring! (rival-up rival) rival-feet (* body-radius (rival-height rival)) 206 110 255))
+    (when flight
+      (for-each (lambda (r) (draw-ball-ring! (rock-point r) (* body-unit (rock-radius r)) 255 80 70)) rocks)
+      (when space-enc
+        (draw-ball-ring! (flight-point (encounter-x space-enc) (encounter-y space-enc)) (* body-unit (encounter-size space-enc)) 206 110 255)))
+    ;; What walls run into, and what shells do.
+    (draw-ground-ring! (frame-up frame) feet (* 0.25 height) 255 255 255)
+    (draw-ball-ring! (body-point) (* 0.32 height) 255 255 255)))
+
+;; The kaiju's claws, tail, slam, and breath in yellow, its feet and jaws in green, and enemies' reach in red.
+(define (draw-hit-areas!)
+  (when show-hits?
+    (let* ((fr (frame-turn frame facing)) (at (ground-at fr feet height))
+           (ring! (lambda (at y radius r g b) (draw-outline! (ring-outline at y radius 24) r g b))))
+      (ring! at claw-ahead (* claw-reach (stats-claw-reach player-stats)) 255 220 90)
+      (ring! at 0.0 (* tail-reach (stats-tail-reach player-stats)) 255 220 90)
+      (draw-outline! (flame-outline at (stats-breath-length player-stats) (stats-breath-width player-stats)) 255 160 60)
+      (unless flight
+        (ring! at 0.0 (* slam-reach (stats-slam-reach player-stats)) 255 220 90)
+        (ring! at 0.0 (/ (swallow-reach) height) 90 230 120)
+        (ring! at 0.65 (/ (swallow-reach) height) 90 230 120)))
+    (when (and rival (rival-standing?))
+      (let ((at (ground-at (rival-frame rival) rival-feet (rival-height rival))))
+        (for-each (lambda (y radius) (draw-outline! (ring-outline at y radius 24) 255 80 70))
+                  (list claw-ahead 0.0) (list claw-reach tail-reach))
+        (when (rival-boss? rival) (draw-outline! (ring-outline at 0.0 stomp-reach 24) 255 80 70))
+        (draw-outline! (flame-outline at (stats-breath-length rival-stats) (stats-breath-width rival-stats)) 255 80 70)))
+    (for-each (lambda (u) (when (mech? u) (draw-ground-ring! (unit-up u) (terrain-radius world (unit-up u)) (stomp-radius u) 255 80 70))) units)))
+
+(define (dev-readouts)
+  (append
+   (if (or dev-open? dev-pinned?)
+       (list (string-append (meters-text height) "  STAGE " (whole (stage-of height)) "  HEALTH " (whole health) "  BREATH " (whole (* 100.0 (gauge-level fire))) "%")
+             (if flight
+                 (string-append "SPACE, " (planet trip-from 0) " TO " (planet (destination) 0))
+                 (string-append (planet here 0) ", " (meters-text (altitude)) " UP"))
+             (string-append "ALERT " (value-text alert) "  UNITS " (whole (length units))
+                            (if rival (string-append "  RIVAL " (whole (rival-health rival)) "%") ""))
+             (string-append "SPEED " (value-text (km/speed)) "x  GROWTH " (value-text growth-rate) "x"))
+       '())
+   (let ((stat (lambda (key) (cdr (assq key (km/stats))))))
+     (append
+      (if show-frame-time?
+          (list (string-append "FRAME " (value-text (stat 'frame-ms)) " MS  SCRIPT " (value-text (stat 'script-ms)) " MS"))
+          '())
+      (if show-drawn?
+          (list (string-append "DRAWN: " (whole (stat 'draw-commands)) " COMMANDS, "
+                               (whole (length things)) " THINGS NEAR"))
+          '())))))
+
+;; The readouts, and the sign that marks a changed run.
+(define (draw-dev-hud!)
+  (let ((lines (dev-readouts)))
+    (when (pair? lines)
+      (km/rect 12 196 372 (+ 10 (* 16 (length lines))) 8 12 22 170)
+      (let loop ((ls lines) (y 204))
+        (when (pair? ls)
+          (km/text (car ls) 24 y 1.2 200 226 208)
+          (loop (cdr ls) (+ y 16))))))
+  (when dev-marked?
+    (let ((y (- (km/height) 56)) (text (if dev-paused? "DEV RUN - PAUSED" "DEV RUN")))
+      (km/rect 12 y (+ 16.0 (* 7.8 (string-length text))) 20 60 40 14 220)
+      (km/text text 20 (+ y 6) 1.3 255 206 112))))
