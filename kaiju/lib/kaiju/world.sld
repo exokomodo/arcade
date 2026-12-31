@@ -1,13 +1,16 @@
 ;; The planet: seeded terrain on a cube split into quadtrees and pushed out to a sphere.
-;; Nodes are made the first time they are visited and kept, so their colors and heights are cached.
+;; Nodes are made the first time they are visited and kept, so what stands on them is remembered.
 ;; Planets come in any size, set by use-planet-radius! before making or visiting a world. Everything
 ;; on them keeps its real size, so bigger planets have more of it, not bigger versions.
 (define-library (kaiju world)
   (export sea-radius node? hash home-look make-world world-start town-count town-frame terrain-radius town-near? thing-taper
-          ground-level cell-size max-level visit-world
-          node-level node-center node-corners node-radius node-color node-thing
+          ground-level cell-size max-level visit-world world-roots
+          node-level node-center node-corners node-radius node-thing node-full? node-key
+          node-children node-children! node-drop-children! node-direction node-grid node-path ground-kind ground-color world-theme
+          node-view node-view-set!
           thing-kind thing-height thing-height-set! thing-width thing-full-height
           thing-color thing-eaten? thing-eat! thing-point thing-revive!
+          collision-radius thing-hull thing-canopy barrier
           roof-radius floor-radius)
   (import (scheme base) (scheme inexact) (kaiju sphere))
   (begin
@@ -15,6 +18,8 @@
     (define (breadth) (/ (planet-radius) 2000.0))
     ;; Extra levels it takes for a bigger planet's cells to get as small as that one's.
     (define (deeper) (exact (ceiling (/ (log (breadth)) (log 2.0)))))
+    ;; How much wider this planet's cells are than the tuned one's of about the same size.
+    (define (wider) (/ (expt 2.0 (deeper)) (breadth)))
     (define (max-level) (+ 9 (deeper))) ; cells 3 to 6 m across
     (define (face-size) (* (planet-radius) (/ pi 2.0)))
     (define (cell-size level) (/ (face-size) (expt 2.0 level)))
@@ -193,75 +198,110 @@
 
     ;; -- Quadtree nodes ----------------------------------------------------------------------
 
+    ;; `corners` and `radius` start as #f and are worked out when first asked for, because most nodes
+    ;; are only looked at for what stands on them.
     (define-record-type <node>
-      (%make-node level face i j center corners radius color thing full? towns children)
+      (%make-node world level face i j center corners radius thing full? towns children view)
       node?
+      (world node-world)
       (level node-level) (face node-face) (i node-i) (j node-j)
       (center node-center)   ; unit direction
-      (corners node-corners) ; four world points
-      (radius node-radius)   ; ground radius at the center
-      (color node-color)     ; #(r g b)
+      (corners %node-corners %node-corners-set!)
+      (radius %node-radius %node-radius-set!)
       (thing node-thing)     ; or #f
       (full? node-full?)     ; this cell or a larger one around it holds a thing
       (towns node-towns)     ; those that reach into this cell
-      (children %node-children %node-children-set!))
+      (children node-children %node-children-set!)
+      (view node-view node-view-set!)) ; whatever the drawing code keeps for this cell, or #f
+
+    ;; Four world points on the ground.
+    (define (node-corners node)
+      (or (%node-corners node)
+          (let ((corners (vector-map (lambda (d) (scale d (terrain-radius (node-world node) d)))
+                                     (vector (node-direction node 0 0) (node-direction node 1 0)
+                                             (node-direction node 1 1) (node-direction node 0 1)))))
+            (%node-corners-set! node corners)
+            corners)))
+    ;; Ground radius at the center.
+    (define (node-radius node)
+      (or (%node-radius node)
+          (let ((radius (terrain-radius (node-world node) (node-center node))))
+            (%node-radius-set! node radius)
+            radius)))
+    (define (node-key node) (list (node-level node) (node-face node) (node-i node) (node-j node)))
+    ;; The unit direction of a spot in the cell: 0 to 1 each way, or a little past that for its neighbors'.
+    (define (node-direction node di dj) (cell-direction (node-level node) (node-face node) (node-i node) (node-j node) di dj))
+    (define (cell-direction level face i j di dj)
+      (let ((n (expt 2 level)))
+        (face-direction face (- (/ (* 2.0 (+ i di)) n) 1.0) (- (/ (* 2.0 (+ j dj)) n) 1.0))))
+    ;; The same as a function of whole numbers (i j), for a grid of `n` squares each way and one more
+    ;; around it. It works out most of it once per row and column.
+    (define (node-grid node n)
+      (let* ((face (node-face node)) (cells (expt 2 (node-level node)))
+             (tangents (lambda (first)
+                         (let ((v (make-vector (+ n 3))))
+                           (do ((k 0 (+ k 1))) ((= k (+ n 3)) v)
+                             (vector-set! v k (tan (* 0.25 pi (- (/ (* 2.0 (+ first (/ (inexact (- k 1)) n))) cells) 1.0))))))))
+             (us (tangents (node-i node))) (vs (tangents (node-j node))))
+        (lambda (i j) (tangent-direction face (vector-ref us (+ i 1)) (vector-ref vs (+ j 1))))))
+    ;; The cells around `node` that exist, from its root down to itself.
+    (define (node-path world node)
+      (let ((level (node-level node)) (i (node-i node)) (j (node-j node)))
+        (let loop ((n (list-ref (world-roots world) (node-face node))) (l 0) (out '()))
+          (let ((kids (node-children n)))
+            (if (or (= l level) (not kids))
+                (cons n out)
+                (let* ((bit (expt 2 (- level l 1))) (di (modulo (quotient i bit) 2)) (dj (modulo (quotient j bit) 2)))
+                  (loop (list-ref kids (+ di (* 2 dj))) (+ l 1) (cons n out))))))))
 
     ;; Equal-angle cube faces, so cells stay close to the same size.
     (define (face-direction face a b)
-      (let ((u (tan (* 0.25 pi a))) (v (tan (* 0.25 pi b))))
-        (normalize (case face
-                     ((0) (vector 1.0 u v)) ((1) (vector -1.0 v u))
-                     ((2) (vector v 1.0 u)) ((3) (vector u -1.0 v))
-                     ((4) (vector u v 1.0)) (else (vector v u -1.0))))))
+      (tangent-direction face (tan (* 0.25 pi a)) (tan (* 0.25 pi b))))
+    (define (tangent-direction face u v)
+      (normalize (case face
+                   ((0) (vector 1.0 u v)) ((1) (vector -1.0 v u))
+                   ((2) (vector v 1.0 u)) ((3) (vector u -1.0 v))
+                   ((4) (vector u v 1.0)) (else (vector v u -1.0)))))
 
-    (define sun (normalize #(0.55 0.6 0.58)))
-
+    ;; No kind of thing stands on more than this share of the tuned planet's cells.
+    (define most-things 0.46)
     (define (make-node world level face i j parent-full? parent-towns)
-      (let* ((n (expt 2 level))
-             (at (lambda (di dj)
-                   (face-direction face (- (/ (* 2.0 (+ i di)) n) 1.0) (- (/ (* 2.0 (+ j dj)) n) 1.0))))
-             (center (at 0.5 0.5))
-             (corners (map (lambda (d) (scale d (terrain-radius world d)))
-                           (list (at 0 0) (at 1 0) (at 1 1) (at 0 1))))
-             (height (land-height world center))
+      (let* ((center (cell-direction level face i j 0.5 0.5))
              (towns (towns-in parent-towns center level))
-             (town? (and (> height sea) (in-town? towns center)))
              (roll (hash (world-seed world) level face i j))
-             (climate (waves-at (world-climate world) center))
-             (thing (and (not parent-full?) (>= level 4) (> height (+ sea 3.0))
-                         (make-thing world level roll town? climate
+             (height (if (and (not parent-full?) (>= level 4) (< roll (/ most-things (square (wider)))))
+                         (land-height world center)
+                         sea))
+             (thing (and (> height (+ sea 3.0))
+                         (make-thing world level roll (in-town? towns center) (waves-at (world-climate world) center)
                                      (hash (world-seed world) level face i j 9)))))
-        (%make-node level face i j center (list->vector corners)
-                    (+ (planet-radius) (max sea height))
-                    (ground-color (world-look world) height town? climate center corners roll)
-                    thing (or parent-full? (and thing #t)) towns #f)))
+        (%make-node world level face i j center #f #f thing (or parent-full? (and thing #t)) towns #f #f)))
 
-    (define (ground-color look height town? climate center corners roll)
-      (let* ((c (list->vector corners))
-             (normal (cross (add (vector-ref c 2) (scale (vector-ref c 0) -1.0))
-                            (add (vector-ref c 3) (scale (vector-ref c 1) -1.0))))
-             (facing (/ (abs (dot normal sun)) (sqrt (dot normal normal))))
-             (light (* (+ 0.62 (* 0.5 (if (> (dot center sun) 0.0) facing 0.0)))
-                       (+ 0.95 (* 0.1 roll))))
-             (base (vector-ref look
-                               (cond ((<= height sea) 0)
-                                     (town? 1)
-                                     ((> (abs (vector-ref center 1)) 0.9) 2)
-                                     ((< height (+ sea 4.0)) 3)
-                                     ((> height 42.0) 4)
-                                     ((> climate 0.55) 5)
-                                     ((< climate -0.45) 6)
-                                     (else 7)))))
-        (vector-map (lambda (x) (min 255 (exact (round (* light x))))) base)))
+    ;; What the ground is in direction `d`, `radius` from the planet's center, in a cell of `node`: 0 is
+    ;; sea, 1 town, 2 snow, 3 beach, 4 bare rock, 5 desert, 6 forest, and 7 grass.
+    (define (ground-kind world node d radius)
+      (let* ((height (- radius (planet-radius)))
+             (land (lambda ()
+                     (let ((climate (waves-at (world-climate world) d)))
+                       (cond ((> climate 0.55) 5) ((< climate -0.45) 6) (else 7))))))
+        (cond ((<= height sea) 0)
+              ((in-town? (node-towns node) d) 1)
+              ((> (abs (vector-ref d 1)) 0.9) 2)
+              ((< height (+ sea 4.0)) 3)
+              ((> height 42.0) 4)
+              (else (land)))))
+    (define (ground-color world node d radius) (vector-ref (world-look world) (ground-kind world node d radius)))
 
-    (define (children! world node)
-      (or (%node-children node)
+    (define (node-children! world node)
+      (or (node-children node)
           (let* ((l (+ 1 (node-level node))) (f (node-face node))
                  (i (* 2 (node-i node))) (j (* 2 (node-j node)))
                  (make (lambda (i j) (make-node world l f i j (node-full? node) (node-towns node))))
                  (kids (list (make i j) (make (+ i 1) j) (make i (+ j 1)) (make (+ i 1) (+ j 1)))))
             (%node-children-set! node kids)
             kids)))
+    ;; Forgets the cells inside this one, and with them whether things there were eaten.
+    (define (node-drop-children! node) (%node-children-set! node #f))
 
     ;; Calls (on-ground node) for each ground cell and (on-thing node) for each standing thing
     ;; within `angle` radians of `center`. Things go one level finer than the ground. At most
@@ -277,11 +317,11 @@
           (let ((l (node-level node)))
             (when (> (dot (node-center node) center) (vector-ref limits l))
               (when (node-thing node) (on-thing node))
-              (let ((split? (and (< l deepest) (or (%node-children node) (> budget 0)))))
+              (let ((split? (and (< l deepest) (or (node-children node) (> budget 0)))))
                 (when (or (= l level) (and (< l level) (not split?))) (on-ground node))
                 (when split?
-                  (unless (%node-children node) (set! budget (- budget 1)))
-                  (let ((kids (children! world node))) (visit (car kids) (cdr kids)))))))
+                  (unless (node-children node) (set! budget (- budget 1)))
+                  (let ((kids (node-children! world node))) (visit (car kids) (cdr kids)))))))
           (when (pair? rest) (visit (car rest) (cdr rest))))))
 
     ;; -- Things: buildings, trees, animals, and rocks ----------------------------------------
@@ -306,14 +346,60 @@
     ;; Distance from the planet's center to the top of the thing.
     (define (roof-radius node) (+ (node-radius node) (thing-height (node-thing node))))
 
+    ;; How far a thing reaches from the middle of its cell, in meters.
+    (define (collision-radius node)
+      (let ((t (node-thing node)))
+        (case (thing-kind t)
+          ((tree) (* 0.4 (thing-width t)))
+          ((cow) (thing-width t))
+          (else (* 0.5 (thing-width t) (cell-size (node-level node)))))))
+
+    ;; A corner of the thing's footprint, narrowed by `w`.
+    (define (footprint node i w)
+      (let ((center (scale (node-center node) (node-radius node))))
+        (add center (scale (add (vector-ref (node-corners node) i) (scale center -1.0)) w))))
+    (define (boxy? t) (not (memq (thing-kind t) '(tree cow))))
+
+    ;; How deep `up` is inside a thing's footprint grown by `margin` meters, and the unit direction
+    ;; that is the shortest way out. The depth is negative outside.
+    (define (barrier node up margin)
+      (let ((t (node-thing node)))
+        (if (boxy? t)
+            (let loop ((i 0) (depth 1e30) (out #f))
+              (if (= i 4)
+                  (values depth out)
+                  (let* ((n (normalize (cross (footprint node i (thing-width t))
+                                              (footprint node (modulo (+ i 1) 4) (thing-width t)))))
+                         (n (if (> (dot n (node-center node)) 0.0) (scale n -1.0) n))
+                         (d (- margin (* (planet-radius) (dot n up)))))
+                    (if (< d depth) (loop (+ i 1) d n) (loop (+ i 1) depth out)))))
+            (let* ((gap (add up (scale (node-center node) -1.0))) (far (max 1e-12 (sqrt (dot gap gap)))))
+              (values (- (+ margin (collision-radius node)) (* far (planet-radius))) (scale gap (/ 1.0 far)))))))
+
+    ;; The walls and roof of a box, as (outward unit normal . distance from the planet's center).
+    (define (thing-hull node)
+      (let* ((t (node-thing node)) (w (thing-width t)) (top (roof-radius node))
+             (tw (if (eq? (thing-kind t) 'dome) w (* w (thing-taper t))))
+             (center (scale (node-center node) (node-radius node))))
+        (let loop ((i 0) (out (list (cons (node-center node) top))))
+          (if (= i 4)
+              out
+              (let* ((a (footprint node i w)) (b (footprint node (modulo (+ i 1) 4) w))
+                     (c (scale (normalize (footprint node i tw)) top))
+                     (n (normalize (cross (add b (scale a -1.0)) (add c (scale a -1.0)))))
+                     (n (if (< (dot n (add a (scale center -1.0))) 0.0) (scale n -1.0) n)))
+                (loop (+ i 1) (cons (cons n (dot n a)) out)))))))
+    ;; The leaves of a tree, as (center . radius).
+    (define (thing-canopy node)
+      (let* ((t (node-thing node)) (tall (thing-height t)) (w (thing-width t)))
+        (list (cons (thing-point node (* 0.55 tall)) w) (cons (thing-point node (* 0.95 tall)) (* 0.68 w)))))
+
     ;; Is `up` over the node's flat roof, or within `margin` meters of its edge?
     (define (over-roof? node up margin)
       (let* ((t (node-thing node))
              (w (+ (* (thing-width t) (thing-taper t))
                    (/ (* 2.0 margin) (cell-size (node-level node)))))
-             (center (scale (node-center node) (node-radius node)))
-             (corner (lambda (i)
-                       (add center (scale (add (vector-ref (node-corners node) i) (scale center -1.0)) w))))
+             (corner (lambda (i) (footprint node i w)))
              (a (corner 0)) (b (corner 1)) (c (corner 2)) (d (corner 3))
              ;; `up` is inside when it is on the same side of all four edges.
              (side (lambda (p q) (> (dot (cross p q) up) 0.0)))
@@ -345,12 +431,12 @@
 
     (define (make-thing world level roll town? climate vary)
       (define (between lo hi) (+ lo (* vary (- hi lo))))
-      ;; The tuned planet's level with cells about this size, and how much wider those are.
+      ;; The tuned planet's level with cells about this size.
       (define size (- level (deeper)))
-      (define wider (/ (expt 2.0 (deeper)) (breadth)))
+      (define spread (wider))
       (define (thing kind chance width height color)
-        (and (< roll (/ chance (square wider)))
-             (%make-thing kind (if (memq kind '(tree cow)) width (* wider width)) height height color #f)))
+        (and (< roll (/ chance (square spread)))
+             (%make-thing kind (if (memq kind '(tree cow)) width (* spread width)) height height color #f)))
       (define (pick colors) (vector-ref colors (exact (floor (* vary (vector-length colors))))))
       (define (look i) (vector-ref (world-look world) i))
       (define theme (world-theme world))
