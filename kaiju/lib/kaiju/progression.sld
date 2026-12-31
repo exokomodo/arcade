@@ -457,7 +457,7 @@
     ;; -- Save data ---------------------------------------------------------------------------
     ;; ((skills (claws 3) ...) (perks (2 titan-hide) ...) (quests (0 dying-forest active 1) ...))
     ;; Empty perk slots and idle quests are left out.
-    (define planet-count 5)
+    (define planet-count 6)
 
     (define (progression->sexp prog)
       (list (cons 'skills (map (lambda (sk) (list sk (skill-uses prog sk))) skill-list))

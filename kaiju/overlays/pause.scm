@@ -52,7 +52,7 @@
               ((not (chosen? (car items))) (loop (cdr items)))
               ((pause-item-works? (car items)) (pause-action! (vector-ref (car items) 0)))))))
 
-(define (pause-marks) (size-marks height (string-append (planet here 0) " RADIUS") (planet-radius)))
+(define (pause-marks) (size-marks height (string-append (planet-name here) " RADIUS") (planet-radius)))
 (define (pause-column-width) (/ (- (km/width) 272.0) (+ 1 (length (pause-marks)))))
 
 ;; The chart's bar for something `h` meters tall. The kaiju's column comes after all the marks.

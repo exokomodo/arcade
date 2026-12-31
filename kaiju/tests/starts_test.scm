@@ -5,7 +5,8 @@
 (load "kaiju/tests/driver.scm")
 
 ;; -- The rules ---------------------------------------------------------------------------------------
-(check-equal "the stages that have a world" '(street rooftops skyline giant space) start-ids)
+(check-equal "the stages that have a world" '(street rooftops skyline giant pelagia ember frost sleeper space) start-ids)
+(check-equal "and which one" '(0 0 0 0 4 1 2 5 5) (map (lambda (id) (save-data-planet (start-save id 1 (make-comfort)))) start-ids))
 (for-each
  (lambda (id)
    (let* ((name (symbol->string id)) (data (start-save id 42 (make-comfort))) (h (save-data-height data)) (stage (stage-of h)))
@@ -23,7 +24,7 @@
 ;; -- In the game -------------------------------------------------------------------------------------
 (check-equal "(starts) lists them" start-ids (starts))
 (check-true "and so does (help)" (has? (km/console-help) "(starts)"))
-(check-true "an unknown start names the others" (has? (complaint (lambda () (start! 'sleeper))) "skyline"))
+(check-true "an unknown start names the others" (has? (complaint (lambda () (start! 'moon))) "skyline"))
 (check-false "and changes nothing" dev-marked?)
 (define seed world-seed-base)
 

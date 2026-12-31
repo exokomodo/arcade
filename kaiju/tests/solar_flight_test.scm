@@ -1,11 +1,11 @@
-;; Headless integration tests for the 5-body solar system, Star Map UI,
+;; Headless integration tests for the 6-body solar system, Star Map UI,
 ;; and space kaiju encounters wired into kaiju/main.scm.
 (import (scheme base) (scheme file) (scheme inexact) (scheme load)
         (scheme process-context) (check)
         (kaiju sphere) (kaiju world) (kaiju attack) (kaiju army)
         (kaiju space) (kaiju rival) (kaiju build) (kaiju save)
         (rename (kaiju solar) (body-radius solar-body-radius)) (kaiju encounter)
-        (only (kaiju map) landmark-name))
+        (only (kaiju map) landmark-name) (kaiju campaign))
 (load "kaiju/tests/driver.scm")
 
 (define dt (/ 1.0 60.0))
@@ -61,9 +61,9 @@
   (set! space-recoil-x 0.0)
   (set! space-recoil-y 0.0))
 
-;; -- 1. 5-body solar catalog & index mappers -----------------------------------------------
-(check-equal "5 planets loaded" 5 (vector-length planets))
-(do ((p 0 (+ p 1))) ((= p 5))
+;; -- 1. 6-body solar catalog & index mappers -----------------------------------------------
+(check-equal "6 planets loaded" 6 (vector-length planets))
+(do ((p 0 (+ p 1))) ((= p 6))
   (let* ((s (planet->solar-idx p))
          (b (solar-body-ref s))
          (saved-r (planet-radius)))
@@ -80,17 +80,31 @@
 (check-equal "FROST is 2" "FROST" (planet 2 0))
 (check-equal "MOON is 3" "MOON" (planet 3 0))
 (check-equal "PELAGIA is 4" "PELAGIA" (planet 4 0))
+(check-equal "the last one keeps its secret" "UNNAMED WORLD" (planet-name 5))
+(let ((before campaign))
+  (set! campaign (campaign-win campaign))
+  (check-equal "until the end" "SLEEPER" (planet-name 5))
+  (set! campaign before))
 
 ;; -- 2. Star Map UI, pause, quick-keys, and click selection --------------------------------
 (set-foot-on! 0)
 (set! selected-dest #f)
-(check-equal "default destination from HOME is EMBER (1)" 1 (destination))
+(check-equal "default destination from HOME is PELAGIA (4)" 4 (destination))
 (check-false "cannot select current planet" (select-destination! 0))
-(check-false "cannot select out-of-range planet" (select-destination! 5))
+(check-false "cannot select out-of-range planet" (select-destination! 6))
 (check-true "select MOON (3)" (select-destination! 3))
 (check-equal "destination reflects selected MOON" 3 (destination))
 (check-true "cycle-destination! advances" (integer? (cycle-destination!)))
 (check-false "cycle-destination! never picks self" (= (destination) here))
+
+;; Worlds that are too big wait until the kaiju is big enough for what stands on them.
+(for-each (lambda (i) (check-false "too small for it" (select-destination! i))) '(1 2 5))
+(let ((seen (let loop ((k 0) (out '())) (if (= k 6) out (begin (cycle-destination!) (loop (+ k 1) (cons (destination) out)))))))
+  (check-true "cycling skips them" (and (memv 3 seen) (memv 4 seen) (not (memv 1 seen)) (not (memv 2 seen)) (not (memv 5 seen)))))
+(set! height 2e6)
+(check-true "a bigger one can go anywhere" (and (select-destination! 1) (select-destination! 2) (select-destination! 5)))
+(check-true "and the map draws" (begin (set! starmap-open? #t) (km-draw) (set! starmap-open? #f) #t))
+(select-destination! 3)
 
 ;; Open with N (110), confirm game clock & position pause, render cleanly.
 (grow-to! 8.0)
@@ -103,17 +117,23 @@
   (check-true "position frozen while star map open" (> (dot pos0 (frame-up frame)) 0.99999999))
   (check-near "game clock frozen while star map open" now0 now)
 
-  ;; Quick-keys 1-5 match solar body order: 1=MOON(3), 2=HOME(0), 3=PELAGIA(4), 4=EMBER(1), 5=FROST(2).
+  ;; Quick-keys 1-6 match solar body order: 1=MOON(3), 2=HOME(0), 3=PELAGIA(4), 4=EMBER(1), 5=FROST(2), 6=SLEEPER(5).
   (tap-key! 49) ; '1' -> MOON
   (check-equal "key 1 selects MOON" 3 (destination))
   (tap-key! 51) ; '3' -> PELAGIA
   (check-equal "key 3 selects PELAGIA" 4 (destination))
-  (tap-key! 52) ; '4' -> EMBER
+  (tap-key! 52) ; '4' -> EMBER, too big yet
+  (check-equal "key 4 is ignored" 4 (destination))
+  (set! height 2e6)
+  (tap-key! 52)
   (check-equal "key 4 selects EMBER" 1 (destination))
   (tap-key! 53) ; '5' -> FROST
   (check-equal "key 5 selects FROST" 2 (destination))
+  (tap-key! 54) ; '6' -> SLEEPER
+  (check-equal "key 6 selects SLEEPER" 5 (destination))
   (tap-key! 50) ; '2' -> HOME (current planet, ignored)
-  (check-equal "key 2 on HOME ignored" 2 (destination))
+  (check-equal "key 2 on HOME ignored" 5 (destination))
+  (set! height 8.0)
 
   ;; Clickable body hit-rects select solar bodies accurately.
   (click-rect! (starmap-body-rect 0)) ; solar 0 = MOON (planet 3)
@@ -148,7 +168,7 @@
 (check-false "N blocked while in flight" starmap-open?)
 (set! flight #f)
 
-;; -- 3. Fly to MOON (escape at 520 m!) and PELAGIA (escape at 520 m) -----------------------
+;; -- 3. Fly to MOON (escape at 520 m!) and PELAGIA -------------------------------------------
 (set-foot-on! 0)
 (set! selected-dest #f)
 (check-true "select MOON from HOME" (select-destination! 3))
@@ -198,14 +218,21 @@
 (check-false "load-state! clears space-enc" space-enc)
 (check-equal "load-state! clears space-hurls" '() space-hurls)
 
-;; MOON escape threshold: 450 m fails, 520 m succeeds!
+;; MOON escape threshold: 450 m fails, 520 m succeeds! That's too small for Pelagia, though.
 (check-false "450 m cannot leave MOON" (attempt-leave! 450.0))
-(check-true "select PELAGIA from MOON" (select-destination! 4))
+(check-false "520 m is too small for PELAGIA" (begin (set! height 520.0) (select-destination! 4)))
 (check-true "520 m escapes MOON!" (attempt-leave! 520.0))
+(clear-hazards!)
+(check-true "arrive at HOME" (cruise! (lambda () (not flight)) 90))
+(check-equal "back HOME" 0 here)
+(cruise! (lambda () (not airborne?)) 15)
+(set! height 1300.0)
+(check-true "select PELAGIA from HOME" (select-destination! 4))
+(check-true "leave HOME again" (attempt-leave! 1300.0))
 (clear-hazards!)
 (check-true "arrive at PELAGIA" (cruise! (lambda () (not flight)) 90))
 (check-equal "landed on PELAGIA (planet 4)" 4 here)
-(check-near "PELAGIA radius is 4000 m" 4000.0 (planet-radius))
+(check-near "PELAGIA radius is 100 km" 1e5 (planet-radius))
 (check-false "selected-dest cleared on PELAGIA arrival" selected-dest)
 (check-true "touched down on PELAGIA" (cruise! (lambda () (not airborne?)) 15))
 (check-equal "PELAGIA has its own landmarks" "Coral Citadel" (landmark-name (car (current-landmarks))))
@@ -220,17 +247,17 @@
 (check-true "rival build valid on PELAGIA" (build? rival-build))
 (set! rival #f)
 
-;; Save/load round-trip on PELAGIA (planet 4), plus sexp->save rejects planet 5.
+;; Save/load round-trip on PELAGIA (planet 4), plus sexp->save rejects planet 6.
 (define pelagia-save (string-append test-dir "/kaiju-pelagia-save.scm"))
 (when (file-exists? pelagia-save) (delete-file pelagia-save))
-(grow-to! 300.0)
+(grow-to! 3000.0)
 (set! health 73.5)
 (check-true "save-state! on PELAGIA succeeds" (save-state! pelagia-save))
 (set-foot-on! 0)
 (check-true "load-state! restores PELAGIA" (load-state! pelagia-save))
 (check-equal "restored planet is PELAGIA (4)" 4 here)
-(check-near "restored radius is 4000 m" 4000.0 (planet-radius))
-(check-near "restored height on PELAGIA" 300.0 height)
+(check-near "restored radius is 100 km" 1e5 (planet-radius))
+(check-near "restored height on PELAGIA" 3000.0 height)
 (check-near "restored health on PELAGIA" 73.5 health)
 
 (let ((base (save->sexp (current-save-data))))
@@ -242,14 +269,22 @@
               (save-data? (sexp->save (cons (car base)
                                             (map (lambda (e) (if (eq? (car e) 'planet) '(planet 4) e))
                                                  (cdr base))))))
-  (check-false "sexp->save rejects planet 5"
+  (check-false "sexp->save rejects planet 6"
                (sexp->save (cons (car base)
-                                 (map (lambda (e) (if (eq? (car e) 'planet) '(planet 5) e))
+                                 (map (lambda (e) (if (eq? (car e) 'planet) '(planet 6) e))
                                       (cdr base))))))
 
-;; PELAGIA escape threshold: 450 m fails, 520 m succeeds.
-(check-false "450 m cannot leave PELAGIA" (attempt-leave! 450.0))
-(check-true "520 m escapes PELAGIA" (attempt-leave! 520.0))
+;; A save from before Pelagia grew has a kaiju too small to eat anything there. It starts over from Home.
+(grow-to! 80.0)
+(check-true "save-state! while tiny succeeds" (save-state! pelagia-save))
+(check-true "it still loads" (load-state! pelagia-save))
+(check-equal "at HOME" 0 here)
+(check-near "just as tall" 80.0 height)
+(set-foot-on! 4)
+
+;; PELAGIA escape threshold: 10 km fails, 12.6 km succeeds.
+(check-false "10 km cannot leave PELAGIA" (attempt-leave! 10000.0))
+(check-true "12.6 km escapes PELAGIA" (attempt-leave! 12600.0))
 (clear-hazards!)
 
 ;; -- 4. Space kaiju encounters: all 3 species render & full lifecycle ----------------------

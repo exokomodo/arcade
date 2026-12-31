@@ -3,7 +3,7 @@
 (define-library (ashmoor game_body)
   (export body-owner species-traits traits-of trait? daytime? breath-mult pace-mult blow-mult dazzle
           slick-chance absorb-chance quill-damage ember-damage knit-rate
-          arm-reach game-notice-range game-hearing)
+          arm-reach game-notice-range plain-notice-range stealth-range wake-range game-hearing)
   (import (scheme base) (ashmoor character) (ashmoor creature) (ashmoor people) (ashmoor game_state))
   (begin
     (define slick-chance 20)  ; percent of blows that slide off slick-skin
@@ -55,9 +55,27 @@
     ;; What someone's arms add to a weapon's reach, in tiles.
     (define (arm-reach g who) (if (trait? g who 'long-arms) long-arms-reach 0))
 
+    (define wake-range 8) ; tiles at which creatures wake to a player in sight
+
+    ;; How far off, in tiles, the player is noticed by those who would notice someone walking
+    ;; at range. Sneaking takes off 25%, and 60% more with a perfect skill; the veil does more.
+    (define (stealth-range g range)
+      (let* ((c (game-character g))
+             (bright? (character-has-trait? c 'bright-aura))
+             (crept (if (game-sneaking? g)
+                        (* range (min 1 (* (if bright? 1.25 1)
+                                           (- 0.75 (* 0.006 (character-skill c 'sneak))))))
+                        range)))
+        (if (> (game-veil-time g) 0.0)
+            (min crept (* (if bright? 4.0 2.5) (/ 35.0 (buff-mag g game-veil-time))))
+            crept)))
+
     ;; How far off, in tiles, a person can make out the player here and now. An angry one
     ;; gives up on a player farther away.
-    (define (game-notice-range g id)
+    (define (game-notice-range g id) (stealth-range g (plain-notice-range g id)))
+
+    ;; The same for a player who does not hide.
+    (define (plain-notice-range g id)
       (let ((traits (species-traits id)))
         (max (cond ((in-sunlight? g) (if (memq 'day-blind traits) 7 14))
                    ((memq 'dark-sight traits) 14)

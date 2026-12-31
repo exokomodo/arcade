@@ -159,7 +159,7 @@
       (let ((qx (+ px 36.0 half-w)))
         (km/rect qx sec-y half-w sec-h 14 18 30 235)
         (km/rect-lines qx sec-y half-w sec-h 1.0 64 84 116 255)
-        (km/text (string-append "WORLD QUESTS - " (planet here 0) " (" (stance-display-name stance) ")")
+        (km/text (string-append "WORLD QUESTS - " (planet-name here) " (" (stance-display-name stance) ")")
                  (+ qx 12.0) (+ sec-y 12.0) 1.15
                  (case stance ((worshiped) 136) ((feared) 244) ((fought) 250) (else 216))
                  (case stance ((worshiped) 232) ((feared) 186) ((fought) 118) (else 226))
