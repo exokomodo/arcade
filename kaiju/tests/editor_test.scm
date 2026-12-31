@@ -239,6 +239,9 @@
 (set! split-budget 100000)
 (define low (begin (grow-to! 30.0) (go-to! town) (find (lambda (n) (and (building? n) (< 10.0 (thing-height (node-thing n)) 14.0))))))
 (grow-to! 8.0)
+;; A plain block of a building where that one stands, which gets shorter with each hit and doesn't break.
+(set! low (let ((fr (make-frame (node-center low) (frame-ahead frame))))
+            (stand-thing world (lambda (x y) (frame-up (frame-walk fr x y (/ 1.0 (planet-radius))))) 0.0 0.0 14.0 14.0 (make-thing-of 'building 12.0 #(200 190 180)))))
 (define (place! h kind-height bodies)
   (let* ((node low) (t (node-thing node)) (c (node-center node)))
     (thing-revive! t)

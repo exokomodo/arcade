@@ -20,10 +20,11 @@
       (and (<= (+ i n) (string-length s))
            (or (string=? (substring s i (+ i n)) part) (loop (+ i 1)))))))
 
-(define dungeons (filter (lambda (p) (eq? (place-kind p) 'dungeon)) places))
+(define dungeons (filter (lambda (p) (and (eq? (place-kind p) 'dungeon) (not (place-door p)))) (places))) ; not those of the editor
 (define ids (map place-id dungeons))
 ;; Every level, as (location . level).
-(define levels (map (lambda (l) (cons l (load-level maps-dir l))) (dungeon-levels)))
+(define levels (map (lambda (l) (cons l (load-level maps-dir l)))
+                    (filter (lambda (l) (memq (car l) ids)) (dungeon-levels))))
 (define (levels-of id) (map cdr (filter (lambda (l) (eq? (caar l) id)) levels)))
 
 ;; ---- 1. Enough of them, and no two alike ----

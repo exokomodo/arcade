@@ -8,7 +8,7 @@
           level-items %level-items-set! level-item-grid level-creatures %level-creatures-set!
           level-creature-grid level-locks %level-locks-set! level-traps level-secrets
           level-down-spot level-anchors level-furniture make-item item-kind item-x item-y
-          item-amount item-z item-thing item-id item-owner level-taken arrow-item crypt-key-id crypt-key-name crypt-key town-level start-levels build-crypt-level filter)
+          item-amount item-z item-thing item-id item-owner entity->item level-taken arrow-item crypt-key-id crypt-key-name crypt-key town-level start-levels build-crypt-level filter)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor world)
           (ashmoor creature) (ashmoor grid) (ashmoor place) (ashmoor dungeon_interact) (ashmoor weapons)
           (ashmoor alchemy) (ashmoor items) (ashmoor moor)
@@ -38,8 +38,7 @@
 
     ;; Whether a lock that holds always, by day, or by night holds at this hour.
     (define (shut-at? when hours)
-      (let ((day? (<= 6 (- hours (* 24 (floor (/ hours 24)))) 20)))
-        (not (eq? when (if day? 'night 'day)))))
+      (not (eq? when (if (day-hour? hours) 'night 'day))))
 
     ;; The locks on the passages whose outer end is at a location.
     (define (passage-locks location)
@@ -48,7 +47,7 @@
                (make-lock-entry (make-lock 'door (cadr l) (caddr l))
                                 (+ (entrance-door-x e) 0.5) (+ (entrance-door-y e) 0.5) '() (car l))))
            (filter (lambda (w) (and (passage-lock w) (equal? (entrance-location (passage-outer w)) location)))
-                   (apply append (map place-passages places)))))
+                   (apply append (map place-passages (places))))))
 
     (define-record-type <trap-entry>
       (make-trap-entry trap x y)
@@ -185,8 +184,8 @@
                                          (cadar rs) (caddr (car rs)))
                           acc))))))
 
-    (define (placements->tier-creatures rng tier ps)
-      (let* ((pool (tier-creatures tier))
+    (define (placements->tier-creatures rng tier theme ps)
+      (let* ((pool (theme-creatures theme tier))
              (apex (car (reverse pool))))
         (let loop ((ps ps) (acc '()))
           (cond ((null? ps) (reverse acc))
@@ -311,18 +310,28 @@
       (and (< 0 x (world-w w)) (< 0 y (world-h w))
            (thing-item arrow x y z)))
 
-    ;; The loose things that the world file puts in the open. The floor is an exact 0.
-    (define (town-items)
+    ;; A loose thing or a plant of the world file, where that puts it. The floor is an exact 0.
+    (define (entity->item e)
+      (let ((thing (if (eq? (entity-kind e) 'plant) (entity-prop e 'id) (find-clutter (entity-prop e 'id)))))
+        (make-item (thing-kind thing) (entity-x e) (entity-y e) 1
+                   (if (= (entity-z e) 0) 0 (entity-z e)) thing (entity-id e)
+                   (let ((owner (entity-prop e 'owner))) (and (not (memq owner '(#f none))) owner))))) ; plants have none
+
+    (define (town-items) (map entity->item (moor-entities 'clutter 'plant)))
+
+    (define (moor-chests)
       (map (lambda (e)
-             (let ((thing (find-clutter (entity-prop e 'id))))
-               (make-item (thing-kind thing) (entity-x e) (entity-y e) 1
-                          (if (= (entity-z e) 0) 0 (entity-z e)) thing (entity-id e)
-                          (let ((owner (entity-prop e 'owner))) (and (not (eq? owner 'none)) owner)))))
-           (moor-entities 'clutter)))
+             (define (some kind n) (if (= n 0) '() (list (cons kind n))))
+             (let ((level (entity-prop e 'level)) (armor (entity-prop e 'armor)))
+               (make-lock-entry (make-lock 'chest (max 1 level)) (entity-x e) (entity-y e)
+                                (append (some 'gold (entity-prop e 'gold)) (some 'potion (entity-prop e 'potions))
+                                        (if (eq? armor 'none) '() (list (cons 'armor armor))))
+                                (if (= level 0) 'never 'always))))
+           (moor-entities 'chest)))
 
     (define (town-furniture)
       (map (lambda (e) (make-furnishing (entity-kind e) (entity-x e) (entity-y e)))
-           (moor-entities 'shelf 'table 'signpost)))
+           (moor-entities 'shelf 'table 'signpost 'inscription 'campfire)))
 
     ;; The entity IDs of what the world file put on a level and someone has since taken.
     (define (level-taken lvl)
@@ -349,8 +358,24 @@
           "The mortar shimmers like oil on swamp water, and a cold draft whispers through."
           "Scratch marks circle a loose keystone; faint humming leaks from the gap behind."))
 
-    (define (decorate-crypt-level! location world items creatures rng)
-      (let* ((depth (cdr location))
+    ;; Lays a theme's stone and patches of its ground.
+    (define (dress! world theme rng)
+      (let* ((tiles (world-tiles world)) (named (lambda (name) (and name (cdr (assq name theme-tiles)))))
+             (wall (named (theme-wall theme))) (ground (named (theme-ground theme)))
+             (around (lambda (i) (+ (quotient (modulo i (world-w world)) 3) (* 1000 (quotient i (* 3 (world-w world))))))))
+        (let ((wet (make-vector 100 #f)))
+          (when ground
+            (do ((i 0 (+ i 1))) ((= i 100)) (vector-set! wet i (< (rng-float! rng) 0.45))))
+          (do ((i 0 (+ i 1))) ((= i (bytevector-length tiles)))
+            (let ((t (bytevector-u8-ref tiles i)))
+              (cond ((and wall (= t tile:stone)) (bytevector-u8-set! tiles i wall))
+                    ((and ground (= t tile:floor) (vector-ref wet (modulo (* 7 (around i)) 100)))
+                     (bytevector-u8-set! tiles i ground))))))))
+    (define theme-tiles (list (cons 'moss tile:moss) (cons 'cliff tile:cliff) (cons 'water tile:water) (cons 'marsh tile:marsh)))
+
+    (define (decorate-crypt-level! location place world items creatures rng)
+      (let* ((level (cdr location))
+             (depth (location-danger location place)) ; sets the locks, traps, and loot
              (ww (world-w world))
              (wh (world-h world))
              (spawn-cx (exact (floor (world-spawn-x world))))
@@ -424,7 +449,7 @@
              (locks '())
              (traps '()))
         ;; 1. Place tile:stairs-down on every level but the last in the deepest reachable alcove.
-        (when (location? (cons (car location) (+ depth 1)))
+        (when (< level (place-depth-count place))
           (let ((cands (find-wall-candidates 2 #f)))
             (when (pair? cands)
               (let ((best (let loop ((cs (cdr cands)) (b (car cands)))
@@ -522,7 +547,7 @@
                (shrine-1 (pick-far-cell! '()))
                (shrine-2 (pick-far-cell! (list shrine-1)))
                (key-spot (pick-far-cell! (list shrine-1 shrine-2)))
-               (key (make-item 'crypt-key (car key-spot) (cadr key-spot) depth))
+               (key (make-item 'crypt-key (car key-spot) (cadr key-spot) level))
                ;; The reliquary's pedestal stands in the middle of every boss room.
                (boss-room (cdr (assq 'reliquary (world-placements world))))
                (pick-cell! (lambda (fits?)
@@ -559,7 +584,7 @@
                (arrow-cell (pick-cell! (lambda (c) #t)))
                (arrows (make-item 'misc (+ (car arrow-cell) 0.5) (+ (cdr arrow-cell) 0.5)
                                   (rng-int! rng 4 9) 0 (rng-pick! rng (tier-arrows depth)))))
-          (make-level depth world
+          (make-level level world
                       (append items on-table on-shelf (list gear organ key arrows)) creatures
                       (reverse locks) (reverse traps) (reverse secrets) down-spot
                       (list (cons 'boss-room boss-room)
@@ -570,27 +595,32 @@
 
     ;; What a seed makes of a level. (ashmoor game_map) loads a baked map instead in most runs.
     ;; ponytail: every dungeon shares Vel Aruun's tiers, which is enough to bake from.
-    (define (build-crypt-level seed location)
+    ;; The editor gives the place, since the game does not know of its changes yet.
+    (define (build-crypt-level seed location . opt-place)
       (if (equal? location '(vel-aruun . 1))
           (first-level seed (make-rng seed))
-          (let* ((depth (cdr location))
-                 (tier-rng (make-rng (+ (* seed 131) (* depth 4099) (* 7919 (dungeon-index (car location))))))
-                 (tier (tier-for-depth depth))
-                 (w (generate-dungeon tier-rng (tier-room-count tier) (level-name location)))
+          (let* ((place (if (pair? opt-place) (car opt-place) (find-place (car location))))
+                 (theme (place-theme place))
+                 (tier-rng (make-rng (+ (* seed 131) (* (cdr location) 4099) (* 7919 (dungeon-index (car location) place)))))
+                 (tier (tier-for-depth (location-danger location place)))
+                 (w (generate-dungeon tier-rng (tier-room-count tier) (level-name location place)))
                  (its (placements->tier-items tier (world-placements w)))
-                 (crs (placements->tier-creatures tier-rng tier (world-placements w))))
-            (decorate-crypt-level! location w its crs tier-rng))))
+                 (crs (placements->tier-creatures tier-rng tier theme (world-placements w)))
+                 (level (decorate-crypt-level! location place w its crs tier-rng)))
+            (dress! w theme tier-rng)
+            level)))
 
     ;; The barrow's first level, with Aruun and the reliquary.
     (define (first-level seed rng)
       (let* ((dungeon (generate-dungeon rng))
              (items (placements->items (world-placements dungeon)))
              (creatures (placements->creatures rng (world-placements dungeon))))
-        (decorate-crypt-level! '(vel-aruun . 1) dungeon items creatures
+        (decorate-crypt-level! '(vel-aruun . 1) (find-place 'vel-aruun) dungeon items creatures
                                (make-rng (+ (* seed 31) 1013)))))
 
     (define (town-level)
-      (make-level 0 (make-town) (town-items) (wild-creatures) (passage-locks '(cinderfell . 0)) '() '() #f '() (town-furniture)))
+      (make-level 0 (make-town) (town-items) (wild-creatures)
+                  (append (passage-locks '(cinderfell . 0)) (moor-chests)) '() '() #f '() (town-furniture)))
 
     ;; The levels a run with generated dungeons begins with, as (location . level). rng is the
     ;; run's own: the barrow's first level comes from it, and play continues from where that

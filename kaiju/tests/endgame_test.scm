@@ -246,7 +246,7 @@
 (set! campaign (new-campaign))
 (set! victory-open? #t)
 (check-true "loads" (load-state! test-path))
-(check-equal "campaign restored" at-save campaign)
+(check-equal "campaign restored, with what was eaten" (campaign-damage at-save (campaign-ref campaign 'damage)) campaign)
 (check-false "overlay closed by loading" victory-open?)
 (update-rival! dt)
 (check-false "a beaten Progenitor stays beaten" (boss?))

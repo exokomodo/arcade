@@ -1,6 +1,7 @@
 ;; Drives the real cartridge's drawing through a day in Cinderfell.
 ;; include resolves against the runfiles root, where Bazel runs tests.
-(import (scheme base) (scheme cxr) (check) (rename (ashmoor place) (places all-places)) (only (ashmoor items) house-keys))
+(import (scheme base) (scheme cxr) (check) (rename (ashmoor place) (places all-places)) (only (ashmoor items) house-keys)
+        (only (ashmoor moor) settlement-at))
 (include "ashmoor/main.scm")
 
 ;; Colors of the window glow drawn over house walls, as (r g b a).
@@ -35,7 +36,7 @@
 (game-teleport! game 106.5 113.5 (* -0.5 pi))
 
 (define start (homes))
-(check-equal "everyone in town" 10 (length start))
+(check-equal "everyone in town" 10 (length (filter (lambda (at) (settlement-at (car at) (cadr at))) start)))
 (check-equal "all at home at 9:00" start (places))
 (draw!)
 (check-equal "windows dark at 9:00" '() panes)
@@ -161,7 +162,7 @@
           (go-through! (passage-inner w))))
       (place-passages p))
     (go-through! (passage-inner (car (place-passages p)))))
-  (filter (lambda (p) (eq? (place-kind p) 'interior)) all-places))
+  (filter (lambda (p) (and (eq? (place-kind p) 'interior) (not (place-door p)))) (all-places)))
 (for-each (lambda (n) (check-true (list "drew" n) (member n names)))
           '("Ilsa's House" "Orlo's Workshop" "Orlo's Cellar" "Mirella's House" "Barnaby's House" "Barnaby's Attic"))
 

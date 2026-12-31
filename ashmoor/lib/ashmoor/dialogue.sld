@@ -313,7 +313,7 @@
                             (if (eq? (place-kind p) 'dungeon)
                                 '()
                                 (list (cons (place-id p) (map bare-word (split-words (place-name p)))))))
-                          places))
+                          (places)))
               (map (lambda (event)
                      (let ((words (map bare-word (split-words (cdr event)))))
                        (cons (car event) (if (string=? (car words) "the") (cdr words) words))))

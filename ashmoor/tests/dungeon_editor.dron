@@ -1,0 +1,37 @@
+{
+  :seed 7
+  :frames (
+    {:mx 0.0 :my 0.0 :mb () :keys () :text ""}
+    {:mx 0.0 :my 0.0 :mb () :keys () :text ""}
+    {:mx 57.0 :my 613.0 :mb () :keys () :text ""}
+    {:mx 57.0 :my 613.0 :mb (0) :keys () :text ""}
+    {:mx 57.0 :my 613.0 :mb (0) :keys () :text ""}
+    {:mx 57.0 :my 613.0 :mb () :keys () :text ""}
+    {:mx 640.0 :my 468.3 :mb () :keys () :text ""}
+    {:mx 640.0 :my 468.3 :mb (0) :keys () :text ""}
+    {:mx 640.0 :my 468.3 :mb (0) :keys () :text ""}
+    {:mx 640.0 :my 468.3 :mb () :keys () :text ""}
+    {:mx 1118.0 :my 357.0 :mb () :keys () :text ""}
+    {:mx 1118.0 :my 357.0 :mb (0) :keys () :text ""}
+    {:mx 1118.0 :my 357.0 :mb (0) :keys () :text ""}
+    {:mx 1118.0 :my 357.0 :mb () :keys () :text ""}
+    {:mx 1165.0 :my 383.0 :mb () :keys () :text ""}
+    {:mx 1165.0 :my 383.0 :mb (0) :keys () :text ""}
+    {:mx 1165.0 :my 383.0 :mb (0) :keys () :text ""}
+    {:mx 1165.0 :my 383.0 :mb () :keys () :text ""}
+    {:mx 1165.0 :my 405.0 :mb () :keys () :text ""}
+    {:mx 1165.0 :my 405.0 :mb (0) :keys () :text ""}
+    {:mx 1165.0 :my 405.0 :mb (0) :keys () :text ""}
+    {:mx 1165.0 :my 405.0 :mb () :keys () :text ""}
+    {:mx 1118.0 :my 427.0 :mb () :keys () :text ""}
+    {:mx 1118.0 :my 427.0 :mb (0) :keys () :text ""}
+    {:mx 1118.0 :my 427.0 :mb (0) :keys () :text ""}
+    {:mx 1118.0 :my 427.0 :mb () :keys () :text ""}
+    {:mx 1165.0 :my 431.0 :mb () :keys () :text ""}
+    {:mx 1165.0 :my 431.0 :mb (0) :keys () :text ""}
+    {:mx 1165.0 :my 431.0 :mb (0) :keys () :text ""}
+    {:mx 1165.0 :my 431.0 :mb () :keys () :text ""}
+    {:mx 640.0 :my 468.3 :mb () :keys () :text ""}
+    {:mx 640.0 :my 468.3 :mb () :keys () :text ""}
+  )
+}

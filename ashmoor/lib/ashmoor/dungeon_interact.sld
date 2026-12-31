@@ -15,8 +15,9 @@
           make-secret-wall secret-wall? secret-wall-x secret-wall-y
           secret-wall-revealed? secret-wall-hint reveal-secret!
           crypt-tiers crypt-tier? tier-for-depth tier-depth tier-name tier-desc
-          tier-room-count tier-creatures tier-loot-scale tier-hp-scale)
-  (import (scheme base) (ashmoor rng) (ashmoor character) (ashmoor combat))
+          tier-room-count tier-creatures tier-loot-scale tier-hp-scale
+          dungeon-themes theme-creatures theme-wall theme-ground)
+  (import (scheme base) (scheme cxr) (ashmoor rng) (ashmoor character) (ashmoor combat))
   (begin
     ;; Shared helpers
 
@@ -326,4 +327,21 @@
       (unless (exact-integer? depth)
         (error "crypt depth must be an exact integer" depth))
       (let ((d (clamp depth 1 (length crypt-tiers))))
-        (list-ref crypt-tiers (- d 1))))))
+        (list-ref crypt-tiers (- d 1))))
+
+    ;; What a generated dungeon is like: (id wall ground creature ...). wall stands in for stone,
+    ;; and ground lies in patches on the floor; either is #f to leave them be. The creatures go
+    ;; from the weakest to the strongest, and a tier has two of them. With none, it has its own.
+    (define dungeon-themes
+      '((barrow #f #f)
+        (den moss marsh rat gulp-hound chitin-stalker mire-shoggoth)
+        (flooded #f water sunken-thrall gulp-hound lantern-maw mire-shoggoth)
+        (workings cliff #f rat skeleton chitin-stalker lantern-maw)
+        (choir #f #f skeleton pale-choirist ocular-sentinel hollow-choir)))
+    (define (theme-wall id) (cadr (assq id dungeon-themes)))
+    (define (theme-ground id) (caddr (assq id dungeon-themes)))
+    (define (theme-creatures id tier)
+      (let ((pool (cdr (cddr (assq id dungeon-themes)))))
+        (if (null? pool)
+            (tier-creatures tier)
+            (let ((from (list-tail pool (- (tier-depth tier) 1)))) (list (car from) (cadr from))))))))

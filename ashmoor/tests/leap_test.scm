@@ -138,7 +138,7 @@
 (check-false "not the land between" (explored? moor 620 600))
 (check-true "but where it ends" (explored? moor (int (game-px game)) 600))
 (start! 75)
-(game-visit! game 125.5 112.5 pi)
+(game-visit! game '(cinderfell . 0) 125.5 112.5 pi)
 (skill! 75)
 (check-equal "in town" "Cinderfell" (game-place-name game))
 (game-begin-leap! game)
@@ -179,7 +179,7 @@
 
 ;; Under a roof, Space only jumps.
 (start! 100)
-(game-visit! game 111.5 114.5 (* 0.5 pi))
+(game-visit! game '(cinderfell . 0) 111.5 114.5 (* 0.5 pi))
 (game-key! game 'e)
 (check-true "in the barrow" (world-indoors? (game-world game)))
 (skill! 100)

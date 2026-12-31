@@ -34,7 +34,7 @@
 (define (check-reached what x y) (check-true (list what x y "can be walked to") (>= (walk-to x y) 0)))
 (for-each (lambda (p)
             (for-each (lambda (e) (check-reached (place-id p) (entrance-x e) (entrance-y e))) (place-entrances p)))
-          places)
+          (places))
 (for-each (lambda (e) (check-reached (or (entity-prop e 'name) (entity-kind e)) (entity-x e) (entity-y e)))
           (moor-entities 'settlement 'landmark 'signpost 'person 'clutter 'table))
 (for-each (lambda (c) (check-reached (creature-kind c) (creature-x c) (creature-y c))) creatures)

@@ -162,7 +162,7 @@
 
 ;; ---- 4. Buildings and what is in them ----
 (check-equal "each building has an owner" '(ilsa graft-guild mirella barnaby)
-             (map place-owner (filter (lambda (p) (eq? (place-kind p) 'interior)) places)))
+             (map place-owner (filter (lambda (p) (and (eq? (place-kind p) 'interior) (not (place-door p)))) (places))))
 (define (enter! g id)
   (let ((e (passage-outer (car (place-passages (find-place id))))))
     (game-teleport! g (entrance-x e) (entrance-y e) (+ pi (entrance-angle e)))

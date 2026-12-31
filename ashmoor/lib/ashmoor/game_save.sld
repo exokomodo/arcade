@@ -8,7 +8,7 @@
           (ashmoor character) (ashmoor combat) (ashmoor creature) (ashmoor weapons)
           (ashmoor magic) (ashmoor alchemy) (ashmoor items) (ashmoor factions) (ashmoor people)
           (ashmoor dungeon_interact) (ashmoor save) (ashmoor game_crypt) (ashmoor game_map) (ashmoor game_state) (ashmoor game_social)
-          (ashmoor game_trade))
+          (ashmoor game_trade) (only (ashmoor moor) settlement-at))
   (begin
     ;; Persistent atomic save / load (#74)
 
@@ -269,8 +269,8 @@
 
     ;; Replays a saved delta onto a freshly built level. Rows that match
     ;; nothing there are skipped. What the world file put there stays unless it was taken, but
-    ;; a save without `taken` lists every loose thing itself, so then nothing does. c is the
-    ;; player's character, whose skill sets the strength of the oldest brews.
+    ;; a save without `taken` is from when only Cinderfell had any, and lists every one, so then
+    ;; only what is out on the moor does. c is the player's character, whose skill sets the strength of the oldest brews.
     (define (apply-level-delta! c lvl delta)
       (let* ((w (level-world lvl))
              (rows (lambda (key) (cdr (assq key delta))))
@@ -292,7 +292,11 @@
                                      ((or (pair? wild) (>= n (vector-length creatures))) #f)
                                      (else (vector-ref creatures n))))))
              (taken (assq 'taken delta))
-             (stays? (lambda (it) (and taken (item-id it) (not (memv (item-id it) (cdr taken)))))))
+             (stays? (lambda (it)
+                       (and (item-id it)
+                            (if taken
+                                (not (memv (item-id it) (cdr taken)))
+                                (not (settlement-at (item-x it) (item-y it))))))))
         (for-each
           (lambda (row)
             (let ((cr (creature-for (car row))))
@@ -351,6 +355,8 @@
                            (cons 'dispositions (%likings g))
                            (cons 'standings (%standings g))
                            (cons 'arrow (%arrow-choice g))
+                           (cons 'found (%found g))
+                           (cons 'gathered (%gathered g))
                            (cons 'stolen (encode-stolen (%stolen g)))
                            (cons 'bounties (%bounties g))))
                    (cur-wid (weapon-id (game-weapon g)))
@@ -655,6 +661,8 @@
                 (%topics-set! g (let ((p (assq 'topics char-alist))) (if p (cdr p) '())))
                 (%likings-set! g (let ((p (assq 'dispositions char-alist))) (if p (cdr p) '())))
                 (%standings-set! g (let ((p (assq 'standings char-alist))) (if p (cdr p) '())))
+                (%found-set! g (let ((p (assq 'found char-alist))) (if p (cdr p) '())))
+                (%gathered-set! g (let ((p (assq 'gathered char-alist))) (if p (cdr p) '())))
                 (%stolen-set! g (let ((p (assq 'stolen char-alist))) (if p (decode-stolen c (cdr p)) '())))
                 (%bounties-set! g (let ((p (assq 'bounties char-alist))) (if p (cdr p) '())))
                 (%assaulted-set! g '())

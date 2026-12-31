@@ -9,29 +9,61 @@
            editor-dirty? editor-can-undo? editor-can-redo?
 -          editor-undo! editor-redo! editor-save! editor-load! editor-export!)
 +          editor-undo! editor-redo! editor-save! editor-load! editor-export!
-+          editor-goto! editor-spot editor-say!)
++          editor-goto! editor-spot editor-say! editor-put! editor-step! editor-saved!)
    (import (scheme base) (scheme inexact) (scheme cxr) (summa dron) (komodo) (komodo world) (komodo internal))
-@@ -129,3 +130,14 @@
+@@ -129,3 +130,32 @@
  
 +    ;; Looks from (x y z yaw pitch) in the fly view, and at (x y) in the map view, with an entity ID or #f selected.
 +    (define (editor-goto! ed view camera id) (ed 'goto! view camera id))
 +    ;; The (x y yaw) that the open view is at.
 +    (define (editor-spot ed) (ed 'spot))
 +    (define (editor-say! ed text) (ed 'say! text))
++    ;; Puts back an entity that was changed, as a step to undo.
++    (define (editor-put! ed e) (ed 'put! e))
++    ;; Adds a step that the cartridge has just done to what it keeps beside the world.
++    (define (editor-step! ed undo redo) (ed 'step! undo redo))
++    ;; The world was saved in some other way.
++    (define (editor-saved! ed) (ed 'saved!))
 +
 +    ;; Besides the engine's own options: (save world path) in place of world-save, (panel) to draw widgets under the
 +    ;; file buttons, and (pick camera px py) for the ID of the entity drawn at a pixel of the fly view, or #f.
++    ;; (fit entity point) returns an entity as it should stand after it was placed or moved to a point (x y), or
++    ;; turned, when that is #f. (beside path) loads what the cartridge keeps beside a world, and returns its
++    ;; (undo . redo). (inspect entity) draws widgets under the selected one's properties, and (aside entity) returns
++    ;; #f or (height . draw), to draw at (x y) in that much room under the inspector.
      (define (make-editor world options)
 +      (define save-world (assq-ref options 'save world-save))
 +      (define draw-panel (assq-ref options 'panel #f))
 +      (define fly-pick (assq-ref options 'pick #f))
++      (define fit (assq-ref options 'fit (lambda (e p) e)))
++      (define load-beside (assq-ref options 'beside #f))
++      (define inspect (assq-ref options 'inspect #f))
++      (define aside (assq-ref options 'aside (lambda (e) #f)))
++      (define top-id 0) ; no new entity gets the ID of one that was deleted
++      (define (fresh-id)
++        (set! top-id (max (+ top-id 1) (world-next-id world)))
++        top-id)
        (define layers (list->vector (map read-layer (assq-ref options 'layers '()))))
-@@ -251,3 +263,3 @@
+@@ -251,3 +281,3 @@
          (attempt (string-append "Saved " path)
 -                 (lambda () (world-save world path) (set! saved undos) (settle!))))
 +                 (lambda () (save-world world path) (set! saved undos) (settle!))))
  
-@@ -454,4 +466,6 @@
+@@ -259,4 +289,6 @@
+                  (lambda ()
+-                   (let ((new (world-load path)) (old (make-world 1 1 '())))
+-                     (check-layers new)
++                   (let* ((new (world-load path)) (old (make-world 1 1 '()))
++                          (beside (begin
++                                    (check-layers new)
++                                    (if load-beside (load-beside path) (cons (lambda () #f) (lambda () #f))))))
+                      (world-assign! old world)
+@@ -265,3 +297,3 @@
+                        ((put! new))
+-                       (push-step! (put! old) (put! new))
++                       (push-step! (lambda () ((put! old)) ((car beside))) (lambda () ((put! new)) ((cdr beside))))
+                        (set! saved undos)
+@@ -454,4 +486,6 @@
        (define (pick p mx my)
 -        (if (eq? view 'map)
 -            (%entity-pick (world-entities world) (car p) (cadr p) (max 0.5 (/ 8 map-scale)))
@@ -40,20 +72,65 @@
 +          (fly-pick (fly-pick (camera) mx my))
 +          (else
              (let ((best #f) (near (* 28 28)))
-@@ -464,3 +478,3 @@
+@@ -464,3 +498,3 @@
                 (world-entities world))
 -              best)))
 +              best))))
  
-@@ -664,2 +678,3 @@
+@@ -479,4 +513,5 @@
+                                   (world-put-entity! world (if (eq? tool 'rotate)
+-                                                               (aimed-at before p)
+-                                                               (moved-to before (+ gx (car p)) (+ gy (cadr p)))))))
++                                                               (fit (aimed-at before p) #f)
++                                                               (let ((x (+ gx (car p))) (y (+ gy (cadr p))))
++                                                                 (fit (moved-to before x y) (list x y)))))))
+                               (lambda () (change-entity! id before (world-entity world id) index #f))
+@@ -489,5 +524,6 @@
+           (select! #f)
+-          (add-entity! (moved-to (make-entity (world-next-id world) (car kind) 0 0 (hundredths (caddr p)) 0.0
+-                                              (default-props kind))
+-                                 (car p) (cadr p)))))
++          (add-entity! (fit (moved-to (make-entity (fresh-id) (car kind) 0 0 (hundredths (caddr p)) 0.0
++                                                   (default-props kind))
++                                      (car p) (cadr p))
++                            p))))
+ 
+@@ -497,3 +533,3 @@
+             (select! #f)
+-            (add-entity! (entity-with e 'id (world-next-id world)
++            (add-entity! (entity-with e 'id (fresh-id)
+                                       'x (min (+ (entity-x e) 1) (world-width world)))))))
+@@ -505,2 +541,3 @@
+               (select! #f)
++              (set! top-id (max top-id (entity-id e)))
+               (change-entity! (entity-id e) e #f index #f)))))
+@@ -664,2 +701,3 @@
            (set! snap (km/ui-checkbox "km-ed-snap" "Snap to grid" snap))
 +          (km/ui-row 22 2)
            (for-each (lambda (k)
-@@ -679,2 +694,3 @@
+@@ -679,2 +717,3 @@
            (when (km/ui-button "km-ed-close" "Close") (close!))
 +          (when draw-panel (draw-panel))
            (set! panel-scroll (km/ui-end-scroll))
-@@ -822,2 +838,15 @@
+@@ -774,3 +813,3 @@
+               (let* ((id (entity-id e)) (index (world-entity-index world id)) (k (assq (entity-kind e) kinds))
+-                     (properties (if k (cdddr k) '())))
++                     (properties (if k (cdddr k) '())) (below (aside e)))
+                 (define (part name label value lo hi)
+@@ -786,3 +825,4 @@
+                 (when (equal? id selected)
+-                  (set! inspector-scroll (km/ui-begin-scroll "km-ed-inspector" (- h 26 22 18 32) inspector-scroll))
++                  (set! inspector-scroll (km/ui-begin-scroll "km-ed-inspector" (- h 26 22 18 32 (if below (car below) 0))
++                                                              inspector-scroll))
+                   (part 'x "x" (entity-x e) 0 (world-width world))
+@@ -796,3 +836,5 @@
+                             (entity-props e))
+-                  (set! inspector-scroll (km/ui-end-scroll))))
++                  (when inspect (inspect e))
++                  (set! inspector-scroll (km/ui-end-scroll))
++                  (when below ((cdr below) (- (km/width) RIGHT) (- h (car below))))))
+               (begin
+@@ -822,2 +864,15 @@
  
 +      (define (goto! v at id)
 +        (finish!)
@@ -69,9 +146,13 @@
 +        (set! view v))
 +
        (define (open!)
-@@ -856,2 +885,5 @@
+@@ -856,2 +911,9 @@
            ((tool) tool)
 +          ((goto!) (apply goto! args))
 +          ((spot) (if (eq? view 'map) (list map-x map-y fly-yaw) (list fly-x fly-y fly-yaw)))
 +          ((say!) (set! message (car args)))
++          ((put!) (let ((id (entity-id (car args))))
++                    (change-entity! id (world-entity world id) (car args) (world-entity-index world id) #f)))
++          ((step!) (apply push-step! args))
++          ((saved!) (finish!) (set! saved undos))
            ((selected) selected)
