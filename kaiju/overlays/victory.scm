@@ -12,7 +12,9 @@
   (let ((count (lambda (key) (whole (campaign-ref campaign key)))))
     (list (cons "TIME PLAYED" (format-time (campaign-ref campaign 'time)))
           (cons "PLANETS VISITED" (string-append (whole (length (campaign-ref campaign 'visited))) " / "
-                                                 (whole (vector-length planets))))
+                                                 (whole landable-count)))
+          (cons "WORLDS EATEN" (string-append (whole (length (campaign-ref campaign 'eaten-planets))) " / " (whole (vector-length planets))))
+          (cons "HOME" (if (gone? 0) "EATEN" "SPARED"))
           (cons "QUESTS COMPLETED" (count 'quests))
           (cons "RIVALS DEFEATED" (count 'rivals))
           (cons "SPACE KAIJU DEFEATED" (count 'space))
@@ -20,7 +22,7 @@
           (cons "BUILD CODE" (or (copy-build-code) "")))))
 
 (define victory-w 620.0)
-(define victory-h 420.0)
+(define victory-h 488.0)
 (define (victory-corner) (cons (* 0.5 (- (km/width) victory-w)) (* 0.5 (- (km/height) victory-h))))
 (define (victory-button-rect i) ; 0 keeps roaming, 1 starts New Game+
   (let ((c (victory-corner)))
@@ -43,7 +45,7 @@
     (km/rect x y victory-w victory-h 16 22 36 244)
     (km/rect-lines x y victory-w victory-h 2.0 255 214 90 255)
     (ed-text-cx "VICTORY" mid (+ y 24.0) 3.0 255 232 178)
-    (ed-text-cx "The Prime Progenitor is no more. The eggs are yours." mid (+ y 62.0) 1.3 190 210 236)
+    (ed-text-cx (if (gone? 0) "The Prime Progenitor is no more. Neither is the world you hatched on." "The Prime Progenitor is no more. Home still turns below you.") mid (+ y 62.0) 1.3 190 210 236)
     (let loop ((ls (victory-lines)) (ly (+ y 98.0)))
       (when (pair? ls)
         (km/text (caar ls) (+ x 40.0) ly 1.5 160 176 196)

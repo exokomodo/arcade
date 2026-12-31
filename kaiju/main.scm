@@ -1,7 +1,7 @@
 ;; Kaiju prototype: walk around a small round planet, seen from behind, and grow.
 ;; Rules and numbers come from the design tickets (exokomodo/arcade#4). Lengths are in meters.
 (import (scheme base) (scheme char) (scheme inexact) (scheme sort) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju growth) (kaiju stages) (kaiju army) (kaiju hunt) (kaiju rival)
-        (kaiju space) (kaiju build) (kaiju campaign) (kaiju save) (kaiju moment) (kaiju starts)
+        (kaiju space) (kaiju devour) (kaiju build) (kaiju campaign) (kaiju save) (kaiju moment) (kaiju starts)
         (rename (kaiju solar) (body-radius solar-body-radius))
         (kaiju encounter)
         (kaiju progression) (kaiju map) (kaiju comfort) (kaiju monument) (kaiju sizes)
@@ -42,7 +42,11 @@
           (planet-entry 4)  ; 2: FROST   (10,000 km, leave 1,250 km)
           (planet-entry 0)  ; 3: MOON    (4 km, leave 500 m)
           (planet-entry 2)  ; 4: PELAGIA (100 km, leave 12.5 km)
-          (planet-entry 5))); 5: SLEEPER (100,000 km, leave 12,500 km)
+          (planet-entry 5)   ; 5: SLEEPER (100,000 km, leave 12,500 km)
+          ;; From here on, those that can only be eaten.
+          (planet-entry 6) (planet-entry 7) (planet-entry 8) (planet-entry 9) (planet-entry 10)
+          (planet-entry 11) (planet-entry 12) (planet-entry 13) (planet-entry 14) (planet-entry 15)))
+(define (landable? i) (< i landable-count))
 (define (planet i part) (vector-ref (vector-ref planets i) part))
 ;; What the Sleeper is comes out when the Prime Progenitor falls.
 (define (planet-name i) (if (and (= i 5) (not (campaign-ref campaign 'won))) "UNNAMED WORLD" (planet i 0)))
@@ -66,7 +70,12 @@
 (define victory-age 0.0)       ; seconds the overlay has been up
 (define molt-stage 2)
 (define breath-use-acc 0.0)
-(define planet-lms (make-vector 6 #f))
+(define planet-lms (make-vector landable-count #f))
+(define feast #f)              ; the world being eaten: #(world seconds-done guarded? next-throw), see `update-feast!`
+(define grip #f)               ; where it holds on to that world, from the world's middle
+(define work-until -100.0)     ; its last blow against the crust counts until then,
+(define stall-until -100.0)    ; and a hit it took stops the work until then
+(define made-edible '())       ; worlds that the dev menu made small enough
 (define woken '())             ; (landmark . when it woke), for the last few seconds
 (define minimap-open? #t)
 (define minimap-cache-up #f)
@@ -2231,6 +2240,7 @@
       (set! hurt-at now)
       (set! health (max 0.0 (- health scaled)))
       (set! shake (max shake 0.12))
+      (when feast (interrupt-feast! damage))
       (when (= health 0.0)
         (set! down-until (+ now 3.0))
         (set! move #f)
@@ -2238,7 +2248,8 @@
         (stop-moving!)
         (set! gliding? #f)
         (play! land-sound 0.8 0.7)
-        (say! (cond (flight (string-append "You are pulled back to " (planet-name trip-from) " and lose some growth."))
+        (say! (cond ((and flight (gone? trip-from)) "You drift away and lose some growth.")
+                    (flight (string-append "You are pulled back to " (planet-name trip-from) " and lose some growth."))
                     (mission "You collapse and burrow away, back to the last checkpoint.")
                     (else "You collapse, burrow away, and lose some growth."))
               4.5)))))
@@ -2408,6 +2419,7 @@
 (define (come-to-rest!)
   (set! flight #f)
   (set! rocks '())
+  (stop-feast!)
   (set! selected-dest #f)
   (set! space-enc #f)
   (set! space-enc-hurt-at -100.0)
@@ -2462,7 +2474,16 @@
   (when flight (set-foot-on! trip-from))
   (set! height (height-after-defeat height))
   (set! meal 0.0)
-  (wake-at! (world-start world)))
+  (wake-at! (world-start world))
+  (when (gone? here) (go-adrift!)))
+;; In space, just off `here`, or off what is left of it.
+(define (go-adrift!)
+  (set! feet (flight-radius))
+  (set! airborne? #t)
+  (set! things '())
+  (leave-planet! 0.0)
+  (set! space-pull 1.0)
+  (set! spaciness 1.0))
 (define (wake-at! spot)
   (set! down-until #f)
   (come-to-rest!)
@@ -3032,13 +3053,26 @@
   (case from ((0) 4) ((4) 1) ((1) 2) ((2) 5) ((5) 2) (else 0))) ; the next one out, or the last one back
 
 (define (destination)
-  (if (destination? selected-dest) selected-dest (default-destination (if flight trip-from here))))
+  (let* ((from (if flight trip-from here)) (next (default-destination from)))
+    (cond ((destination? selected-dest) selected-dest)
+          ((and flight (or (gone? next) (= from 5))) (or (nearest-meal) next)) ; past the last world, the way on is whatever can be eaten
+          ((gone? next) (let loop ((i 0)) (cond ((= i (vector-length planets)) next) ((destination? i) i) (else (loop (+ i 1))))))
+          (else next))))
+(define (nearest-meal)
+  (define best #f)
+  (each-world (lambda (i place radius) (when (and (edible? i) (or (not best) (< (distance-to-world i) (distance-to-world best)))) (set! best i))))
+  best)
 ;; Can it go there? A world needs a kaiju big enough to find food on it.
 (define (destination? idx)
   (and (exact-integer? idx) (< -1 idx (vector-length planets)) (not (= idx (if flight trip-from here))) (welcome? idx)))
 (define (welcome? idx)
   (let ((from (if flight trip-from here)))
-    (or (= idx from) (can-visit-body? (planet->solar-idx from) (planet->solar-idx idx) height (effective-jump-mult)))))
+    (cond ((gone? idx) #f)
+          ((or (= idx from) (edible? idx)) #t)
+          (else (and (landable? idx) (can-visit-body? (planet->solar-idx from) (planet->solar-idx idx) height (effective-jump-mult)))))))
+;; How tall it has to be to go there.
+(define (welcome-height i)
+  (if (landable? i) (/ (arrive-height (planet i 3)) (effective-jump-mult)) (/ (* 2.0 (planet i 3)) (/ (tallest-food) height))))
 
 (define (select-destination! idx)
   (and (destination? idx) (begin (set! selected-dest idx) #t)))
@@ -3072,7 +3106,10 @@
 (define (world-place i) (body-place (planet->solar-idx i)))
 (define (from-home point) (minus point (world-place here))) ; from meters from the middle of Home to meters from the middle of `here`
 (define (my-spot) (from-home (flight-at flight)))
-(define (each-world f) (do ((i 0 (+ i 1))) ((= i (vector-length planets))) (f i (world-place i) (planet i 3))))
+(define (each-world f) (do ((i 0 (+ i 1))) ((= i (vector-length planets))) (unless (gone? i) (f i (world-place i) (planet i 3)))))
+(define (gone? i) (campaign-marked? campaign 'eaten-planets i))
+;; The rule for all food, by its diameter.
+(define (edible? i) (and (not (gone? i)) (or (small-enough? (* 2.0 (planet i 3))) (and (memv i made-edible) #t))))
 (define (distance-to-world i) (length-of (minus (flight-at flight) (world-place i)))) ; from its middle
 (define (swim-skill) (swim-level (stage-of height)))
 (define (swim-mult) (* (stats-space-speed player-stats) (prog-mult 'space-speed)))
@@ -3096,10 +3133,13 @@
   (set! view-from #f)
   (set! next-row 0)
   (set! next-enc 1)
-  ;; ponytail: moons are made anew for each trip, so one that was thrown is back the next time. Save them when worlds can be eaten (#234).
+  (stop-feast!)
+  ;; ponytail: moons and debris are made anew for each trip, so one that was thrown or eaten is back the next time. Only worlds
+  ;; are saved. Save these too if anyone feeds on them.
   (set! rocks '())
-  (each-world (lambda (i place radius)
-                (let ((s (planet->solar-idx i))) (set! rocks (append (moons-of (route-seed world-seed-base s s) s place radius) rocks)))))
+  (do ((i 0 (+ i 1))) ((= i (vector-length planets)))
+    (cond ((gone? i) (set! rocks (append (debris-left i) rocks)))
+          ((landable? i) (let ((s (planet->solar-idx i))) (set! rocks (append (moons-of (route-seed world-seed-base s s) s (world-place i) (planet i 3)) rocks))))))
   (set! space-enc #f)
   (set! space-enc-hurt-at -100.0)
   (set! space-enc-event #f)
@@ -3126,12 +3166,13 @@
   (define able? (not down-until))
   (define roll? (and able? (km/key-pressed? 32) (dodge-ready? flight)))
   (define kicked? (and roll? (kick-off!)))
-  (when roll? (play-sfx! 'whoosh whoosh-sound 0.55 1.0 "[WHOOSH]"))
+  (when roll? (set! grip #f) (play-sfx! 'whoosh whoosh-sound 0.55 1.0 "[WHOOSH]"))
   (flight-step! flight frame (if able? (key-axis 97 100) 0.0) (if able? (key-axis 115 119) 0.0) (and able? (sprinting?)) (and roll? (not kicked?))
                 height (swim-skill) (swim-mult) (* (stats-dodge-rate player-stats) (prog-mult 'dodge)) (near-bodies) dt)
   (tell-swing!)
   (meet-worlds!)
   (when flight ; it may have begun to dive
+    (update-feast! dt)
     (set! feet (max 1.0 (- (length-of (my-spot)) (* 0.45 height))))
     (set! swim-lean (ease swim-lean (cond ((or move (gauge-burning? fire) held-rock) 0.35) ((flight-dodging? flight) 1.4) (else 1.15)) 6.0 dt))
     (set! stride (+ stride (* dt (+ 0.6 (* 6.0 (if able? (max (abs (key-axis 97 100)) (key-axis 115 119)) 0.0))))))
@@ -3146,7 +3187,7 @@
   (define out '())
   (define (offer! center radius) (when (< (length-of (minus center at)) (+ (* 9.0 radius) (* 3.0 height))) (set! out (cons (cons center radius) out))))
   (each-world (lambda (i place radius) (offer! place radius)))
-  (for-each (lambda (r) (unless (rock-loose? r) (offer! (rock-at r) (rock-radius r)))) rocks)
+  (for-each (lambda (r) (when (and (eq? 'moon (rock-kind r)) (not (rock-loose? r))) (offer! (rock-at r) (rock-radius r)))) rocks)
   out)
 (define (tell-swing!)
   (cond ((< (flight-swung flight) 0.3) (set! swing-told? #f))
@@ -3171,9 +3212,10 @@
          (play! land-sound 0.5 1.2)
          #t)))
 
-;; Worlds it is too small for hold it off, others can be landed on, and the nearest one is `here`.
+;; Worlds it is too small for hold it off, small ones are solid, others can be landed on, and the nearest one with ground is
+;; `here`.
 (define (meet-worlds!)
-  (define nearest here)
+  (define nearest (and (not (gone? here)) here))
   (define (closeness i) (/ (distance-to-world i) (planet i 3)))
   (each-world
    (lambda (i place radius)
@@ -3182,11 +3224,14 @@
          (when (< r (* 3.0 radius))
            (flight-place! flight (add place (scale out (* 3.0 radius))))
            (when (< into 0.0) (flight-velocity-set! flight (minus (flight-velocity flight) (scale out (* 1.5 into)))))
-           (say! (string-append (planet-name i) " is too big for you yet. Come back at " (meters-text (/ (arrive-height radius) (effective-jump-mult))) ".") 4.0))))
-     (when (< (closeness i) (* 0.8 (closeness nearest))) (set! nearest i))))
-  (unless (= nearest here) (come-near! nearest))
+           (say! (string-append (planet-name i) " is too big for you yet. Come back at " (meters-text (welcome-height i)) ".") 4.0))))
+     (when (and (edible? i) (bump! flight place (if (feast-on? i) (world-solid (feast-done) radius) radius) nowhere height) (feast-on? i))
+       (flight-velocity-set! flight nowhere)) ; or it would bounce off its meal
+     (when (and (landable? i) (or (not nearest) (< (closeness i) (* 0.8 (closeness nearest))))) (set! nearest i))))
+  (unless (or (not nearest) (= nearest here)) (come-near! nearest))
+  ;; It falls to whatever is too big to eat by itself. X dives to the others.
   (let ((i (and (not down-until) (world-ahead (lambda (radius) (max (* 1.6 radius) (+ radius (* 1.5 height))))))))
-    (when (and i (< (dot (minus (flight-at flight) (world-place i)) (flight-velocity flight)) 0.0)) (dive-to! i))))
+    (when (and i (not (edible? i)) (< (dot (minus (flight-at flight) (world-place i)) (flight-velocity flight)) 0.0)) (dive-to! i))))
 ;; Makes another world the one that everything is measured from.
 (define (come-near! i)
   (let ((view frame) (shift (minus (world-place here) (world-place i))))
@@ -3208,7 +3253,7 @@
   (each-world
    (lambda (i place radius)
      (let* ((d (minus place (flight-at flight))) (r (length-of d)))
-       (when (and (< r (reach radius)) (welcome? i))
+       (when (and (landable? i) (< r (reach radius)) (welcome? i))
          (let ((aim (if (spot-ahead i) (+ 1.0 (/ 1.0 (max 1.0 r))) (dot (normalize d) (frame-ahead frame)))))
            (when (and (> aim 0.966) (> (if (eqv? i selected-dest) 3.0 aim) best-aim))
              (set! best i)
@@ -3229,6 +3274,7 @@
   (define ahead (frame-ahead frame))
   (define steep (clamp (- (dot ahead up)) -1.0 1.0)) ; how far down it looks, as a sine
   (define back-to? (= here trip-from))
+  (stop-feast!)
   (set! feet (max (+ (ground-at-spot up) 1.0) (- (length-of at) (* 0.45 height))))
   (set! view-from (vector ahead (frame-up frame) now))
   (set! frame (make-frame up (add (scale ahead (sqrt (- 1.0 (square steep)))) (scale (frame-up frame) steep))))
@@ -3299,7 +3345,7 @@
            ((eq? 'me (rock-owner r)) (thrown-hits? r))
            (else (meet-rock! r))))))
 (define (lands? r)
-  (let ((d (from-home (rock-at r)))) (< (dot d d) (square (planet-radius)))))
+  (let ((d (from-home (rock-at r)))) (and (not (gone? here)) (< (dot d d) (square (planet-radius))))))
 ;; Eats a rock it touches, or runs into it. Returns #t if the rock is gone.
 (define (meet-rock! r)
   (cond ((or down-until (not (touches? flight r height))) #f)
@@ -3352,7 +3398,13 @@
   (rock-velocity-set! r (flight-velocity flight))
   (rock-at-set! r (add (flight-at flight) (scale (frame-ahead frame) (+ (* 0.55 height) (rock-radius r))))))
 (define (grab-or-throw-rock!)
-  (if held-rock (throw-rock!) (grab-rock!)))
+  (cond (held-rock (throw-rock!))
+        (grip (set! grip #f))
+        ((and feast (eq? 'tear (eat-step (feast-done))) (< (feast-gap) 0.9))
+         (set! grip (minus (flight-at flight) (world-place (feast-world))))
+         (play! swing-sound 0.4 0.6)
+         (say! "You have hold of it. Hold S to tear it open." 4.0))
+        (else (grab-rock!))))
 (define (grab-rock!)
   (define spot (add (flight-at flight) (scale (frame-ahead frame) (* 0.5 height))))
   (define best #f)
@@ -3386,12 +3438,12 @@
   (define reach (* 0.28 height))
   (define (vulnerable?) (and (not down-until) (not (flight-safe? flight))))
   (let ((n (exact (floor (/ (flight-far flight) encounter-gap)))))
-    (when (and (>= n next-enc) (not space-enc) (not (near-world?)))
+    (when (and (>= n next-enc) (not space-enc) (not feast) (not (near-world?)))
       (set! next-enc (+ n 1))
       (let ((sp (encounter-roll (space-seed) n height)))
         (when sp (set! space-enc (make-encounter sp (add at (add (scale (swim-way) (* 32.0 height)) (scale (frame-right frame) (* 9.0 height)))) height))))))
   (when space-enc
-    (when (near-world?) (encounter-retreat! space-enc))
+    (when (and (near-world?) (not feast)) (encounter-retreat! space-enc)) ; unless it guards one
     (let* ((was-mood (encounter-mood space-enc))
            (ev (and (not enemies-frozen?) (encounter-step! space-enc at (flight-velocity flight) (swim-speed (swim-skill) height (swim-mult) #f) dt (km/rand)))))
       (set! space-enc-event (if (and (pair? ev) (eq? (car ev) 'breath)) ev #f))
@@ -3452,6 +3504,7 @@
   (let ((spot (add (flight-at flight) (scale (forward) (* front height)))))
     (define (in-reach? point radius) (let ((d (minus point spot))) (< (dot d d) (square (+ (* reach height) radius)))))
     (strike-rocks! in-reach? (* 2.0 height))
+    (strike-world! in-reach? 1.0)
     (when (and space-enc (encounter-active? space-enc) (in-reach? (encounter-at space-enc) (encounter-radius space-enc)))
       (hit-space-encounter! power 4.5 #f))))
 (define (burn-rocks! dt)
@@ -3461,9 +3514,131 @@
     (let* ((d (scale (minus point (flight-at flight)) (/ 1.0 height))) (front (dot d (forward))))
       (in-flames-scaled? (length-of (minus d (scale (forward) front))) front (/ radius height) len-m wid-m)))
   (strike-rocks! in-cone? 0.0)
+  (strike-world! in-cone? 0.3)
   (when (and space-enc (encounter-active? space-enc) (in-cone? (encounter-at space-enc) (encounter-radius space-enc)))
     (when (< (km/rand) 0.2) (puff! (encounter-point) (* 0.65 (encounter-radius space-enc))))
     (hit-space-encounter! (* 38.0 (stats-breath-power player-stats) (mastery-bonus prog 'breath) (prog-mult 'breath) dt) 0.0 #t)))
+
+;; -- Eating worlds: (kaiju devour) has the steps
+;; A blow or breath against a world small enough to eat starts on it, and cracks its crust for as long as the blows keep
+;; coming. T takes hold of the cracked crust, and S pulls it apart. Then W swims at the core with open jaws. Whatever lives
+;; there throws things and sends a guardian, and a hit stops the work for a moment.
+(define (feast-world) (vector-ref feast 0))
+(define (feast-done) (vector-ref feast 1))
+(define (feast-on? i) (and feast (= i (feast-world))))
+(define (feast-set! k x) (set! feast (vector-map (lambda (i old) (if (= i k) x old)) '#(0 1 2 3) feast)))
+(define (feast-gap) (/ (- (distance-to-world (feast-world)) (planet (feast-world) 3)) height)) ; body heights from its surface
+(define (stop-feast!) (set! feast #f) (set! grip #f) (set! work-until -100.0) (set! stall-until -100.0))
+(define (debris-left i) (debris-of world-seed-base i (world-place i) (planet i 3)))
+
+;; `struck?` tells whether a ball is hit. A giant can reach several worlds at once, so the one it has begun goes first, then
+;; the one picked on the star map, then the biggest.
+(define (strike-world! struck? seconds)
+  (define best #f)
+  (unless feast
+    (each-world (lambda (i place radius)
+                  (when (and (edible? i) (struck? place radius) (or (not best) (eqv? i selected-dest) (and (not (eqv? best selected-dest)) (> radius (planet best 3)))))
+                    (set! best i)))))
+  (when best
+    (set! feast (vector best 0.0 #f (+ now 4.0)))
+    (say! (string-append "You crack the crust of " (planet-name best) ". Keep hitting it. Whatever lives there will fight back.") 5.0))
+  (when (and feast (eq? 'crack (eat-step (feast-done))) (struck? (world-place (feast-world)) (planet (feast-world) 3)))
+    (when (>= now work-until) (puff! (feast-surface) (* 0.4 height)))
+    (set! work-until (max work-until (+ now seconds)))))
+(define (feast-surface) ; the nearest point on it
+  (let ((place (world-place (feast-world)))) (from-home (add place (scale (normalize (minus (flight-at flight) place)) (planet (feast-world) 3))))))
+
+(define (feast-working? step)
+  (and (not down-until) (>= now stall-until)
+       (case step
+         ((crack) (< now work-until))
+         ((tear) (and grip (km/key-down? 115)))
+         (else (and (km/key-down? 119) (< (feast-gap) 0.6)
+                    (> (dot (normalize (minus (world-place (feast-world)) (flight-at flight))) (frame-ahead frame)) 0.5))))))
+
+(define (update-feast! dt)
+  (when feast
+    (let* ((i (feast-world)) (before (feast-done)) (step (eat-step before)) (left? (> (feast-gap) 10.0)))
+      (when grip ; it hangs on
+        (flight-place! flight (add (world-place i) grip))
+        (flight-velocity-set! flight nowhere))
+      (feast-set! 1 (cond ((feast-working? step) (eat-more before dt)) (left? (eat-heal before dt)) (else before)))
+      (when (feast-working? step) (set! shake (max shake 0.08)))
+      (cond ((>= (feast-done) eat-seconds) (swallow-world! i))
+            ((and left? (= 0.0 (feast-done))) (stop-feast!) (say! (string-append (planet-name i) " has closed its wounds.") 3.0))
+            (else
+             (when (and (> (feast-done) before) (not (eq? step (eat-step (feast-done))))) (open-world! i))
+             (unless left? (defend-world! i)))))))
+
+;; The next step.
+(define (open-world! i)
+  (set! grip #f)
+  (set! shake (max shake 0.6))
+  (freeze!)
+  (debris! 16 (feast-surface) (* 0.1 height) (vector-ref (planet i 1) 3) #f)
+  (puff! (feast-surface) height)
+  (play-sfx! 'boom boom-sound 0.9 0.5 "[CRUST BREAKS]")
+  (say! (if (eq? 'tear (eat-step (feast-done)))
+            (string-append "The crust of " (planet-name i) " gives way. T takes hold, and S tears it open.")
+            (string-append (planet-name i) " lies open. Look at the core and hold W to swallow it."))
+        6.0))
+
+;; One guardian comes once the crust is broken, and something is thrown from orbit every few seconds.
+(define (defend-world! i)
+  (define at (flight-at flight))
+  (define out (normalize (minus at (world-place i))))
+  (unless (or down-until enemies-frozen?)
+    (when (and (not (vector-ref feast 2)) (not space-enc) (not (eq? 'crack (eat-step (feast-done)))))
+      (feast-set! 2 #t)
+      (set! space-enc-event #f)
+      (set! space-enc (make-encounter (list-ref encounter-species-list (modulo i (length encounter-species-list)))
+                                      (add at (scale (defense-from out (km/rand) (km/rand)) (* 14.0 height))) height)))
+    (when (> now (vector-ref feast 3))
+      (feast-set! 3 (+ now defense-gap))
+      (let ((way (defense-from out (km/rand) (km/rand))))
+        (set! rocks (cons (make-rock 'small (add at (scale way (* 2.0 defense-speed height))) (* 0.25 height) (scale way (* (- defense-speed) height)) 'them 10.0) rocks))
+        (play! shot-sound 0.4 0.6)))))
+;; It was hit. Breath only holds it up, and a real blow shakes it off.
+(define (interrupt-feast! damage)
+  (set! stall-until (max stall-until (+ now (if (> damage 4.0) 1.5 0.3))))
+  (when (> damage 4.0)
+    (set! grip #f)
+    (feast-set! 1 (eat-less (feast-done) 4.0))))
+
+(define (swallow-world! i)
+  (define spot (from-home (world-place i)))
+  (define name (planet-name i))
+  (stop-feast!)
+  (claim-reward! 'world 1.0)
+  (set! health 100.0)
+  (set! bite-until (+ now 0.3))
+  (set! shake 1.0)
+  (freeze!)
+  (puff! spot (* 1.5 (planet i 3)))
+  (debris! 24 spot (* 0.12 height) (vector-ref (planet i 1) 3) #f)
+  (play! eat-sound 0.9 0.5)
+  (play-sfx! 'boom boom-sound 1.0 0.4 "[A WORLD ENDS]")
+  (set! campaign (campaign-mark campaign 'eaten-planets i))
+  (set! rocks (append (debris-left i) rocks))
+  (forget-world! i)
+  (when (eqv? i selected-dest) (set! selected-dest #f))
+  (say! (string-append "You swallow the core of " name (if (= i 0) ". You hatched there." ". It is gone.")) 6.0)
+  ;; The Prime Progenitor goes down with its world, so that eating it can't keep anyone from winning.
+  (let ((progenitor? (and (= i frost) (not (campaign-ref campaign 'won)))))
+    (when progenitor? (set! campaign (campaign-win campaign)))
+    (autosave!)
+    (when progenitor? (open-victory!))))
+;; Nothing about it is worth keeping.
+(define (forget-world! i)
+  (define (others entries) (filter-list (lambda (e) (not (= i (car e)))) entries))
+  (when (landable? i)
+    (do ((part 4 (+ part 1))) ((= part 7)) (vector-set! (vector-ref planets i) part #f))
+    (vector-set! planet-lms i #f)
+    (set! eaten-log (others eaten-log))
+    (set! eaten-log-len (length eaten-log))
+    (set! pending-eaten (others pending-eaten))
+    (set! saved-damage (others saved-damage))))
+
 ;; Breaks and eats small ones, and knocks big ones away, by `knock` meters a second.
 (define (strike-rocks! struck? knock)
   (remove-rocks!
@@ -3601,7 +3776,7 @@
                  next-unit sewer? down-until breath-use-acc hitstop shake bite-until message message-until hatched-at
                  cam-look boom hurry pace-share spaciness space-pull
                  rival-feet rival-fell next-rival rival-slow-until player-slow-until pending-eaten
-                 trip-from selected-dest next-row next-enc level-up dive view-from space-enc-hurt-at)
+                 trip-from selected-dest feast grip work-until stall-until next-row next-enc level-up dive view-from space-enc-hurt-at)
    ;; These are changed in place, so both ways make copies.
    (let ((copies (lambda (vectors) (map vector-copy vectors))))
      (list (list 'shells (lambda () (copies shells)) (lambda (xs) (set! shells (copies xs))))))
@@ -3671,7 +3846,7 @@
           3.0)))
 
 (define (reset-planets!)
-  (do ((i 0 (+ i 1))) ((= i (vector-length planets)))
+  (do ((i 0 (+ i 1))) ((= i landable-count))
     (let ((p (vector-ref planets i)))
       (vector-set! p 4 #f)
       (vector-set! p 5 #f)
@@ -3694,6 +3869,7 @@
 ;; Everything not in a save starts from rest. That includes rivals, so a boss fight starts over.
 (define (begin-run! data)
   (set! world-seed-base (save-data-seed data))
+  (set! made-edible '())
   (reset-planets!)
   (restore-discovered! (save-data-landmarks data))
   (set! prog (save-data-progression data))
@@ -3759,6 +3935,7 @@
   (resume-mission!)
   (look-around!)
   (rest-camera!)
+  (when (gone? here) (go-adrift!)) ; it was saved in space, beside a world that has been eaten
   (when (save-data-moment data) (restore-moment! (save-data-moment data))))
 
 ;; Another egg, in another solar system. The build carries over; growth, perks, mastery, and quests
@@ -3789,13 +3966,7 @@
   (begin-run! (start-save id world-seed-base comfort))
   (hatch!)
   (set! hatched-at -100.0)
-  (when (start-in-space? id)
-    (set! feet (flight-radius))
-    (set! airborne? #t)
-    (set! things '())
-    (leave-planet! 0.0)
-    (set! space-pull 1.0)
-    (set! spaciness 1.0))
+  (when (start-in-space? id) (go-adrift!))
   (say! (string-append (string-upcase (symbol->string id)) ": " (meters-text height) ".") 4.0))
 
 (define (save-game!)
@@ -3809,7 +3980,7 @@
 (define old-save-offer "This old save can't continue. Press L again for a new run with its body.")
 (define (load-game!)
   (if (load-state!)
-      (say! (string-append "Loaded slot " (slot-name save-slot) ": " (planet-name here) " (" (meters-text height) ").") 3.0)
+      (say! (string-append "Loaded slot " (slot-name save-slot) ": " (if flight "SPACE" (planet-name here)) " (" (meters-text height) ").") 3.0)
       (let ((body (read-old-build (slot-file save-slot))))
         (cond ((not body) (say! (string-append "No valid save in slot " (slot-name save-slot) ".") 2.5))
               ((and (> message-until now) (string=? message old-save-offer))

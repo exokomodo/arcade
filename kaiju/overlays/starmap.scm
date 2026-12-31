@@ -5,13 +5,16 @@
 (define (starmap-name s) (planet-name (solar->planet-idx s)))
 (define (starmap-body-rect solar-idx) (starmap-body-rect-in (starmap-layout) now solar-idx))
 
+;; Calls (f solar-idx) for every world that is left.
+(define (each-body f) (do ((s 0 (+ s 1))) ((= s (solar-body-count))) (unless (gone? (solar->planet-idx s)) (f s))))
+
 (define (update-starmap! dt)
   (define lay (starmap-layout))
   (define mx (km/mouse-x))
   (define my (km/mouse-y))
   (define click? (km/mouse-pressed? 0))
   ;; 1-6 quick select matching solar body order.
-  (do ((s 0 (+ s 1))) ((= s (solar-body-count)))
+  (do ((s 0 (+ s 1))) ((= s landable-count))
     (when (km/key-pressed? (+ 49 s))
       (select-destination! (solar->planet-idx s))))
   (when (km/key-pressed? 9) ; Tab
@@ -22,7 +25,7 @@
         (let* ((rc (starmap-body-rect s))
                (rx (vector-ref rc 0)) (ry (vector-ref rc 1))
                (rw (vector-ref rc 2)) (rh (vector-ref rc 3)))
-          (when (in-rect? mx my rx ry rw rh)
+          (when (and (in-rect? mx my rx ry rw rh) (not (gone? (solar->planet-idx s))))
             (let* ((cx (+ rx (* 0.5 rw))) (cy (+ ry (* 0.5 rh)))
                    (d2 (+ (square (- mx cx)) (square (- my cy)))))
               (when (< d2 best-d2)
@@ -30,7 +33,7 @@
                 (set! best-d2 d2))))))
       (if best-s
           (select-destination! (solar->planet-idx best-s))
-          (do ((s 0 (+ s 1))) ((= s (solar-body-count)))
+          (do ((s 0 (+ s 1))) ((= s landable-count))
             (let ((rc (starmap-list-rect lay s)))
               (when (in-rect? mx my (vector-ref rc 0) (vector-ref rc 1)
                               (vector-ref rc 2) (vector-ref rc 3))
@@ -56,25 +59,28 @@
                (modulo (* i i 311) (exact (round (max 1.0 h))))
                2 2 190 202 232 (+ 55 bright))))
   ;; Concentric orbit rings.
-  (do ((s 0 (+ s 1))) ((= s (solar-body-count)))
+  (each-body
+   (lambda (s)
     (let ((orad (* sr (body-orbit-radius (solar-body-ref s)))))
       (km/circle-lines cx cy orad 1.2
                        (if (= s tgt-s) 130 48)
                        (if (= s tgt-s) 120 62)
                        (if (= s tgt-s) 64 96)
-                       180)))
+                       (if (or (< s landable-count) (= s tgt-s)) 180 0)))))
   ;; Route line between HERE and TARGET.
-  (let ((hp (starmap-body-pos lay now cur-s))
+  (unless (or (gone? here) (gone? (destination)))
+   (let ((hp (starmap-body-pos lay now cur-s))
         (tp (starmap-body-pos lay now tgt-s)))
     (km/line (vector-ref hp 0) (vector-ref hp 1)
              (vector-ref tp 0) (vector-ref tp 1)
-             2.5 255 214 90 190))
+             2.5 255 214 90 190)))
   ;; Central star.
   (km/circle cx cy 34.0 255 186 70 48)
   (km/circle cx cy 24.0 255 210 100 120)
   (km/circle cx cy 16.0 255 244 196 255)
   ;; Orbiting bodies.
-  (do ((s 0 (+ s 1))) ((= s (solar-body-count)))
+  (each-body
+   (lambda (s)
     (let* ((b (solar-body-ref s))
            (atmo (body-atmosphere b))
            (pos (starmap-body-pos lay now s))
@@ -90,16 +96,26 @@
       (when here?
         (km/circle-lines bx by (+ rad 6.0) 2.2 120 242 186 240))
       (when tgt?
-        (km/circle-lines bx by (+ rad 9.0) 2.4 255 214 90 250))
-      (ed-text-cx (string-append "[" (number->string (+ s 1)) "] " (starmap-name s))
+        (km/circle-lines bx by (+ rad 9.0) 2.4 255 214 90 250)))))
+  ;; Names go over every body, since some pass each other.
+  (each-body
+   (lambda (s)
+    (let* ((pos (starmap-body-pos lay now s))
+           (bx (vector-ref pos 0))
+           (by (vector-ref pos 1))
+           (rad (vector-ref pos 2))
+           (here? (= s cur-s))
+           (tgt? (= s tgt-s)))
+      (when (or (< s landable-count) tgt? (edible? (solar->planet-idx s)))
+       (ed-text-cx (string-append (if (< s landable-count) (string-append "[" (number->string (+ s 1)) "] ") "") (starmap-name s))
                   bx (+ by rad 18.0) 1.2
                   (cond (tgt? 255) (here? 160) (else 216))
                   (cond (tgt? 220) (here? 246) (else 224))
-                  (cond (tgt? 110) (here? 196) (else 238)))
+                  (cond (tgt? 110) (here? 196) (else 238))))
       (when here?
         (ed-text-cx "HERE" bx (- by rad 14.0) 1.0 130 246 190))
       (when tgt?
-        (ed-text-cx "TARGET" bx (- by rad 14.0) 1.0 255 214 90))))
+        (ed-text-cx "TARGET" bx (- by rad 14.0) 1.0 255 214 90)))))
   ;; Right panel.
   (km/rect map-w 0 panel-w h 16 20 34 242)
   (km/rect map-w 0 2 h 72 92 128 255)
@@ -111,7 +127,9 @@
                               " TO ESCAPE")))
            (+ map-w 16.0) 48.0 1.2
            (if can-go? 140 240) (if can-go? 236 164) (if can-go? 176 120))
-  (do ((s 0 (+ s 1))) ((= s (solar-body-count)))
+  (each-body
+   (lambda (s)
+   (when (< s landable-count)
     (let* ((b (solar-body-ref s))
            (atmo (body-atmosphere b))
            (rc (starmap-list-rect lay s))
@@ -134,14 +152,18 @@
       (km/text (string-append "[" (number->string (+ s 1)) "] " (starmap-name s))
                (+ rx 38.0) (+ ry 12.0) 1.4 240 240 246)
       (if (or here? (welcome? (solar->planet-idx s)))
-          (km/text (string-append "r " (meters-text (solar-body-radius b)) "  leave " (meters-text (body-leave-height b)))
+          (km/text (if (edible? (solar->planet-idx s)) (string-append "r " (meters-text (solar-body-radius b)) "  SMALL ENOUGH TO EAT") (string-append "r " (meters-text (solar-body-radius b)) "  leave " (meters-text (body-leave-height b))))
                    (+ rx 38.0) (+ ry 34.0) 1.0 176 192 214)
           (km/text (string-append "TOO BIG YET: COME BACK AT " (meters-text (/ (body-arrive-height b) (effective-jump-mult))))
                    (+ rx 38.0) (+ ry 34.0) 1.0 240 164 120))
       (when here?
         (km/text "HERE" (- (+ rx rw) 48.0) (+ ry 12.0) 1.0 130 246 190))
       (when tgt?
-        (km/text "TARGET" (- (+ rx rw) 62.0) (+ ry 12.0) 1.0 255 214 90))))
+        (km/text "TARGET" (- (+ rx rw) 62.0) (+ ry 12.0) 1.0 255 214 90))))))
+  (let ((goal (destination)))
+    (unless (or (landable? goal) (gone? goal))
+      (km/text (string-append "TARGET: " (planet-name goal)) (+ map-w 16.0) 526.0 1.4 255 214 90)
+      (km/text (string-append "r " (meters-text (planet goal 3)) (if (edible? goal) "  SMALL ENOUGH TO EAT" (string-append "  EAT IT AT " (meters-text (welcome-height goal))))) (+ map-w 16.0) 546.0 1.0 176 192 214)))
   ;; Footer hint.
   (km/rect 0 (- h 30) w 30 8 12 22 190)
   (km/text "Click body or press 1-6 to set target  TAB cycle  N/ESC/ENTER close"

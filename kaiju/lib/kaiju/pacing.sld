@@ -29,6 +29,10 @@
         ((minutes ruler)             4.0    4.0      4.0)
         ((share trip)                1.0    1.0      1.0)
         ((minutes trip)              1.0    1.25     1.5)
+        ((share world)               0.0    1.0      1.0)   ; the ones they once lived on, and Home's moon
+        ((minutes world)             3.0    3.5      4.0)   ; to eat it, with what defends it
+        ((share far-world)           0.4    0.5      1.0)   ; the ones around the Sleeper, and Frost
+        ((minutes far-world)         3.0    3.5      4.0)
         ((share rival)               0.0    0.5      1.0)
         ((minutes rival)             2.0    2.0      2.0)
         ((share mech)                0.0    0.5      1.0)
@@ -75,6 +79,8 @@
     (define (space-kaiju count)
       (make-activity 'space-kaiju count (beaten 'space-kaiju (encounter-reward (make-encounter 'nebula-leviathan #(0.0 0.0 0.0) 1.0))) 'orbital-signal))
     (define (missions-of count) (make-activity 'mission count (once 'mission) #f))
+    (define world (make-activity 'world 1 (once 'world) #f)) ; one that is small enough to eat by then
+    (define far-worlds (make-activity 'far-world 11 (once 'world) #f))
     (define trip (make-activity 'trip 1 nothing 'orbital-signal))
     ;; A planet's landmarks, from one place in its catalog up to another.
     (define (landmarks planet from to)
@@ -93,11 +99,11 @@
             (game-stage 'rooftops home meal-growth (landmarks home 1 3))
             (game-stage 'skyline home meal-growth (cons (rivals 2) (landmarks home 3 5)))
             (game-stage 'giant home meal-growth (append (list (rivals 2) (mechs 2)) (landmarks home 5 6) (list ruler)))
-            (game-stage 'pelagia pelagia meal-growth (cons (mechs 2) (world-activities pelagia)))
-            (game-stage 'ember ember meal-growth (world-activities ember))
-            (game-stage 'frost frost meal-growth (append (world-activities frost) (list ruler))) ; and the Prime Progenitor
-            (game-stage 'sleeper sleeper meal-growth (world-activities sleeper))
-            (game-stage 'space sleeper asteroid-meal (list trip (space-kaiju 3)))))
+            (game-stage 'pelagia pelagia meal-growth (append (list (mechs 2) world) (world-activities pelagia)))
+            (game-stage 'ember ember meal-growth (cons world (world-activities ember)))
+            (game-stage 'frost frost meal-growth (append (list world) (world-activities frost) (list ruler))) ; and the Prime Progenitor
+            (game-stage 'sleeper sleeper meal-growth (cons world (world-activities sleeper)))
+            (game-stage 'space sleeper asteroid-meal (list trip (space-kaiju 3) far-worlds))))
 
     ;; -- The estimate ----------------------------------------------------------------------------
     ;; The perks that speed up growth, by when they can be picked.

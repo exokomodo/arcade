@@ -12,6 +12,7 @@
     (define positive? (lambda (x) (and (number? x) (> x 0.0))))
     (define (whole high) (lambda (x) (and (exact-integer? x) (<= 0 x high))))
     (define planet? (whole 5))
+    (define world? (whole 15)) ; those that can only be eaten too
     (define (one-of . xs) (lambda (x) (and (memq x xs) #t)))
     (define (maybe ok?) (lambda (x) (or (not x) (ok? x))))
     (define (every? ok? xs) (or (null? xs) (and (ok? (car xs)) (every? ok? (cdr xs)))))
@@ -38,7 +39,7 @@
            (maybe (lambda (x) (or (eq? x 'progenitor) (planet? x)))) number? number? number? (list-of (one-of 'claw 'launch 'tail))))
     (define flight?
       (row point? point? number? number? number? number? number? number? number?))
-    (define rock? (row (one-of 'pebble 'small 'big 'moon) point? point? positive? (one-of 'me 'them #f) number?))
+    (define rock? (row (one-of 'pebble 'small 'big 'moon 'debris) point? point? positive? (one-of 'me 'them #f) number?))
     (define encounter-row?
       (row (apply one-of encounter-species-list) point? point? positive? number? positive? (one-of 'approach 'stalk 'attack 'retreat 'dead)
            (one-of 'ram 'breath 'hurl #f) number? number? number? number? positive? point? boolean?))
@@ -60,7 +61,7 @@
        (map (lambda (name) (cons name number?))
             '(now no-grip-until corner-turn dash-left hard-left roll-left squash lag rise footing eye-line charge facing stride look move-time combo-until streak streak-until safe-until next-dodge meal hurt-at trouble-at next-unit breath-use-acc
               hitstop shake bite-until message-until hatched-at
-              space-enc-hurt-at
+              space-enc-hurt-at work-until stall-until
               cam-look hurry pace-share spaciness space-pull
               rival-feet rival-fell next-rival rival-slow-until player-slow-until))
        (map (lambda (name) (cons name boolean?)) '(airborne? perched? escaping? gliding? landed-hit? dashed? jump-was-down? sewer?))
@@ -92,7 +93,10 @@
         (cons 'rival-build list?) ; checked by the caller
         (cons 'flight (maybe flight?))
         (cons 'trip-from planet?)
-        (cons 'selected-dest (maybe planet?))
+        (cons 'selected-dest (maybe world?))
+        ;; The world being eaten: which, seconds of work done, whether its guardian has come, and when it throws again.
+        (cons 'feast (maybe (row-vector world? (from 0.0 1e3) boolean? number?)))
+        (cons 'grip (maybe point?))
         (cons 'next-row (whole 1000000))
         (cons 'next-enc (whole 1000000))
         (cons 'level-up direction?)

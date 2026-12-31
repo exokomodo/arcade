@@ -21,9 +21,9 @@
         (and (not (member (car rest) (cdr rest)))
              (loop (cdr rest))))))
 
-;; 1. Six celestial bodies: metadata, order, radii, orbits.
-(check-equal "body count" 6 (solar-body-count))
-(check-equal "solar-bodies length" 6 (vector-length solar-bodies))
+;; 1. Six bodies to land on: metadata, order, radii, orbits. The other ten are only for eating.
+(check-equal "bodies with ground" 6 landable-count)
+(check-equal "body count" 16 (solar-body-count))
 (let ((expected-names '("MOON" "HOME" "PELAGIA" "EMBER" "FROST" "SLEEPER"))
       (expected-themes '(moon temperate ocean volcanic glacial living))
       (expected-radii '(4000.0 10000.0 1e5 1e6 1e7 1e8))
@@ -83,7 +83,7 @@
 
 ;; 4. can-leave-body? and reachable-destinations. Each world is ten times as wide as the last, so a kaiju that can
 ;; just leave one can reach the next and everything before it, but nothing past that.
-(define reachable '((1) (0 2) (0 1 3) (0 1 2 4) (0 1 2 3 5) (0 1 2 3 4)))
+(define reachable '((1) (0 2) (0 1 3) (0 1 2 4) (0 1 2 3 5) (0 1 2 3 4 6)))
 (do ((i 0 (+ i 1)))
     ((= i 6))
   (let* ((b (solar-body-ref i))
@@ -119,7 +119,7 @@
 ;; 5. body-place: Home is in the middle, and bodies keep well apart, more so for bigger ones.
 (define (gap a b) (let ((d (add (body-place a) (scale (body-place b) -1.0)))) (sqrt (dot d d))))
 (check-equal "HOME is in the middle" '#(0.0 0.0 0.0) (body-place 1))
-(do ((a 0 (+ a 1))) ((= a 6))
+(do ((a 0 (+ a 1))) ((= a 16))
   (do ((b 0 (+ b 1))) ((= b a))
     (check-true "worlds are far apart" (> (gap a b) (* 10.0 (max (body-radius (solar-body-ref a)) (body-radius (solar-body-ref b))))))))
 (check-true "bigger worlds are further out" (< (gap 1 0) (gap 1 2) (gap 1 3) (gap 1 4) (gap 1 5)))
@@ -155,10 +155,10 @@
    (let ((pos (star-map-positions t))
          (pos2 (star-map-positions t))
          (coords '()))
-     (check-equal "star map returns 6 positions" 6 (vector-length pos))
+     (check-equal "star map returns every position" 16 (vector-length pos))
      (check-equal "star map deterministic" pos pos2)
      (do ((i 0 (+ i 1)))
-         ((= i 6))
+         ((= i 16))
        (let* ((p (vector-ref pos i))
               (x (vector-ref p 0))
               (y (vector-ref p 1))
@@ -168,7 +168,7 @@
          (check-true "y inside [-1, 1]" (and (>= y -1.0) (<= y 1.0)))
          (check-near "distance equals orbit radius" (body-orbit-radius (solar-body-ref i)) r)
          (set! coords (cons (list x y) coords))))
-     (check-true "all 6 orbital positions distinct" (all-unique? coords))))
+     (check-true "all orbital positions distinct" (all-unique? coords))))
  '(-50.0 0.0 1.5 12.345 1000.0))
 
 (let ((p0 (star-map-positions 0.0))
@@ -179,7 +179,7 @@
 
 ;; 8. next-destination: full cycles, wrapping, never returns from-idx.
 (do ((from 0 (+ from 1)))
-    ((= from 6))
+    ((= from 16))
   (let* ((start-fwd (next-destination from from 1))
          (start-bwd (next-destination from from -1))
          (start-none (next-destination from #f 0))
@@ -189,20 +189,20 @@
     (check-false "#f+0 excludes self" (= start-none from))
     (check-false "from+0 excludes self" (= start-zero from))
     (check-equal "delta 0 preserves valid destination" start-fwd (next-destination from start-fwd 0))
-    ;; Forward 5-step cycle visits all 5 other bodies and returns to start-fwd.
+    ;; Forward 15-step cycle visits all 15 other bodies and returns to start-fwd.
     (let loop ((k 0) (cur start-fwd) (seen '()))
-      (if (= k 5)
+      (if (= k 15)
           (begin
             (check-equal "forward cycle returns to start" start-fwd cur)
-            (check-equal "forward cycle visits 5 distinct bodies" 5 (length seen))
+            (check-equal "forward cycle visits 15 distinct bodies" 15 (length seen))
             (check-true "forward cycle all unique" (all-unique? seen)))
           (begin
             (check-false "forward never picks self" (= cur from))
             (check-equal "+1 then -1 is identity" cur (next-destination from (next-destination from cur 1) -1))
-            (check-equal "+5 wraps to self" cur (next-destination from cur 5))
-            (check-equal "-5 wraps to self" cur (next-destination from cur -5))
-            (check-equal "+6 matches +1" (next-destination from cur 1) (next-destination from cur 6))
-            (check-equal "-6 matches -1" (next-destination from cur -1) (next-destination from cur -6))
+            (check-equal "+15 wraps to self" cur (next-destination from cur 15))
+            (check-equal "-15 wraps to self" cur (next-destination from cur -15))
+            (check-equal "+16 matches +1" (next-destination from cur 1) (next-destination from cur 16))
+            (check-equal "-16 matches -1" (next-destination from cur -1) (next-destination from cur -16))
             (check-equal "+2 matches two +1 steps"
                          (next-destination from (next-destination from cur 1) 1)
                          (next-destination from cur 2))
@@ -210,12 +210,12 @@
                          (next-destination from (next-destination from cur -1) -1)
                          (next-destination from cur -2))
             (loop (+ k 1) (next-destination from cur 1) (cons cur seen)))))
-    ;; Backward 5-step cycle visits all 5 other bodies and returns to start-bwd.
+    ;; Backward 15-step cycle visits all 15 other bodies and returns to start-bwd.
     (let loop ((k 0) (cur start-bwd) (seen '()))
-      (if (= k 5)
+      (if (= k 15)
           (begin
             (check-equal "backward cycle returns to start" start-bwd cur)
-            (check-equal "backward cycle visits 5 distinct bodies" 5 (length seen))
+            (check-equal "backward cycle visits 15 distinct bodies" 15 (length seen))
             (check-true "backward cycle all unique" (all-unique? seen)))
           (begin
             (check-false "backward never picks self" (= cur from))

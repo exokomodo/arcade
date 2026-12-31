@@ -346,8 +346,8 @@
 ;; The world everything is measured from is drawn up close, chunk by chunk, and from further off as one ball. In between, the
 ;; ball fades in over it.
 (define near-until 9.0) ; radii from its middle
-(define (planet-near?) (or (not flight) (< (length-of (camera-eye cam)) (* near-until (planet-radius)))))
-(define globes (make-vector 6 #f))
+(define (planet-near?) (or (not flight) (and (not (gone? here)) (not (and (feast-on? here) (world-open?))) (< (length-of (camera-eye cam)) (* near-until (planet-radius))))))
+(define globes (make-vector (vector-length planets) #f))
 (define (globe i)
   (or (vector-ref globes i) (begin (vector-set! globes i (globe-mesh (planet i 1) (+ 40 i))) (vector-ref globes i))))
 (define (draw-worlds!)
@@ -357,11 +357,44 @@
             (al (cond ((not (= i here)) 255) (flight (exact (round (* 254.0 (clamp (/ (- far 6.0) (- near-until 6.0)) 0.0 1.0))))) (else 0)))
             (dark (sky-darkness (- eye-radius (sea-radius)))))
        ;; From the ground, the sky hides the others.
-       (when (and (> al 0) (> dark 0.5) (ball-in-view? cam p (* 2.0 radius)))
+       (when (and (> al 0) (> dark 0.5) (ball-in-view? cam p (* 2.0 radius)) (not (and (feast-on? i) (world-open?)))
+                  (or (landable? i) (< (* far radius) (* 3e6 height)))) ; the far ones are lost among the stars until it has grown
          (let* ((size (* radius (if (= i here) 1.012 1.0))) (al (if (= al 254) 255 al)) (r (max size (/ (* 1.5 (length-of (minus p (camera-eye cam)))) (vector-ref cam 12)))))
            (km/draw-mesh (globe i) (list (vector-ref p 0) (vector-ref p 1) (vector-ref p 2) 0 0 0 r r r) 255 255 255 al)
            (draw-air! p r (planet i 2) (exact (round (* al 0.25))))))
-       (when (> dark 0.5) (draw-planet-rings! i p radius))))))
+       (when (> dark 0.5) (draw-planet-rings! i p radius)))))
+  (when (and flight feast) (draw-feast!)))
+
+;; The world being eaten: glowing cracks that spread over its crust, then the crust coming apart in pieces around the core,
+;; and then the core on its way into the jaws.
+(define (world-open?) (not (eq? 'crack (eat-step (feast-done)))))
+(define crack-color '#(255 150 60))
+(define core-color '#(255 206 110))
+(define (draw-feast!)
+  (let* ((i (feast-world)) (p (from-home (world-place i))) (radius (planet i 3)) (share (step-share (feast-done))) (step (eat-step (feast-done))) (still? (reduced-motion-on?))
+         (glow (+ 1.15 (if still? 0.0 (* 0.15 (sin (* 4.0 now))))))
+         (spot (lambda (k) (let* ((z (- 1.0 (/ (+ 1.0 (* 2.0 k)) 26.0))) (a (* 2.399963 k)) (flat (sqrt (- 1.0 (* z z))))) (vector (* flat (cos a)) z (* flat (sin a)))))))
+    (if (eq? step 'crack)
+        ;; They start where it is being hit.
+        (let* ((out (normalize (minus (body-point) p))) (ways (+ 3 (exact (floor (* 9.0 share))))))
+          (call-with-values (lambda () (across out))
+            (lambda (a b)
+              (do ((k 0 (+ k 1))) ((= k ways))
+                (let* ((point (lambda (n) (let* ((far (* 0.2 n (+ 0.6 (* 0.8 (hash 83 i k))))) (turn (+ (* 2.399963 k) (* 0.9 (- (hash 87 i k n) 0.5)))))
+                                            (add p (scale (add (scale out (cos far)) (scale (add (scale a (cos turn)) (scale b (sin turn))) (sin far))) (* 1.03 radius)))))))
+                  (do ((n 0 (+ n 1))) ((>= n (+ 1.0 (* 9.0 share))))
+                    (beam! (point n) (point (+ n 1)) (* radius (+ 0.012 (* 0.03 share))) crack-color glow 255)))))))
+        (let* ((swallow? (eq? step 'swallow)) (core (* core-share radius (if swallow? (- 1.0 (* 0.8 share)) 1.0))))
+          (ball! p core core-color glow 255)
+          (ball! p (* (if swallow? 1.3 (- 2.4 (* 1.1 share))) core) crack-color glow 90)
+          (do ((k 0 (+ k 1))) ((= k 26))
+            (let* ((c (vector-ref (planet i 1) (list-ref '(3 5 7) (modulo k 3)))) (size (* radius (if swallow? 0.27 (- 0.42 (* 0.15 share)))))
+                   (q (add p (scale (spot k) (* radius (if swallow? (+ 1.3 (* 0.3 share)) (+ 0.75 (* 0.55 share))))))) (spin (if still? 0.0 (* 0.1 now share))))
+              (km/draw-mesh lump-mesh (list (vector-ref q 0) (vector-ref q 1) (vector-ref q 2) (* 1.3 k) (+ (* 0.7 k) spin) 0 size size size)
+                            (vector-ref c 0) (vector-ref c 1) (vector-ref c 2))))
+          (when (and swallow? (feast-working? step)) ; drawn into the jaws
+            (beam! p (body-point) (* 0.5 core) core-color glow 170))))
+    (when (and grip (feast-working? step)) (beam! (feast-surface) (body-point) (* 0.05 height) crack-color glow 160))))
 (define (draw-air! p r color al) (when (> al 0) (km/draw-mesh planet-mesh (list (vector-ref p 0) (vector-ref p 1) (vector-ref p 2) 0 0 0 (* 1.05 r) (* 1.05 r) (* 1.05 r)) (vector-ref color 0) (vector-ref color 1) (vector-ref color 2) al)))
 
 ;; Some planets have rings of their own, seen from space.
@@ -430,7 +463,7 @@
 
 (define (rock-color r)
   (cond ((eq? 'them (rock-owner r)) '#(176 130 206))
-        (else (case (rock-kind r) ((pebble) '#(236 196 96)) ((small) '#(166 140 116)) ((moon) '#(168 166 160)) (else '#(112 106 128))))))
+        (else (case (rock-kind r) ((pebble) '#(236 196 96)) ((small) '#(166 140 116)) ((moon) '#(168 166 160)) ((debris) '#(150 122 106)) (else '#(112 106 128))))))
 ;; A lump that turns slowly, small ones faster. Moons are rounder. What a space kaiju hurled glows.
 (define (draw-rock! r)
   (let* ((p (rock-point r)) (radius (rock-radius r)) (turn (/ height radius)) (seed (hash 17 (exact (floor (* 1000.0 turn))))) (c (rock-color r)))

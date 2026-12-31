@@ -54,7 +54,7 @@
        (with 'won 1)
        (with 'missions "x") (with 'missions 4) (with 'missions 'a 'a) (with 'moves 'jump 'jump)
        (with 'checkpoint 'the-dam) (with 'checkpoint 'the-dam -1) (with 'checkpoint 3 3) (with 'checkpoint 'the-dam 1 1)
-       (with 'eaten-planets 6) (with 'eaten-planets 1 1)
+       (with 'eaten-planets 16) (with 'eaten-planets 1 1)
        (with 'damage '(9 1.0)) (with 'damage '()) (with 'damage 3) (with 'damage '(0 +inf.0)) (with 'damage '(0 hole))
        (map (lambda (e) (if (eq? (car e) 'damage) '(damage . 7) e)) (campaign->entries c1))
        (cons (cons 'damage (vector->list (make-vector (+ max-damage 1) '(0 0 0 0 1.0)))) (campaign->entries c1))

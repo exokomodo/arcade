@@ -159,7 +159,22 @@ Grabbing has its own rule: anything up to about 1.5 body heights long can be pic
 | Frost | 10,000 km | 1,250 km | 26,667 km | Open space |
 | The Sleeper | 100,000 km | 12,500 km | 266,667 km | The final fight |
 
-[#211](https://github.com/exokomodo/arcade/issues/211) sets the rules in code and resizes Home and its moon. [#232](https://github.com/exokomodo/arcade/issues/232) built the larger worlds, and [#234](https://github.com/exokomodo/arcade/issues/234) makes them edible.
+Ten more worlds around the Sleeper have nothing to stand on and are there to be eaten. Each is small enough by the time the ones before it are gone, so they lead from the start of the last stage to the Sleeper even for a kaiju that spares Frost.
+
+| World | Radius | Can be eaten at |
+| --- | --- | --- |
+| Tallow | 4,600 km | 12,267 km |
+| Grist | 6,000 km | 16,000 km |
+| Vesper | 8,000 km | 21,333 km |
+| Marrow | 11,000 km | 29,333 km |
+| Lantern, a gas giant | 15,500 km | 41,333 km |
+| Hollow, a gas giant | 21,000 km | 56,000 km |
+| Augur, a ringed giant | 29,000 km | 77,333 km |
+| Threnody, a gas giant | 39,000 km | 104,000 km |
+| Old Glut, a gas giant | 54,000 km | 144,000 km |
+| Pale King, a ringed giant | 73,000 km | 194,667 km |
+
+[#211](https://github.com/exokomodo/arcade/issues/211) sets the rules in code and resizes Home and its moon. [#232](https://github.com/exokomodo/arcade/issues/232) built the larger worlds, and [#234](https://github.com/exokomodo/arcade/issues/234) made them edible and added the ten beyond.
 
 ---
 
@@ -321,7 +336,7 @@ In every ending an egg leaves you. New Game+ is what hatches from it: 1.8 m tall
 
 # Part 2: The Game Today
 
-The current game runs from 1.8 m to 267,000 km through the nine stages above, and is seen from behind the kaiju, on the ground and in space. Its six bodies are the Moon (4 km), Home (10 km), Pelagia (100 km), Ember (1,000 km), Frost (10,000 km), and the Sleeper (100,000 km). Sprinting speed comes from the table by height in `(kaiju tuning)`, and walking is 0.4 times that. The [README](README.md) has its controls and rules.
+The current game runs from 1.8 m to 267,000 km through the nine stages above, and is seen from behind the kaiju, on the ground and in space. The six bodies you can land on are the Moon (4 km), Home (10 km), Pelagia (100 km), Ember (1,000 km), Frost (10,000 km), and the Sleeper (100,000 km). Sprinting speed comes from the table by height in `(kaiju tuning)`, and walking is 0.4 times that. The [README](README.md) has its controls and rules.
 
 ## Rendering
 
@@ -436,11 +451,11 @@ One table in `lib/kaiju/stages.sld` holds each stage's starting height, target h
   $$\text{meals} = \left(\frac{\text{volume}}{0.3\,(0.35\,h)^3}\right)^{2/3}$$
 - **Outgrown worlds:** once a usual meal would be taller than anything in the world, the largest things there still count as one. When the kaiju is more than half as tall as the planet's radius, eaten things also grow back underneath it. Nobody runs out of food.
 - **Digestion:** the stomach holds 5% of a stage, and digesting fills a stage at most 1.1 times as fast as its target. That is the limit on rushing.
-- **Big rewards** are growth at once, on top of a full stomach: a ruler or the Prime Progenitor 15% of the stage, a world quest or a mission 8%, and the first visit to a landmark 2%. Each counts once. Rivals and space kaiju give about 2% and mechs 1%, as they can be beaten again.
+- **Big rewards** are growth at once, on top of a full stomach: a ruler or the Prime Progenitor 15% of the stage, a world quest or a mission 8%, an eaten world 10%, and the first visit to a landmark 2%. Each counts once. Rivals and space kaiju give about 2% and mechs 1%, as they can be beaten again.
 - **Molts:** a new stage bursts the old skin off with a flash, a roar, a shake, and a short freeze, heals the kaiju, and offers a perk. Flash Scale and Shake Scale apply.
 - **Healing from meals:** half a point of health for each usual meal, and at most 3 from one thing.
 - **No hunger meter:** Eating is purely rewarding momentum, never punitive upkeep.
-- **Players who only follow the story** take much longer than 31 hours for now, about 97 by the tool's guesses, because there are only two missions yet.
+- **Players who only follow the story** take much longer than 31 hours for now, about 109 by the tool's guesses, because there are only two missions yet.
 
 ---
 
@@ -619,11 +634,26 @@ One space holds every world, at the fixed places in `body-place` in `(kaiju sola
   - `pebble` (gold): food.
   - `small` (brown): claws, tail, or breath break it. `7` damage when hit at speed.
   - `big` (gray): too tough to break, but it can be knocked away, kicked off, or thrown. `14` damage when hit at speed.
-- **Moons (`moons-of`):** four around each world, from 4% to 30% of its radius. They pull, and the smaller ones can be thrown.
+- **Moons (`moons-of`):** four around each world, from 4% to 30% of its radius. They pull, and the smaller ones can be thrown. Once their world is eaten, they are gone from the next trip on.
 - **Grabbing and throwing:** `T` holds anything `graspable?` in `(kaiju grab)`. `space-throw-speed` adds the kaiju's own pace, and what it throws breaks rocks and hurts space kaiju.
-- **Landing:** `X`, or swimming close to a world, starts a dive to the spot the camera looks at. The view eases from space to the ground over `1.5 s`, and steering moves the spot until it lands. A world that is too big holds the kaiju off at three radii.
+- **Landing:** `X`, or swimming close to a world that is too big to eat, starts a dive to the spot the camera looks at. The view eases from space to the ground over `1.5 s`, and steering moves the spot until it lands. A world that is too big holds the kaiju off at three radii.
 - **Planetary rings:** Tilted ice rings around Frost and ash rings around Ember, fading in with `spaciness`.
 - **Speed lines:** Drawn when it goes much faster than it can swim, except with reduced motion on.
+
+### Eating Worlds (`(kaiju devour)`, [#234](https://github.com/exokomodo/arcade/issues/234))
+
+A world becomes solid and edible at `eat-height`, when its diameter is three quarters of the kaiju's height. Eating one takes three steps of 45 seconds of work each, which comes to 2 to 5 minutes with the interruptions, at any size.
+
+1. **Crack:** claws, tail, and breath split the crust, and glowing cracks spread over it.
+2. **Tear:** `T` takes hold, and holding `S` pulls the pieces apart.
+3. **Swallow:** the kaiju fits between the pieces. Holding `W` while looking at the core draws it in.
+
+- **Defenders:** every `8 s` something is thrown from orbit, and a space kaiju comes once the crust is broken. A real blow shakes the kaiju off, sets it back `4 s`, and stops the work for `1.5 s`, but never undoes a step.
+- **Leaving:** more than `10` heights away, the world closes up again as fast as it was opened.
+- **What it gives:** 10% of a stage at once, and full health.
+- **What is left:** its debris, which can be eaten, thrown, or kicked off. The world and all that was kept about it are gone from space, the star map, and the save.
+- **Home** can be eaten or spared like any other. The campaign record remembers which, and the victory summary says so, for the endings in [#241](https://github.com/exokomodo/arcade/issues/241).
+- **Frost:** eating it with the Prime Progenitor still on it counts as devouring that too, so no one can lose the way to win.
 
 ### Space Kaiju Encounters (`(kaiju encounter)`, `#29`, `#63`)
 
@@ -636,7 +666,7 @@ One may come along on every stretch of `encounter-gap = 400` heights, one at a t
 | Ground Ability | In Space |
 | --- | --- |
 | Claw combo (`F` / Left click) | Carries over — smashes small rocks and strikes nearby space kaiju |
-| Grab and throw (`T`) | Carries over: asteroids and moons |
+| Grab and throw (`T`) | Carries over: asteroids and moons. Takes hold of a cracked world |
 | Tail spin | Carries over — 360° knockback / rock-clear sweep |
 | Breath cone (`E` / Right click) | Carries over — burns small rocks and damages space kaiju |
 | Jump (`Space`) | Replaced by a roll in which nothing hits, or a kick off a rock or moon |
@@ -774,6 +804,7 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 | `(kaiju rival)` | Live | Surface rival AI, telegraphed moves, size-scaled combat, defeat & devour reward |
 | `(kaiju campaign)` | Live | Run record for the victory summary, saves, and New Game+ |
 | `(kaiju space)` | Live | Swimming in 3D, pull and swings, rolls, kicks, bumps, seeded asteroids and moons, views without an up |
+| `(kaiju devour)` | Live | The steps of eating a world, how it heals, and how it is defended |
 | `(kaiju encounter)` | Live | Space kaiju species, deterministic spawning, telegraphed attacks, recoil, escape, rewards |
 | `(kaiju build)` | Live | Body proportions, parts, budgets, palettes, and stats |
 | `(kaiju map)`, `(kaiju monument)` | Live | Globe minimap, biomes, and landmark monuments |
@@ -782,7 +813,7 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 | `(kaiju pacing)` | Live | Estimated hours per stage, and the assumptions behind them |
 | `(kaiju progression)` | Live | Skill mastery, molt perks, world quests, and planet affinity |
 | `(kaiju save)` | Live | Atomic saves and share codes |
-| `(kaiju solar)` | Live | Six-body catalog, orbits, and routes |
+| `(kaiju solar)` | Live | The six worlds to land on and ten to eat, orbits, and routes |
 | `(kaiju tuning)` | Live | Numbers tuned by feel, which the dev menu and console change |
 | `(kaiju yard)` | Live | Test yard layout and movement readouts |
 

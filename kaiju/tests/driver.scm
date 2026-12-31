@@ -34,6 +34,7 @@
     (let loop ((t 0.0))
       (cond ((not flight) (set! held '()) (set! km/mods mods) (and (= here i) t))
             ((> t seconds) (set! km/mods mods) #f)
+            ((and (edible? i) (eqv? i (dive-target))) (tap! 120) (loop t)) ; it doesn't fall to those by itself
             (else (face-point! (world-place i)) (km-update 0.1) (loop (+ t 0.1)))))))
 (define (building? n) (eq? 'building (thing-kind (node-thing n))))
 

@@ -19,7 +19,7 @@
         (km/text text (- 372 (* 9 (string-length text))) 44 1.5
                  (if ready? 255 160) (if ready? 214 176) (if ready? 90 196))))
     (km/text (if (>= height (planet-radius)) "taller than the planet's radius" (compare-size height)) 24 60 1.5 220 226 236)
-    (km/text (cond (flight (string-append "in space, near " (planet-name here)))
+    (km/text (cond (flight (if (gone? here) "in space" (string-append "in space, near " (planet-name here))))
                    (yard (string-append "in the test yard, " (meters-text home) " from its start"))
                    ((= here 0) (string-append (meters-text home) " from the egg"))
                    (else (string-append "on " (planet-name here) ", " (meters-text home) " from town")))
@@ -27,7 +27,7 @@
     (draw-growth!)
     (when flight
       (km/rect 12 194 372 26 8 12 22 170)
-      (km/text (string-append (planet-name (destination)) " " (meters-text (max 0.0 (- (distance-to-world (destination)) (planet (destination) 3))))) 24 201 1.5 255 214 90)
+      (unless (gone? (destination)) (km/text (string-append (planet-name (destination)) " " (meters-text (max 0.0 (- (distance-to-world (destination)) (planet (destination) 3))))) 24 201 1.5 255 214 90))
       (let ((speed (string-append (meters-text (flight-speed flight)) "/s"))) (km/text speed (- 372 (* 9 (string-length speed))) 201 1.5 196 224 255)))
     (km/rect 12 134 372 26 8 12 22 170)
     (km/text "HEALTH" 24 141 1.5 255 150 150)
@@ -53,6 +53,7 @@
     (when held-rock
       (km/rect 12 224 372 26 8 12 22 170)
       (km/text (string-append "HOLDING: " (if (eq? 'moon (rock-kind held-rock)) "MOON" "ASTEROID") "  T throw" (if (<= (* 2.0 (rock-radius held-rock)) height) "  CLICK eat" "")) 24 231 1.5 255 214 90))
+    (when (and flight feast) (draw-feast-panel!))
     (unless flight (draw-styles!))
     (when (> (current-streak) 1)
       (let ((text (string-append (whole (current-streak)) " HITS")))
@@ -108,6 +109,18 @@
       (let ((text (cond ((not sewer?) "B climb into the sewer") (door? "IN THE SEWER  B climb out") (else "IN THE SEWER  climb out at a manhole"))) (x (/ (km/width) 2.0)))
         (km/rect (- x 150) (- (km/height) 220) 300 24 8 12 22 180)
         (ed-text-cx text x (- (km/height) 213) 1.4 150 236 200)))))
+
+;; Which step of eating a world it is at, how far along, and what to do.
+(define (draw-feast-panel!)
+  (let* ((step (eat-step (feast-done))) (place (cdr (assq step '((crack . 0) (tear . 1) (swallow . 2))))))
+    (km/rect 12 254 372 48 8 12 22 170)
+    (km/text (string-append (case step ((crack) "CRACK ") ((tear) "TEAR OPEN ") (else "SWALLOW ")) (planet-name (feast-world))) 24 261 1.5 255 150 60)
+    (do ((k 0 (+ k 1))) ((= k 3))
+      (km/rect (+ 252 (* k 42)) 261 36 12 40 44 58 255)
+      (km/rect (+ 252 (* k 42)) 261 (* 36.0 (cond ((< k place) 1.0) ((= k place) (step-share (feast-done))) (else 0.0))) 12 255 176 80 255))
+    (km/text (cond ((< now stall-until) "HIT! Shake it off")
+                   (else (case step ((crack) "Keep hitting it, or breathe on it") ((tear) (if grip "Hold S to pull  SPACE or T lets go" "T takes hold of the crust")) (else "Look at the core and hold W"))))
+             24 282 1.3 200 208 222)))
 
 ;; Its arms, each a way to fight, with the key for it. The ones still to come are dark.
 (define (draw-styles!)

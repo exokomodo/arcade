@@ -53,7 +53,7 @@
   (until! (lambda () flight) 20 '()))
 
 ;; -- 1. 6-body solar catalog & index mappers -----------------------------------------------
-(check-equal "6 planets loaded" 6 (vector-length planets))
+(check-equal "every world loaded" (list 6 (solar-body-count)) (list (length (filter-list landable? '(0 1 2 3 4 5 6 7))) (vector-length planets)))
 (do ((p 0 (+ p 1))) ((= p 6))
   (let* ((s (planet->solar-idx p))
          (b (solar-body-ref s))
