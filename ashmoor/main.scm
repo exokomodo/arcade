@@ -1474,20 +1474,34 @@
                    (string-append (title-case (car e)) " " (number->string (cadr e))))
                  effs))))
 
+;; The marks on the table, between the buttons that change them.
+(define (draw-offer)
+  (when (game-offer game)
+    (let* ((s (ui-scale)) (r (offer-text-rect game screen-w screen-h))
+           (str (string-append (number->string (game-offer game)) " mk")))
+      (text str (+ (car r) (/ (- (caddr r) (* 6.9 s (string-length str))) 2)) (+ (cadr r) (* 7 s))
+            (* 1.15 s) 245 215 130 255))))
+
+;; What was last said in a shop, over the panel. Menus stop the clock, so only a
+;; message from this menu still has all of its time.
+(define (draw-shop-message)
+  (let ((ms (game-messages game)) (p (menu-panel game screen-w screen-h)) (s (ui-scale)))
+    (when (and (pair? ms) (= (cdar ms) 6.0))
+      (km/rect (car p) (- (cadr p) (* 24 s)) (caddr p) (* 22 s) 20 16 14 220)
+      (text-center (caar ms) (- (cadr p) (* 18 s)) (* 1.4 s) 245 225 180 255))))
+
 (define (draw-dialogue)
   (let* ((s (ui-scale))
          (npc (game-dialogue-npc game))
          (fid (npc-faction npc))
-         (header (if fid
-                     (let* ((fst (game-factions game))
-                            (f (find-faction fid))
-                            (rk (faction-rank-name fst fid))
-                            (disp (faction-disposition fst (game-character game) fid)))
-                       (string-append (npc-title npc)
-                                      "  |  " (faction-name f)
-                                      " (" (or rk "Outsider")
-                                      ", Disp " (number->string disp) ")"))
-                     (npc-title npc)))
+         (header (string-append
+                   (npc-title npc)
+                   (if fid
+                       (string-append "  |  " (faction-name (find-faction fid))
+                                      " (" (or (faction-rank-name (game-factions game) fid) "Outsider") ")")
+                       "")
+                   "  |  Disp " (number->string (game-disposition game npc))
+                   "  |  Marks " (number->string (character-gold (game-character game)))))
          (ts (game-current-dialogue-topics game))
          (n (length ts))
          (win (menu-window game))
@@ -1526,7 +1540,10 @@
         (loop (+ i 1))))
     (when (< end n)
       (text "v more topics" (+ tx (* 10 s)) (+ py (* 348 s)) (* 0.95 s) 185 170 140 220))
-    (text "W/S choose a topic   ENTER ask   ESC goodbye"
+    (draw-offer)
+    (text (if (game-offer game)
+              "W/S choose a topic   A/D offer   ENTER ask   ESC goodbye"
+              "W/S choose a topic   ENTER ask   ESC goodbye")
           (+ px (* 16 s)) (+ py ph (* -26 s)) (* 1.15 s) 170 150 120 255)))
 
 (define (draw-quest-site)
@@ -1633,7 +1650,10 @@
          (p (menu-panel game screen-w screen-h))
          (px (car p)) (py (cadr p)) (pw (caddr p)) (ph (cadddr p))
          (tab (game-graft-tab game)))
-    (panel px py pw ph "Orlo the Bone-Graft — Bench & Shop")
+    (panel px py pw ph (string-append "Orlo the Bone-Graft — Bench & Shop  |  Disposition "
+                                      (number->string (game-disposition game 'orlo))))
+    (draw-offer)
+    (draw-shop-message)
     (text (string-append "Marks: " (number->string (character-gold c))
                          "  Organs: " (number->string (length (game-organs game))))
           (+ px (* 568 s)) (+ py (* 39 s)) (* 1.1 s) 235 215 160 255)
@@ -1754,9 +1774,9 @@
     (draw-row-scrollbar)
     (text (case tab
             ((graft) "W/S row   A/D part   ENTER graft & equip   TAB next tab   ESC close")
-            ((shop)  "W/S weapon   ENTER buy & equip   TAB next tab   ESC close")
-            ((armor) "W/S armor   ENTER buy & equip   TAB next tab   ESC close")
-            (else    "W/S item   ENTER sell   TAB next tab   ESC close"))
+            ((shop)  "W/S weapon   A/D offer   ENTER buy & equip   TAB next tab   ESC close")
+            ((armor) "W/S armor   A/D offer   ENTER buy & equip   TAB next tab   ESC close")
+            (else    "W/S item   A/D offer   ENTER sell   TAB next tab   ESC close"))
           (+ px (* 16 s)) (+ py ph (* -24 s)) (* 1.15 s) 170 150 120 255)))
 
 (define (draw-spellmake)
