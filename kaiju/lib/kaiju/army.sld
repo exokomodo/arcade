@@ -1,6 +1,6 @@
 ;; The people who object to being eaten.
 (define-library (kaiju army)
-  (export make-unit unit-kind unit-up unit-heading unit-altitude unit-step! unit-size unit-ground?
+  (export make-unit unit? unit-kind unit-up unit-up-set! unit-heading unit-altitude unit-step! unit-size unit-ground?
           unit->list list->unit
           unit-hp unit-max-hp unit-hurt! unit-windup unit-attack stomp-radius
           wanted-units pick-kind spawn-kind hit-damage)

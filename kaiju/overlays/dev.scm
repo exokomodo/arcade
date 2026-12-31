@@ -93,6 +93,23 @@
              (let ((near (take-n (list-sort-by (lambda (n) (+ (square (- (cell-x w n) x)) (square (- (cell-y w n) y)))) cells) (exact (ceiling (* 0.7 (length cells)))))))
                (wreck-break! w near)
                (cells-gone! best near x y)))))))
+;; Real things to pick up: (kind wide long tall color).
+(define drops
+  '((person 0.5 1.7 0.35 #(255 255 255)) (car 1.85 4.4 1.5 #(196 54 46)) (bus 2.5 11.0 3.1 #(214 72 52)) (tram 2.5 14.0 3.4 #(44 122 110)) (lamp 0.4 8.0 0.4 #(90 96 104))
+    (door 1.1 2.2 0.1 #(126 84 56)) (tank 4.2 7.0 3.1 #(255 255 255)) (train 3.0 25.0 4.0 #(92 118 160)) (ship 12.0 60.0 10.0 #(120 74 66)) (tower 40.0 250.0 40.0 #(170 196 214))
+    (rock 800.0 900.0 600.0 #(150 142 134)) (moon 3474e3 3474e3 3474e3 #(206 204 198))))
+;; Rocks grow with the world, like the ones that stand on it.
+(define (drop-share entry) (if (eq? 'rock (car entry)) (max 1.0 (/ (natural-size) 90.0)) 1.0))
+(define (drop-kinds) (map car (filter-list (lambda (d) (< (* (drop-share d) (list-ref d 2)) (planet-radius))) drops)))
+;; Lies down in front of the kaiju, within its reach.
+(define (drop-piece! kind)
+  (when (or flight yard) (error "There is nowhere to put it here. Go to a planet first, with (go! 'start)"))
+  (let* ((entry (assq kind drops)) (k (drop-share entry)) (size (lambda (i) (* k (list-ref entry i)))) (up (ahead (+ (* 0.7 height) (* 0.5 (size 2)))))
+         (p (make-piece kind (and (eq? kind 'tank) (make-unit 'tank up height 0.5)) (scale up (+ (max feet (terrain-radius world up)) 0.1)) nowhere (size 1) (size 2) (size 3) (list-ref entry 4) 0.0 '() 1.0 now)))
+    (turn-along! p (rightward))
+    (do () ((rubble-resting? p)) (rubble-step! p 0.1 (rubble-floor p)))
+    (settle-piece! p)
+    (set! rubble (add-pieces rubble (list p)))))
 (define (list-sort-by key xs) ; smallest first
   (define (put x sorted) (if (or (null? sorted) (<= (key x) (key (car sorted)))) (cons x sorted) (cons (car sorted) (put x (cdr sorted)))))
   (let loop ((xs xs) (out '())) (if (null? xs) out (loop (cdr xs) (put (car xs) out)))))
@@ -215,6 +232,9 @@
            (list (choice-arg spawn-kinds) (number-arg 1 spawn-reach 'log)) #f spawn-enemy!
            (lambda () (map (lambda (id) (list (id-label id) id (min spawn-distance (spawn-reach)))) (spawn-kinds))))
 
+(dev-entry drop! "(drop! 'car)" "WORLD" "Drop" "put something to pick up in front of the kaiju"
+           (list (choice-arg drop-kinds)) #f drop-piece!
+           (lambda () (map (lambda (id) (list (id-label id) id)) (drop-kinds))))
 (dev-entry topple! "(topple!)" "WORLD" "Buildings" "bring down the nearest building over 10 m tall"
            '() #f topple-nearest! (lambda () '(("TOPPLE THE NEAREST"))))
 (dev-entry rebuild! "(rebuild!)" "WORLD" "City" "put back everything that was broken on this planet"
