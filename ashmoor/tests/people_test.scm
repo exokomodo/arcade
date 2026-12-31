@@ -2,7 +2,7 @@
 (import (scheme base) (scheme cxr) (scheme file) (scheme inexact) (scheme process-context)
         (scheme write) (check)
         (ashmoor character) (ashmoor creature) (ashmoor dialogue) (ashmoor factions) (ashmoor people)
-        (ashmoor save) (ashmoor world) (ashmoor game))
+        (ashmoor save) (ashmoor world) (ashmoor game) (ashmoor game_social))
 
 (define save-file
   (string-append (or (get-environment-variable "TEST_TMPDIR") "/tmp") "/people.scm"))
@@ -57,7 +57,7 @@
 
 (define tam
   '(tam (name . "Tam Reed") (species . tide-born) (guild . graft-guild) (rank . 2)
-        (home (cinderfell . 0) 5.5 13.5 0.0) (services buy-potion) (level . 3)
+        (home (cinderfell . 0) 5.5 13.5 0.0) (services buy-potion) (lessons (blade . 40)) (level . 3)
         (disposition . 40) (response . fight) (carries (gold . 12) (potion . 1)) (look . orlo)))
 (define (with key value) (cons 'other (map (lambda (f) (if (eq? (car f) key) (cons key value) f)) (cdr tam))))
 (for-each
@@ -68,6 +68,7 @@
         (cons "rank without a guild" (with 'guild #f))
         (cons "home nowhere" (with 'home '((atlantis . 0) 1.0 1.0 0.0)))
         (cons "unknown service" (with 'services '(haircut)))
+        (cons "unknown skill" (with 'lessons '((juggling . 10))))
         (cons "no level" (with 'level 0))
         (cons "disposition out of range" (with 'disposition 101))
         (cons "unknown response" (with 'response 'dance))
@@ -79,7 +80,7 @@
 (add-person! tam)
 ;; No guild, no services, and nothing to talk about.
 (add-person! '(wren (name . "Wren") (species . spore-folk) (guild . #f) (rank . 0)
-                    (home (cinderfell . 0) 20.5 13.5 0.0) (services) (level . 1)
+                    (home (cinderfell . 0) 20.5 13.5 0.0) (services) (lessons) (level . 1)
                     (disposition . 50) (response . flee) (carries) (look . mirella)))
 
 (define g (new-run))
@@ -99,13 +100,15 @@
   (press! g 'return)
   (check-equal "sells a potion" (+ potions 1) (game-potions g))
   (check-true "gold paid" (< (character-gold (game-character g)) 100)))
+(check-true "haggles over it" (begin (press! g 'left) (< (game-offer g) (game-potion-price g))))
+(check-true "and trains" (assoc '(train blade) (game-current-dialogue-topics g)))
 (press! g 'escape)
 
 (approach! g 'wren)
 (press! g 'e)
-(check-equal "a person with nothing to offer" '() (game-current-dialogue-topics g))
-(press! g 'up 'down 'return 'escape)
-(check-equal "still ends the talk" 'explore (game-state g))
+(check-equal "a person with nothing to offer can still be persuaded" (length persuade-approaches)
+             (length (game-current-dialogue-topics g)))
+(press! g 'escape)
 
 ;; ---- Hurt ----
 (define full (hp g 'tam))
@@ -117,6 +120,7 @@
 (check-false "will not talk now" (game-prompt g))
 (define wounded (hp g 'tam))
 (define mood (game-disposition g 'tam))
+(check-equal "through the same liking persuasion moves" -30 (game-liking g 'tam))
 (check-true "saves" (game-save! g save-file))
 (let ((g2 (make-game)))
   (check-true "loads" (game-load! g2 save-file))
@@ -171,7 +175,7 @@
   (check-equal "and never struck" (max-health c) (character-health c))
   (press! g 'r)
   (check-true "someone fleeing does not stop a rest" (said? g "You rest"))
-  (game-teleport! g 1.5 16.5 0.0)
+  (game-teleport! g 5.5 13.5 0.0)
   (creature-restore! b 22.5 1.5 (creature-hp b) #t)
   (game-update! g 0.1 0 0 0)
   (check-false "forgets at a distance" (person-hostile? (game-person g 'mirella)))
@@ -232,7 +236,6 @@
         (cons "the same person twice" (list row row))
         (cons "nowhere" (list (row-with 1 '(atlantis . 0))))
         (cons "negative health" (list (row-with 5 -1)))
-        (cons "disposition out of range" (list (row-with 6 200)))
         (cons "short row" (list (cdr row)))))
 
 (define (load! sexp)

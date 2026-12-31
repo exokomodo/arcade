@@ -117,7 +117,7 @@
   (let fight ((n 0))
     (when (and (< n 400) (creature-alive? cr) (eq? (game-state g) 'explore))
       (game-teleport! g (- (creature-x cr) 0.8) (creature-y cr) 0)
-      (press! g 'space)
+      (game-swing! g 0.5)
       (game-update! g 1/10 0 0 0)
       (fight (+ n 1))))
   (check-false "the foe falls" (creature-alive? cr))
@@ -290,6 +290,7 @@
     ;; Icarian Vault lifts player and boosts walk speed.
     (game-update! gm 1.0 0 0 0)
     (let ((y0 (game-py gm)))
+      (do ((i 0 (+ i 1))) ((= i 15)) (game-update! gm 1/60 1 0 0))
       (check-true "cast Icarian Vault" (game-cast-spell! gm "Icarian Vault"))
       (check-true "vault buff active" (> (game-vault-time gm) 0.0))
       (do ((i 0 (+ i 1))) ((= i 15)) (game-update! gm 1/60 1 0 0))

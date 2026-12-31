@@ -112,3 +112,14 @@ komodo_smoke_test = rule(
         ),
     },
 )
+
+# For a komodo_smoke_test that replays //:tests/console.dron. The replay opens the ~ console on frame 3 and
+# types lines that import the editor's libraries, call (editor), and wrap km-update. It closes on frame 45.
+CONSOLE_FRAMES = 55
+
+CONSOLE_STATE = [
+    ":console-libraries #t",
+    ":console-editor \"This cartridge has no editor. It can define (editor).\"",
+    ":console-opened-at 3",
+    ":console-updated-at 13",
+]

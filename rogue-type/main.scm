@@ -198,7 +198,7 @@
   (text-center "Press D for DAILY CHALLENGE" 228 255 204 51 230)
   (text-center "(same seed for everyone today)" 246 153 128 38 153)
   (draw-top-scores 290)
-  (text-center "WASD/Arrows to move  |  SPACE/Z to shoot  |  X to launch/recall pod"
+  (text-center "WASD/Arrows to move  |  SPACE/Z to shoot  |  X to launch/recall pod  |  ~ for console"
                (- screen-h 50) 102 102 102 153))
 
 (define (draw-top-scores y)

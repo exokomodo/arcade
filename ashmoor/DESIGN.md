@@ -60,6 +60,13 @@ Vel Aruun Barrow is currently generated from each run's seed by an `into-the-cry
 - **Clean boundary sealing & sanctum:** Unconnected boundary exits are sealed with solid stone/moss walls. The deepest room from the entrance becomes the **Grand Reliquary Sanctum**, and flood-fill checks guarantee 100% reachability across every carved floor cell.
 - **Determinism:** The same seed always produces the same layout, placements, and boss room, so runs can be shared and replayed in headless tests.
 
+### Large Outdoor Maps (`(ashmoor world)`, `(ashmoor raycast)`)
+
+- **Wall heights:** every wall has a whole number of one-tile stories, 2 outdoors and 1 underground unless `height-set!` says otherwise. A ray keeps going past a low wall to the taller ones that rise above it, so towers and cliffs show over ruins.
+- **Haze:** outdoors, haze thickens from 5 tiles away. Over the last 16 of the 64 tiles drawn, walls, creatures, and items fade to nothing, so none of them pop in.
+- **Creatures:** only those within 24 tiles of the player update. The rest keep their state, and poison on them waits too. A shot is spent once it is 24 tiles from the player.
+- **Automap:** a map too large to fit pans with the player.
+
 ### Character Creation & Leveling (`(ashmoor character)`)
 
 - **Attributes (8):** Strength, Intelligence, Willpower, Agility, Speed, Endurance, Personality, Luck. Base values start at 40 (+10 for the class's two favored attributes), adjusted by race and birthsign modifiers.
@@ -90,6 +97,13 @@ Vel Aruun Barrow is currently generated from each run's seed by an `into-the-cry
   - **Tide-Pilgrim** — salt-cloaked pike wanderer (Spear, Alteration, Acrobatics / Marksman, Mercantile; Agility, Willpower).
   - **Custom Class:** `make-custom-class` validates distinct major/minor skills, two distinct favored attributes, and an inferred or chosen specialization. The chargen creator asks for exactly three majors and two minors.
 - **Derived stats & leveling:** Health starts at (Strength + Endurance) / 2 (plus birthsign health modifier) and grows by Endurance / 10 per level. Magicka is Intelligence × birthsign multiplier. Fatigue is Strength + Willpower + Agility + Endurance. Ten major/minor increases ready a level-up on rest, letting you raise three attributes with ×1–×5 multipliers (Luck stays ×1).
+
+### Jumping (`(ashmoor game)`)
+
+- **Height:** `0.2 + 0.008 × Acrobatics + 0.002 × Strength` tiles, lowered by the same load that slows walking, ×1.5 with `jump-bonus` and ×2 with `high-jump`. *Icarian Vault* adds 0.9 tiles per 100 magnitude, whether cast before or during the jump.
+- **Air control:** The player keeps their takeoff velocity, so a sprinting jump goes farther, and sprinting costs nothing in the air; input nudges it by 1.5 tiles/s². Barrow ceilings stop the rise at 0.4 tiles.
+- **Cost & practice:** 8 fatigue and a little Acrobatics practice per jump.
+- **Falls:** Each tile fallen past `1.5 + 0.025 × Acrobatics` costs 12 health. `fragile-landing` costs 3 more on every landing.
 
 ### Directional & Charged Combat (`(ashmoor combat)`)
 
@@ -172,15 +186,33 @@ The walled village beneath the volcano expands beyond a single shrine-keeper int
   - **Graft-Guild** — barrow-barbers and organ-forgers pushing weapon anatomy past polite limits.
   - **Deep-Watchers** — watchers of the sunken bell, eyes, and creeping choir beneath the moor.
 
-Everyone is a row in the `(ashmoor people)` table: ID, name, species, guild and rank, home and facing, services, level, disposition, response to an attack, what they carry, and which picture to draw. Adding a person takes a row and nothing else. Someone with no lines of their own still greets the player, sells what their services name, and speaks for their guild.
+Everyone is a row in the `(ashmoor people)` table: ID, name, species, guild and rank, home and facing, services, lessons, level, disposition, response to an attack, what they carry, and which picture to draw. Adding a person takes a row and nothing else. Someone with no lines of their own still greets the player, sells what their services name, and speaks for their guild.
 
-- **Bodies:** each person has a creature's body, with health and fighting skill set by level, so weapons, arrows, spells, staggers, and falls work on people too. They ignore the player until attacked. Then their disposition drops by 30, they stop talking, and they fight back or run, until the player is 14 tiles away.
+- **Bodies:** each person has a creature's body, with health and fighting skill set by level, so weapons, arrows, spells, staggers, and falls work on people too. They ignore the player until attacked. Then their liking (below) drops by 30, they stop talking, and they fight back or run, until the player is 14 tiles away.
 - **Facing:** a person faces the way their row says, turns to whoever talks to them, and is drawn from behind when seen from there.
 - **Death:** the dead stay dead and offer nothing. `E` searches the body once for what they carried. Killing someone an unfinished quest needs, the reliquary's giver or the last of a guild with quests left, shows a warning, and the game goes on. A faction quest can be reported to any living member of the guild.
 
 Dialogue stays keyword-topic based with Personality/reputation-gated lines, and quest stages append dated entries to the journal. A conversation is a scrolling transcript. Hearing a keyword teaches its topic, which is saved and then offered by everyone who knows it; services and quest actions are always listed.
 
-The Hearth Shrine in the square grants **Hearth's Warmth** once every 12 in-game hours: it clears trap statuses and alchemy side effects, refills health and fatigue (and magicka, unless `stunted-magicka`), and raises a ward of +5 armor for 90 seconds, or +12 for 240 seconds once the Ember Reliquary is back. Saves keep the hour of the last blessing as the optional character key `blessed-at`. Windows glow from dusk to dawn, and calm townsfolk sway in the picture only: the game keeps them in place.
+**Persuasion, haggling, and trainers (`(ashmoor game_social)`).** A person's disposition is their faction's view of the player (Mirella has none), Personality, how far their row's disposition is from 50, and a personal *liking* from -100 to 100 that starts at zero. Saves keep liking as the optional character key `dispositions`.
+
+| Approach | Chance to work | Works | Fails |
+|---|---|---|---|
+| Admire | 30 + Personality/2 + Mercantile/2 - liking | +5 | -5 |
+| Taunt | the same, ignoring liking | -10 | 0 |
+| Bribe 10 / 100 marks | Admire's, +10 / +40 | +8 / +25, and the marks are spent | -5, and the marks are kept |
+
+- **Haggling:** the chance to take an offer is Mercantile + disposition - 4 for each percent it strays from the asking price. Nobody sells for less than an item's base value or pays more than it, so buying and reselling never profits. A refusal costs 3 liking. Weapons, armor, and sales at a graft bench and anyone's potions can be haggled over; spells have fixed prices.
+- **Trainers:** a lesson raises a skill by one and takes two hours. Its base value is four marks per current level, priced like any other purchase.
+
+| Trainer | Teaches, up to level |
+|---|---|
+| Ilsa | Restoration 50, Block 40, Blade 35 |
+| Orlo | Grafting 60, Short Blade 45, Blunt 40 |
+| Mirella | Mercantile 60, Alchemy 55, Illusion 40 |
+| Barnaby | Mysticism 60, Alteration 50, Destruction 45 |
+
+The Hearth Shrine in the square grants **Hearth's Warmth** once every 12 in-game hours: it clears trap statuses and alchemy side effects, refills health and fatigue (and magicka, unless `stunted-magicka`), and raises a ward of +5 armor for 90 seconds, or +12 for 240 seconds once the Ember Reliquary is back. Saves keep the hour of the last blessing as the optional character key `blessed-at`. Windows glow from dusk to dawn, and townsfolk sway in the picture only: the game's positions never change.
 
 Each of the six faction quests has a shrine in Vel Aruun Barrow: *The Cold Brazier* and *The Gilded Maw* at depth 1, *The Unquiet Bell* and *The Salt Lantern* at depth 2, *The Living Hilt* and *The Drowned Choir* at depth 3. A quest names its level and an anchor on it (`shrine-1` or `shrine-2`), never coordinates; every dungeon level also anchors its `boss-room`. The anchor's cell is fixed by the seed; it glows in the world and shows as a cyan and gold diamond on the automap from acceptance until the player burns, spares, or harvests what is there. The choice is final and moves the quest to stage 20; reporting to a member of the faction pays the reward and moves it to stage 30. Saves store an unreported choice as quest code 21–23 (burn, spare, harvest), and a finished quest as 31–33.
 
@@ -203,7 +235,7 @@ Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versi
   (journal <(hours . text) entries>)
   (kills <nonneg-int>) (potions <nonneg-int>) (reliquary? <boolean>)
   (crypts <(location . delta) alist>)
-  (people <(id location x y angle health disposition hostile? searched?) rows>))
+  (people <(id location x y angle health hostile? searched?) rows>))
 ```
 
 - **Locations:** a location pairs an ID from the `(ashmoor place)` table with a depth: 0 in the open, 1 and up in a dungeon, as in `(cinderfell . 0)` and `(vel-aruun . 2)`. Positions are measured within that level. A save naming an unknown place or depth is refused.
@@ -226,7 +258,8 @@ Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versi
 | `W` `S` / `↑` `↓` | Walk forward / back (also picks **thrust**) |
 | `A` `D` | Strafe (also picks **slash**) |
 | Mouse / `←` `→` | Look (once mouse is captured) / turn |
-| Left click / `Space` | Capture mouse; tap or hold-to-charge directional strike (`chop` / `slash` / `thrust`) |
+| `Space` | Jump |
+| Left click | Capture mouse; tap or hold-to-charge directional strike (`chop` / `slash` / `thrust`) |
 | Left click *(in menus)* | Choose rows, tabs, arrows, and buttons, or a colored keyword in a reply |
 | Hover / double-click / drag *(in inventory)* | Compare an item with what is worn / equip, unequip, or drink it / move it onto or off the paper doll |
 | Scroll wheel / `[` `]` | Previous / next spell; in menus the wheel scrolls long lists |
@@ -237,7 +270,7 @@ Saves live at `$HOME/.ashmoor-save.scm` (or `#f` if `$HOME` is unset) as a versi
 | `R` | Rest (8 hours; restores stats and triggers level-up if ready) |
 | `J` / `C` / `M` | Journal / character sheet / automap |
 | `O` / `L` | Quick-save / quick-load via `(ashmoor save)` |
-| `Space` / `Shift` *(planned)* | Jump, or hold to charge a leap / sprint; left click alone attacks |
+| `Shift` | Hold while moving forward to sprint |
 | `Esc` | Release mouse; when free, open pause menu |
 
 Opening a menu or conversation releases the mouse automatically, and closing it resumes mouse look. After `Esc` releases the mouse, click inside the view to recapture look.
@@ -250,9 +283,9 @@ Opening a menu or conversation releases the mouse automatically, and closing it 
 |---|---|
 | `(ashmoor rng)` | Seeded PRNG driving deterministic gameplay and dungeon generation |
 | `(ashmoor crypt)` | Modular 7×7 room templates, typed N/E/S/W sockets, 90° rotations, BFS assembly, loops, sealing, and sanctum placement |
-| `(ashmoor world)` | Tile maps, Cinderfell ASCII layout, `generate-dungeon` wrapper over `(ashmoor crypt)`, flood fill, and automap memory |
+| `(ashmoor world)` | Tile maps, wall heights, Cinderfell ASCII layout, `generate-dungeon` wrapper over `(ashmoor crypt)`, flood fill, and automap memory |
 | `(ashmoor place)` | Table of exteriors, towns, and dungeons by ID, with their entrances and depth counts |
-| `(ashmoor raycast)` | DDA ray casting (perpendicular distances, faces, texture coordinates) and line of sight |
+| `(ashmoor raycast)` | DDA ray casting (every visible wall along a ray, with its distance, face, texture coordinate, and height) and line of sight |
 | `(ashmoor lighting)` | Perspective floor bands, deterministic wall sconce placement, and light pools that walls block |
 | `(ashmoor character)` | 5 races, 6 birthsigns, 17 skills, 6 preset classes, custom class builder, use-based progress, and leveling |
 | `(ashmoor magic)` | 13 spell effects, 12 whimsical Morrowind-style spells, cast odds, and custom spellmaking |
@@ -260,7 +293,7 @@ Opening a menu or conversation releases the mouse automatically, and closing it 
 | `(ashmoor combat)` | Directional `chop`/`slash`/`thrust`, charge scaling, hit/damage/armor rolls, Block, and Stagger |
 | `(ashmoor creature)` | Legacy + Lovecraftian bestiary, windup telegraphs, stagger timers, organ harvest tables, and wall-sliding AI |
 | `(ashmoor creature_art)` | Walk, attack, hurt, and corpse pixel art for every creature |
-| `(ashmoor people)` | Table of people by ID, the services they can offer, and their bodies, facing, and disposition in a running game |
+| `(ashmoor people)` | Table of people by ID, the services they can offer, and their bodies, and facing in a running game |
 | `(ashmoor dialogue)` | Keyword topics, quest stages, journal entries, and word wrapping |
 | `(ashmoor save)` | Versioned s-expression save schema, strict validation, and staged `$HOME/.ashmoor-save.scm` I/O |
 | `(ashmoor game_crypt)` | Crypt level record, tier creature and loot scaling, and seeded lock, trap, secret, and anchor placement |
@@ -283,7 +316,7 @@ Epic #56 built the systems described above: modular crypts, directional combat, 
 3. **Movement and bows:** Jump (#199), sprint (#200), Skyrim-style bows (#201), and arrows as items (#202). The jump, sprint, and bow work can start now.
 4. **Places and dungeons:** Place IDs and save version 3 (#161) come first. Then the baked Vel Aruun (#165), Shifting Barrows (#166), and the remaining dungeons (#167).
 5. **World files and editor:** The console in every game (#242), the outdoor world file (#243), and editing the moor (#244) and its dungeons (#245) in place.
-6. **The open moor:** Large outdoor maps (#162), the first region with two dungeons (#163), and reasons to wander (#188). Then the full-size map (#203), its generator (#204), the remaining regions (#164), and the full set of settlements and dungeons (#205).
+6. **The open moor:** Large outdoor maps (#162) are done. Next come the first region with two dungeons (#163), and reasons to wander (#188). Then the full-size map (#203), its generator (#204), the remaining regions (#164), and the full set of settlements and dungeons (#205).
 7. **People, buildings, and crime:** Townsfolk as people (#190, done), species and their attitudes (#191, #193), shared dialogue (#192), guilds (#197, #198), interiors (#194), loose items (#195), theft (#170), and bounties (#196).
 8. **Morrowind systems:** Spoken directions and paid travel (#168), danger by region and fixed unique loot (#169), persuasion and trainers (#171), and books, enchanting, wear, and routines (#172).
 9. **Leaping across the moor:** Seeing over and standing on walls, roofs, and cliffs (#206), then the charged jump (#207).

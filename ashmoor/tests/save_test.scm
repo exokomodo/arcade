@@ -96,7 +96,7 @@
          (secrets (8 2))
          (items (gold 3.5 3.5 12) (potion 4.5 3.5 1))
          (explored 40 7 2)))
-    '((orlo (cinderfell . 0) 9.5 10.5 1.5 0 20 #f #t))))
+    '((orlo (cinderfell . 0) 9.5 10.5 1.5 0 #f #t))))
 
 (define (replace-field sexp key value)
   (cons (car sexp)

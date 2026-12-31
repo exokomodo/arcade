@@ -82,7 +82,7 @@
 
 ;; Someone from a bare row, with nothing to talk about, still draws and says hello.
 (add-person! '(wren (name . "Wren") (species . spore-folk) (guild . #f) (rank . 0)
-                    (home (cinderfell . 0) 20.5 13.5 0.0) (services) (level . 1)
+                    (home (cinderfell . 0) 20.5 13.5 0.0) (services) (lessons) (level . 1)
                     (disposition . 50) (response . flee) (carries) (look . mirella)))
 (start-run! game 42 (car classes))
 (game-teleport! game 20.5 14.5 (* -0.5 pi))

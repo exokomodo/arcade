@@ -52,7 +52,7 @@
           game-spellmake-note %spellmake-note-set! %class-draft %blessed-at %blessed-at-set!
           game-list-top %list-top-set! game-site-picked? %site-picked-set!
           game-topics %topics-set! game-transcript %transcript-set!
-          game-transcript-top %transcript-top-set! make-starter-inventory
+          game-transcript-top %transcript-top-set! %likings %likings-set! %offer %offer-set! make-starter-inventory
           make-game emit-cue! game-drain-audio-cues! game-organs game-brewed-potions
           game-spells game-active-spell game-select-spell! in-dungeon? current-level
           game-crypt-tier game-crypt-tier-name game-tier-hp-scale
@@ -60,7 +60,7 @@
           game-traps game-secrets game-quest-sites set-state! say! callout-duration
           callout-text callout-kind callout-time callout! callout-damage! tick-callouts!
           clamp hours->clock game-everyone %everyone-set! game-people game-person
-          game-disposition service-provider provider-guild enter-world! add-journal! set-stage!
+          service-provider enter-world! add-journal! set-stage!
           cycle step-in type-name title-words remove-eq exercise-and-tell! spend-fatigue!
           buff-mag)
   (import (scheme base) (scheme char) (scheme cxr) (ashmoor world) (ashmoor character)
@@ -104,7 +104,7 @@
                   trap-status trap-status-time trap-scan-cd
                   step-acc audio-cues
                   custom-spells swift-time buff-mags class-draft blessed-at
-                  list-top site-picked topics transcript transcript-top everyone)
+                  list-top site-picked topics transcript transcript-top likings offer everyone)
       game?
       (state game-state %state-set!)
       (seed-input game-seed-input %seed-input-set!)
@@ -156,7 +156,7 @@
       (blocking? game-blocking? %blocking-set!)
       (block-time game-block-time %block-time-set!)
       (strike-kind game-strike-kind %strike-kind-set!)
-      (vault-z game-vault-z %vault-z-set!)
+      (vault-z game-vault-z %vault-z-set!) ; tiles off the ground, however the player left it
       (vault-vz %vault-vz %vault-vz-set!)
       (vault-time game-vault-time %vault-time-set!)
       (detect-time game-detect-time %detect-time-set!)
@@ -216,6 +216,8 @@
       (topics game-topics %topics-set!) ; topics heard of, newest first
       (transcript game-transcript %transcript-set!) ; this conversation's lines, oldest first; see link-lines
       (transcript-top game-transcript-top %transcript-top-set!) ; first line the wheel left on screen, or #f for the newest
+      (likings %likings %likings-set!) ; what persuasion added to dispositions, as (npc . points)
+      (offer %offer %offer-set!) ; marks offered for the item being traded, or #f for the asking price
       (everyone game-everyone %everyone-set!)) ; people everywhere, dead or alive
 
     (define (make-starter-inventory weapon)
@@ -246,7 +248,7 @@
                   0.0 '()
                   '() 0.0 '()
                   (make-class-draft "Oath-Stitcher" 'combat '() '() '() 'name 0) #f
-                  #f #f '() '() #f '()))
+                  #f #f '() '() #f '() #f '()))
 
     (define (emit-cue! g cue)
       (%audio-cues-set! g (cons cue (%audio-cues g))))
@@ -342,6 +344,7 @@
       (unless (eq? new-state 'explore)
         (clear-combat-holds! g))
       (%list-top-set! g #f)
+      (%offer-set! g #f)
       (%state-set! g new-state))
 
     (define (say! g text)
@@ -392,16 +395,6 @@
               ((eq? (person-id (car ps)) id) (car ps))
               (else (loop (cdr ps))))))
 
-    ;; What someone thinks of the player, from 0 to 100, with the standing of their
-    ;; guild and the player's Personality.
-    (define (game-disposition g id)
-      (let ((guild (person-guild id)) (c (game-character g)))
-        (clamp (+ (person-regard (game-person g id))
-                  (if guild
-                      (- (faction-disposition (game-factions g) c guild) 50)
-                      (exact (floor (/ (- (character-attribute c 'personality) 40) 2)))))
-               0 100)))
-
     ;; Who the player is dealing with for a service: whoever they spoke to last, or the
     ;; first person in the table to offer it.
     (define (service-provider g service)
@@ -410,13 +403,13 @@
             (car ids)
             (loop (cdr ids)))))
 
-    (define (provider-guild g service) (person-guild (service-provider g service)))
-
     (define (game-down? g) (> (game-down-time g) 0.0))
 
     (define (halt! g)
       (%vx-set! g 0.0)
-      (%vy-set! g 0.0))
+      (%vy-set! g 0.0)
+      (%vault-z-set! g 0.0)
+      (%vault-vz-set! g 0.0))
 
     ;; A saved or marked spot can be wall if the crypt's layout has changed since;
     ;; the player lands at the stairs instead.
@@ -521,7 +514,7 @@
     (define buff-default-mags
       (list (cons game-detect-time 20) (cons game-veil-time 35)
             (cons game-beckon-time 12) (cons game-feather-time 30)
-            (cons game-swift-time 0)))
+            (cons game-swift-time 0) (cons game-vault-time 40)))
 
     (define (buff-mag g timer)
       (cdr (or (assq timer (%buff-mags g)) (assq timer buff-default-mags))))))

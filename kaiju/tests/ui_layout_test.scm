@@ -13,8 +13,10 @@
 
 (check-equal "ed-fmt-2 pads" "1.05x" (ed-fmt-2 1.05))
 (check-equal "fmt-pct" "70%" (fmt-pct 0.7))
-(check-equal "whole leave height" "250 m" (format-leave-height 250.0))
-(check-equal "fractional leave height" "62.5 m" (format-leave-height 62.5))
+(check-equal "millions" "267,000,000" (with-commas 267e6))
+(for-each (lambda (text meters) (check-equal "length" text (meters-text meters)))
+          '("1.8 m" "8 m" "10 m" "63 m" "1,250 m" "10 km" "12.5 km" "12,742 km" "267,000 km")
+          '(1.8 8.0 9.99 62.6 1250.0 10000.0 12500.0 12742000.0 267e6))
 
 (define (left r) (vector-ref r 0))
 (define (top r) (vector-ref r 1))

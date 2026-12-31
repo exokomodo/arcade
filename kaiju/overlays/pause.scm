@@ -52,7 +52,7 @@
               ((not (chosen? (car items))) (loop (cdr items)))
               ((pause-item-works? (car items)) (pause-action! (vector-ref (car items) 0)))))))
 
-(define (pause-marks) (size-marks (string-append (planet here 0) " RADIUS") (planet-radius)))
+(define (pause-marks) (size-marks height (string-append (planet here 0) " RADIUS") (planet-radius)))
 (define (pause-column-width) (/ (- (km/width) 272.0) (+ 1 (length (pause-marks)))))
 
 ;; The chart's bar for something `h` meters tall. The kaiju's column comes after all the marks.
@@ -73,7 +73,7 @@
         (km/rect x (+ y 10.0 (* i 9.0)) bw 4.0 16 22 36 255)))
     ;; Every other label sits lower, so long ones don't run together in a small window.
     (ed-text-cx label cx (+ y bh (if (even? col) 8.0 20.0)) 1.0 200 208 222)
-    (ed-text-cx (string-append (with-commas h) " m") cx (+ y bh 35.0) 1.0 r g b)))
+    (ed-text-cx (meters-text h) cx (+ y bh 35.0) 1.0 r g b)))
 
 (define (draw-pause!)
   (let* ((w (inexact (km/width))) (h (inexact (km/height)))

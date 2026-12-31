@@ -55,4 +55,14 @@
   (check-true "explored around the player"
               (explored? d (cell (world-spawn-x d)) (cell (world-spawn-y d)))))
 
+;; Walls stand two stories tall outdoors and one underground, unless given a height.
+(check-equal "town wall" 2 (tile-height town 0 0))
+(check-equal "crypt wall" 1 (tile-height (generate-dungeon (make-rng 1)) 0 0))
+(check-equal "past the edge" 2 (tile-height town -1 3))
+(let ((moor (parse-world 'exterior "Moor" '("..." ".#." "..."))))
+  (height-set! moor 1 1 9)
+  (check-equal "a landmark" 9 (tile-height moor 1.5 1.5))
+  (check-equal "the tallest" 9 (world-max-height moor))
+  (check-equal "its neighbor is unchanged" 2 (tile-height moor 0 0)))
+
 (check-done)

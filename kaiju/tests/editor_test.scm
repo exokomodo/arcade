@@ -235,7 +235,8 @@
 ;; -- Live gameplay effect checks -----------------------------------------------------------
 (grow-to! 8.0)
 (set! split-budget 100000)
-(define low (begin (go-to! town) (find (lambda (n) (and (building? n) (< 10.0 (thing-height (node-thing n)) 14.0))))))
+(define low (begin (grow-to! 30.0) (go-to! town) (find (lambda (n) (and (building? n) (< 10.0 (thing-height (node-thing n)) 14.0))))))
+(grow-to! 8.0)
 (define (place! h kind-height bodies)
   (let* ((node low) (t (node-thing node)) (c (node-center node)))
     (thing-revive! t)
@@ -297,6 +298,7 @@
   (set! rival #f))
 
 ;; 5. Acid spray yields more growth from burning a building than fire.
+(set! look-around! (lambda () #f)) ; nothing but the building
 (set-player-build! default-build)
 (place! 16.0 13.0 1.0)
 (run! 1.0 '(101))

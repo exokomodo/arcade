@@ -2,7 +2,7 @@
 (import (scheme base) (scheme inexact) (scheme load) (check) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju army) (kaiju space) (kaiju rival))
 (load "kaiju/tests/driver.scm")
 
-;; A full jump from 250 m up leaves the planet, and the trip ends on another one.
+;; A full jump from 1,250 m up leaves the planet, and the trip ends on another one.
 (define pressed '())
 (set! km/key-pressed? (lambda (k) (and (memv k pressed) #t)))
 (define (until! done? seconds keys)
@@ -19,7 +19,7 @@
 (define eaten (find building?))
 (thing-eat! (node-thing eaten) (+ now 1000.0))
 (define left-from (frame-up frame))
-(check-true "a full jump reaches space" (leave! 260.0))
+(check-true "a full jump reaches space" (leave! 1300.0))
 (km-draw)
 (run! 3 '())
 (check-true "facing where it's going" (< (abs facing) 0.1))
@@ -57,6 +57,7 @@
 (set! rocks '())
 
 (set! health 100.0)
+(set! height 260.0) ; small enough for a town to be in the way
 (check-true "arrives" (cruise! (lambda () (not flight)) 90))
 (check-false "somewhere else" (eq? world home))
 (km-draw)
@@ -67,10 +68,10 @@
 
 ;; Losing in space goes back to the planet it left.
 (define ember world)
-(check-near "it's a bigger planet" 4000.0 (planet-radius))
+(check-near "it's a smaller planet" 4000.0 (planet-radius))
 (check-true "on its ground" (< 3970.0 feet 4110.0))
-(check-false "260 m isn't enough here" (leave! 260.0))
-(check-true "but 1,040 m is" (leave! 1040.0))
+(check-false "450 m isn't enough here" (leave! 450.0))
+(check-true "but 520 m is" (leave! 520.0))
 (run! 2 '())
 (hurt! 1000.0)
 (km-draw)
@@ -78,14 +79,14 @@
 (check-false "out of space" flight)
 (check-true "back where it left" (eq? world ember))
 (check-true "on the ground" (and (not airborne?) (< feet (* 1.1 (planet-radius)))))
-(check-true "smaller" (< 799.0 height 900.0))
+(check-true "smaller" (< 400.0 height 450.0))
 
 ;; Also once the other planet is underneath.
-(check-true "leaves once more" (leave! 1040.0))
+(check-true "leaves once more" (leave! 520.0))
 (define (skip-rocks!) (set! next-row rows) (set! rocks '()))
 (skip-rocks!)
 (cruise! (lambda () (not (eq? world ember))) 60)
-(check-near "past halfway, over the biggest planet" 6000.0 (planet-radius))
+(check-near "past halfway, over a bigger planet" 6000.0 (planet-radius))
 (check-near "at its flight height" 24000.0 feet)
 (hurt! 1000.0)
 (cruise! (lambda () (not down-until)) 5)
@@ -99,12 +100,12 @@
   (cruise! (lambda () (not flight)) 90)
   (cruise! (lambda () (not airborne?)) 15)
   (km-draw))
-(travel! 1040.0)
-(check-true "lands on the biggest planet" (< 5970.0 feet 6110.0))
-(check-false "1,040 m isn't enough there" (leave! 1040.0))
-(travel! 2350.0)
+(travel! 520.0)
+(check-true "lands on the bigger planet" (< 5970.0 feet 6110.0))
+(check-false "650 m isn't enough there" (leave! 650.0))
+(travel! 800.0)
 (check-true "home again" (eq? world home))
-(check-near "at its own size too" 2000.0 (planet-radius))
+(check-near "at its own size too" 10000.0 (planet-radius))
 (check-true "near where it left" (> (dot left-from (frame-up frame)) 0.99))
 (check-true "what it ate is still gone" (thing-eaten? (node-thing eaten)))
 

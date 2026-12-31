@@ -18,6 +18,12 @@ bazel run //komodo-demo
 bazel test //...
 ```
 
+## Console
+
+In every game, the `~` key (left of 1) pauses the game and opens a console that runs Scheme inside it. `~` or Escape closes it. Type `(help)` for the commands. `(editor)` opens the game's world editor, or says that the game has none. See [the engine's guide](third_party/summa/komodo/DOCS.md#console) for the rest.
+
+Any cartridge can import `(komodo world)` and `(komodo editor)`: they are built into `komodo` and need no `lib_paths`.
+
 ## Games
 
 ### [`ashmoor`](ashmoor/)
@@ -31,7 +37,7 @@ A first-person RPG on a volcanic moor and a spiritual successor to *Daggerfall* 
 
 ### [`kaiju`](kaiju/) (prototype)
 
-Hatch two stories tall, eat a town, and grow until you can jump off the planet. An early prototype of the game that is being remade in [#208](https://github.com/exokomodo/arcade/issues/208): a small round planet you can walk all the way around, seen from a tilted overhead camera.
+Hatch the size of a man, eat a town, and grow until you can jump off the planet. An early prototype of the game that is being remade in [#208](https://github.com/exokomodo/arcade/issues/208): a round planet you can walk all the way around, seen from a tilted overhead camera.
 
 - **Design document:** [`kaiju/DESIGN.md`](kaiju/DESIGN.md)
 - **Cartridge:** [`kaiju/main.scm`](kaiju/main.scm), with the planet and movement math in [`kaiju/lib/kaiju/`](kaiju/lib/kaiju/)

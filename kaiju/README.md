@@ -29,6 +29,9 @@ Pass `-- --seed 3` for a different solar system seed. The default build works to
 | `Esc` | Pause: menu and scale comparison chart |
 | `-` / `+` | Shrink or grow, for testing. `[` and `]` work too |
 | `M` | Mute / unmute audio |
+| `~` | Open / close the [console](../README.md#console) |
+
+You hatch at 1.8 m, and can grow to 267,000 km. Sprinting covers 12 body heights a second at first and eases down to 1 by 250 m. Full jumps last 3 to 10 seconds unless they escape.
 
 Walk into anything shorter than about three quarters of your height to eat it and grow. Taller things block you until you knock them down to size. Eating is digested over time, so growth has a top speed. Wrecking towns raises an alert that brings tanks, then helicopters and jets as you grow, destroyers wherever there's sea, and past 250 m a giant defense mech that takes many hits to bring down; red chevrons at the screen edge show where they are. Shells take about a second to land, so keep moving. Eating or staying out of trouble restores health. If you're beaten, you wake at the egg having lost some growth, but never a stage.
 
@@ -46,7 +49,7 @@ Reach Stage 6 (2,500 m) on Frost and the **Prime Progenitor** wakes. Its health 
 2. Below 50%, enraged: shorter warnings, and stomps that send a shockwave all around it. Jump over them.
 3. Below 25%, desperate: shorter warnings still, and hardly a pause between attacks.
 
-If it beats you, or you load a save, the fight starts over. Devour it to win. The victory summary shows your time, planets, quests, kills, height, and build code, and offers **Keep Roaming** or **New Game+**: an 8 m egg in another solar system that keeps your build, parts, and paint, while perks, mastery, and quests start over. The finished run stays saved until you save or land in the new one, so `L` returns to it.
+If it beats you, or you load a save, the fight starts over. Devour it to win. The victory summary shows your time, planets, quests, kills, height, and build code, and offers **Keep Roaming** or **New Game+**: a new 1.8 m hatchling in another solar system that keeps your build, parts, and paint, while perks, mastery, and quests start over. The finished run stays saved until you save or land in the new one, so `L` returns to it.
 
 ## Pause Menu (`Esc`)
 
@@ -61,9 +64,9 @@ If it beats you, or you load a save, the fight starts over. Devour it to win. Th
 | Save / Load | `O` / `L` | No |
 | Reset Run | `R` twice | Yes |
 
-Resetting hatches a new 8 m kaiju at home in the same solar system and clears growth, build, perks, mastery, and quests. It doesn't touch your save file or comfort settings.
+Resetting hatches a new 1.8 m kaiju at home in the same solar system and clears growth, build, perks, mastery, and quests. It doesn't touch your save file or comfort settings.
 
-The scale comparison chart stands your kaiju next to a hatchling, house, steeple, jumbo jet, cathedral, skyscraper, the tallest tower, a mountain, and the radius of the planet you're on. Bars are true to scale. The chart zooms out as you grow, and bars with stripes near the top are taller than the chart.
+The scale comparison chart stands your kaiju next to the eight familiar sizes nearest its own, and the radius of the planet you're on. They run from a man to the Earth, Jupiter, and the way to Earth's moon. Bars are true to scale. The chart zooms out as you grow, and bars with stripes near the top are taller than the chart.
 
 ## Kaiju Editor (`C` / `Tab`)
 
@@ -85,15 +88,15 @@ A monument stands at each landmark: rune-carved monoliths and gates, towers and 
 
 ## Solar System & Space Encounters (`N`)
 
-A full jump beats escape velocity once you're tall enough, carrying you to the destination selected on the Star Map (`N`, click a body or press `1`–`5`, `Tab` to cycle). Each planet keeps its own terrain (dry cratered plains and research domes on the Moon, island archipelagos on Pelagia, calderas and basalt spires on Ember, snow ridges and crystals on Frost) and size-scaled growth pacing (`planet-nutrition-scale`):
+Every world pulls at 10 m/s², so a full jump beats escape velocity once you're an eighth of its radius tall, carrying you to the destination selected on the Star Map (`N`, click a body or press `1`–`5`, `Tab` to cycle). Each planet keeps its own terrain (dry cratered plains and research domes on the Moon, island archipelagos on Pelagia, calderas and basalt spires on Ember, snow ridges and crystals on Frost) and growth pacing (`body-nutrition`):
 
 | Body | Radius | Height needed to leave | Nutrition scale |
 | --- | --- | --- | --- |
-| Moon | 1 km | 62.5 m | `1.15x` |
-| Home | 2 km | 250 m | `1.00x` |
-| Pelagia | 4 km | 1,000 m | `~0.82x` |
-| Ember | 4 km | 1,000 m | `~0.82x` |
-| Frost | 6 km | 2,250 m | `~0.62x` |
+| Moon | 4 km | 500 m | `1.15x` |
+| Home | 10 km | 1,250 m | `1.00x` |
+| Pelagia | 4 km | 500 m | `0.82x` |
+| Ember | 4 km | 500 m | `0.82x` |
+| Frost | 6 km | 750 m | `0.62x` |
 
 Trips take longer the further apart two orbits are: Home to the Moon is about half as far as the Moon to Frost. Fly through the golden slipstream rings along the way for a short burst of speed, a little health, and an instant dodge. Ember and Frost have rings of their own, which you can see from space.
 
@@ -124,7 +127,7 @@ A save holds your seed, planet, height, health, build, eaten-object log, skill m
 
 ## Code
 
-- [`lib/kaiju/sphere.sld`](lib/kaiju/sphere.sld): current planet radius/gravity, tangent frames, jumping, and tilted camera (optional tilt angle).
+- [`lib/kaiju/sphere.sld`](lib/kaiju/sphere.sld): height limits, planet radius and gravity, tangent frames, the sprint speed table, jumping and time in the air, and tilted camera (optional tilt angle).
 - [`lib/kaiju/world.sld`](lib/kaiju/world.sld): seeded planet, terrain quadtree, and standing objects.
 - [`lib/kaiju/attack.sld`](lib/kaiju/attack.sld): fire/element gauge, flame cone, reach, jump strength, and aiming.
 - [`lib/kaiju/army.sld`](lib/kaiju/army.sld): growth digestion limits, alert, military units, and damage.
@@ -133,14 +136,14 @@ A save holds your seed, planet, height, health, build, eaten-object log, skill m
 - [`lib/kaiju/space.sld`](lib/kaiju/space.sld): flight plane steering, dodging, slipstream rings, and asteroid belt.
 - [`lib/kaiju/build.sld`](lib/kaiju/build.sld): body proportions, stage-gated parts, budgets, palettes, presets, and stats.
 - [`lib/kaiju/save.sld`](lib/kaiju/save.sld): atomic save/load serialization, `KJ1-...` build sharing codes, and the local rival pool.
-- [`lib/kaiju/solar.sld`](lib/kaiju/solar.sld): 5-body solar system catalog, orbital positions, planetary ring colors, and route helpers.
+- [`lib/kaiju/solar.sld`](lib/kaiju/solar.sld): 5-body solar system catalog, nutrition, orbital positions, planetary ring colors, and route helpers.
 - [`lib/kaiju/encounter.sld`](lib/kaiju/encounter.sld): cosmic space kaiju encounters (`Void Stalker`, `Nebula Leviathan`, `Moon Wurm`).
 - [`lib/kaiju/progression.sld`](lib/kaiju/progression.sld): skill mastery, Stage 2–6 Molt Perks, world quests, and planet affinity.
 - [`lib/kaiju/map.sld`](lib/kaiju/map.sld): orthographic globe projection, biomes, seeded landmarks, and minimap markers.
 - [`lib/kaiju/monument.sld`](lib/kaiju/monument.sld): landmark monument shapes, colors, sizing, horizon culling, and wake distance.
-- [`lib/kaiju/comfort.sld`](lib/kaiju/comfort.sld): comfort/accessibility scales, toggles, hold-or-toggle input, reduced motion, and `planet-nutrition-scale`.
+- [`lib/kaiju/comfort.sld`](lib/kaiju/comfort.sld): comfort/accessibility scales, toggles, hold-or-toggle input, and reduced motion.
 - [`lib/kaiju/juice.sld`](lib/kaiju/juice.sld): hitstop length, and the capped pools of flying debris and ground decals.
-- [`lib/kaiju/sizes.sld`](lib/kaiju/sizes.sld): familiar heights and the scale comparison chart's zoom.
+- [`lib/kaiju/sizes.sld`](lib/kaiju/sizes.sld): familiar heights, from a man to Earth's moon, and the scale comparison chart's zoom.
 - [`lib/kaiju/ui_layout.sld`](lib/kaiju/ui_layout.sld): rects and number formats for the editor, star map, molt, and comfort overlays.
 - [`lib/kaiju/pose.sld`](lib/kaiju/pose.sld): the kaiju's body parts for a pose and build, projected and sorted for drawing.
 - [`lib/kaiju/math_util.sld`](lib/kaiju/math_util.sld): clamping, easing, number formatting, and projected-point helpers.

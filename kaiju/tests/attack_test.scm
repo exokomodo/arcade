@@ -21,7 +21,7 @@
 (check-false "not past its reach" (in-flames? 0.0 3.0 0.0))
 (check-true "big things are easier to reach" (in-flames? 0.0 3.0 0.9))
 
-;; A tap is a hop. A full charge still leaves the planet at 250 m, and not much sooner.
+;; A tap is a hop. A full charge is 8 body heights.
 (check-true "tap is under half a body" (<= 0.2 (jump-bodies 0.0) 0.5))
 (check-true "half charge is modest" (< 1.0 (jump-bodies 0.5) 4.0))
 (check-near "full charge" 8.0 (jump-bodies 1.0))
