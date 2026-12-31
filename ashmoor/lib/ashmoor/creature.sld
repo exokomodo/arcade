@@ -1,7 +1,7 @@
 ;; Barrow denizens & Lovecraftian horrors: stats, organ harvest tables,
 ;; telegraphed windups, special attacks, stagger states, and wake-on-sight AI.
 (define-library (ashmoor creature)
-  (export creature-kinds make-creature make-body creature? creature-kind creature-name creature-id
+  (export creature-kinds roam make-creature make-body creature? creature-kind creature-name creature-id
           creature-x creature-y creature-hp creature-max-hp creature-attack creature-defense
           creature-min-damage creature-max-damage creature-scale creature-height creature-flash
           creature-alive? creature-aggro? creature-hurt! creature-heal! creature-wake! creature-scare! creature-update! move-with-collision footing

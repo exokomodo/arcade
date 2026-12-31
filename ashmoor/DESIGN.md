@@ -399,7 +399,7 @@ Epic #56 built the systems described above: modular crypts, directional combat, 
 2. **Combat feel (complete):** Swing phases (#156), movement weight (#157), trained starting weapons and visible dodges (#158), knockback and knockdowns (#159), and creature frames (#160).
 3. **Movement and bows:** Jump (#199), sprint (#200), Skyrim-style bows (#201), and arrows as items (#202) are complete.
 4. **Places and dungeons:** Place IDs (#161), the baked Vel Aruun (#165), and Shifting Barrows (#166) are done. Next come the remaining dungeons (#167).
-5. **World files and editor:** The console in every game (#242), the outdoor world file (#243, complete), and editing the moor (#244) and its dungeons (#245) in place.
+5. **World files and editor:** The console in every game (#242), the outdoor world file (#243, complete), editing the moor in place (#244, complete), and editing its dungeons (#245).
 6. **The open moor:** Large outdoor maps (#162), support for the full-size map (#203), and the first region with two dungeons (#163) are done. Next come reasons to wander (#188). Then the full-size map's generator (#204), the remaining regions (#164), and the full set of settlements and dungeons (#205).
 7. **People, buildings, and crime:** Townsfolk as people (#190, done), species (#191, done) and their attitudes (#193, done), shared dialogue (#192, done), guilds (#197, #198), interiors (#194, done), loose items (#195, done), theft (#170), and bounties (#196).
 8. **Morrowind systems:** Spoken directions and paid travel (#168), danger by region and fixed unique loot (#169), persuasion and trainers (#171), and books, enchanting, wear, and routines (#172).

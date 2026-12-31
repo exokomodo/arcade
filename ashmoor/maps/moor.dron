@@ -871,5 +871,59 @@
       :z 0.0
       :angle 0.0
     }
+    {
+      :id 70
+      :kind person
+      :x 121.5
+      :y 111.5
+      :z 0.0
+      :angle 180.0
+      :props {:id bosk}
+    }
+    {
+      :id 71
+      :kind person
+      :x 102.5
+      :y 114.5
+      :z 0.0
+      :angle 0.0
+      :props {:id dolm}
+    }
+    {
+      :id 72
+      :kind person
+      :x 102.5
+      :y 107.5
+      :z 0.0
+      :angle 0.0
+      :props {:id tansy}
+    }
+    {
+      :id 73
+      :kind person
+      :x 117.5
+      :y 114.5
+      :z 0.0
+      :angle 90.0
+      :props {:id yarrick}
+    }
+    {
+      :id 74
+      :kind person
+      :x 113.5
+      :y 105.5
+      :z 0.0
+      :angle 90.0
+      :props {:id pell}
+    }
+    {
+      :id 75
+      :kind person
+      :x 107.5
+      :y 107.5
+      :z 0.0
+      :angle 90.0
+      :props {:id cinna}
+    }
   )
 }
