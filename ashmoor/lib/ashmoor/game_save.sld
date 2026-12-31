@@ -545,44 +545,23 @@
         (for-each (lambda (oe) (inv-add-organ! inv (car oe) (cdr oe))) organs-alist)
         inv))
 
-    (define (restore-factions c fac-alist)
+    (define (restore-factions fac-alist)
       (let ((fst (make-faction-state)))
         (when (pair? fac-alist)
-          ;; 1. Restore ranks (boost rep temporarily so advance-rank! can succeed).
           (for-each
             (lambda (fid)
-              (let ((rp (assq fid fac-alist)))
-                (when (and rp (> (cdr rp) 0))
-                  (join-faction! fst fid)
-                  (adjust-rep! fst fid 100)
-                  (let loop ()
-                    (when (< (faction-rank fst fid) (min 5 (cdr rp)))
-                      (if (advance-rank! fst c fid)
-                          (loop)
-                          #f))))))
+              (let ((rp (assq fid fac-alist))) (when rp (restore-rank! fst fid (cdr rp)))))
             faction-ids)
-          ;; 2. Replay quest stages/outcomes without double-awarding gold.
+          ;; Quest codes as encode-factions writes them.
           (for-each
             (lambda (q)
               (let* ((qid (faction-quest-id q))
-                     (q-key (string->symbol (string-append "quest-" (symbol->string qid))))
-                     (qp (assq q-key fac-alist)))
-                (when (and qp (> (cdr qp) 0))
-                  (let ((code (cdr qp)))
-                    (accept-faction-quest! fst qid)
-                    (when (>= code 20)
-                      (advance-faction-quest! fst qid))
-                    (when (<= 21 code 23)
-                      (choose-faction-quest! fst qid (list-ref game-site-choices (- code 21))))
-                    (when (>= code 31)
-                      (let ((choice (case code
-                                      ((31) 'burn)
-                                      ((32) 'spare)
-                                      ((33) 'harvest)
-                                      (else 'burn))))
-                        (advance-faction-quest! fst qid choice)))))))
+                     (qp (assq (string->symbol (string-append "quest-" (symbol->string qid))) fac-alist)))
+                (when (and qp (>= (cdr qp) 10))
+                  (let ((stage (min 30 (* 10 (quotient (cdr qp) 10)))) (choice (modulo (cdr qp) 10)))
+                    (restore-quest! fst qid stage
+                                    (cond ((<= 1 choice 3) (list-ref game-site-choices (- choice 1))) ((= stage 30) 'burn) (else #f)))))))
             faction-quests)
-          ;; 3. Set exact saved reputations across all factions.
           (for-each
             (lambda (fid)
               (let* ((rep-key (string->symbol (string-append (symbol->string fid) "-rep")))
@@ -591,7 +570,6 @@
                   (let ((target (clamp (- (cdr rp) 100) -100 100)))
                     (adjust-rep! fst fid (- target (faction-rep fst fid)))))))
             faction-ids)
-          ;; 4. Standing goes last, because the replay above needs good standing.
           (for-each
             (lambda (fid)
               (let ((p (assq (standing-key fid) fac-alist)))
@@ -621,7 +599,7 @@
                                              weapons
                                              eq-weapon))
                      (fac-p (assq 'factions char-alist))
-                     (fst (restore-factions c (and fac-p (cdr fac-p))))
+                     (fst (restore-factions (and fac-p (cdr fac-p))))
                      (spells-p (assq 'spells char-alist))
                      (customs (restore-custom-spells (if spells-p (cdr spells-p) '())))
                      (qstage (save-data-quest-stage data))

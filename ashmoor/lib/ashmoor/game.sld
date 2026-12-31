@@ -44,7 +44,7 @@
           game-begin-leap! game-release-leap! game-leap-charge game-leap-full-time game-leap-distance game-leap-farthest
           game-add-organ! game-equip-weapon!
           mirella-potion-price weapon-shop-price
-          game-graft-tab game-graft-row game-graft-base-index
+          game-graft-tab game-fence game-merchant game-graft-row game-graft-base-index
           game-graft-hilt-index game-graft-edge-index game-graft-catalyst-index
           game-shop-index game-graft-bases game-available-organs
           game-graft-preview game-graft-comparison game-graft! game-buy-weapon!
@@ -542,6 +542,11 @@
 
     ;; Factions & dynamic dialogue
 
+    (define (rival-name fid) (faction-short-name (find-faction (rival-of fid))))
+    ;; Whether the next rank is the one that closes the doors of a sworn rival.
+    (define (makes-enemies? fst fid)
+      (and (sworn-rival fid) (= (+ 1 (faction-rank fst fid)) oath-rank)))
+
     (define (game-join-faction! g fid)
       (let ((fst (game-factions g))
             (f (find-faction fid)))
@@ -559,12 +564,17 @@
       (let* ((fst (game-factions g))
              (c (game-character g))
              (f (find-faction fid))
+             (enemies? (makes-enemies? fst fid))
              (next (advance-rank! fst c fid)))
         (if next
             (let ((msg (string-append "Promoted to " (faction-rank-name fst fid)
                                       " in " (faction-name f) "!")))
               (say! g msg)
               (add-journal! g msg)
+              (when enemies?
+                (let ((news (string-append "The " (rival-name fid) " will have nothing more to do with you.")))
+                  (say! g news)
+                  (add-journal! g news)))
               next)
             (begin
               (say! g (faction-topic-response fst c fid 'advancement))
@@ -691,7 +701,7 @@
                    (f (find-faction fid))
                    (actions
                      (if (= rank 0)
-                         (if (faction-member? fst fid) ; in name alone, until they make amends
+                         (if (or (faction-member? fst fid) (shut-out? fst fid)) ; in name alone, until they make amends
                              '()
                              (list (cons (list 'faction-join fid)
                                      (string-append "[Join " (faction-name f) "]"
@@ -700,7 +710,10 @@
                                                         (string-append " (needs Disp " (number->string (join-terms g fid)) ")"))))))
                          (append
                            (if (< rank 5)
-                               (list (cons (list 'faction-advance fid) "[Request Advancement]"))
+                               (list (cons (list 'faction-advance fid)
+                                           (if (makes-enemies? fst fid)
+                                               (string-append "[Request Advancement] (shuts out the " (rival-name fid) ")")
+                                               "[Request Advancement]")))
                                '())
                            (let loop ((qs (quests-for-faction fid)) (acc '()))
                              (if (null? qs)
@@ -756,13 +769,13 @@
         (or (and (eq? id quest-giver) (< (game-quest-stage g) 30))
             (and fid
                  (null? (filter (lambda (p) (not (eq? (person-id p) id))) (guild-survivors g fid)))
-                 (pair? (filter (lambda (q) (not (eq? (quest-state fst q) 'completed)))
-                                (quests-for-faction fid)))))))
+                 (pair? (unfinished-quests fst fid))))))
 
     ;; Where an active quest leads next, for the journal; "" otherwise.
     (define (game-quest-objective g qid)
       (let ((fst (game-factions g)) (q (find-faction-quest qid)))
-        (cond ((not (eq? (quest-state fst qid) 'active)) "")
+        (cond ((eq? (quest-state fst qid) 'closed) "Closed, for you are sworn to their enemies")
+              ((not (eq? (quest-state fst qid) 'active)) "")
               ((quest-choice fst qid)
                (let ((members (guild-survivors g (faction-quest-faction q))))
                  (if (pair? members)
@@ -803,8 +816,7 @@
                                      " marks for a potion of mending."))
               #f))))
 
-    ;; What finishing a quest does for the player's standing with the species of who set it.
-    (define guild-quest-deed 10)
+    ;; What finishing the main quest does for the player's standing with the species of who set it.
     (define main-quest-deed 15)
 
     (define (dialogue-key! g key)
@@ -826,7 +838,7 @@
                ((pair? id)
                  (case (car id)
                    ((persuade) (%dialogue-text-set! g (persuade! g npc (cadr id))))
-                   ((duty-take duty-report duty-deliver stock amends) (%dialogue-text-set! g (guild-reply! g npc id)))
+                   ((duty-take duty-report duty-deliver stock amends clear-bounty) (%dialogue-text-set! g (guild-reply! g npc id)))
                    ((train) (%dialogue-text-set! g (train! g npc (cadr id))))
                    ((travel) (%dialogue-text-set! g (travel! g npc (cadr id))))
                    ((faction-join)
@@ -842,7 +854,7 @@
                                (string-append "You swear the mark of "
                                               (faction-name (find-faction fid))
                                               " and stand as "
-                                              (faction-rank-name fst fid) "."))
+                                              (faction-rank-name fst fid) "." (rivalry-note fst fid)))
                               (else "You already walk in our ranks.")))))
                    ((faction-advance)
                     (let* ((fid (cadr id))
@@ -896,6 +908,10 @@
                       (%graft-catalyst-index-set! g 0)
                       (set-state! g 'graft))
                      ((eq? action 'open-spellmake) (open-spellmake! g))
+                     ((eq? action 'open-fence)
+                      (cond ((= (active-rank (game-factions g) (person-guild npc)) 0)
+                             (%dialogue-text-set! g "I would not know anything about that. Members might. I would not know any of those either."))
+                            (else (set-state! g 'graft) (select-tab! g 'sell))))
                      ((eq? action 'guild-stores) (%dialogue-text-set! g (stores-reply g npc)))
                      ((eq? action 'open-alchemy)
                       (%inv-tab-set! g 'alchemy)
@@ -991,7 +1007,9 @@
       (let ((p (body-owner g cr)))
         (%kills-set! g (+ (game-kills g) 1))
         (if p
-            (change-standing! g (person-species (person-id p)) kill-deed)
+            (begin
+              (change-standing! g (person-species (person-id p)) kill-deed)
+              (note-deed! g 'kill (person-id p)))
             (note-deed! g 'slay (creature-kind cr)))
         (say! g (string-append (the-name g cr "The") " falls."))
         (when (and p (quests-need? g (person-id p)))

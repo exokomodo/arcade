@@ -247,7 +247,7 @@
       (check-true "lead-sluggishness slows walk speed"
                   (< (game-walk-speed g) speed-before)))))
 
-;; ---- 4. Joining all 3 factions, disposition shifts, and rank advancement gating ----
+;; ---- 4. Joining 3 factions, disposition shifts, and rank advancement gating ----
 (let ((g (make-game)))
   (start-run! g 42 (find-class "Ashguard"))
   (let* ((c (game-character g))
@@ -264,7 +264,7 @@
     (check-true "joined deep-watchers" (game-join-faction! g 'deep-watchers))
     (for-each (lambda (fid)
                 (check-true "member of all 3 factions" (faction-member? fst fid)))
-              faction-ids)
+              '(hearth-keepers graft-guild deep-watchers))
     ;; Rank advancement gated before rep meets threshold.
     (check-false "rank 2 blocked at rep 0" (game-advance-rank! g 'hearth-keepers))
     (adjust-rep! fst 'hearth-keepers 20)

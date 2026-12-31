@@ -2,7 +2,7 @@
 ;; is a (komodo world), so the world editor can change it. Angles are in degrees, as there.
 (define-library (ashmoor moor)
   (export maps-dir moor-file moor moor-corner load-moor moor-entities wild-creatures make-town degrees->radians
-          entity-kinds moor-problems entity-problems open-ground? place-at settlement-at)
+          guild-ids entity-kinds moor-problems entity-problems open-ground? place-at settlement-at)
   (import (scheme base) (scheme file) (scheme inexact) (scheme process-context) (scheme read)
           (except (ashmoor world) make-world) (ashmoor items)
           (only (ashmoor alchemy) alchemical-plants armor-catalog armor-id)
@@ -15,6 +15,12 @@
       (string-append (or (get-environment-variable "KOMODO_CARTRIDGE_DIR") "ashmoor") "/maps"))
     (define moor-file (string-append maps-dir "/moor.dronb"))
 
+    ;; Every guild; see (ashmoor factions).
+    (define guild-ids
+      '(hearth-keepers graft-guild deep-watchers iron-oath glass-college quiet-hands salt-company last-courtesy))
+    ;; Whoever can own things.
+    (define owners (append '(none ilsa orlo mirella barnaby) guild-ids))
+
     ;; Each kind of entity and its properties, all required, as (name value ...) with the
     ;; values it can have, (name . text), or (name . #(lowest highest first)) for a whole number
     ;; and what the editor starts it with. An
@@ -24,7 +30,7 @@
       (append
        (list ;; Anyone without a row in (ashmoor people).
             (list 'townsfolk '(name . text) (cons 'species (map race-id races))
-                  '(guild none hearth-keepers graft-guild deep-watchers) '(level . #(1 50 5)) '(response flee fight)
+                  (cons 'guild (cons 'none guild-ids)) '(level . #(1 50 5)) '(response flee fight)
                   '(service none graft-bench buy-potion brew-alchemy open-spellmake travel) ; see (ashmoor people)
                   (cons 'lesson (cons 'none skills))) ; which they teach up to ten times their level
             ;; One of each, with a row in (ashmoor people).
@@ -37,12 +43,11 @@
             (list 'dungeon '(name . text) (cons 'theme (map car dungeon-themes)) '(seed . #(0 999999 1))
                   '(levels . #(1 4 1)) '(danger . #(1 3 1)))
             ;; The same for a building, laid out as one of these is until it is baked.
-            '(building (name . text) (plan ilsa-house orlo-house mirella-house guild-hall)
-                       (owner none ilsa orlo mirella barnaby hearth-keepers graft-guild deep-watchers))
+            (list 'building '(name . text) '(plan ilsa-house orlo-house mirella-house guild-hall) (cons 'owner owners))
             '(shelf)
             '(table)
             (list 'clutter (cons 'id (map (lambda (c) (cdr (assq 'id c))) clutter-catalog))
-                  '(owner none ilsa orlo mirella barnaby hearth-keepers graft-guild deep-watchers))
+                  (cons 'owner owners))
             '(gold (amount . #(1 100 5)))
             '(potion (amount . #(1 5 1)))
             '(signpost (text . text)) ; "Skarn Kiln east, Cinderfell west"

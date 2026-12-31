@@ -274,7 +274,7 @@ Five schools (`destruction`, `restoration`, `alteration`, `illusion`, `mysticism
 
 ### Cinderfell Townsfolk & Factions
 
-The village beneath the volcano expands beyond a single shrine-keeper into a small cast of eccentrics and three joinable factions:
+The village beneath the volcano expands beyond a single shrine-keeper into a small cast of eccentrics and eight joinable factions. Names and quest plots are placeholders until the story is settled.
 
 - **Ilsa Marrow** — hedge-priest tending the Hearth Shrine and the Ember Reliquary quest.
 - **Orlo** — the grafting smith who bolts harvested creature organs onto your hilts, tangs, and pommels (and gossips fondly about teeth).
@@ -284,6 +284,11 @@ The village beneath the volcano expands beyond a single shrine-keeper into a sma
   - **Hearth-Keepers** — shrine wardens protecting the living coal and keeping the dead quiet.
   - **Graft-Guild** — barrow-barbers and organ-forgers pushing weapon anatomy past polite limits.
   - **Deep-Watchers** — watchers of the sunken bell, eyes, and creeping choir beneath the moor.
+  - **Iron Oath** — sworn fighters who hold roads, gates, and grudges.
+  - **Glass College** — mages who grind lenses, look too closely, and publish.
+  - **Quiet Hands** — thieves, who buy what honest shops refuse and know which clerk keeps the bounties.
+  - **Salt Company** — traders in salt, tallow, and insurance.
+  - **Last Courtesy** — killers for hire, with excellent manners.
 
 Everyone in Cinderfell is a row in the `(ashmoor people)` table: ID, name, species, guild and rank, home and facing, services, lessons, level, disposition, response to an attack, what they carry, and, for a guard, their duty. Their species decides their size, traits, and picture. Adding a person takes a row and nothing else. People of other settlements are `townsfolk` in the world file, with a name, species, guild, level, and at most one service and one lesson. Guards everywhere are `guard`s there. Someone with no lines of their own uses shared ones (below), sells what their services name, and speaks for their guild.
 
@@ -303,13 +308,16 @@ Everyone in Cinderfell is a row in the `(ashmoor people)` table: ID, name, speci
 | 5 | The guild's best weapon |
 
 - **Discount:** each rank takes 4% off what the guild's people ask for goods and lessons, never below what a thing is worth, so buying and selling back never profits.
-- **Duties:** a row of `duties` names who gives it, from which rank, what it asks (slay, bring, visit, or deliver), and what it pays. It can be taken again 72 hours after the report, which any living member of the guild will hear. A guild's own quests earn too little reputation for its top rank.
+- **Duties:** a row of `duties` names who gives it, from which rank, what it asks (slay, bring, visit, deliver, steal, or kill), and what it pays. It can be taken again 72 hours after the report, which any living member of the guild will hear.
+- **Quests:** each guild has at least eight, given in two settlements, and they earn enough reputation for every rank. Some end in a choice at a shrine (below). The rest are *errands*, which are duties asked only once. Both kinds of rows, `duty-rows` and `errand-rows`, are in `(ashmoor guild_work)`. If whoever gives or receives an errand is dead, another member stands in, and a mark who is already dead counts as done. Creatures on the moor never come back, so `guild_quests_test` checks that there are at least twice as many as all the guilds ask for.
+- **Rivals (`rivalries`):** each guild has one. Two pairs are sworn enemies: the Iron Oath and the Last Courtesy, and the Quiet Hands and the Salt Company. Reaching rank 3 in one shuts the player out of the other for good, with its quests closed, so no character can finish both. The menu warns before that promotion. The other two pairs, the Hearth-Keepers and the Graft-Guild, and the Deep-Watchers and the Glass College, are only cool. While the player holds rank 3 or more in one and stands higher there, the other's doors and stores treat them as rank 1. Both can still be finished.
+- **The Quiet Hands' storekeepers** have the `fence` service. They buy stolen goods from members and sell nothing at that counter. For half of what is owed, they also make a bounty in any settlement go missing.
 - **Standing:** a crime against the guild or a member that is noticed suspends the player, and a second expels them. Trespass alone never expels. Out of good standing the rank is kept in name and counts for nothing: no services, duties, quests, promotions, or open doors. A member of rank 3 or higher takes amends, 50 marks per rank for a suspension and 150 for an expulsion, at most twice per guild. What is in one's own chest can always be taken back out.
 
 **Ownership and theft (`(ashmoor game_theft)`).** A person or a guild can own a building, with everything loose in it and all its chests and barrels (the owner in the `(ashmoor place)` table), or a loose thing in the open (its `:owner` in the world file, or `none`). What the dead owned is anyone's. The prompt says **Steal** where it would say Take or Open.
 
 - **Witnesses:** anyone within their own range of sight, with nothing in the way, sees a theft. They also hear what goes on behind their backs, unless the player sneaks and their ears are not keen. When anyone sees, the owner's liking drops by 20, or the guild's reputation does, which every member feels by half. Only being seen adds to a bounty.
-- **Stolen things** stay marked with their owner while carried, dropped, taken again, and saved. Orlo turns them down, before any haggling. In a stack the honest ones are sold and used up first, and the stolen ones dropped first. Marks (money) cannot be told apart, and what is brewed or grafted from stolen organs is clean, as is a stolen arrow once shot.
+- **Stolen things** stay marked with their owner while carried, dropped, taken again, and saved. Orlo turns them down, before any haggling, and the Quiet Hands do not. In a stack the honest ones are sold and used up first, and the stolen ones dropped first. Marks (money) cannot be told apart, and what is brewed or grafted from stolen organs is clean, as is a stolen arrow once shot.
 - **Pockets:** while sneaking, `E` picks the pocket of a calm person in place of talking. Someone who notices the player always catches them. Otherwise the chance is 40%, plus Sneak and a quarter of Agility, less 3 for each of their levels, from 5% to 95% (`pick-chance`). Success takes all they carry, which is then not on their corpse; getting caught costs 20 of their liking, gains nothing, and counts as a theft they saw. Others nearby can witness it.
 
 **Crime and bounties (`(ashmoor game_law)`, `(ashmoor game_theft)`).** A crime that nobody sees costs nothing, whatever it is.
@@ -342,7 +350,7 @@ Dialogue stays keyword-topic based with Personality/reputation-gated lines, and 
 | `bounty` | lives where the player owes at least this much |
 | `duty` | has this duty, which can only be `guard` |
 | `abroad` | lives outside every settlement |
-| `standing` | is in a guild where the player is an `outsider`, `suspended`, or `expelled`, or of a rank `below`, `level` with, or `above` theirs |
+| `standing` | is in a guild where the player is an `outsider`, `suspended`, `expelled`, or a sworn `rival`, or of a rank `below`, `level` with, or `above` theirs |
 
 The line with the most conditions wins, and one for a person beats any shared one. When counts tie, conditions rank in this order: duty, abroad, or standing, bounty, disposition, player, attitude, settlement, rank, guild, species, region. Text can fill in the speaker's name, rank, settlement, and region, the player's species where a condition is about it, the name of any place in `(ashmoor place)`, and directions worked out from the speaker's home to the three nearest dungeon doors there. A line naming an unknown place, species, or guild stops the game at startup. Every topic everyone can be asked needs one line with no conditions.
 
@@ -384,7 +392,7 @@ The line with the most conditions wins, and one for a person beats any shared on
 
 The Hearth Shrine in the square grants **Hearth's Warmth** once every 12 in-game hours: it clears trap statuses and alchemy side effects, refills health and fatigue (and magicka, unless `stunted-magicka`), and raises a ward of +5 armor for 90 seconds, or +12 for 240 seconds once the Ember Reliquary is back. Saves keep the hour of the last blessing as the optional character key `blessed-at`. Windows glow from dusk to dawn, and townsfolk sway in the picture only: the game's positions never change.
 
-Each of the nine faction quests has a shrine. Six are in Vel Aruun Barrow: *The Cold Brazier* and *The Gilded Maw* at depth 1, *The Unquiet Bell* and *The Salt Lantern* at depth 2, *The Living Hilt* and *The Drowned Choir* at depth 3. Three are at depth 2 of dungeons across the moor: *The Unlit Lamp* in The Drowned Lamps, *The Cooling Heart* in Anvil Delve, and *The Long Swallow* in The Gullet. A quest names its level and an anchor on it (`shrine-1` or `shrine-2`), never coordinates; every dungeon level also anchors its `boss-room`. The anchor's cell comes from the level's map, or from the seed when dungeons are generated; it glows in the world, and never shows on the automap, from acceptance until the player burns, spares, or harvests what is there. The choice is final and moves the quest to stage 20; reporting to a member of the faction pays the reward and moves it to stage 30. Saves store an unreported choice as quest code 21–23 (burn, spare, harvest), and a finished quest as 31–33.
+Each of the fourteen faction quests that end in a choice has a shrine. Six are in Vel Aruun Barrow: *The Cold Brazier* and *The Gilded Maw* at depth 1, *The Unquiet Bell* and *The Salt Lantern* at depth 2, *The Living Hilt* and *The Drowned Choir* at depth 3. Three are at depth 2 of dungeons across the moor: *The Unlit Lamp* in The Drowned Lamps, *The Cooling Heart* in Anvil Delve, and *The Long Swallow* in The Gullet. The last quest of each newer guild is in one more: *The Unpaid Toll* in Nobody's Tollhouse, *The Unfinished Equation* in Skarn Kiln, *The Fifth Place* in The Fourth Sister, *The Green Ledger* in Mossback Den, and *The Guest Below* at the bottom of The Marrow Stair. A quest names its level and an anchor on it (`shrine-1` or `shrine-2`), never coordinates; every dungeon level also anchors its `boss-room`. The anchor's cell comes from the level's map, or from the seed when dungeons are generated; it glows in the world, and never shows on the automap, from acceptance until the player burns, spares, or harvests what is there. The choice is final and moves the quest to stage 20; reporting to a member of the faction pays the reward and moves it to stage 30. Saves store an unreported choice as quest code 21–23 (burn, spare, harvest), and a finished quest as 31–33.
 
 ### Persistent Atomic Saves (`(ashmoor save)`)
 
@@ -481,6 +489,7 @@ Opening a menu or conversation releases the mouse automatically, and closing it 
 | `(ashmoor item_art)` | Pixel art for loose items and furniture |
 | `(ashmoor creature_art)` | Walk, attack, hurt, and corpse pixel art for every creature |
 | `(ashmoor people)` | Table of people by ID, the services they can offer, and their bodies, and facing in a running game |
+| `(ashmoor guild_work)` | What each guild asks: duties that come round again, and errands asked once |
 | `(ashmoor attitudes)` | How the species see one another, guild terms, quarters, and history, from `maps/species.dron` |
 | `(ashmoor lines)` | Dialogue lines shared by species, guild, and place, and which one a person uses |
 | `(ashmoor dialogue)` | Keyword topics, quest stages, journal entries, and word wrapping |
@@ -495,7 +504,7 @@ Opening a menu or conversation releases the mouse automatically, and closing it 
 | `(ashmoor game_trade)` | Prices, shops, inventory, organ alchemy, spellmaking, grafting, and their menu keys |
 | `(ashmoor game_law)` | What each crime costs, and the bounty in each settlement |
 | `(ashmoor game_theft)` | Who notices the player, who owns what, crimes and their eyewitnesses, and picking pockets |
-| `(ashmoor game_guild)` | Guild halls and what rank opens in them, stores, duties, and the player's own chest |
+| `(ashmoor game_guild)` | Guild halls and what rank opens in them, stores, duties and errands, cleared bounties, and the player's own chest |
 | `(ashmoor game_guard)` | Guards' patrols, pursuit, and arrest |
 | `(ashmoor game_save)` | Encodes and restores sessions as `(ashmoor save)` data |
 | `(ashmoor game)` | Session state machine tying all headless rules together, and the one public interface to the `game_*` libraries |
@@ -515,7 +524,7 @@ Epic #56 built the systems described above: modular crypts, directional combat, 
 4. **Places and dungeons:** Place IDs (#161), the baked Vel Aruun (#165), Shifting Barrows (#166), and nine dungeons in all (#167) are done.
 5. **World files and editor:** The console in every game (#242), the outdoor world file (#243, complete), editing the moor in place (#244, complete), and editing its dungeons (#245, complete).
 6. **The open moor:** Large outdoor maps (#162), support for the full-size map (#203), the first region with two dungeons (#163), the full-size map's generator (#204), reasons to wander (#188), and the first pass over all six regions with three settlements (#164) are done. Next comes the full set of settlements and dungeons (#205).
-7. **People, buildings, and crime:** Townsfolk as people (#190, done), species (#191, done) and their attitudes (#193, done), shared dialogue (#192, done), guild halls and rank (#197, done), more guilds (#198), interiors (#194, done), loose items (#195, done), theft (#170, done), and bounties (#196, done).
+7. **People, buildings, and crime:** Townsfolk as people (#190, done), species (#191, done) and their attitudes (#193, done), shared dialogue (#192, done), guild halls and rank (#197, done), more guilds (#198, done), interiors (#194, done), loose items (#195, done), theft (#170, done), and bounties (#196, done).
 8. **Morrowind systems:** Spoken directions and paid travel (#168), and danger by region and fixed unique loot (#169), are done. Next come persuasion and trainers (#171), and books, enchanting, wear, and routines (#172).
 9. **Leaping across the moor:** Seeing over and standing on walls, roofs, and cliffs (#206) and the charged jump (#207) are complete.
 

@@ -1,13 +1,15 @@
 ;; What being in a guild comes to for (ashmoor game): its halls and who may go where in them, beds,
-;; supply chests and private ones, the guild's stores, duties, and what crimes against it cost.
+;; supply chests and private ones, the guild's stores, duties and errands, bounties that go missing, and what
+;; crimes against it cost.
 ;; The rules of rank, standing, and duties are in (ashmoor factions), and staff in (ashmoor people).
 (define-library (ashmoor game_guild)
   (export hall-guild hall-rank barred? shares-supplies? bed-rank chest-rank note-supplies! restock!
           offend-guild! note-deed! guild-topics guild-reply! stores-reply guild-stock duty-objective
           open-chest! chest-rows chest-key! chest-tab-next)
-  (import (scheme base) (scheme cxr) (ashmoor character) (ashmoor alchemy) (ashmoor creature) (ashmoor factions) (ashmoor items) (ashmoor people)
+  (import (scheme base) (scheme cxr) (only (komodo world) entity-id entity-prop) (only (ashmoor moor) moor-entities)
+          (ashmoor character) (ashmoor alchemy) (ashmoor creature) (ashmoor factions) (ashmoor items) (ashmoor people)
           (ashmoor place) (ashmoor weapons) (ashmoor dungeon_interact)
-          (ashmoor game_crypt) (ashmoor game_social) (ashmoor game_state) (ashmoor game_trade))
+          (ashmoor game_crypt) (ashmoor game_law) (ashmoor game_social) (ashmoor game_state) (ashmoor game_trade))
   (begin
     ;; Halls. Any building that a guild owns is one.
 
@@ -17,7 +19,7 @@
 
     ;; What the player's rank is worth where they are.
     (define (hall-rank g)
-      (let ((guild (hall-guild g))) (if guild (active-rank (game-factions g) guild) 0)))
+      (let ((guild (hall-guild g))) (if guild (welcome-rank (game-factions g) guild) 0)))
 
     ;; Whether a lock's hours are a rank that the player lacks here.
     (define (barred? g hours)
@@ -93,21 +95,37 @@
                                     (number->string (duty-progress fst d)) "/" (number->string (duty-count d)) ")"))
              ((bring) (string-append "Bring: " (duty-goods d) " (have " (number->string (carried-count g (duty-target d))) ")"))
              ((visit) (string-append "Seek: " (level-name (duty-target d))))
+             ((steal) (string-append "Steal unnoticed (" (number->string (duty-progress fst d)) "/" (number->string (duty-count d)) ")"))
+             ((kill) (string-append "Kill: " (if (gone? g (duty-target d)) "nobody now" (person-name (duty-target d)))))
              (else (string-append "Deliver to the hall in " (place-name (find-place (duty-target d)))))))
           (else ""))))
 
-    (define (receives? npc d)
-      (and (eq? (duty-kind d) 'deliver) (eq? (place-id (person-settlement npc)) (duty-target d))))
+    ;; Whether someone is dead, or no longer in the world.
+    (define (gone? g id) (let ((p (game-person g id))) (not (and p (person-alive? p)))))
+
+    ;; When the one who asks is gone, anyone in the guild can ask in their place.
+    (define (gives? g npc d) (or (eq? (duty-giver d) npc) (gone? g (duty-giver d))))
+
+    ;; Whoever is in the settlement can take what is delivered there, or anyone at all once nobody is left there.
+    (define (receives? g npc d)
+      (define (there? id) (eq? (place-id (person-settlement id)) (duty-target d)))
+      (and (eq? (duty-kind d) 'deliver)
+           (or (there? npc)
+               (null? (filter (lambda (p) (and (person-alive? p) (eq? (person-guild (person-id p)) (duty-guild d)) (there? (person-id p))))
+                              (game-everyone g))))))
 
     ;; What the player and someone in the duty's guild can do about it now, as (id . title), or #f.
     (define (duty-row g npc d)
+      ;; However they came to die, and whenever.
+      (when (and (eq? (duty-kind d) 'kill) (eq? (duty-state (game-factions g) d (game-hours g)) 'active) (gone? g (duty-target d)))
+        (count-duties! (game-factions g) 'kill (duty-target d)))
       (let* ((fst (game-factions g)) (state (duty-state fst d (game-hours g))))
         (cond
-          ((and (eq? state 'open) (eq? (duty-giver d) npc) (>= (active-rank fst (duty-guild d)) (duty-rank d)))
-           (cons (list 'duty-take (duty-id d)) (string-append "[Duty] " (duty-title d))))
+          ((and (eq? state 'open) (>= (active-rank fst (duty-guild d)) (duty-rank d)) (gives? g npc d))
+           (cons (list 'duty-take (duty-id d)) (string-append (if (duty-errand? d) "[Quest] " "[Duty] ") (duty-title d))))
           ((eq? state 'done)
            (cons (list 'duty-report (duty-id d)) (string-append "[Report] " (duty-title d))))
-          ((and (eq? state 'active) (receives? npc d))
+          ((and (eq? state 'active) (receives? g npc d))
            (cons (list 'duty-deliver (duty-id d)) (string-append "[Deliver] " (duty-title d))))
           ((and (eq? state 'active) (eq? (duty-kind d) 'bring) (>= (carried-count g (duty-target d)) (duty-count d)))
            (cons (list 'duty-report (duty-id d)) (string-append "[Hand Over] " (duty-goods d))))
@@ -122,7 +140,12 @@
             (made (lambda (low high) (list (list 3 (find-weapon low) 1) (list 5 (find-weapon high) 1)))))
         (list (cons 'hearth-keepers (append common (made 'cairn-maul 'archons-coal)))
               (cons 'graft-guild (append common (made 'bedside-manner 'second-opinion)))
-              (cons 'deep-watchers (append common (made 'plumb-line 'deep-sounding))))))
+              (cons 'deep-watchers (append common (made 'plumb-line 'deep-sounding)))
+              (cons 'iron-oath (append common (made 'oath-sergeant 'last-word-but-one)))
+              (cons 'glass-college (append common (made 'marking-pen 'final-draft)))
+              (cons 'quiet-hands (append common (made 'borrowed-knife 'empty-hand)))
+              (cons 'salt-company (append common (made 'tally-stick 'bottom-line)))
+              (cons 'last-courtesy (append common (made 'house-key 'parting-gift))))))
 
     ;; What a guild sells to someone of a rank, as (index thing count).
     (define (guild-stock guild rank)
@@ -135,7 +158,7 @@
       (buying-price g npc (* count (if (eq? thing 'mending) mending-value (thing-value thing)))))
 
     (define (buy-stock! g npc i)
-      (let* ((guild (person-guild npc)) (row (assv i (guild-stock guild (active-rank (game-factions g) guild)))))
+      (let* ((guild (person-guild npc)) (row (assv i (guild-stock guild (welcome-rank (game-factions g) guild)))))
         (if (not row)
             "That is not for you. Not yet."
             (let* ((thing (cadr row)) (count (caddr row)) (price (stock-price g npc thing count)) (c (game-character g)))
@@ -149,14 +172,37 @@
                                     " marks. Sign here. No, there.")))))))
 
     (define (stores-reply g npc)
-      (let ((rank (active-rank (game-factions g) (person-guild npc))))
+      (let ((rank (welcome-rank (game-factions g) (person-guild npc))))
         (cond ((= rank 0) "The stores are for members in good standing. It is written on the door, in the small letters.")
+              ((< rank (active-rank (game-factions g) (person-guild npc)))
+               (string-append "You stand higher with the " (faction-short-name (find-faction (rival-of (person-guild npc))))
+                              " than with us. Here is what we sell to newcomers."))
               ((< rank 5) "Take what your rank allows, and sign for it. There is better at the back, for those who rise.")
               (else "All of it is open to you. I only ask that you let me carry it."))))
 
     ;; Conversation
 
     (define amends-rank 3) ; of whoever can take them
+
+    ;; For half of what is owed, those who buy stolen goods lose the clerk's page.
+    (define (bounty-fee marks) (quotient (+ marks 1) 2))
+    (define (bounty-topics g)
+      (map (lambda (s)
+             (cons (list 'clear-bounty (entity-id s))
+                   (string-append "[Lose Bounty in " (entity-prop s 'name) ": " (number->string (bounty-fee (game-bounty g s))) " marks]")))
+           (owing-settlements g)))
+    (define (owing-settlements g) (filter (lambda (s) (> (game-bounty g s) 0)) (moor-entities 'settlement)))
+    (define (lose-bounty! g id)
+      (let* ((s (car (filter (lambda (s) (eqv? id (entity-id s))) (moor-entities 'settlement))))
+             (owed (game-bounty g s)) (fee (bounty-fee owed)) (c (game-character g)))
+        (cond ((= owed 0) "Nobody there has a word against you. We checked, and then we checked their pockets.")
+              ((< (character-gold c) fee)
+               (string-append "The clerk wants " (number->string fee) " marks. He is dishonest, but he is not cheap."))
+              (else
+               (character-gold-set! c (- (character-gold c) fee))
+               (clear-bounty! g s)
+               (add-journal! g (string-append "The Quiet Hands made my bounty in " (entity-prop s 'name) " go missing, for " (number->string fee) " marks."))
+               (string-append "There was a page about you in " (entity-prop s 'name) ", and now there is a page about a goat. Mind how you go.")))))
 
     ;; Rows for someone in a guild, as (id . title).
     (define (guild-topics g npc)
@@ -174,8 +220,9 @@
                             (cons (list 'stock (car row))
                                   (string-append "[Buy] " (stack-name (cadr row) (caddr row)) " ("
                                                  (number->string (stock-price g npc (cadr row) (caddr row))) " marks)")))
-                          (if (refuses-service? g npc) '() (guild-stock guild (active-rank fst guild))))
-                     '()))))
+                          (if (refuses-service? g npc) '() (guild-stock guild (welcome-rank fst guild))))
+                     '())
+                 (if (and (memq 'fence (person-services npc)) (not (refuses-service? g npc))) (bounty-topics g) '()))))
           ((and (>= (person-rank npc) amends-rank) (> (amends-left fst guild) 0))
            (list (cons (list 'amends guild)
                        (string-append "[Make Amends: " (number->string (amends-fee fst guild)) " marks]"))))
@@ -212,26 +259,29 @@
            (when (eq? (duty-kind d) 'bring)
              (do ((i 0 (+ i 1))) ((= i (duty-count d))) (remove-carried! g (duty-target d))))
            (character-gold-set! c (+ (character-gold c) (duty-gold d)))
-           (add-journal! g (string-append "I did a duty for " (faction-name (find-faction guild)) ": " (duty-title d) "."))
-           (say! g (string-append "Duty done: " (duty-title d) " (+" (number->string (duty-gold d)) " marks)."))
+           (add-journal! g (string-append "I did " (if (duty-errand? d) "what was asked" "a duty") " for " (faction-name (find-faction guild)) ": " (duty-title d) "."))
+           (say! g (string-append (if (duty-errand? d) "Quest complete: " "Duty done: ") (duty-title d) " (+" (number->string (duty-gold d)) " marks)."))
+           (when (duty-errand? d) (change-standing! g (person-species npc) guild-quest-deed))
            (string-append
-             (case (rank-relation (game-factions g) guild (person-rank npc))
-               ((below) "Adequate. That is praise, so keep it somewhere safe. ")
-               ((above) "You did it yourself? You need not have. Thank you. ")
-               (else "Good. One less thing for the two of us. "))
-             "Here are " (number->string (duty-gold d)) " marks. Come back in a few days, and there will be more of the same.")))))
+             (cond ((duty-errand? d) (duty-done d))
+                   ((eq? 'below (rank-relation (game-factions g) guild (person-rank npc))) "Adequate. That is praise, so keep it somewhere safe.")
+                   ((eq? 'above (rank-relation (game-factions g) guild (person-rank npc))) "You did it yourself? You need not have. Thank you.")
+                   (else "Good. One less thing for the two of us."))
+             " Here are " (number->string (duty-gold d)) " marks."
+             (if (duty-errand? d) "" " Come back in a few days, and there will be more of the same."))))))
 
     ;; Does what a row of guild-topics says. Returns their answer.
     (define (guild-reply! g npc id)
       (case (car id)
         ((amends) (amend! g (cadr id)))
         ((stock) (buy-stock! g npc (cadr id)))
+        ((clear-bounty) (lose-bounty! g (cadr id)))
         (else
          (let ((d (find-duty (cadr id))))
            (case (car id)
              ((duty-take)
               (cond ((accept-duty! (game-factions g) d (game-hours g))
-                     (add-journal! g (string-append "Duty: " (duty-title d) ". " (duty-text d)))
+                     (add-journal! g (string-append (if (duty-errand? d) "Quest: " "Duty: ") (duty-title d) ". " (duty-text d)))
                      (duty-asked g npc d))
                     (else "There is nothing of that kind for you now.")))
              ((duty-deliver)
