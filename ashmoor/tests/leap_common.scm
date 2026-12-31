@@ -1,0 +1,45 @@
+;; Shared by leap_test and leap_landing_test: a full-size open moor, and leaping across it.
+(define size 2560)
+(define moor
+  (make-world 'exterior "Test Moor" size size (make-bytevector (* size size) tile:floor) 1280.5 1280.5 0.0 '()))
+(define (block! x0 y0 x1 y1 tile height)
+  (do ((y y0 (+ y 1))) ((= y y1))
+    (do ((x x0 (+ x 1))) ((= x x1))
+      (tile-set! moor x y tile)
+      (height-set! moor x y height))))
+(define (me) (game-character game))
+(define (z) (game-vault-z game))
+(define (go! x y angle)
+  (enter-world! game moor (inexact x) (inexact y) (inexact angle))
+  (restore-all! (me)))
+(define (skill! n)
+  (character-restore-growth! (me) 1 0 (max-health (me)) '() (list (cons 'acrobatics n)) '() '()))
+(define (start! skill . opts)
+  (apply start-run! game 42 (car classes) opts)
+  (game-set-creatures! game '())
+  (skill! skill)
+  (go! 1280.5 1280.5 0))
+(define (step! dt forward strafe) (game-update! game dt forward strafe 0))
+(define (run! seconds dt)
+  (do ((i 0 (+ i 1))) ((= i (exact (round (/ seconds dt))))) (step! dt 0 0)))
+;; Seconds until the player lands, holding a direction.
+(define (fly! dt forward strafe)
+  (let loop ((n 0))
+    (step! dt forward strafe)
+    (if (and (game-airborne? game) (< n 6000)) (loop (+ n 1)) (* dt (+ n 1)))))
+(define (charge! seconds dt) (game-begin-leap! game) (run! seconds dt))
+;; Leaps with so many seconds of charge, and lands. Returns the tiles covered. The first part
+;; of the test checks that charging takes that long.
+(define (leap! seconds dt)
+  (game-begin-leap! game)
+  (%leap-held-set! game (inexact seconds))
+  (let ((x (game-px game)) (y (game-py game)))
+    (game-release-leap! game)
+    (fly! dt 0 0)
+    (sqrt (+ (square (- (game-px game) x)) (square (- (game-py game) y))))))
+(define (about? want got) (< (abs (- want got)) (max 0.3 (* 0.02 want))))
+
+;; Acrobatics, seconds to a full charge, and tiles.
+(define skills '((25 1/2 6) (50 3 40) (75 8 250) (100 20 1280)))
+
+(km-init)

@@ -59,13 +59,22 @@ komodo_command(
     lib_paths = ["lib"],
 )
 
+# These take half a minute, and longer than a small test may on a busy machine.
+LONG_TESTS = [
+    "tests/menu_draw_test.scm",
+    "tests/moor_test.scm",
+    "tests/species_test.scm",
+    "tests/world_file_test.scm",
+]
+
 [
     komodo_scheme_test(
         name = src.removeprefix("tests/").removesuffix(".scm"),
-        size = "medium" if src in WHOLE_MOOR_TESTS + ["tests/moor_test.scm", "tests/world_file_test.scm"] else "small",
+        size = "medium" if src.startswith("tests/leap_") or src in WHOLE_MOOR_TESTS + LONG_TESTS else "small",
         srcs = [
             "main.scm",
             "tests/check.sld",
+            "tests/leap_common.scm",
             ":lib",
         ],
         cartridge_env = {} if src in WHOLE_MOOR_TESTS else CINDERFELL,
