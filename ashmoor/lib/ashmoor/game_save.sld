@@ -279,7 +279,7 @@
                      (lambda (le row)
                        (let ((lock (lock-entry-lock le)))
                          (restore-opened! lock)
-                         (when (eq? (lock-kind lock) 'door)
+                         (when (= (tile-at w (car row) (cadr row)) tile:locked-door)
                            (tile-set! w (car row) (cadr row) tile:floor)))))
         (for-matches 'traps (level-traps lvl) trap-entry-x trap-entry-y
                      (lambda (te row)

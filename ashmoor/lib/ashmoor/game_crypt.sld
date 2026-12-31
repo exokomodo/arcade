@@ -1,23 +1,48 @@
 ;; Levels for (ashmoor game): the level record and what stands in it, creature and loot
 ;; scaling by tier, and seeded placement of stairs, secrets, locks, traps, and anchors.
 (define-library (ashmoor game_crypt)
-  (export make-lock-entry lock-entry? lock-entry-lock lock-entry-x lock-entry-y lock-entry-loot make-trap-entry trap-entry?
+  (export make-lock-entry lock-entry? lock-entry-lock lock-entry-x lock-entry-y lock-entry-loot
+          lock-entry-hours lock-entry-state passage-locks make-trap-entry trap-entry?
           trap-entry-trap trap-entry-x trap-entry-y make-quest-site quest-site-quest quest-site-x
           quest-site-y game-site-choices make-crypt-level level-depth level-world level-items %level-items-set!
-          level-creatures %level-creatures-set! level-locks level-traps level-secrets
+          level-creatures %level-creatures-set! level-locks %level-locks-set! level-traps level-secrets
           level-down-spot level-anchors level-furniture make-item item-kind item-x item-y
           item-amount item-z item-thing crypt-key-id crypt-key-name crypt-key town-level start-levels build-crypt-level filter)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor world)
           (ashmoor creature) (ashmoor place) (ashmoor dungeon_interact) (ashmoor weapons)
           (ashmoor alchemy) (ashmoor items))
   (begin
+    ;; A lock in its place. hours says when it holds until someone opens it: always, day, or
+    ;; night, or never for a chest or barrel that was not locked to begin with.
     (define-record-type <lock-entry>
-      (make-lock-entry lock x y loot)
+      (%make-lock-entry lock x y loot hours)
       lock-entry?
       (lock lock-entry-lock)
       (x lock-entry-x)
       (y lock-entry-y)
-      (loot lock-entry-loot))
+      (loot lock-entry-loot)
+      (hours lock-entry-hours))
+
+    (define (make-lock-entry lock x y loot . hours)
+      (%make-lock-entry lock x y loot (if (pair? hours) (car hours) 'always)))
+
+    ;; locked, closed when it takes no more than a hand to open, or open. hours is the
+    ;; game's clock.
+    (define (lock-entry-state le hours)
+      (let ((day? (<= 6 (- hours (* 24 (floor (/ hours 24)))) 20)))
+        (cond ((lock-opened? (lock-entry-lock le)) 'open)
+              ((eq? (lock-entry-hours le) 'never) 'closed)
+              ((eq? (lock-entry-hours le) (if day? 'night 'day)) 'open)
+              (else 'locked))))
+
+    ;; The locks on the passages whose outer end is at a location.
+    (define (passage-locks location)
+      (map (lambda (w)
+             (let ((e (passage-outer w)) (l (passage-lock w)))
+               (make-lock-entry (make-lock 'door (cadr l) (caddr l))
+                                (+ (entrance-door-x e) 0.5) (+ (entrance-door-y e) 0.5) '() (car l))))
+           (filter (lambda (w) (and (passage-lock w) (equal? (entrance-location (passage-outer w)) location)))
+                   (apply append (map place-passages places)))))
 
     (define-record-type <trap-entry>
       (make-trap-entry trap x y)
@@ -36,7 +61,7 @@
 
     (define game-site-choices '(burn spare harvest))
 
-    ;; One level of a dungeon, or all of a town. Quests find their spots by name in
+    ;; One level of a dungeon, one floor of an interior, or all of a town. Quests find their spots by name in
     ;; anchors, which is ((name x y) ...).
     (define-record-type <crypt-level>
       (make-crypt-level depth world items creatures locks traps secrets down-spot anchors furniture)
@@ -508,7 +533,7 @@
       (let ((town (make-town)))
         (make-crypt-level 0 town
                           (append (placements->items (world-placements town)) (town-clutter))
-                          '() '() '() '() #f '() town-furniture)))
+                          '() (passage-locks '(cinderfell . 0)) '() '() #f '() town-furniture)))
 
     ;; The levels a run with generated dungeons begins with, as (location . level). rng is the
     ;; run's own: the barrow's first level comes from it, and play continues from where that

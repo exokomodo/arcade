@@ -61,8 +61,17 @@
         (append (list board edge) (make-list 6 open) (list board edge) (make-list 8 open)
                 (list board edge) (make-list 4 open) (list board edge))))
 
+    (define bed
+      '("bb................................bb" "bB................................bB"
+        "bBwwwww...........................bB" "bBwwwwww..........................bB"
+        "bBgwwwwwRRRRRRRRRRRRRRRRRRRRRRRRRRbB" "bBRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRbB"
+        "bBRRRrRRRRRRRrRRRRRRRrRRRRRRRrRRRRbB" "bBrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrbB"
+        "bBbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbB" "bBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBbB"
+        "bB................................bB" "bB................................bB"
+        "hh................................hh"))
+
     (define (furnishing-art kind)
-      (case kind ((table) table) (else shelf)))
+      (case kind ((table) table) ((bed) bed) (else shelf)))
 
     (define (recolor rows changes)
       (map (lambda (row)

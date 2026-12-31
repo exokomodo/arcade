@@ -1,4 +1,5 @@
-;; Dungeon levels as (komodo world) files, one per level, which the world editor can open.
+;; Dungeon levels and the floors of interiors as (komodo world) files, one each, which the
+;; world editor can open.
 ;; Also decides where a run's levels come from: these maps, or the run's seed.
 ;;
 ;; The tiles layer is drawn with the characters in tile-chars. An entity is a creature, an item,
@@ -6,15 +7,18 @@
 ;;   spawn        where one arrives, looking along its angle; its name is the level's
 ;;   stairs-down  on its tile, its angle pointing out of the wall
 ;;   anchor       a spot that quests know by name
-;;   chest, locked-door    level is the lock's, the rest is the loot; the level's key fits its doors
-;;   weapon, armor, organ, clutter    a loose thing, named by its id; z is the height it lies at
-;;   table, shelf
+;;   chest, barrel, locked-door    level is the lock's, or a chest or barrel without one is not
+;;                locked; key-id is that of the key that fits, which in a dungeon's doors is the
+;;                level's own unless given; the rest is the loot
+;;   weapon, armor, organ, clutter, key    a loose thing, named by its id; z is the height it lies at
+;;   table, shelf, bed
 ;;   secret       on its tile, with the hint it gives when found
-;; A door, a secret, and the stairs down need both the tile and the entity.
+;; A locked door, a secret, and a dungeon's stairs down need both the tile and the entity.
+;; An interior's doors and stairs are tiles alone: (ashmoor place) says where they lead.
 (define-library (ashmoor game_map)
   (export level->world world->level maps-dir map-path load-level run-levels run-level)
   (import (scheme base) (scheme cxr) (scheme inexact) (scheme process-context) (prefix (komodo world) km:)
-          (ashmoor world) (ashmoor creature) (ashmoor dungeon_interact) (ashmoor weapons)
+          (ashmoor world) (ashmoor place) (ashmoor creature) (ashmoor dungeon_interact) (ashmoor weapons)
           (ashmoor alchemy) (ashmoor items) (ashmoor game_crypt))
   (begin
     (define pi (* 4 (atan 1)))
@@ -23,15 +27,16 @@
 
     (define tile-chars
       (list (cons #\. tile:floor) (cons #\# tile:stone) (cons #\m tile:moss) (cons #\< tile:stairs)
-            (cons #\> tile:stairs-down) (cons #\+ tile:locked-door) (cons #\? tile:secret)))
+            (cons #\> tile:stairs-down) (cons #\+ tile:locked-door) (cons #\? tile:secret)
+            (cons #\h tile:house) (cons #\D tile:house-door)))
 
     ;; The kinds whose tile and entity go together.
-    (define paired-tiles
-      (list (cons tile:stairs-down 'stairs-down) (cons tile:locked-door 'locked-door) (cons tile:secret 'secret)))
+    (define (paired-tiles w)
+      (list (cons (if (eq? (world-kind w) 'interior) #f tile:stairs-down) 'stairs-down) (cons tile:locked-door 'locked-door) (cons tile:secret 'secret)))
 
-    (define item-kinds '(reliquary gold potion crypt-key weapon armor organ clutter))
-    (define furniture-kinds '(table shelf))
-    (define loot-kinds '(gold organ potion armor))
+    (define item-kinds '(reliquary gold potion crypt-key weapon armor organ clutter key))
+    (define furniture-kinds '(table shelf bed))
+    (define loot-kinds '(gold organ potion armor clutter key))
 
     ;; The things a map can name. Weapons are those of the shop and the plain ones.
     (define plain-weapons (map plain-weapon '(blade short-blade blunt spear marksman)))
@@ -46,6 +51,7 @@
             ((weapon) (or (find-weapon id) (find-by-id plain-weapons weapon-id id)))
             ((armor) (find-armor id))
             ((organ) (and (or (find-organ-part id) (organ->alchemical-id id)) id))
+            ((key) (find-key id))
             (else (find-clutter id)))
           (error "the map names an unknown thing" kind id)))
 
@@ -57,7 +63,7 @@
           ((weapon) (list 'weapon (cons 'id (weapon-id thing))))
           ((armor) (list 'armor (cons 'id (armor-id thing))))
           ((organ) (list 'organ (cons 'id thing)))
-          ((misc) (list 'clutter (cons 'id (cdr (assq 'id thing)))))
+          ((misc) (list (cdr (assq 'kind thing)) (cons 'id (cdr (assq 'id thing)))))
           ((reliquary crypt-key) (list (item-kind it)))
           (else (error "a map cannot hold this item" (item-kind it))))))
 
@@ -94,8 +100,14 @@
                   (level-furniture level))
         (for-each (lambda (e)
                     (let ((lock (lock-entry-lock e)))
-                      (add! (if (eq? (lock-kind lock) 'door) 'locked-door 'chest) (lock-entry-x e) (lock-entry-y e) 0.0
-                            (cons (cons 'level (lock-level lock)) (lock-entry-loot e)))))
+                      (add! (if (eq? (lock-kind lock) 'door) 'locked-door (lock-kind lock))
+                            (lock-entry-x e) (lock-entry-y e) 0.0
+                            (append (if (eq? (lock-entry-hours e) 'never) '() (list (cons 'level (lock-level lock))))
+                                    (if (and (lock-key-id lock)
+                                             (not (eq? (lock-key-id lock) (crypt-key-id (level-depth level)))))
+                                        (list (cons 'key-id (lock-key-id lock)))
+                                        '())
+                                    (lock-entry-loot e)))))
                   (level-locks level))
         (for-each (lambda (e)
                     (let ((trap (trap-entry-trap e)))
@@ -120,12 +132,13 @@
             (vector-set! tiles i (cdr known))))))
 
     (define (check-paired-tiles w entities)
-      (let* ((spots (append-map (lambda (e)
-                                  (if (memq (km:entity-kind e) (map cdr paired-tiles))
+      (let* ((pairs (paired-tiles w))
+             (spots (append-map (lambda (e)
+                                  (if (memq (km:entity-kind e) (map cdr pairs))
                                       (list (list (km:entity-kind e) (cell (km:entity-x e)) (cell (km:entity-y e))))
                                       '()))
                                 entities))
-             (kind-at (lambda (x y) (let ((p (assv (tile-at w x y) paired-tiles))) (and p (cdr p))))))
+             (kind-at (lambda (x y) (let ((p (assv (tile-at w x y) pairs))) (and p (cdr p))))))
         (for-each (lambda (s)
                     (unless (eq? (kind-at (cadr s) (caddr s)) (car s))
                       (error "the map has this where its tile is not" s)))
@@ -137,6 +150,7 @@
 
     (define (world->level location m)
       (let* ((depth (cdr location))
+             (kind (place-kind (find-place (car location))))
              (entities (vector->list (km:world-entities m)))
              (of-kind (lambda (kinds) (filter (lambda (e) (memq (km:entity-kind e) kinds)) entities)))
              (need (lambda (e key)
@@ -147,14 +161,14 @@
              (stairs (of-kind '(stairs-down))))
         (for-each (lambda (e)
                     (let ((k (km:entity-kind e)))
-                      (unless (or (memq k '(spawn stairs-down anchor chest locked-door secret))
+                      (unless (or (memq k '(spawn stairs-down anchor chest barrel locked-door secret))
                                   (memq k item-kinds) (memq k furniture-kinds) (memq k trap-kinds) (assq k creature-kinds))
                         (error "unknown entity in the map" (km:entity-id e) k))))
                   entities)
         (unless (= (length spawns) 1) (error "a map needs exactly one spawn" (length spawns)))
         (unless (<= (length stairs) 1) (error "a map can have only one stairs-down" (length stairs)))
         (let* ((spawn (car spawns))
-               (w (make-world 'dungeon (need spawn 'name) (km:world-width m) (km:world-height m) (map-tiles m)
+               (w (make-world kind (need spawn 'name) (km:world-width m) (km:world-height m) (map-tiles m)
                               (km:entity-x spawn) (km:entity-y spawn) (radians spawn) '())))
           (check-paired-tiles w entities)
           (make-crypt-level
@@ -173,12 +187,15 @@
             (map (lambda (e) (make-creature (km:entity-kind e) (km:entity-x e) (km:entity-y e)))
                  (of-kind (map car creature-kinds)))
             (map (lambda (e)
-                   (make-lock-entry (if (eq? (km:entity-kind e) 'chest)
-                                        (make-lock 'chest (need e 'level))
-                                        (make-lock 'door (need e 'level) (crypt-key-id depth)))
-                                    (km:entity-x e) (km:entity-y e)
-                                    (filter (lambda (p) (memq (car p) loot-kinds)) (km:entity-props e))))
-                 (of-kind '(chest locked-door)))
+                   (let* ((door? (eq? (km:entity-kind e) 'locked-door))
+                          (level (if door? (need e 'level) (km:entity-prop e 'level))))
+                     (make-lock-entry (make-lock (if door? 'door (km:entity-kind e)) (or level 1)
+                                                 (or (km:entity-prop e 'key-id)
+                                                     (and door? (eq? kind 'dungeon) (crypt-key-id depth))))
+                                      (km:entity-x e) (km:entity-y e)
+                                      (filter (lambda (p) (memq (car p) loot-kinds)) (km:entity-props e))
+                                      (if level 'always 'never))))
+                 (of-kind '(chest barrel locked-door)))
             (map (lambda (e)
                    (make-trap-entry (make-trap (km:entity-kind e) (need e 'level)) (km:entity-x e) (km:entity-y e)))
                  (of-kind trap-kinds))
@@ -206,11 +223,13 @@
 
     ;; Runs
 
-    ;; A level of a run on its first visit. In a shifting run it is generated from the seed.
+    ;; A level of a run on its first visit. In a shifting run a dungeon's is generated from the seed.
     (define (run-level seed location shifting?)
-      (if shifting?
+      (if (and shifting? (eq? (place-kind (find-place (car location))) 'dungeon))
           (build-crypt-level seed location)
-          (load-level maps-dir location)))
+          (let ((level (load-level maps-dir location)))
+            (%level-locks-set! level (append (level-locks level) (passage-locks location)))
+            level)))
 
     ;; The levels a run begins with, as (location . level).
     (define (run-levels seed rng shifting?)
