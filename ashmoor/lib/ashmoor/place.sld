@@ -1,7 +1,7 @@
 ;; Every exterior, town, dungeon, and interior by ID. A location is (place-id . depth): depth
 ;; 0 is a place in the open. A dungeon's levels and an interior's floors count from 1.
 (define-library (ashmoor place)
-  (export places find-place place-id place-kind place-name place-region region-name place-depth-count place-entrances
+  (export places find-place place-id place-kind place-name place-region region-name place-depth-count place-owner place-entrances
           level-name dungeon-levels dungeon-index
           entrance-location entrance-door-x entrance-door-y entrance-x entrance-y entrance-angle
           location? dungeon-at
@@ -10,7 +10,7 @@
           (only (komodo world) entity-x entity-y entity-angle entity-prop))
   (begin
     (define-record-type <place>
-      (make-place id kind name region depth-count passages level-names)
+      (make-place id kind name region depth-count passages level-names owner)
       place?
       (id place-id)
       (kind place-kind) ; exterior, town, dungeon, or interior
@@ -18,7 +18,8 @@
       (region place-region)
       (depth-count place-depth-count) ; levels of a dungeon or floors of an interior, else 0
       (passages place-passages) ; the doors and stairs of an interior
-      (level-names place-level-names)) ; of a dungeon, from the top down, else ()
+      (level-names place-level-names) ; of a dungeon, from the top down, else ()
+      (owner place-owner)) ; the person or guild whose house it is, with all that is in it, or #f
 
     ;; A door into a dungeon's first level, or one end of a passage: its location and cell, and
     ;; where one stands on coming out of it.
@@ -65,11 +66,11 @@
               end))))
 
     ;; Floor 1 is the one the front door opens on. The others may be above or below it.
-    (define (interior id name floors . passages)
-      (make-place id 'interior name 'ashmoor floors passages '()))
+    (define (interior id name owner floors . passages)
+      (make-place id 'interior name 'ashmoor floors passages '() owner))
 
     (define (dungeon id name . level-names)
-      (make-place id 'dungeon name 'ashmoor (length level-names) '() level-names))
+      (make-place id 'dungeon name 'ashmoor (length level-names) '() level-names #f))
 
     (define (entity->entrance e)
       (let ((x (entity-x e)) (y (entity-y e)) (angle (degrees->radians (entity-angle e))))
@@ -111,20 +112,20 @@
               (else (loop (cdr es))))))
 
     (define places
-      (list (make-place 'cinderfell 'town "Cinderfell" 'ashmoor 0 '() '()) ; and all of the moor around it
+      (list (make-place 'cinderfell 'town "Cinderfell" 'ashmoor 0 '() '() #f) ; and all of the moor around it
             (dungeon 'vel-aruun "Vel Aruun Barrow" "Sunken Ossuary" "Whispering Catacombs" "Abyssal Nave")
             (dungeon 'skarn-kiln "Skarn Kiln" "Cold Flues" "Drowned Hearth")
-            (interior 'ilsa-house "Ilsa's House" 1
+            (interior 'ilsa-house "Ilsa's House" 'ilsa 1
                       (make-passage 'ilsa-door (end 'ilsa-house 1 4 6 0 -1) #f))
-            (interior 'orlo-house "Orlo's Workshop" 2
+            (interior 'orlo-house "Orlo's Workshop" 'graft-guild 2
                       (make-passage 'orlo-door (end 'orlo-house 1 3 6 0 -1)
                                     '(night 30 orlo-key))
                       (make-passage (end 'orlo-house 1 9 5 -1 0) (end 'orlo-house 2 0 1 1 0) #f))
             ;; Mirella is out by day, so that is when she locks up.
-            (interior 'mirella-house "Mirella's House" 1
+            (interior 'mirella-house "Mirella's House" 'mirella 1
                       (make-passage 'mirella-door (end 'mirella-house 1 0 3 1 0)
                                     '(day 25 mirella-key)))
-            (interior 'barnaby-house "Barnaby's House" 2
+            (interior 'barnaby-house "Barnaby's House" 'barnaby 2
                       (make-passage 'barnaby-door (end 'barnaby-house 1 3 6 0 -1) #f)
                       (make-passage 'barnaby-back-door (end 'barnaby-house 1 6 0 0 1) #f)
                       (make-passage (end 'barnaby-house 1 8 3 -1 0) (end 'barnaby-house 2 6 2 -1 0) #f))))

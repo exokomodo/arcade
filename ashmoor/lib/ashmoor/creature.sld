@@ -5,7 +5,7 @@
           creature-x creature-y creature-hp creature-max-hp creature-attack creature-defense
           creature-min-damage creature-max-damage creature-scale creature-height creature-flash
           creature-alive? creature-aggro? creature-hurt! creature-heal! creature-wake! creature-scare! creature-update! move-with-collision footing
-          creature-drops creature-harvested? creature-harvest! creature-restore! creature-restore-slain!
+          creature-drops creature-harvested? creature-harvest! creature-empty! creature-restore! creature-restore-slain!
           creature-arrows creature-lodge! creature-pull-arrows!
           creature-windup creature-windup-duration creature-winding?
           creature-stagger creature-stagger! creature-staggered?
@@ -201,18 +201,23 @@
 
     ;; Harvests organ parts once from a slain creature; returns '() otherwise.
     (define (creature-harvest! c)
-      (if (and (not (creature-alive? c)) (not (creature-harvested? c)))
+      (if (creature-alive? c) '() (creature-empty! c)))
+
+    ;; Takes what a body holds, dead or alive.
+    (define (creature-empty! c)
+      (if (creature-harvested? c)
+          '()
           (begin
             (%harvested-set! c #t)
-            (creature-drops c))
-          '()))
+            (creature-drops c))))
 
     ;; Puts a living creature back as a save left it.
-    (define (creature-restore! c x y hp aggro?)
+    (define (creature-restore! c x y hp aggro? . emptied?)
       (%x-set! c x)
       (%y-set! c y)
       (%hp-set! c (min hp (creature-max-hp c)))
-      (%aggro-set! c aggro?))
+      (%aggro-set! c aggro?)
+      (when (pair? emptied?) (%harvested-set! c (car emptied?))))
 
     (define (creature-lodge! c arrow)
       (%arrows-set! c (cons arrow (creature-arrows c))))
