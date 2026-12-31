@@ -65,7 +65,7 @@
 ;; Input
 
 ;; Note: 'b' (98) and mouse button 2 handle hold-to-block in explore mode;
-;; 'space' (32) triggers hold-to-charge in explore mode and confirm in menus.
+;; 'space' (32) jumps in explore mode and confirms in menus.
 ;; 'm' (109) toggles automap; 'v' (118) toggles audio mute; 'o' saves; 'l' loads.
 (define key-codes
   (append
@@ -154,15 +154,14 @@
     (for-each (lambda (k)
                 (let ((code (car k)) (sym (cdr k)))
                   (when (and (km/key-pressed? code)
-                             (not (and uncaptured-by-esc? (= code 27)))
-                             (not (and started-in-explore? (= code 32))))
+                             (not (and uncaptured-by-esc? (= code 27))))
                     (if (eq? sym 'toggle-mute)
                         (mixer-toggle-mute! audio-mixer)
                         (game-key! game sym)))))
               (if (or (game-custom-naming? game) (game-spellmake-naming? game))
                   name-key-codes
                   key-codes))
-    ;; Click captures the mouse for relative look; hold Space/LMB to charge, B/RMB to block.
+    ;; Click captures the mouse for relative look; hold LMB to charge, B/RMB to block.
     (if (eq? (game-state game) 'explore)
         (begin
           (let ((key (scroll->key (km/scroll-y))))
@@ -171,10 +170,7 @@
             (if (km/mouse-captured?)
                 (game-begin-charge! game)
                 (km/mouse-capture! #t)))
-          (when (and started-in-explore? (km/key-pressed? 32))
-            (game-begin-charge! game))
-          (when (and (not (km/key-down? 32))
-                     (not (and (km/mouse-captured?) (km/mouse-down? 0))))
+          (unless (and (km/mouse-captured?) (km/mouse-down? 0))
             (game-release-charge! game))
           (game-set-block! game (or (km/key-down? 98) (km/mouse-down? 2)))
           (game-set-sprint! game (odd? (km/mods))) ; bit 0 is Shift
@@ -1375,7 +1371,7 @@
 
 (define (draw-key-hints)
   (let ((s (ui-scale)))
-    (text-center "WASD move  SHIFT sprint  SPACE charge  B block  1-9/0/[] spell  F cast  E use  I inv  M map  J journal  C self  O save  L load  V mute"
+    (text-center "WASD move  SHIFT sprint  SPACE jump  CLICK attack  B block  1-9/0/[] spell  F cast  E use  I inv  M map  J journal  C self  O save  L load  V mute"
                  (- screen-h (* 14 s)) (* 0.85 s) 180 160 130 200)))
 
 ;; The world view
