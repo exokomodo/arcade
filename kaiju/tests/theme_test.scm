@@ -66,7 +66,7 @@
 
 ;; You can stand on the new kinds of buildings, but only on the narrow tip of a tapered one.
 (let* ((w (themed 7 0)) (dome #f))
-  (visit-world w (frame-up (frame-walk (world-start w) 0.0 1.0 0.42)) 0.15 6 100000 (lambda (n) #f)
+  (visit-world w (frame-up (frame-walk (world-start w) 0.0 1.0 (/ 420.0 (planet-radius)))) (/ 300.0 (planet-radius)) (- (max-level) 3) 100000 (lambda (n) #f)
                (lambda (n) (when (eq? 'dome (thing-kind (node-thing n))) (set! dome n))))
   (check-near "a dome holds you up" (roof-radius dome)
               (floor-radius w (list dome) (node-center dome) (+ (roof-radius dome) 1.0) 0.0 (lambda (t) #t)))

@@ -67,7 +67,7 @@ komodo_smoke_test(
         ":stage 3",
         ":moved #t",
     ],
-    frames = 120,
+    frames = 240,
     height = 540,
     lib_paths = ["lib"],
     replay = "tests/smoke.dron",

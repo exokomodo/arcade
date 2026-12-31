@@ -170,8 +170,9 @@
 
 ;; -- 2. Molt Perk Overlay (P), Stage Transition, Respec & Gameplay Effects -----------------
 (reset-sandbox!)
-(set! last-stage 1)
 (set! height 30.0)
+(km-update dt) ; eat whatever is underfoot, which has a message of its own
+(set! last-stage 1)
 (km-update dt)
 (check-false "stage 2 NEVER auto-opens molt overlay" molt-open?)
 (check-true "stage 2 announces pressing P for Molt Perk" (contains-substr? message "Press P to choose a Molt Perk"))
@@ -809,7 +810,7 @@
 (check-false "km-init never opens the pause menu" pause-open?)
 (check-equal "hatch banner starts opaque" 255 (hatch-alpha))
 (draw-and-record!)
-(check-true "hatch banner drawn" (drawn? "HATCHED: 8 m - eat to grow"))
+(check-true "hatch banner drawn" (drawn? "HATCHED: 1.8 m - eat to grow"))
 (let ((up (frame-up frame)) (now0 now))
   (run! 0.5 '(119))
   (check-true "clock runs under the banner" (> now now0))
@@ -862,22 +863,22 @@
   (grow-to! h)
   (draw-and-record!)
   (for-each (lambda (label) (check-true label (drawn? label)))
-            '("HATCHLING" "HOUSE" "STEEPLE" "JUMBO JET" "CATHEDRAL" "SKYSCRAPER" "TALLEST TOWER" "MOUNTAIN"
-              "HOME RADIUS" "YOU" "8 m" "15 m" "35 m" "75 m" "160 m" "340 m" "900 m" "1,900 m" "2,000 m"))
-  (check-true "live height" (drawn? (string-append (with-commas h) " m")))
-  (let ((you (pause-bar-rect 9 h)) (hatchling (pause-bar-rect 0 8.0)))
+            (append '("HOME RADIUS" "YOU" "10 km") (map mark-label (pause-marks))
+                    (map (lambda (m) (meters-text (mark-height m))) (pause-marks))))
+  (check-true "live height" (drawn? (meters-text h)))
+  (let* ((small (mark-height (car (pause-marks)))) (you (pause-bar-rect 9 h)) (first (pause-bar-rect 0 small)))
     (check-true "kaiju's bar drawn" (member (vector->list you) drawn-rects))
-    (check-true "hatchling's bar drawn" (member (vector->list hatchling) drawn-rects))
+    (check-true "the first mark's bar drawn" (member (vector->list first) drawn-rects))
     (check-true "bars are to scale"
-                (< (abs (- (/ h 8.0) (/ (vector-ref you 3) (vector-ref hatchling 3)))) 1e-6))
+                (< (abs (- (/ h small) (/ (vector-ref you 3) (vector-ref first 3)))) 1e-6))
     (check-true "bars stand on the same ground"
                 (< (abs (- (+ (vector-ref you 1) (vector-ref you 3))
-                           (+ (vector-ref hatchling 1) (vector-ref hatchling 3)))) 1e-6))))
-(for-each check-chart! '(8.0 80.0 500.0 2500.0))
+                           (+ (vector-ref first 1) (vector-ref first 3)))) 1e-6))))
+(for-each check-chart! '(1.8 80.0 500.0 12500.0 267e6))
 (let ((w km/width) (h km/height))
   (set! km/width (lambda () 960))
   (set! km/height (lambda () 540))
-  (for-each check-chart! '(8.0 80.0 500.0 2500.0))
+  (for-each check-chart! '(1.8 80.0 500.0 12500.0 267e6))
   (for-each (lambda (r) (check-true "everything fits a small window"
                                     (and (>= (list-ref r 0) 0) (>= (list-ref r 1) 0)
                                          (<= (+ (list-ref r 0) (list-ref r 2)) 960)
@@ -888,7 +889,7 @@
 (pause!)
 (set-foot-on! 3)
 (draw-and-record!)
-(check-true "the planet underneath is the one compared" (and (drawn? "MOON RADIUS") (drawn? "1,000 m")))
+(check-true "the planet underneath is the one compared" (and (drawn? "MOON RADIUS") (drawn? "4,000 m")))
 
 ;; Buttons and keys lead to the other overlays, which close back to the game.
 (for-each
@@ -961,7 +962,7 @@
   (check-true "doing anything else first cancels it" (and pause-open? (= height 300.0)))
   (press!)
   (check-false "reset goes back to the game" pause-open?)
-  (check-equal "hatchling again" 8.0 height)
+  (check-equal "hatchling again" 1.8 height)
   (check-equal "at home" 0 here)
   (check-true "at the egg" (> (dot egg (frame-up frame)) 0.99999999))
   (check-equal "healthy" 100.0 health)
@@ -1014,7 +1015,7 @@
 (tap-key! 27)
 (tap-key! 114)
 (tap-key! 114)
-(check-true "reset works in space" (and (not flight) (not pause-open?) (= height 8.0) (= here 0)))
+(check-true "reset works in space" (and (not flight) (not pause-open?) (= height 1.8) (= here 0)))
 (set! save-state! real-save!)
 (set! load-state! real-load!)
 

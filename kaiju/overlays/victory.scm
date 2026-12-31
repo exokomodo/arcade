@@ -16,7 +16,7 @@
           (cons "QUESTS COMPLETED" (count 'quests))
           (cons "RIVALS DEFEATED" (count 'rivals))
           (cons "SPACE KAIJU DEFEATED" (count 'space))
-          (cons "FINAL HEIGHT" (string-append (whole height) " m"))
+          (cons "FINAL HEIGHT" (meters-text height))
           (cons "BUILD CODE" (or (copy-build-code) "")))))
 
 (define victory-w 620.0)

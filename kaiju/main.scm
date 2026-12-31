@@ -15,11 +15,11 @@
 
 ;; -- Tuning ----------------------------------------------------------------------------------
 (define camera-bodies 6.0)     ; camera distance in body heights
-(define sprint 2.5)            ; Shift multiplies walking speed
 (define crush-ratio 0.75)      ; anything shorter than this much of the kaiju is food
 (define eater-crush 0.92)      ; and with the World Eater perk, which also
 (define eater-reach 1.25)      ; stretches how far the feet and jaws swallow
-(define nutrition 0.4)         ; mass gained per unit of volume eaten at 8 m
+(define nutrition 0.4)         ; mass gained per unit of volume eaten at
+(define nutrition-height 8.0)  ; this height
 (define late-nutrition 0.35)   ; how fast that rises with size, and
 (define giant-nutrition 1.9)   ; how much faster past 80 m, where food gets relatively small
 (define calm-seconds 6.0)      ; time without trouble before alert falls and health returns
@@ -32,8 +32,10 @@
 (define (flight-radius) (* 4.0 (planet-radius))) ; and levels off here
 (define rival-gap 120.0)       ; seconds from the end of one rival to the next
 (define step-up 0.2)           ; highest ledge the kaiju steps onto, in body heights
-(define min-height 8.0)
-(define max-height 2500.0)
+(define hop-seconds 1.5)       ; a tap's jump lasts at most this long, and
+(define leap-seconds 6.0)      ; a full charge's this long. Bigger ones play faster than real time
+(define descent-seconds 5.0)   ; so does the fall from space onto a planet
+(define air-steer 6.0)         ; and steering in the air speeds up along with them, up to this
 
 ;; -- State -----------------------------------------------------------------------------------
 ;; #(name colors atmosphere radius world frame landing). The last three are filled in on the first
@@ -43,11 +45,11 @@
   (let ((b (solar-body-ref solar-idx)))
     (vector (body-name b) (body-look b) (body-atmosphere b) (solar-body-radius b) #f #f #f)))
 (define planets
-  (vector (planet-entry 1)  ; 0: HOME    (2000 m, leave 250 m)
-          (planet-entry 3)  ; 1: EMBER   (4000 m, leave 1000 m)
-          (planet-entry 4)  ; 2: FROST   (6000 m, leave 2250 m)
-          (planet-entry 0)  ; 3: MOON    (1000 m, leave 62.5 m)
-          (planet-entry 2))); 4: PELAGIA (4000 m, leave 1000 m)
+  (vector (planet-entry 1)  ; 0: HOME    (10 km, leave 1,250 m)
+          (planet-entry 3)  ; 1: EMBER   (4 km, leave 500 m)
+          (planet-entry 4)  ; 2: FROST   (6 km, leave 750 m)
+          (planet-entry 0)  ; 3: MOON    (4 km, leave 500 m)
+          (planet-entry 2))); 4: PELAGIA (4 km, leave 500 m)
 (define (planet->solar-idx p)
   (case p ((0) 1) ((1) 3) ((2) 4) ((3) 0) ((4) 2) (else 1)))
 (define (solar->planet-idx s)
@@ -491,11 +493,8 @@
 (define (eaten-matches? entry node)
   (and (= (list-ref entry 0) here)
        (= (list-ref entry 1) (node-level node))
-       (let ((c (node-center node)))
-         (> (+ (* (vector-ref c 0) (list-ref entry 2))
-               (* (vector-ref c 1) (list-ref entry 3))
-               (* (vector-ref c 2) (list-ref entry 4)))
-            0.999999))))
+       ;; Within a quarter of a cell, so never the next one over.
+       (< (meters-from (node-center node) (apply vector (cddr entry))) (* 0.25 (cell-size (node-level node))))))
 
 (define (apply-pending-eaten! seen-things)
   (for-each
@@ -526,8 +525,8 @@
     (feed! (* share (volume node)))))
 
 (define (feed! amount)
-  (let* ((scale (* (mastery-bonus prog 'feast) (prog-mult 'growth) (planet-nutrition-scale (planet-radius))))
-         (gain (/ (* nutrition scale (expt (/ height min-height) late-nutrition)
+  (let* ((scale (* (mastery-bonus prog 'feast) (prog-mult 'growth) (body-nutrition (solar-body-ref (planet->solar-idx here)))))
+         (gain (/ (* nutrition scale (expt (/ height nutrition-height) late-nutrition)
                      (expt (max 1.0 (/ height 80.0)) giant-nutrition) amount)
                   (* 3.0 height height height))))
     (set! meal (add-meal meal gain))
@@ -1085,13 +1084,14 @@
   (let* ((x (+ (key-axis 97 100))) (y (key-axis 115 119)) (len (sqrt (+ (* x x) (* y y)))))
     (when (> len 0.0)
       (let* ((mx (/ x len)) (my (/ y len))
-             (pace (* (walk-speed height) (stats-walk player-stats) (prog-mult 'walk) (if (< now player-slow-until) 0.8 1.0)
-                     (if gliding? 1.4 1.0) (if (sprinting?) sprint 1.0)))
-             (angle (/ (* pace dt air-rate) feet)))
+             (pace (* (if (sprinting?) (sprint-speed height) (walk-speed height)) (stats-walk player-stats) (prog-mult 'walk) (if (< now player-slow-until) 0.8 1.0)
+                     (if gliding? 1.4 1.0)))
+             ;; Once outgrown, a planet stops spinning any faster underfoot.
+             (angle (/ (* pace dt (min air-rate air-steer)) (max feet height))))
         ;; Attacks and fire keep their aim while walking.
         (unless (or move (gauge-burning? fire)) (set! facing (turn-toward facing (atan mx my) 10.0 dt)))
         (let ((before (floor (/ stride pi))))
-          (set! stride (+ stride (* 5.0 (/ (* pace dt) height))))
+          (set! stride (+ stride (* dt (stride-rate (/ pace height)))))
           (unless (or airborne? (= before (floor (/ stride pi))))
             (play! step-sound (clamp (* 0.1 (expt (/ height min-height) 0.25)) 0.1 0.4))))
         ;; Slide along whatever is in the way.
@@ -1105,7 +1105,9 @@
     (set! rise v)
     (set! airborne? #t)
     (set! escaping? (>= v (escape-speed feet)))
-    (set! air-rate (max 1.0 (/ (* 0.2 (/ v (pull))) (+ 0.55 (* 1.85 charge)))))
+    ;; Jumps turn back at the flight radius, a quarter short of the energy to escape.
+    (set! air-rate (air-rate-for feet (min v (* (sqrt 0.75) (escape-speed feet))) feet
+                                 (+ hop-seconds (* charge (- leap-seconds hop-seconds)))))
     (set! charge 0.0)
     (set! perched? #f)
     (set! gliding? #f)
@@ -1161,8 +1163,7 @@
 
 (define (fly! dt)
   (define before feet)
-  (define step-dt (* dt air-rate (+ 1.0 (/ (altitude) (* 0.75 (planet-radius))))))
-  ;; Time also speeds up with altitude, so near-escape jumps don't take minutes.
+  (define step-dt (* dt air-rate))
   (call-with-values (lambda () (fall-step feet rise step-dt))
     (lambda (r v)
       (if (and (not escaping?) (not (eq? move 'slam)) (stats-glide? player-stats) (< v 0.0) (km/key-down? 32))
@@ -1175,8 +1176,8 @@
             (set! feet r)
             (set! rise v)))))
   (when (and (> rise 0.0) (not escaping?) (> feet (flight-radius)))
-    (say! (string-append "So close! Grow to " (whole (/ (height-to-leave) (effective-jump-mult))) " m to break free.") 5.0)
-    (set! rise (* -0.5 (escape-speed feet))))
+    (say! (string-append "So close! Grow to " (meters-text (/ (height-to-leave) (effective-jump-mult))) " to break free.") 5.0)
+    (set! rise 0.0))
   (if (and escaping? (> feet (leave-radius))) (leave-planet! (/ (- feet before) dt)) (touch-down! before)))
 (define (touch-down! before)
   (let ((floor (floor-below (if (> rise 0.0) (- feet height) before))))
@@ -1340,9 +1341,9 @@
   (set! space-recoil-x 0.0)
   (set! space-recoil-y 0.0)
   (set! escaping? #f)
-  (set! air-rate 4.0)
   (start-move! 'slam)
   (set! rise (* -0.4 (escape-speed feet)))
+  (set! air-rate (air-rate-for feet rise (planet-radius) descent-seconds))
   (set! move-time 1.0)         ; far enough to land with full force
   (advance-world-quest! 'orbital-signal)
   (save-state!)
@@ -1661,7 +1662,7 @@
             (else (loop (cdr ns) (cons (car ns) out))))))
   (let loop ((lms (current-landmarks)) (ns ns))
     (cond ((null? lms) ns)
-          ((above-horizon? eye (landmark-up (car lms)) (planet-radius))
+          ((above-horizon? eye (landmark-up (car lms)) (sea-radius))
            (loop (cdr lms) (clear-around (landmark-up (car lms)) ns)))
           (else (loop (cdr lms) ns)))))
 
@@ -1716,7 +1717,7 @@
   (let ((data (read-save-file (save-path save-slot))))
     (say! (string-append "Save slot " (whole save-slot)
                          (if data
-                             (string-append ": " (planet (save-data-planet data) 0) ", " (whole (save-data-height data)) " m.")
+                             (string-append ": " (planet (save-data-planet data) 0) ", " (meters-text (save-data-height data)) ".")
                              " (no valid save)."))
           3.0)))
 
@@ -1836,7 +1837,7 @@
 
 (define (load-game!)
   (if (load-state!)
-      (say! (string-append "Loaded slot " (whole save-slot) ": " (planet here 0) " (" (whole height) " m).") 3.0)
+      (say! (string-append "Loaded slot " (whole save-slot) ": " (planet here 0) " (" (meters-text height) ").") 3.0)
       (say! (string-append "No valid save in slot " (whole save-slot) ".") 2.5)))
 
 (define (copy-build-code)

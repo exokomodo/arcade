@@ -13,6 +13,7 @@
         (let ((s (rival-step! r here hp roll dt))) (loop (+ i 1) (if s (cons s hits) hits))))))
 
 ;; Where a point is, seen from a frame.
+(use-planet-radius! 2000.0)
 (call-with-values (lambda () (bearing fr (frame-up (frame-walk fr 0.6 0.8 0.5))))
   (lambda (side front)
     (check-true "bearing to the side" (< (abs (- side 600.0)) 0.01))

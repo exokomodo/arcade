@@ -200,7 +200,7 @@
 (check-true "victory autosaves" (and (file-exists? save-file) (campaign-ref (save-data-campaign (read-save-file save-file)) 'won)))
 (for-each (lambda (s) (check-true "summary line" (drawn? s)))
           (list "TIME PLAYED" "PLANETS VISITED" "QUESTS COMPLETED" "RIVALS DEFEATED" "SPACE KAIJU DEFEATED"
-                "FINAL HEIGHT" "2500 m" "BUILD CODE" (copy-build-code) "KEEP ROAMING" "NEW GAME+"))
+                "FINAL HEIGHT" (meters-text height) "BUILD CODE" (copy-build-code) "KEEP ROAMING" "NEW GAME+"))
 
 ;; The world waits, and clicks left over from the fight do nothing.
 (define paused now)
@@ -211,7 +211,7 @@
 (click-rect! (victory-button-rect 0))
 (check-false "Keep Roaming" victory-open?)
 (check-equal "same planet" 2 here)
-(check-near "same height" 2500.0 height)
+(check-true "grew from it" (< 2500.0 height 3500.0))
 (settle! 2 2500.0)
 (update-rival! dt)
 (check-true "ordinary rivals again" (and rival (not (boss?))))
@@ -277,8 +277,8 @@
 (run! 1 '())
 (click-rect! (victory-button-rect 1))
 (check-false "New Game+ closes the overlay" victory-open?)
-(check-near "hatches at 8 m" 8.0 height)
-(check-near "drawn at 8 m" 8.0 body-h)
+(check-near "hatches at 1.8 m" 1.8 height)
+(check-near "drawn at 1.8 m" 1.8 body-h)
 (check-equal "at home" 0 here)
 (check-false "in another solar system" (= old-seed world-seed-base))
 (check-false "with new ground" (eq? old-world world))

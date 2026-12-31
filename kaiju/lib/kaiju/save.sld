@@ -21,6 +21,7 @@
   (import (scheme base) (scheme char) (scheme file) (scheme inexact)
           (scheme process-context) (scheme read) (scheme write)
           (kaiju build) (kaiju campaign)
+          (only (kaiju sphere) min-height max-height)
           (only (kaiju progression) make-progression progression? progression->sexp sexp->progression)
           (only (kaiju map) landmark-ids)
           (only (kaiju comfort) make-comfort comfort? comfort->sexp sexp->comfort))
@@ -29,8 +30,6 @@
     (define save-slots 3)
     (define max-eaten 256)
     (define planet-count 5)
-    (define min-save-height 8.0)
-    (define max-save-height 2500.0)
     (define max-eaten-level 20)
 
     ;; -- Save record -------------------------------------------------------------------------
@@ -228,7 +227,7 @@
                   (<= 1 ver save-version)
                   (exact-integer? seed)
                   (exact-int-in? planet 0 (- planet-count 1))
-                  (finite-real-in? height min-save-height max-save-height)
+                  (finite-real-in? height min-height max-height)
                   (finite-real-in? health 0.0 100.0)
                   build-entries
                   eaten-entry

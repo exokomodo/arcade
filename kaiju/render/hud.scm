@@ -10,18 +10,18 @@
         (km/rect 396 12 224 30 8 12 22 170)
         (km/rect-lines 396 12 224 30 1.2 90 148 214 210)
         (km/text (string-append "TARGET: " tgt) 408 21 1.5 255 214 90)))
-    (km/text (string-append (whole height) " m") 24 22 4.0 255 236 190)
+    (km/text (meters-text height) 24 22 4.0 255 236 190)
     (km/text (string-append "STAGE " (whole stage)) 280 26 2.0 226 150 90)
     (unless flight
       (let* ((eff-leave (/ (height-to-leave) (effective-jump-mult)))
              (ready? (>= height eff-leave)))
-        (km/text (string-append "LEAVE AT " (whole eff-leave) " m") 240 44 1.5
+        (km/text (string-append "LEAVE AT " (meters-text eff-leave)) 240 44 1.5
                  (if ready? 255 160) (if ready? 214 176) (if ready? 90 196))))
     (km/text (if (>= height (planet-radius)) "taller than the planet's radius" (compare-size height)) 24 60 1.5 220 226 236)
-    (km/text (cond (flight (string-append "in space, " (whole (* 0.001 body-unit (max 0.0 (- (flight-length flight) (flight-y flight))))) " km from "
+    (km/text (cond (flight (string-append "in space, " (meters-text (* body-unit (max 0.0 (- (flight-length flight) (flight-y flight))))) " from "
                                           (planet (destination) 0)))
-                   ((= here 0) (string-append (whole home) " m from the egg"))
-                   (else (string-append "on " (planet here 0) ", " (whole home) " m from its biggest town")))
+                   ((= here 0) (string-append (meters-text home) " from the egg"))
+                   (else (string-append "on " (planet here 0) ", " (meters-text home) " from its biggest town")))
              24 78 1.5 160 176 196)
     (when flight
       (km/rect 12 164 372 26 8 12 22 170)
@@ -61,7 +61,7 @@
     (let ((al (hatch-alpha)))
       (when (> al 0)
         (km/rect (- (/ w 2) 220) (- h 188) 440 44 8 12 22 (quotient (* 2 al) 3))
-        (km/text "HATCHED: 8 m - eat to grow" (- (/ w 2) 156) (- h 174) 2.0 255 236 190 al)))
+        (km/text (string-append "HATCHED: " (meters-text min-height) " - eat to grow") (- (/ w 2) 156) (- h 174) 2.0 255 236 190 al)))
     (when (> message-until now)
       (km/rect 0 (- h 134) w 44 8 12 22 170)
       (km/text message (- (/ w 2) (* 6.0 (string-length message))) (- h 120) 2.0 255 236 190))
