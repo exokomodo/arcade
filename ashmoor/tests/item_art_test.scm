@@ -41,7 +41,7 @@
                        #f (memv #\k (string->list
                                       (list-ref rows (- (length rows) (exact (round (/ h item-pixel)))))))))
         (furnishing-heights kind))))
-  '(table shelf))
+  '(table shelf bed))
 
 (km-init)
 (start-run! game 42 (car classes))

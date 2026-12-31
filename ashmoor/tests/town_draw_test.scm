@@ -1,6 +1,6 @@
 ;; Drives the real cartridge's drawing through a day in Cinderfell.
 ;; include resolves against the runfiles root, where Bazel runs tests.
-(import (scheme base) (scheme cxr) (check))
+(import (scheme base) (scheme cxr) (check) (rename (ashmoor place) (places all-places)) (only (ashmoor items) house-keys))
 (include "ashmoor/main.scm")
 
 ;; Colors of the window glow drawn over house walls, as (r g b a).
@@ -128,5 +128,38 @@
 (game-key! game 'e)
 (draw!)
 (check-equal "no windows underground" '() panes)
+
+;; Every floor of every building draws, whichever way one looks, and is no crypt.
+(start-run! game 42 (car classes))
+(for-each (lambda (k) (game-carry! game k 1)) house-keys)
+(define (go-through! e)
+  (game-teleport! game (entrance-x e) (entrance-y e) (+ pi (entrance-angle e)))
+  (when (eq? (string-ref (game-prompt game) 3) #\U) (game-key! game 'e))
+  (game-key! game 'e))
+(define names '())
+(define (look-around!)
+  (set! names (cons (world-name (game-world game)) names))
+  (check-false "a roof overhead" (outdoors?))
+  (check-equal "no crypt" 0 (dungeon-depth))
+  (do ((i 0 (+ i 1))) ((= i 4))
+    (draw!)
+    (check-equal "no glow on the inside" '() panes)
+    (game-turn! game (/ pi 2)))
+  (check-true "lit" (pair? sconces)))
+(for-each
+  (lambda (p)
+    (go-through! (passage-outer (car (place-passages p))))
+    (look-around!)
+    (for-each
+      (lambda (w)
+        (when (eq? (place-id p) (car (entrance-location (passage-outer w))))
+          (go-through! (passage-outer w))
+          (look-around!)
+          (go-through! (passage-inner w))))
+      (place-passages p))
+    (go-through! (passage-inner (car (place-passages p)))))
+  (filter (lambda (p) (eq? (place-kind p) 'interior)) all-places))
+(for-each (lambda (n) (check-true (list "drew" n) (member n names)))
+          '("Ilsa's House" "Orlo's Workshop" "Orlo's Cellar" "Mirella's House" "Barnaby's House" "Barnaby's Attic"))
 
 (check-done)

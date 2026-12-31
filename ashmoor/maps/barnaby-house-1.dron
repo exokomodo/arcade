@@ -1,0 +1,146 @@
+^World {
+  :width 9
+  :height 7
+  :layers {:tiles (
+      "hhhhhhDhh"
+      "h.......h"
+      "h.......h"
+      "h.......<"
+      "h.......h"
+      "h.......h"
+      "hhhDhhhhh"
+    )}
+  :entities (
+    {
+      :id 1
+      :kind spawn
+      :x 3.5
+      :y 5.5
+      :z 0.0
+      :angle -90.0
+      :props {:name "Barnaby's House"}
+    }
+    {
+      :id 2
+      :kind table
+      :x 1.8
+      :y 2.6
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 3
+      :kind clutter
+      :x 1.6
+      :y 2.5
+      :z 0.35
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 4
+      :kind clutter
+      :x 2.0
+      :y 2.52
+      :z 0.35
+      :angle 0.0
+      :props {:id cup}
+    }
+    {
+      :id 5
+      :kind key
+      :x 1.8
+      :y 2.72
+      :z 0.35
+      :angle 0.0
+      :props {:id orlo-key}
+    }
+    {
+      :id 6
+      :kind table
+      :x 4.6
+      :y 2.6
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 7
+      :kind clutter
+      :x 4.4
+      :y 2.5
+      :z 0.35
+      :angle 0.0
+      :props {:id plate}
+    }
+    {
+      :id 8
+      :kind clutter
+      :x 4.8
+      :y 2.52
+      :z 0.35
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 9
+      :kind shelf
+      :x 1.15
+      :y 4.6
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 10
+      :kind clutter
+      :x 1.25
+      :y 4.33
+      :z 0.45
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 11
+      :kind clutter
+      :x 1.25
+      :y 4.51
+      :z 0.2
+      :angle 0.0
+      :props {:id candle}
+    }
+    {
+      :id 12
+      :kind clutter
+      :x 1.25
+      :y 4.69
+      :z 0.45
+      :angle 0.0
+      :props {:id bottle}
+    }
+    {
+      :id 13
+      :kind clutter
+      :x 1.25
+      :y 4.87
+      :z 0.2
+      :angle 0.0
+      :props {:id cup}
+    }
+    {
+      :id 14
+      :kind barrel
+      :x 7.5
+      :y 5.5
+      :z 0.0
+      :angle 0.0
+      :props {:clutter candle}
+    }
+    {
+      :id 15
+      :kind barrel
+      :x 6.5
+      :y 5.5
+      :z 0.0
+      :angle 0.0
+    }
+  )
+}

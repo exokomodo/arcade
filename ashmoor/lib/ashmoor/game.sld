@@ -54,7 +54,7 @@
           game-crypt-depth game-crypt-tier game-crypt-tier-name
           game-tier-hp-scale game-creature-effective-max-hp
           game-locks game-traps game-secrets game-crypt-keys
-          lock-entry? lock-entry-lock lock-entry-x lock-entry-y lock-entry-loot
+          lock-entry? lock-entry-lock lock-entry-x lock-entry-y lock-entry-loot game-lock-state
           trap-entry? trap-entry-trap trap-entry-x trap-entry-y
           game-descend-crypt! game-ascend-crypt!
           game-beckon-time game-feather-time game-swift-time game-detect-range game-hearing game-notice-range
@@ -67,7 +67,7 @@
           game-prompt game-prompt-detail game-key! game-click! game-list-top game-set-list-top!
           game-row-item game-worn-item game-compared-item game-item-stats
           game-topics game-transcript game-transcript-top game-set-transcript-top! game-turn! game-set-pitch! game-teleport! game-set-creatures! game-update! hours->clock)
-  (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor world) (ashmoor raycast)
+  (import (scheme base) (scheme char) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor world) (ashmoor raycast)
           (ashmoor character) (ashmoor combat) (ashmoor creature) (ashmoor dialogue)
           (ashmoor people) (ashmoor weapons) (ashmoor magic) (ashmoor alchemy) (ashmoor factions)
           (ashmoor dungeon_interact) (ashmoor place) (ashmoor items) (ashmoor game_crypt) (ashmoor game_map) (ashmoor game_state) (ashmoor game_body)
@@ -224,7 +224,7 @@
                #t))))
 
     (define (game-ascend-crypt! g)
-      (let ((d (game-crypt-depth g)))
+      (let ((d (if (in-dungeon? g) (game-crypt-depth g) 0)))
         (cond
           ((= d 1)
            (let ((e (way-out g)))
@@ -1412,7 +1412,7 @@
           ((open-lock)
            (let* ((reach (max (if (eq? range 'target) 8.0 3.5) (* 2.2 (beckon-reach-mult g))))
                   (entry (nearest (filter (lambda (le)
-                                            (and (not (lock-opened? (lock-entry-lock le)))
+                                            (and (eq? (game-lock-state g le) 'locked)
                                                  (lock-visible-in-front? g le reach 0.85)))
                                           (game-locks g))
                                   (lambda (le) (distance g (lock-entry-x le) (lock-entry-y le))))))
@@ -1535,7 +1535,7 @@
       (let* ((lx (lock-entry-x le))
              (ly (lock-entry-y le))
              (lock (lock-entry-lock le)))
-        (if (eq? (lock-kind lock) 'chest)
+        (if (not (eq? (lock-kind lock) 'door))
             (in-front? g lx ly range cone)
             (and (<= (distance g lx ly) range)
                  (<= (facing-delta g lx ly) cone)
@@ -1545,10 +1545,13 @@
                         (by (+ (game-py g) (* t (- ly (game-py g))))))
                    (line-of-sight? (game-world g) (game-px g) (game-py g) bx by))))))
 
+    ;; See lock-entry-state.
+    (define (game-lock-state g le) (lock-entry-state le (game-hours g)))
+
     (define (find-lock-at g cx cy)
       (let loop ((ls (game-locks g)))
         (cond ((null? ls) #f)
-              ((and (not (lock-opened? (lock-entry-lock (car ls))))
+              ((and (eq? (game-lock-state g (car ls)) 'locked)
                     (= (exact (floor (lock-entry-x (car ls)))) cx)
                     (= (exact (floor (lock-entry-y (car ls)))) cy))
                (car ls))
@@ -1573,15 +1576,19 @@
                     key-id)
                    (else (loop (cdr its)))))))
 
+    ;; "Locked Door", or plain "Barrel" for one that is not locked.
+    (define (lock-title le)
+      (string-append (if (eq? (lock-entry-hours le) 'never) "" "Locked ")
+                     (title-words (lock-kind (lock-entry-lock le)))))
+
     (define (open-lock-entry! g le)
       (let* ((lock (lock-entry-lock le))
              (lx (lock-entry-x le))
              (ly (lock-entry-y le)))
-        (when (eq? (lock-kind lock) 'door)
-          (tile-set! (game-world g) (exact (floor lx)) (exact (floor ly)) tile:floor))
+        (when (= (tile-at (game-world g) lx ly) tile:locked-door)
+          (tile-set! (game-world g) lx ly tile:floor))
         (let ((loot (join-strings (collect-loot! g (lock-entry-loot le)))))
-          (say! g (string-append "Opened "
-                                 (if (eq? (lock-kind lock) 'door) "the locked door" "the locked chest")
+          (say! g (string-append "Opened the " (string-downcase (lock-title le))
                                  (if (string=? loot "") "." (string-append " (" loot ").")))))))
 
     ;; Gives the player (kind . what) entries and lists them in words.
@@ -1605,7 +1612,11 @@
               ((armor)
                (let ((a (find-armor (cdr entry))))
                  (inv-add-item! inv a)
-                 (set! parts (cons (armor-name a) parts))))))
+                 (set! parts (cons (armor-name a) parts))))
+              ((clutter key)
+               (let ((thing ((if (eq? (car entry) 'key) find-key find-clutter) (cdr entry))))
+                 (game-carry! g thing 1)
+                 (set! parts (cons (thing-name thing) parts))))))
           loot)
         (reverse parts)))
 
@@ -1621,8 +1632,7 @@
         (let* ((sx (secret-wall-x sw))
                (sy (secret-wall-y sw))
                (w (game-world g))
-               (depth (max 1 (game-crypt-depth g)))
-               (scale (tier-loot-scale (tier-for-depth depth)))
+               (scale (tier-loot-scale (or (game-crypt-tier g) (tier-for-depth 1))))
                (gold (exact (round (* 25 scale))))
                (bonus (list (make-item 'gold (+ sx 0.5) (+ sy 0.5) gold)
                             (make-item 'potion (+ sx 0.5) (+ sy 0.5) 1))))
@@ -1634,7 +1644,7 @@
           (emit-cue! g 'cast))))
 
     (define (scan-detect-horrors! g)
-      (when (in-dungeon? g)
+      (when (indoors? g)
         (let ((c (game-character g))
               (range (game-detect-range g)))
           (for-each
@@ -1669,7 +1679,7 @@
           (game-traps g))))
 
     (define (check-step-traps! g)
-      (when (and (in-dungeon? g) (not (airborne? g)))
+      (when (and (indoors? g) (not (airborne? g)))
         (let ((c (game-character g)))
           (for-each
             (lambda (te)
@@ -1706,7 +1716,7 @@
     (define square-on 0.35)
 
     ;; What E would act on: (talk . person), (search . person), (site . quest-site), (take . item), (harvest . creature),
-    ;; (lock . lock-entry), (trap . trap-entry), (secret . secret-wall),
+    ;; (lock . lock-entry), (trap . trap-entry), (secret . secret-wall), (passage . its far end),
     ;; (door . place), (stairs), (stairs-down), (shrine), or #f.
     (define (activation-target g)
       (let* ((reach-mult (beckon-reach-mult g))
@@ -1732,7 +1742,7 @@
                                       (near-creatures g 1.8))
                               (lambda (cr) (distance g (creature-x cr) (creature-y cr)))))
              (lock-t (nearest (filter (lambda (le)
-                                        (and (not (lock-opened? (lock-entry-lock le)))
+                                        (and (not (eq? (game-lock-state g le) 'open))
                                              (lock-visible-in-front? g le (* 1.8 reach-mult) 0.75)))
                                       (game-locks g))
                               (lambda (le) (distance g (lock-entry-x le) (lock-entry-y le)))))
@@ -1755,6 +1765,11 @@
                     (corpse (cons 'harvest corpse))
                      (lock-t (cons 'lock lock-t))
                      (trap-t (cons 'trap trap-t))
+                     ((passage-from (game-location g) cx cy)
+                      => (lambda (end)
+                           ;; The lock counts even when seen too far aside to be found above.
+                           (let ((le (find-lock-at g cx cy)))
+                             (if le (cons 'lock le) (cons 'passage end)))))
                      ((= t tile:door)
                       (let ((dungeon (dungeon-at (game-location g) cx cy)))
                         (and dungeon (cons 'door dungeon))))
@@ -1787,14 +1802,22 @@
                ((take) (string-append "E: Take " (item-title (cdr target))))
                ((harvest) (string-append "E: Harvest " (creature-name (cdr target))))
                ((lock)
-                (let ((l (lock-entry-lock (cdr target))))
-                  (string-append (if (matching-key-in-inventory g (lock-key-id l)) "E: Unlock " "E: Pick ")
-                                 (if (eq? (lock-kind l) 'door) "Locked Door" "Locked Chest")
-                                 " (Lv " (number->string (lock-level l)) ")")))
+                (let* ((le (cdr target)) (l (lock-entry-lock le)))
+                  (if (eq? (game-lock-state g le) 'closed)
+                      (string-append "E: Open " (lock-title le))
+                      (string-append (if (matching-key-in-inventory g (lock-key-id l)) "E: Unlock " "E: Pick ")
+                                     (lock-title le) " (Lv " (number->string (lock-level l)) ")"))))
                ((trap)
                 (string-append "E: Disarm " (title-words (trap-kind (trap-entry-trap (cdr target))))))
                ((secret) "E: Inspect Cracked Wall")
                ((door) (string-append "E: Enter " (place-name (cdr target))))
+               ((passage)
+                (case (passage-way g (cdr target))
+                  ((in) (string-append "E: Enter " (end-name (cdr target))))
+                  ((out) (string-append "E: Go out to " (end-name (cdr target))))
+                  ((up) "E: Go upstairs")
+                  ((down) "E: Go downstairs")
+                  (else "E: Go through the door")))
                ((shrine)
                 (let ((left (blessing-cooldown g)))
                   (if (> left 0)
@@ -1809,6 +1832,30 @@
                                    (place-name (find-place (car (entrance-location (way-out g))))))
                     (string-append "E: Ascend to "
                                    (tier-name (tier-for-depth (- (game-crypt-depth g) 1))))))))))
+
+    ;; How a passage to its far end leads from here: in, out, up, down, or through.
+    (define (passage-way g end)
+      (let ((back (passage-from (entrance-location end) (entrance-door-x end) (entrance-door-y end))))
+        (cond ((= (cdr (entrance-location end)) 0) 'out)
+              ((not (eq? (car (entrance-location end)) (car (game-location g)))) 'in)
+              (else
+               (let ((t (tile-at (game-world g) (entrance-door-x back) (entrance-door-y back))))
+                 (cond ((= t tile:stairs) 'up)
+                       ((= t tile:stairs-down) 'down)
+                       (else 'through)))))))
+
+    (define (end-name end) (place-name (find-place (car (entrance-location end)))))
+
+    (define (take-passage! g end)
+      (let ((way (passage-way g end)))
+        (go-to! g (entrance-location end) (entrance-x end) (entrance-y end) (entrance-angle end))
+        (emit-cue! g (if (indoors? g) 'step-stone 'step-ash))
+        (say! g (case way
+                  ((in) (string-append "You enter " (end-name end) "."))
+                  ((out) (string-append "You step out into " (end-name end) "."))
+                  ((up) "You climb the stairs.")
+                  ((down) "You go down the stairs.")
+                  (else "You go through the door.")))))
 
     (define (item-title it)
       (case (item-kind it)
@@ -1893,6 +1940,9 @@
                     (c (game-character g))
                     (key (matching-key-in-inventory g (lock-key-id lock))))
                (cond
+                 ((eq? (game-lock-state g le) 'closed)
+                  (restore-opened! lock)
+                  (open-lock-entry! g le))
                  ((and key (try-unlock-key! lock key))
                   (open-lock-entry! g le)
                   (emit-cue! g 'cast))
@@ -1920,6 +1970,7 @@
              (go-to! g (cons (place-id (cdr target)) 1))
              (emit-cue! g 'step-stone)
              (say! g (string-append "You descend into " (place-name (cdr target)) ".")))
+            ((passage) (take-passage! g (cdr target)))
             ((shrine) (receive-blessing! g))
             ((stairs-down) (game-descend-crypt! g))
             ((stairs) (game-ascend-crypt! g))))))
@@ -2014,7 +2065,7 @@
           (game-turn! g (* turn 2.4 dt))
           (walk! g dt (* up forward) (* up strafe))
           (update-swing! g dt live)
-          (when (in-dungeon? g)
+          (when (indoors? g)
             (when (> (game-detect-time g) 0.0)
               (scan-detect-horrors! g))
             (when (<= (%trap-scan-cd g) 0.0)
@@ -2074,7 +2125,7 @@
              (%vault-z-set! g 0.0)
              (%vault-vz-set! g 0.0)
              (land! g height)))
-          ((and (in-dungeon? g) (> z ceiling-z))
+          ((and (indoors? g) (> z ceiling-z))
            (%vault-z-set! g ceiling-z)
            (%vault-vz-set! g (min vz 0.0)))
           (else
@@ -2160,7 +2211,7 @@
               (if (>= next-acc stride-tiles)
                   (begin
                     (%step-acc-set! g (- next-acc (* stride-tiles (floor (/ next-acc stride-tiles)))))
-                    (emit-cue! g (if (in-dungeon? g) 'step-stone 'step-ash))
+                    (emit-cue! g (if (indoors? g) 'step-stone 'step-ash))
                     (when (game-sprinting? g) (wake-in-earshot! g sprint-noise)))
                   (%step-acc-set! g next-acc))))
           (when (>= (%walked g) 1)
@@ -2228,11 +2279,11 @@
                 (when arrow? (vector-set! p 9 (- vz (* gravity h))))
                 (cond (victim (projectile-hit! g p victim) #f)
                       ((and (solid? (game-world g) x y)
-                            (or (not arrow?) (in-dungeon? g) (< z (tile-height (game-world g) x y))))
+                            (or (not arrow?) (indoors? g) (< z (tile-height (game-world g) x y))))
                        (when arrow? (stick-arrow! g p x0 y0 (max 0 z0)))
                        #f)
                       ((and arrow? (<= z 0)) (stick-arrow! g p x y 0) #f)
-                      ((and arrow? (in-dungeon? g) (>= z crypt-height)) (stick-arrow! g p x y crypt-height) #f)
+                      ((and arrow? (indoors? g) (>= z crypt-height)) (stick-arrow! g p x y crypt-height) #f)
                       ((not (or arrow? (active? g x y))) #f)
                       (else (loop (+ i 1)))))))))
 

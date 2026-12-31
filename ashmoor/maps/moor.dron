@@ -4,16 +4,16 @@
   :layers {:tiles (
       "########################"
       "#......................#"
+      "#..hhhh.......hhhDh....#"
       "#..hhhh.......hhhhh....#"
-      "#..hhhh.......hhhhh....#"
-      "#..hhhh.......hhhhh....#"
+      "#..hhDh.......hDhhh....#"
       "#......................#"
       "#.........ww...........#"
       "#.........ww.......hhh.#"
-      "#..................hhh.#"
+      "#..................Dhh.#"
       "#...hhhhh..........hhh.#"
       "#...hhhhh..............#"
-      "#...hhhhh..............#"
+      "#...hhDhh..............#"
       "#......................#"
       "#......................#"
       "#......................#"
@@ -163,6 +163,51 @@
       :z 0.0
       :angle 0.0
       :props {:id bottle}
+    }
+    {
+      :id 17
+      :kind house-door
+      :x 5.5
+      :y 4.5
+      :z 0.0
+      :angle 90.0
+      :props {:id ilsa-door}
+    }
+    {
+      :id 18
+      :kind house-door
+      :x 6.5
+      :y 11.5
+      :z 0.0
+      :angle 90.0
+      :props {:id orlo-door}
+    }
+    {
+      :id 19
+      :kind house-door
+      :x 19.5
+      :y 8.5
+      :z 0.0
+      :angle 180.0
+      :props {:id mirella-door}
+    }
+    {
+      :id 20
+      :kind house-door
+      :x 15.5
+      :y 4.5
+      :z 0.0
+      :angle 90.0
+      :props {:id barnaby-door}
+    }
+    {
+      :id 21
+      :kind house-door
+      :x 17.5
+      :y 2.5
+      :z 0.0
+      :angle -90.0
+      :props {:id barnaby-back-door}
     }
   )
 }
