@@ -195,6 +195,15 @@
 (define spire-mesh (make-things-mesh (lambda (s) (stack! s 7 (list (list 1.05 foot) '(0.82 0.22) '(0.6 0.5) '(0.4 0.8) '(0.28 1.0)) white jagged))))
 (define crystal-mesh (make-things-mesh (lambda (s) (stack! s 6 (list (list 0.9 foot) '(1.0 0.35) '(0.62 0.78) '(0.12 1.0)) white even))))
 (define rock-mesh (make-things-mesh (lambda (s) (stack! s 9 (list (list 1.12 foot) '(1.08 0.2) '(0.9 0.62) '(0.68 0.9) '(0.48 1.0)) white jagged))))
+(define ruin-mesh ; a broken block, with what fell off it
+  (make-things-mesh
+   (lambda (s)
+     (box! s 0.0 0.0 1.0 1.0 foot 0.12 0.94 white 0.0 0.0)
+     (box! s -0.1 0.0 0.72 0.78 0.12 0.62 0.94 '#(226 224 220) 0.0 0.0)
+     (box! s -0.36 -0.3 0.38 0.4 0.62 1.0 0.82 white 0.0 0.0)
+     (box! s 0.3 0.42 0.2 0.2 0.62 0.78 0.6 '#(214 210 206) 0.0 0.0)
+     (box! s 0.78 -0.62 0.2 0.24 foot 0.26 0.7 '#(214 210 206) 0.0 0.0))))
+(define hair-mesh (make-things-mesh (lambda (s) (stack! s 5 (list (list 1.7 foot) '(1.5 0.03) '(0.8 0.07) '(0.62 0.5) '(0.12 1.0)) white even))))
 (define trunk-mesh (make-things-mesh (lambda (s) (stack! s 6 (list (list 1.3 foot) '(0.9 0.2) '(0.6 1.0)) white even))))
 (define leaves-mesh ; a lumpy ball
   (make-things-mesh (lambda (s) (stack! s 9 '((0.1 -0.92) (0.6 -0.74) (0.95 -0.3) (1.0 0.15) (0.78 0.62) (0.36 0.92)) white
@@ -207,6 +216,15 @@
      (box! s 0.0 0.88 0.19 0.24 0.6 1.0 0.8 white 0.0 0.0)
      (box! s 0.0 1.08 0.14 0.1 0.6 0.78 0.9 '#(232 188 176) 0.0 0.0)
      (for-each (lambda (x) (for-each (lambda (z) (box! s x z 0.08 0.08 foot 0.45 1.0 white 0.0 0.0)) '(-0.56 0.56))) '(-0.22 0.22)))))
+(define beast-mesh ; long in the neck, with a ridge along its back
+  (make-things-mesh
+   (lambda (s)
+     (box! s 0.0 -0.1 0.36 0.7 0.3 0.68 0.78 white 0.0 0.0)
+     (for-each (lambda (z tall) (box! s 0.0 z 0.05 0.12 0.62 tall 0.2 '#(255 226 190) 0.0 0.0)) '(-0.55 -0.2 0.15) '(0.76 0.86 0.8))
+     (box! s 0.0 0.66 0.16 0.2 0.5 0.9 0.8 white 0.0 0.0)
+     (box! s 0.0 0.88 0.18 0.3 0.8 1.0 0.7 white 0.0 0.0)
+     (box! s 0.0 -0.98 0.12 0.36 0.32 0.5 0.5 white 0.0 0.0)
+     (for-each (lambda (x) (for-each (lambda (z) (box! s x z 0.11 0.13 foot 0.36 1.0 '#(214 206 200) 0.0 0.0)) '(-0.56 0.36))) '(-0.3 0.3)))))
 (define (scattered! shape count seed add!) ; around a one-meter spot
   (do ((i 0 (+ i 1))) ((= i count))
     (let ((a (* 2.0 pi (hash seed i 1))) (r (sqrt (hash seed i 2)))) (add! (* 0.6 r (cos a)) (* 0.6 r (sin a)) i))))

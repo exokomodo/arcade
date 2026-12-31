@@ -157,7 +157,7 @@ Grabbing has its own rule: anything up to about 1.5 body heights long can be pic
 | Frost | 10,000 km | 1,250 km | 26,667 km | Open space |
 | The Sleeper | 100,000 km | 12,500 km | 266,667 km | The final fight |
 
-[#211](https://github.com/exokomodo/arcade/issues/211) sets the rules in code and resizes Home and its moon. [#232](https://github.com/exokomodo/arcade/issues/232) builds the larger worlds, and [#234](https://github.com/exokomodo/arcade/issues/234) makes them edible.
+[#211](https://github.com/exokomodo/arcade/issues/211) sets the rules in code and resizes Home and its moon. [#232](https://github.com/exokomodo/arcade/issues/232) built the larger worlds, and [#234](https://github.com/exokomodo/arcade/issues/234) makes them edible.
 
 ---
 
@@ -319,7 +319,7 @@ In every ending an egg leaves you. New Game+ is what hatches from it: 1.8 m tall
 
 # Part 2: The Game Today
 
-The current game runs from 1.8 m to 267,000 km in six stages, which start at 1.8, 25, 80, 250, 800, and 2,500 m, and is seen from behind the kaiju, or from overhead during space trips. Its five bodies are Home (10 km), the Moon, Pelagia, and Ember (4 km), and Frost (6 km). Sprinting speed comes from `sprint-curve` in `(kaiju sphere)`, and walking is 0.4 times that. [#226](https://github.com/exokomodo/arcade/issues/226) replaces the stages, and [#232](https://github.com/exokomodo/arcade/issues/232) the other planets. The [README](README.md) has its controls and rules.
+The current game runs from 1.8 m to 267,000 km in six stages, which start at 1.8, 25, 80, 250, 800, and 2,500 m, and is seen from behind the kaiju, or from overhead during space trips. Its six bodies are the Moon (4 km), Home (10 km), Pelagia (100 km), Ember (1,000 km), Frost (10,000 km), and the Sleeper (100,000 km). Sprinting speed comes from `sprint-curve` in `(kaiju sphere)`, and walking is 0.4 times that. [#226](https://github.com/exokomodo/arcade/issues/226) replaces the stages. The [README](README.md) has its controls and rules.
 
 ## Rendering
 
@@ -371,13 +371,14 @@ Orientation is never stored as latitude/longitude. Instead, a **frame** is an or
 
 ### Seeded Cube-Sphere Quadtree Terrain (`(kaiju world)`, `#12`)
 
-> **Current game.** Lookup, detail levels, and what stands on each world are replaced by [#232](https://github.com/exokomodo/arcade/issues/232), which keeps the cube-sphere.
 
 - **Topology:** Six equal-angle cube faces projected onto the unit sphere eliminate polar pinching.
 - **Streaming:** Lazy quadtree nodes are created on first visit and cached in memory. Per-frame creation is capped at `split-budget = 12` (unlimited only on frame 0) so new ground refines over a few frames with zero stutter.
-- **Cell resolution:** Finest level is `max-level = 9 + ceiling(log2(breadth))`, where `breadth` is $R / 2{,}000\text{ m}$, keeping finest ground cells 3 to 6 m across on every planet regardless of radius.
-- **Terrain & climate:** Deterministic integer `hash` feeds sums of sine waves for hills, continents (added for planets wider than 2 km so orbital views read as landmasses rather than noise), and climate zones (water `sea = -20 m`, shore, temperate, forest, desert, polar ice above `|y| > 0.9`, mountains above `42 m`). `make-world` takes an optional theme (`moon`, `temperate`, `ocean`, `volcanic`, `glacial`) that reshapes those hills and picks the props: craters, domes, and antennas; ocean and islands; calderas and spires; snow ridges and crystals.
-- **Real-size props:** Buildings, cars, trees, cows, and rocks keep their real-world heights on every planet. Bigger worlds hold *more* towns and terrain (`round(12 × breadth²)` dry-land towns, up to 300), never oversized houses.
+- **Natural size:** Up to Home's size, everything is as big as in real life. Past that, all lengths on a world are multiplied by `(natural-size)`, $R / 1{,}000\text{ m}$: 100 on Pelagia, 1,000 on Ember, 10,000 on Frost, and 100,000 on the Sleeper. So each of them is the same amount of work as a planet 1 km in radius, and as full. A kaiju arrives at `(arrive-height)`, $R / 80$, which is where it leaves the world before.
+- **Cell resolution:** Finest level is `max-level = 9 + ceiling(log2(breadth))`, where `breadth` is $R / 2{,}000\text{ m}$ divided by the natural size. Finest ground cells are 3 to 6 m across up to Home's size, and half as wide as an arriving kaiju is tall on bigger worlds.
+- **Terrain & climate:** Deterministic integer `hash` feeds sums of sine waves for hills, continents (added for planets wider than 2 km so orbital views read as landmasses rather than noise), and climate zones (water `sea = -20 m`, shore, temperate, forest, desert, polar ice above `|y| > 0.9`, mountains above `42 m`). `make-world` takes an optional theme (`moon`, `temperate`, `ocean`, `volcanic`, `glacial`, `living`) that reshapes those hills and picks the props: craters, domes, and antennas; ocean and islands; calderas and spires; snow ridges and crystals; hair and lumps in the skin.
+- **Props:** Buildings, cars, trees, cows, and rocks keep their real-world heights up to Home's size. Bigger worlds have trees, beasts, reefs, and ruins to match their natural size, with domes in Pelagia's towns, and no cars or cows. There are beasts in their seas too, as kaiju wade there.
+- **Towns by place:** Up to Home's size, a planet has `round(12 × breadth²)` towns on dry land, up to 300, each with a city plan. A bigger one is split into cells about 1,800 m wide (times the natural size), and whether a cell has a town, where, and how big follow from the seed and the cell alone. Only the capital, where the kaiju lands, is searched for. Finding the towns near a spot looks at that cell and the ones around it, so it takes as long on any of them.
 
 ### Cities (`(kaiju city)`, `#218`)
 
@@ -417,9 +418,9 @@ Growth is buffered so a single crowded town never explodes height in seconds, wh
 - **Digestion rate:** `digestion = 0.011 / s` — nonstop eating roughly triples height every ~100 s.
 - **Volume-based nutrition (`meal-growth`):**
   $$\text{gain} = \frac{0.4 \cdot (h/8)^{0.35} \cdot \max(1, h/80)^{1.9} \cdot \text{volume}}{3 h^3}$$
+  where lengths are divided by the natural size, so a meal is worth as much on every world
 - **Healing from meals:** Eating restores `min(3.0, 150.0 × gain)` health immediately.
 - **No hunger meter:** Eating is purely rewarding momentum, never punitive upkeep.
-- **Frost pacing note (`#73`):** Late-stage nutrition and rock/prop density on 6 km Frost are tuned so climbing from 1,000 m to 2,250 m takes minutes rather than dragging.
 
 ---
 
@@ -524,7 +525,7 @@ Wrecking buildings and cars raises `alert` (`0.0 → 5.0`, decaying after 6 s ca
 | Moon | Selene, Ridge Stalker | `0.90×` | `1.1` | Gaunt long-legged hopper, whip tail, acid |
 | Pelagia | Thalassor, Tide Sovereign | `1.10×` | `1.3` | Frilled, finned, low-slung, acid |
 
-- **Prime Progenitor trigger:** On Frost at **Stage 6 (`≥ 2,500 m`)**, until it has been devoured. Stage 6 was chosen over the 750 m escape height because it is an announced milestone and the one that unlocks *World Eater*. It replaces a roaming rival at once, and lets a fight or a meal finish first. It appears within `30 s` even if a rival was just beaten.
+- **Prime Progenitor trigger:** On Frost, once Hoarfang has fallen, at **Stage 6 (`≥ 2,500 m`)**, until it has been devoured. Anything tall enough to land on Frost is at Stage 6. It replaces a roaming rival at once, and lets a fight or a meal finish first. It appears within `30 s` even if a rival was just beaten.
 - **Phases** (`1.2×` size, toughness `2.0`), set by its health:
   1. Claw, tail, and frost breath at normal speed.
   2. **Enraged, below 50%:** moves play `1.35×` faster, rests drop from `0.7 s` to `0.4 s`, and it adds the `stomp`: a `1.0 s` wind-up at normal speed, then a shockwave `1.4 h` all around, cleared by hopping (`lift ≥ 0.15 h`).
@@ -542,7 +543,7 @@ Wrecking buildings and cars raises `alert` (`0.0 → 5.0`, decaying after 6 s ca
 
 Interplanetary trips remain playable from the tilted overhead camera on a flat 2D flight plane measured in **body heights at takeoff**:
 
-- **Corridor:** `x ∈ [-12.0, 12.0]` lateral lane, `y ∈ [0.0, length]`, where `length` is `(route-trip-length from to)` in `(kaiju solar)`, from ~`101` (Home ↔ Moon) to ~`184` (Moon ↔ Frost); `130.0` is the default (`pull-in` draws the kaiju to center over the last `16` units).
+- **Corridor:** `x ∈ [-12.0, 12.0]` lateral lane, `y ∈ [0.0, length]`, where `length` is `(route-trip-length from to)` in `(kaiju solar)`, from ~`101` (Home ↔ Moon) to ~`197` (Moon ↔ the Sleeper); `130.0` is the default (`pull-in` draws the kaiju to center over the last `16` units).
 - **Pacing:** Steady forward drift `1.8 / s` (`W`/`S` throttle ±40%, `Shift` boost `2×`). Unboosted trip at the default length takes ~60–90 s; boosted ~25–50 s.
 - **Dodge:** `Space` dashes laterally (`9.0 / s` for `0.25 s`, `0.4 s` i-frames, `1.2 s` cooldown) and leaves fading afterimages.
 - **Slipstream rings:** Seeded from the route, about one every `26` units. Flying through one multiplies speed by `1.7` for `2.5 s`, resets the dodge cooldown, and restores `5` health.
@@ -696,13 +697,13 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 | `(kaiju pacing)` | Live | Estimated hours per stage, and the assumptions behind them |
 | `(kaiju progression)` | Live | Skill mastery, molt perks, world quests, and planet affinity |
 | `(kaiju save)` | Live | Atomic saves and share codes |
-| `(kaiju solar)` | Live | Five-body catalog, orbits, and routes |
+| `(kaiju solar)` | Live | Six-body catalog, orbits, and routes |
 | `(kaiju tuning)` | Live | Numbers tuned by feel, which the dev menu and console change |
 | `(kaiju yard)` | Live | Test yard layout and movement readouts |
 
 ### Performance Budgets (`#38`)
 
-> **Current game.** Terrain budgets are replaced by [#232](https://github.com/exokomodo/arcade/issues/232), and the crowd and enemy caps by [#219](https://github.com/exokomodo/arcade/issues/219) and [#225](https://github.com/exokomodo/arcade/issues/225).
+> **Current game.** The crowd and enemy caps are replaced by [#219](https://github.com/exokomodo/arcade/issues/219) and [#225](https://github.com/exokomodo/arcade/issues/225).
 
 - **Target:** 60 FPS (`16.6 ms` frame budget) in `-c opt` builds.
 - **Terrain & visibility:** at most two ground meshes built and `split-budget = 12` newly allocated quadtree nodes per frame, horizon culling, shrinking/removing outgrown detail levels, and idling off-screen planets during spaceflight.

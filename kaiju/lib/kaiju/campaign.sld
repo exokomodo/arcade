@@ -20,7 +20,7 @@
           campaign->entries entries->campaign next-seed format-time)
   (import (scheme base) (scheme inexact))
   (begin
-    (define planet-count 5)
+    (define planet-count 6)
     (define max-damage 4096)
 
     ;; The nine stages of #208, with the height each begins at. Saves hold a stage beside its height,

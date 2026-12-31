@@ -1,0 +1,242 @@
+^World {
+  :width 26
+  :height 20
+  :layers {:tiles (
+      "mmmmmmmmmmmmmmmmmmmmmmmmmm"
+      "mmmmm...mmmmmmmmmmm...mmmm"
+      "mmmm....mmmmmmmmmm.....mmm"
+      "mmmmm..mmmmm...mmmm...mmmm"
+      "mmmmmm.mmm..,,..mmmm.mmmmm"
+      "m...mm..m..,,,...mm..mmmmm"
+      "m...mmm...,,.,,.....mmmmmm"
+      "mm.mmmmm.,....,..m.mmm..mm"
+      "mm..mm..,,.....,.mmmm...mm"
+      "mmm.....,......,,..mm...mm"
+      "mmmmmmm.,.....,,,m....mmmm"
+      "mmm..mmm.,,..,,..mmm.mmmmm"
+      "mmm...mmm..,,,..mmmm..mmmm"
+      "mmmmm..mmm..,..mm?mmm..mmm"
+      "mmmm....mmmm.mmm........mm"
+      "mmmmm.mmmmm..mm..mmm....mm"
+      "mmmmm.......mmm...mmmmmmmm"
+      "mmmmmmm.mmmmmmmmmmmmmmmmmm"
+      "mmmmmm..mmmmmmmmmmmmmmmmmm"
+      "mmmmmm<mmmmmmmmmmmmmmmmmmm"
+    )}
+  :entities (
+    {
+      :id 1
+      :kind spawn
+      :x 6.5
+      :y 18.5
+      :z 0.0
+      :angle -90.0
+      :props {:name "Green Burrow"}
+    }
+    {
+      :id 2
+      :kind anchor
+      :x 12.5
+      :y 8.5
+      :z 0.0
+      :angle 0.0
+      :props {:name boss-room}
+    }
+    {
+      :id 3
+      :kind anchor
+      :x 1.5
+      :y 5.5
+      :z 0.0
+      :angle 0.0
+      :props {:name shrine-1}
+    }
+    {
+      :id 4
+      :kind anchor
+      :x 3.5
+      :y 11.5
+      :z 0.0
+      :angle 0.0
+      :props {:name shrine-2}
+    }
+    {
+      :id 5
+      :kind rat
+      :x 6.5
+      :y 2.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 6
+      :kind rat
+      :x 22.5
+      :y 9.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 7
+      :kind rat
+      :x 18.5
+      :y 14.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 8
+      :kind gulp-hound
+      :x 12.5
+      :y 5.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 9
+      :kind gulp-hound
+      :x 10.5
+      :y 7.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 10
+      :kind gulp-hound
+      :x 15.5
+      :y 7.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 11
+      :kind gulp-hound
+      :x 9.5
+      :y 10.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 12
+      :kind gulp-hound
+      :x 15.5
+      :y 10.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 13
+      :kind gulp-hound
+      :x 12.5
+      :y 12.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 14
+      :kind gold
+      :x 17.5
+      :y 16.5
+      :z 0.0
+      :angle 0.0
+      :props {:amount 31}
+    }
+    {
+      :id 15
+      :kind arrow
+      :x 6.5
+      :y 14.5
+      :z 0.0
+      :angle 0.0
+      :props {
+        :id bone-arrow
+        :amount 9
+      }
+    }
+    {
+      :id 16
+      :kind organ
+      :x 7.5
+      :y 1.5
+      :z 0.0
+      :angle 0.0
+      :props {:id gaping-maw}
+    }
+    {
+      :id 17
+      :kind clutter
+      :x 20.5
+      :y 2.5
+      :z 0.0
+      :angle 0.0
+      :props {:id plate}
+    }
+    {
+      :id 18
+      :kind clutter
+      :x 23.5
+      :y 15.5
+      :z 0.0
+      :angle 0.0
+      :props {:id bottle}
+    }
+    {
+      :id 19
+      :kind bed
+      :x 12.5
+      :y 9.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 20
+      :kind weapon
+      :x 12.5
+      :y 9.5
+      :z 0.225
+      :angle 0.0
+      :props {:id runts-tooth}
+    }
+    {
+      :id 21
+      :kind chest
+      :x 23.5
+      :y 8.5
+      :z 0.0
+      :angle 0.0
+      :props {
+        :level 18
+        :gold 22
+        :armor moor-hide-helm
+        :organ gaping-maw
+      }
+    }
+    {
+      :id 22
+      :kind ichor-vent
+      :x 21.5
+      :y 15.5
+      :z 0.0
+      :angle 0.0
+      :props {:level 15}
+    }
+    {
+      :id 23
+      :kind maw-snare
+      :x 7.5
+      :y 16.5
+      :z 0.0
+      :angle 0.0
+      :props {:level 20}
+    }
+    {
+      :id 24
+      :kind secret
+      :x 17.5
+      :y 13.5
+      :z 0.0
+      :angle 0.0
+      :props {:hint "The moss here grows in the shape of a door. It is not very good at it."}
+    }
+  )
+}

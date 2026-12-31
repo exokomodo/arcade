@@ -333,7 +333,7 @@
 (check-true "G shows minimap again" minimap-open?)
 (km-draw)
 
-;; Landmarks & nearest-landmark across all five planets.
+;; Landmarks & nearest-landmark across all six planets.
 (for-each
  (lambda (p-idx)
    (set-foot-on! p-idx)
@@ -348,7 +348,7 @@
      (check-true "nearest-landmark returns landmark" (landmark? near))
      (check-true "biome-at returns symbol" (symbol? b))
      (km-draw)))
- '(0 1 2 3 4))
+ '(0 1 2 3 4 5))
 
 ;; -- 5. Comfort Overlay (K), Mute (M), Camera, Turn Speed, Shake, Flash & Subtitles ----------
 (reset-sandbox!)
@@ -643,9 +643,10 @@
 (define (measure-feed-gain p-idx)
   (reset-sandbox!)
   (set-foot-on! p-idx)
-  (grow-to! 16.0)
+  ;; The same meal for its size on every planet.
+  (grow-to! (* 16.0 (natural-size)))
   (set! meal 0.0)
-  (feed! 500.0)
+  (feed! (* 500.0 (expt (natural-size) 3)))
   meal)
 
 (let ((moon-g (measure-feed-gain 3))

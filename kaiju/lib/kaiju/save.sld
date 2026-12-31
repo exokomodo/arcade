@@ -31,7 +31,7 @@
     (define save-version 3)      ; 1 and 2 are from before the campaign in #208, and only their bodies carry over
     (define save-slots 3)
     (define max-eaten 256)
-    (define planet-count 5)
+    (define planet-count 6)
     (define max-eaten-level 20)
 
     ;; -- Save record -------------------------------------------------------------------------

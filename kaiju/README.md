@@ -55,7 +55,7 @@ Every move leads into the next:
 
 The first rival on each planet is its ruler, with its own build, size, and a nameplate while you fight: Gorrak (Home), Cindermaw (Ember), Hoarfang (Frost), Selene (Moon), and Thalassor (Pelagia). A ruler keeps coming back until you beat it. After that, unnamed strays move in.
 
-Reach Stage 6 (2,500 m) on Frost and the **Prime Progenitor** wakes. Its health sets its phase:
+Beat Hoarfang on Frost and the **Prime Progenitor** wakes, for a kaiju at Stage 6 (2,500 m), which anything big enough to get there is. Its health sets its phase:
 
 1. Claws, tail, and frost breath.
 2. Below 50%, enraged: shorter warnings, and stomps that send a shockwave all around it. Jump over them.
@@ -105,7 +105,7 @@ The first change marks the run, and `DEV RUN` shows in the bottom left corner. A
 
 ### Starts & Snapshots
 
-`(starts)` lists the stages you can begin at: `street`, `rooftops`, `skyline`, `giant`, and `space`. Each starts a new run in the same solar system, just as tall as that stage begins, with a body, perks, and skill mastery to match. The other four arrive with their worlds in [#232](https://github.com/exokomodo/arcade/issues/232). To launch straight into one:
+`(starts)` lists the stages you can begin at: `street`, `rooftops`, `skyline`, `giant`, `pelagia`, `ember`, `frost`, `sleeper`, and `space`. Each starts a new run in the same solar system, just as tall as that stage begins, with a body, perks, and skill mastery to match. To launch straight into one:
 
 ```bash
 bazel run -c opt //kaiju -- --eval "(start! 'skyline)"
@@ -151,15 +151,18 @@ A monument stands at each landmark: rune-carved monoliths and gates, towers and 
 
 ## Solar System & Space Encounters (`N`)
 
-Every world pulls at 10 m/s², so a full jump beats escape velocity once you're an eighth of its radius tall, carrying you to the destination selected on the Star Map (`N`, click a body or press `1`–`5`, `Tab` to cycle). Each planet keeps its own terrain (dry cratered plains and research domes on the Moon, island archipelagos on Pelagia, calderas and basalt spires on Ember, snow ridges and crystals on Frost) and growth pacing (`body-nutrition`):
+Every world pulls at 10 m/s², so a full jump beats escape velocity once you're an eighth of its radius tall, carrying you to the destination selected on the Star Map (`N`, click a body or press `1`–`6`, `Tab` to cycle). Each planet keeps its own terrain (dry cratered plains and research domes on the Moon, island archipelagos on Pelagia, calderas and basalt spires on Ember, snow ridges and crystals on Frost, and hair and skin on a world the map won't name) and growth pacing (`body-nutrition`):
 
 | Body | Radius | Height needed to leave | Nutrition scale |
 | --- | --- | --- | --- |
 | Moon | 4 km | 500 m | `1.15x` |
 | Home | 10 km | 1,250 m | `1.00x` |
-| Pelagia | 4 km | 500 m | `0.82x` |
-| Ember | 4 km | 500 m | `0.82x` |
-| Frost | 6 km | 750 m | `0.62x` |
+| Pelagia | 100 km | 12.5 km | `0.82x` |
+| Ember | 1,000 km | 125 km | `0.82x` |
+| Frost | 10,000 km | 1,250 km | `0.62x` |
+| Unnamed | 100,000 km | 12,500 km | `0.62x` |
+
+Past Home, everything on a world grows with it: trees, beasts, ruins, reefs, and armies are ten times as big on each world as on the last. The Star Map says how tall you have to be before the next one has anything small enough to eat. You always are by the time you can leave the one before it. When you land, a sprint around any of them takes about 8 minutes.
 
 Trips take longer the further apart two orbits are: Home to the Moon is about half as far as the Moon to Frost. Fly through the golden slipstream rings along the way for a short burst of speed, a little health, and an instant dodge. Ember and Frost have rings of their own, which you can see from space.
 
@@ -200,7 +203,7 @@ bazel run //kaiju:pacing
 
 This prints how many hours each stage takes and the total, without opening a window. It plays through the stages with the game's own rules for food, digestion, rewards, perks, and quests, for three players: one who only follows the story, a typical one, and one who does everything.
 
-How fast they eat, fight, travel, and finish missions is guesswork, and all of it sits in the `assumptions` table in [`lib/kaiju/pacing.sld`](lib/kaiju/pacing.sld). Correct it from the play times that the dev menu shows. `game-stages` in the same file lists what there is to do in each stage. There are no missions yet, no world past Frost, and defeats aren't counted.
+How fast they eat, fight, travel, and finish missions is guesswork, and all of it sits in the `assumptions` table in [`lib/kaiju/pacing.sld`](lib/kaiju/pacing.sld). Correct it from the play times that the dev menu shows. `game-stages` in the same file lists what there is to do in each stage. There are no missions yet, and defeats aren't counted.
 
 ## Code
 
@@ -219,7 +222,7 @@ How fast they eat, fight, travel, and finish missions is guesswork, and all of i
 - [`lib/kaiju/space.sld`](lib/kaiju/space.sld): flight plane steering, dodging, slipstream rings, and asteroid belt.
 - [`lib/kaiju/build.sld`](lib/kaiju/build.sld): body proportions, stage-gated parts, budgets, palettes, presets, and stats.
 - [`lib/kaiju/save.sld`](lib/kaiju/save.sld): atomic save/load serialization, `KJ1-...` build sharing codes, and the local rival pool.
-- [`lib/kaiju/solar.sld`](lib/kaiju/solar.sld): 5-body solar system catalog, nutrition, orbital positions, planetary ring colors, and route helpers.
+- [`lib/kaiju/solar.sld`](lib/kaiju/solar.sld): 6-body solar system catalog, nutrition, orbital positions, planetary ring colors, and route helpers.
 - [`lib/kaiju/encounter.sld`](lib/kaiju/encounter.sld): cosmic space kaiju encounters (`Void Stalker`, `Nebula Leviathan`, `Moon Wurm`).
 - [`lib/kaiju/progression.sld`](lib/kaiju/progression.sld): skill mastery, Stage 2–6 Molt Perks, world quests, and planet affinity.
 - [`lib/kaiju/map.sld`](lib/kaiju/map.sld): orthographic globe projection, biomes, seeded landmarks, and minimap markers.
