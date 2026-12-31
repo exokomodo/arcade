@@ -5,8 +5,9 @@
   (export npc-name greeting topics topic-response topic-effect journal-text quest-reward word-wrap
           topic-key transcript-width link-lines
           quest-giver npc-title npc-greeting npc-topics npc-topic-response npc-topic-action
-          npc-faction npc-faction-topics npc-faction-response)
-  (import (scheme base) (scheme char) (scheme cxr) (ashmoor factions) (ashmoor people))
+          own-topic? everyday-topic? npc-faction npc-faction-topics npc-faction-response)
+  (import (scheme base) (scheme char) (scheme cxr) (ashmoor factions) (ashmoor lines)
+          (ashmoor people) (ashmoor place))
   (begin
     (define quest-giver 'ilsa) ; of the Ember Reliquary
     (define npc-name (person-name quest-giver))
@@ -21,13 +22,25 @@
         ((20) "That light in your pack. Is that what I think it is?")
         (else "The hearth burns again, thanks to you. Cinderfell remembers its friends.")))
 
-    (define (npc-greeting npc-id stage)
+    ;; Here and below, what someone says can depend on feelings: their disposition toward the
+    ;; player and then the player's bounty. Left out, they are as at first, and none.
+    (define (call-with-feelings npc-id feelings proc)
+      (proc (if (pair? feelings) (car feelings) (person-disposition npc-id))
+            (if (and (pair? feelings) (pair? (cdr feelings))) (cadr feelings) 0)))
+
+    ;; The line for whoever is most like this person, or "".
+    (define (shared-line npc-id topic feelings)
+      (or (call-with-feelings npc-id feelings
+            (lambda (disposition bounty) (line-text npc-id topic disposition bounty)))
+          ""))
+
+    (define (npc-greeting npc-id stage . feelings)
       (case npc-id
         ((ilsa) (greeting stage))
         ((orlo) "Mind the bone-saw, outlander. Bring me fresh barrow organs and I'll stitch a living blade that drinks back. Short on gristle? I still keep honest steel on the rack.")
         ((mirella) "Step lightly past the jars, dearie. Mending draughts, crooked rumors, and spells the shrine-keepers pretend they never wrote down.")
         ((barnaby) "Hush—hear the sky ticking? Three stars slid down into the salt-bog last night, and the things beneath the moor are humming in answer.")
-        (else "Ash on your boots, outlander. What do you want?")))
+        (else (shared-line npc-id 'greeting feelings))))
 
     ;; (id title min-stage)
     (define all-topics
@@ -63,33 +76,9 @@
         (birthsigns . "the crooked signs")
         (hollow-choir . "the Hollow Choir")))
 
-    ;; What people know of each other's topics, as (npc id title reply).
-    (define shared-topics
-      '((ilsa hollow-choir "the Hollow Choir"
-         "Barnaby's word for the singing below. I call it the unburied. Leave them a prayer or a blade, but never a verse in return.")
-        (ilsa organs "harvesting organs"
-         "Orlo's trade. What is laid under stone should stay whole. Still, I would rather you came back alive than clean.")
-        (orlo hollow-choir "the Hollow Choir"
-         "Lovely lungs. If one of them drops, bring me the bell from its chest before it stops humming.")
-        (mirella barrow "Vel Aruun barrow"
-         "I buy what climbs out of it and never ask what it wanted. Take a mending draught down with you, dearie. Take two.")
-        (mirella hollow-choir "the Hollow Choir"
-         "They sing in threes, always a note flat. I stopped my ears with candle wax once and heard them better.")
-        (barnaby barrow "Vel Aruun barrow"
-         "The oldest cork of them all. Aruun was hammered in to stop the neck, and corks do not enjoy their work.")
-        (barnaby aruun "Aruun"
-         "A chieftain, Ilsa says. The sky says a doorman. He was not laid down to rest, friend. He was laid down to lean on the door.")))
-
-    (define (shared-topic npc-id id)
-      (let loop ((ts shared-topics))
-        (cond ((null? ts) #f)
-              ((and (eq? (caar ts) npc-id) (eq? (cadar ts) id)) (car ts))
-              (else (loop (cdr ts))))))
-
     ;; Words that name a topic, in any case. Hearing one teaches the topic.
     (define topic-keywords
-      '((cinderfell "cinderfell")
-        (barrow "vel" "aruun" "barrow")
+      '((barrow "vel" "aruun" "barrow")
         (barrow "vel" "aruun")
         (barrow "barrow")
         (reliquary "ember" "reliquary")
@@ -101,6 +90,7 @@
         (living-blades "living" "weapons")
         (workshop "workshop")
         (rumors "rumors")
+        (latest-rumor "rumor")
         (spell-lore "spells")
         (icarian "icarian" "vault")
         (falling-stars "stars")
@@ -125,15 +115,22 @@
               ((>= stage (caddr (car ts))) (loop (cdr ts) (cons (cons (caar ts) (cadar ts)) acc)))
               (else (loop (cdr ts) acc)))))
 
-    ;; Services come first.
-    (define (npc-topics npc-id stage)
+    ;; Services come first, then what only they know, then what they share with others.
+    (define (npc-topics npc-id stage . feelings)
+      (let ((own (services-and-own-topics npc-id stage)))
+        (append own
+                (let loop ((ts (call-with-feelings npc-id feelings
+                                 (lambda (disposition bounty) (line-topics npc-id disposition bounty)))))
+                  (cond ((null? ts) '())
+                        ((assq (caar ts) own) (loop (cdr ts)))
+                        (else (cons (car ts) (loop (cdr ts)))))))))
+
+    (define (services-and-own-topics npc-id stage)
       (append (map (lambda (id) (cons id (service-title id))) (person-services npc-id))
-              (own-topics npc-id stage)
-              (let loop ((ts shared-topics))
-                (cond ((null? ts) '())
-                      ((eq? (caar ts) npc-id)
-                       (cons (cons (cadar ts) (caddr (car ts))) (loop (cdr ts))))
-                      (else (loop (cdr ts)))))))
+              (own-topics npc-id stage)))
+
+    (define (own-topic? npc-id id stage)
+      (and (assq id (services-and-own-topics npc-id stage)) #t))
 
     (define (own-topics npc-id stage)
       (case npc-id
@@ -203,16 +200,15 @@
          "If you hear wet harmonizing behind the moss-stone, keep your lantern low. The Hollow Choir remembers every voice that ever shouted down a well—and it loves a duet.")
         (else "")))
 
-    (define (npc-topic-response npc-id id stage)
-      (cond
-        ((shared-topic npc-id id) => cadddr)
-        (else
-         (case npc-id
-           ((ilsa) (topic-response id stage))
-           ((orlo) (orlo-response id))
-           ((mirella) (mirella-response id))
-           ((barnaby) (barnaby-response id))
-           (else (if (service? id) "Marks first, then we will see to it." ""))))))
+    ;; What only they would say, or else the shared line.
+    (define (npc-topic-response npc-id id stage . feelings)
+      (let* ((own (case npc-id
+                    ((ilsa) (topic-response id stage))
+                    ((orlo) (orlo-response id))
+                    ((mirella) (mirella-response id))
+                    ((barnaby) (barnaby-response id))
+                    (else (if (service? id) "Marks first, then we will see to it." "")))))
+        (if (string=? own "") (shared-line npc-id id feelings) own)))
 
     ;; The quest stage a topic moves to, or #f.
     (define (topic-effect id stage)
@@ -275,7 +271,7 @@
                           (tag (- n 1) (cdr ws) (cdr keys)))))))))
 
     (define (longest-keyword keys)
-      (let loop ((ks topic-keywords) (best #f))
+      (let loop ((ks all-keywords) (best #f))
         (cond ((null? ks) best)
               ((and (starts-with? keys (cdar ks))
                     (or (not best) (> (length (car ks)) (length best))))
@@ -301,4 +297,14 @@
                (reverse (if (> i start) (cons (substring text start i) acc) acc)))
               ((char=? (string-ref text i) #\space)
                (loop (+ i 1) (+ i 1) (if (> i start) (cons (substring text start i) acc) acc)))
-              (else (loop (+ i 1) start acc)))))))
+              (else (loop (+ i 1) start acc)))))
+
+    ;; Every place that people live in is a topic of its own, by name.
+    (define all-keywords
+      (append (apply append
+                     (map (lambda (p)
+                            (if (eq? (place-kind p) 'dungeon)
+                                '()
+                                (list (cons (place-id p) (map bare-word (split-words (place-name p)))))))
+                          places))
+              topic-keywords))))

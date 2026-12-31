@@ -188,13 +188,26 @@ The walled village beneath the volcano expands beyond a single shrine-keeper int
   - **Graft-Guild** — barrow-barbers and organ-forgers pushing weapon anatomy past polite limits.
   - **Deep-Watchers** — watchers of the sunken bell, eyes, and creeping choir beneath the moor.
 
-Everyone is a row in the `(ashmoor people)` table: ID, name, species, guild and rank, home and facing, services, lessons, level, disposition, response to an attack, what they carry, and which picture to draw. Adding a person takes a row and nothing else. Someone with no lines of their own still greets the player, sells what their services name, and speaks for their guild.
+Everyone is a row in the `(ashmoor people)` table: ID, name, species, guild and rank, home and facing, services, lessons, level, disposition, response to an attack, what they carry, and which picture to draw. Adding a person takes a row and nothing else. Someone with no lines of their own uses shared ones (below), sells what their services name, and speaks for their guild.
 
 - **Bodies:** each person has a creature's body, with health and fighting skill set by level, so weapons, arrows, spells, staggers, and falls work on people too. They ignore the player until attacked. Then their liking (below) drops by 30, they stop talking, and they fight back or run, until the player is 14 tiles away.
 - **Facing:** a person faces the way their row says, turns to whoever talks to them, and is drawn from behind when seen from there.
 - **Death:** the dead stay dead and offer nothing. `E` searches the body once for what they carried. Killing someone an unfinished quest needs, the reliquary's giver or the last of a guild with quests left, shows a warning, and the game goes on. A faction quest can be reported to any living member of the guild.
 
 Dialogue stays keyword-topic based with Personality/reputation-gated lines, and quest stages append dated entries to the journal. A conversation is a scrolling transcript. Hearing a keyword teaches its topic, which is saved and then offered by everyone who knows it; services and quest actions are always listed.
+
+**Shared lines (`(ashmoor lines)`).** Anyone can be asked their name, their trade, their settlement, nearby places, and the latest rumor, without having heard of them first. Other topics are offered by whoever has a line on them. A line is a row of a topic, conditions, and text:
+
+| Condition | The speaker |
+|---|---|
+| `person` | is this one |
+| `species`, `guild` | belongs to it |
+| `rank` | holds at least this rank in their guild |
+| `settlement`, `region` | has their home there |
+| `disposition` | likes the player between these two values |
+| `bounty` | knows the player to owe at least this much (always 0 until bounties exist, #196) |
+
+The line with the most conditions wins, and one for a person beats any shared one. When counts tie, conditions rank in this order: bounty, disposition, settlement, rank, guild, species, region. Text can fill in the speaker's name, rank, settlement, and region, the name of any place in `(ashmoor place)`, and directions worked out from the speaker's home to each dungeon door there. A line naming an unknown place, species, or guild stops the game at startup. Every topic everyone can be asked needs one line with no conditions.
 
 **Persuasion, haggling, and trainers (`(ashmoor game_social)`).** A person's disposition is their faction's view of the player (Mirella has none), Personality, how far their row's disposition is from 50, and a personal *liking* from -100 to 100 that starts at zero. Saves keep liking as the optional character key `dispositions`.
 
@@ -303,6 +316,7 @@ Opening a menu or conversation releases the mouse automatically, and closing it 
 | `(ashmoor item_art)` | Pixel art for loose items and furniture |
 | `(ashmoor creature_art)` | Walk, attack, hurt, and corpse pixel art for every creature |
 | `(ashmoor people)` | Table of people by ID, the services they can offer, and their bodies, and facing in a running game |
+| `(ashmoor lines)` | Dialogue lines shared by species, guild, and place, and which one a person uses |
 | `(ashmoor dialogue)` | Keyword topics, quest stages, journal entries, and word wrapping |
 | `(ashmoor save)` | Versioned s-expression save schema, strict validation, and staged `$HOME/.ashmoor-save.scm` I/O |
 | `(ashmoor game_crypt)` | Crypt level record, tier creature and loot scaling, and seeded lock, trap, secret, and anchor placement |
@@ -328,7 +342,7 @@ Epic #56 built the systems described above: modular crypts, directional combat, 
 4. **Places and dungeons:** Place IDs (#161) and the baked Vel Aruun (#165) are done. Next come Shifting Barrows (#166) and the remaining dungeons (#167).
 5. **World files and editor:** The console in every game (#242), the outdoor world file (#243), and editing the moor (#244) and its dungeons (#245) in place.
 6. **The open moor:** Large outdoor maps (#162) are done. Next come the first region with two dungeons (#163), and reasons to wander (#188). Then the full-size map (#203), its generator (#204), the remaining regions (#164), and the full set of settlements and dungeons (#205).
-7. **People, buildings, and crime:** Townsfolk as people (#190, done), species and their attitudes (#191, #193), shared dialogue (#192), guilds (#197, #198), interiors (#194), loose items (#195), theft (#170), and bounties (#196).
+7. **People, buildings, and crime:** Townsfolk as people (#190, done), species and their attitudes (#191, #193), shared dialogue (#192, done), guilds (#197, #198), interiors (#194), loose items (#195), theft (#170), and bounties (#196).
 8. **Morrowind systems:** Spoken directions and paid travel (#168), danger by region and fixed unique loot (#169), persuasion and trainers (#171), and books, enchanting, wear, and routines (#172).
 9. **Leaping across the moor:** Seeing over and standing on walls, roofs, and cliffs (#206), then the charged jump (#207).
 
