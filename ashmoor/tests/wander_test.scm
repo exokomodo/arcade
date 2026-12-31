@@ -220,6 +220,7 @@
 (let* ((g (new-run)) (c (stand-by! g 5 12.0)))
   (check-true "asleep at noon" (game-asleep? g c))
   (check-false "it does not stir" (creature-aggro? c))
+  (check-false "or see the player" (game-seen? g))
   (creature-wake! c)
   (check-false "until something wakes it" (game-asleep? g c)))
 (check-true "too close wakes it" (creature-aggro? (let ((g (new-run))) (stand-by! g 2 12.0))))

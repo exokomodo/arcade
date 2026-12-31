@@ -1,0 +1,96 @@
+^World {
+  :width 11
+  :height 11
+  :layers {:tiles (
+      "###########"
+      "###....####"
+      "##..#...###"
+      "#..###...##"
+      "#.##.##..##"
+      "<..#.#....>"
+      "#.##.##..##"
+      "#..#.....##"
+      "##..#...###"
+      "###....####"
+      "###########"
+    )}
+  :entities (
+    {
+      :id 1
+      :kind spawn
+      :x 1.5
+      :y 5.5
+      :z 0.0
+      :angle 0.0
+      :props {:name "Third Knuckle"}
+    }
+    {
+      :id 2
+      :kind stairs-down
+      :x 10.5
+      :y 5.5
+      :z 0.0
+      :angle 180.0
+    }
+    {
+      :id 3
+      :kind anchor
+      :x 8.5
+      :y 5.5
+      :z 0.0
+      :angle 0.0
+      :props {:name boss-room}
+    }
+    {
+      :id 4
+      :kind anchor
+      :x 4.5
+      :y 1.5
+      :z 0.0
+      :angle 0.0
+      :props {:name shrine-1}
+    }
+    {
+      :id 5
+      :kind anchor
+      :x 6.5
+      :y 8.5
+      :z 0.0
+      :angle 0.0
+      :props {:name shrine-2}
+    }
+    {
+      :id 6
+      :kind skeleton
+      :x 7.5
+      :y 3.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 7
+      :kind skeleton
+      :x 7.5
+      :y 7.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 8
+      :kind ocular-sentinel
+      :x 4.5
+      :y 5.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 9
+      :kind organ
+      :x 4.5
+      :y 4.5
+      :z 0.0
+      :angle 0.0
+      :props {:id vitreous-eye}
+    }
+  )
+}

@@ -16,7 +16,7 @@
           %potions-set! game-has-reliquary? %reliquary-set! game-kills %kills-set!
           game-swing-time %swing-set! %swing-length %swing-length-set! %strike %strike-set!
           %queued-attack %queued-attack-set! %vx %vx-set! %vy %vy-set! halt! %hit-pause %hit-pause-set!
-          %sprint %sprint-set!
+          %sprint %sprint-set! game-sneaking? %sneaking-set! %stolen %stolen-set!
           game-down-time %down-set! game-down? %cooldown %cooldown-set! game-hurt-time %hurt-set!
           game-shake-time %shake-set! %bile-ticks %bile-ticks-set! %bile-timer
           %bile-timer-set! %walked %walked-set! game-show-map? %show-map-set!
@@ -110,7 +110,8 @@
                   step-acc audio-cues
                   custom-spells swift-time buff-mags class-draft blessed-at
                   list-top site-picked topics transcript transcript-top likings offer
-                  arrow-choice pitch everyone people-index standings muttered mutter-wait found gathered)
+                  arrow-choice pitch everyone people-index standings muttered mutter-wait
+                  sneaking stolen found gathered)
       game?
       (state game-state %state-set!)
       (seed-input game-seed-input %seed-input-set!)
@@ -233,6 +234,8 @@
       (standings %standings %standings-set!) ; what each species makes of the player's deeds, as (species . points)
       (muttered %muttered %muttered-set!) ; IDs of people already overheard
       (mutter-wait %mutter-wait %mutter-wait-set!) ; seconds until someone else is
+      (sneaking game-sneaking? %sneaking-set!)
+      (stolen %stolen %stolen-set!) ; a (thing . owner) for each stolen thing carried
       (found %found %found-set!) ; entity IDs of the places outdoors the player has been to
       (gathered %gathered %gathered-set!)) ; plants yet to grow back, as (entity ID . hours when taken)
 
@@ -265,7 +268,8 @@
                   '() 0.0 '()
                   (make-class-draft "Oath-Stitcher" 'combat '() '() '() 'name 0) #f
                   #f #f '() '() #f '() #f
-                  #f 0.0 '() #f '() '() 0.0 '() '()))
+                  #f 0.0 '() #f '() '() 0.0
+                  #f '() '() '()))
 
     (define (emit-cue! g cue)
       (%audio-cues-set! g (cons cue (%audio-cues g))))
@@ -576,6 +580,7 @@
         ((alchemy) "Alchemy")
         ((mercantile) "Mercantile")
         ((grafting) "Grafting")
+        ((sneak) "Sneak")
         (else "Skill")))
 
     (define (spend-fatigue! c amount)

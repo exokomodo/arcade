@@ -182,9 +182,10 @@
 
     (define (encode-item it)
       (append (list (item-kind it) (item-x it) (item-y it) (item-amount it))
-              (if (or (item-thing it) (> (item-z it) 0))
+              (if (or (item-thing it) (> (item-z it) 0) (item-owner it))
                   (list (item-z it) (encode-thing (item-kind it) (item-thing it)))
-                  '())))
+                  '())
+              (if (item-owner it) (list (item-owner it)) '())))
 
     (define (encode-thing kind thing)
       (case kind
@@ -199,12 +200,28 @@
       (if (null? (cddddr row))
           (apply make-item row)
           (let* ((kind (car row)) (z (list-ref row 4)) (saved (list-ref row 5))
-                 (thing (case kind
-                          ((weapon) (alist->weapon saved))
-                          ((armor brew misc) (decode-entry c saved))
-                          (else saved))))
+                 (thing (decode-thing c kind saved)))
             (and (or thing (not saved))
-                 (make-item kind (cadr row) (caddr row) (cadddr row) z thing)))))
+                 (make-item kind (cadr row) (caddr row) (cadddr row) z thing
+                            #f (and (= (length row) 7) (list-ref row 6)))))))
+
+    (define (decode-thing c kind saved)
+      (case kind
+        ((weapon) (alist->weapon saved))
+        ((armor brew misc) (decode-entry c saved))
+        (else saved)))
+
+    ;; Marks on stolen things, as (kind thing owner). A mending potion is no thing, as on the ground.
+    (define (encode-stolen marks)
+      (map (lambda (s)
+             (let ((kind (thing-kind (car s))))
+               (list kind (and (not (eq? kind 'potion)) (encode-thing kind (car s))) (cdr s))))
+           marks))
+    (define (decode-stolen c rows)
+      (filter car ; an armor or arrow that no longer exists is not carried either
+              (map (lambda (row)
+                     (cons (if (eq? (car row) 'potion) 'mending (decode-thing c (car row) (cadr row))) (caddr row)))
+                   rows)))
 
     ;; Living creatures are not saved, so whole arrows in them fall at their feet.
     (define (lodged-arrows lvl)
@@ -339,7 +356,8 @@
                            (cons 'standings (%standings g))
                            (cons 'arrow (%arrow-choice g))
                            (cons 'found (%found g))
-                           (cons 'gathered (%gathered g))))
+                           (cons 'gathered (%gathered g))
+                           (cons 'stolen (encode-stolen (%stolen g)))))
                    (cur-wid (weapon-id (game-weapon g)))
                    (ws (map (lambda (w) (weapon->alist w (eq? (weapon-id w) cur-wid)))
                             (game-weapons g)))
@@ -644,6 +662,8 @@
                 (%standings-set! g (let ((p (assq 'standings char-alist))) (if p (cdr p) '())))
                 (%found-set! g (let ((p (assq 'found char-alist))) (if p (cdr p) '())))
                 (%gathered-set! g (let ((p (assq 'gathered char-alist))) (if p (cdr p) '())))
+                (%stolen-set! g (let ((p (assq 'stolen char-alist))) (if p (decode-stolen c (cdr p)) '())))
+                (%sneaking-set! g #f)
                 (hush! g)
                 (let ((p (assq 'arrow char-alist))) ; absent when bows never ran out
                   (%arrow-choice-set! g (and p (cdr p)))

@@ -8,7 +8,7 @@
           level-items %level-items-set! level-item-grid level-creatures %level-creatures-set!
           level-creature-grid level-locks %level-locks-set! level-traps level-secrets
           level-down-spot level-anchors level-furniture make-item item-kind item-x item-y
-          item-amount item-z item-thing item-id entity->item level-taken arrow-item crypt-key-id crypt-key-name crypt-key town-level start-levels build-crypt-level filter)
+          item-amount item-z item-thing item-id item-owner entity->item level-taken arrow-item crypt-key-id crypt-key-name crypt-key town-level start-levels build-crypt-level filter)
   (import (scheme base) (scheme cxr) (scheme inexact) (ashmoor rng) (ashmoor world)
           (ashmoor creature) (ashmoor grid) (ashmoor place) (ashmoor dungeon_interact) (ashmoor weapons)
           (ashmoor alchemy) (ashmoor items) (ashmoor moor)
@@ -31,7 +31,7 @@
     ;; locked, closed when it takes no more than a hand to open, or open. hours is the
     ;; game's clock.
     (define (lock-entry-state le hours)
-      (let ((day? (daytime? hours)))
+      (let ((day? (day-hour? hours)))
         (cond ((lock-opened? (lock-entry-lock le)) 'open)
               ((eq? (lock-entry-hours le) 'never) 'closed)
               ((eq? (lock-entry-hours le) (if day? 'night 'day)) 'open)
@@ -83,9 +83,10 @@
     ;; Something lying in the world. kind is weapon, armor, organ, brew, or misc for
     ;; amount copies of a thing (see (ashmoor items)); gold, potion, reliquary, and
     ;; crypt-key have no thing. A townsperson is an item too. z is the height it lies at.
-    ;; id is that of its entity in the outdoor world file, or #f for anything else.
+    ;; id is that of its entity in the outdoor world file, or #f for anything else. owner is
+    ;; the ID of the person or guild it belongs to, or #f.
     (define-record-type <item>
-      (%make-item kind x y amount z thing id)
+      (%make-item kind x y amount z thing id owner)
       item?
       (kind item-kind)
       (x item-x)
@@ -93,11 +94,12 @@
       (amount item-amount)
       (z item-z)
       (thing item-thing)
-      (id item-id))
+      (id item-id)
+      (owner item-owner))
 
-    (define (make-item kind x y amount . z+thing+id)
-      (let ((given (append z+thing+id (list-tail '(0 #f #f) (length z+thing+id)))))
-        (%make-item kind x y amount (car given) (cadr given) (caddr given))))
+    (define (make-item kind x y amount . z+thing+id+owner)
+      (let ((given (append z+thing+id+owner (list-tail '(0 #f #f #f) (length z+thing+id+owner)))))
+        (%make-item kind x y amount (car given) (cadr given) (caddr given) (cadddr given))))
 
     (define (make-level depth world items creatures locks traps secrets down-spot anchors furniture)
       (%make-level depth world (grid-of world item-x item-y items)
@@ -309,7 +311,8 @@
     (define (entity->item e)
       (let ((thing (if (eq? (entity-kind e) 'plant) (entity-prop e 'id) (find-clutter (entity-prop e 'id)))))
         (make-item (thing-kind thing) (entity-x e) (entity-y e) 1
-                   (if (= (entity-z e) 0) 0 (entity-z e)) thing (entity-id e))))
+                   (if (= (entity-z e) 0) 0 (entity-z e)) thing (entity-id e)
+                   (let ((owner (entity-prop e 'owner))) (and (not (memq owner '(#f none))) owner))))) ; plants have none
 
     (define (town-items) (map entity->item (moor-entities 'clutter 'plant)))
 

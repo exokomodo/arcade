@@ -9,7 +9,7 @@
 
 (define kinds '(monolith gate arch spire citadel overlook volcano basin trench beacon vault array nest town ridge))
 
-(do ((p 0 (+ p 1))) ((= p 5))
+(do ((p 0 (+ p 1))) ((= p 6))
   (for-each (lambda (lm) (check-true "every landmark's kind is covered here" (memq (landmark-kind lm) kinds)))
             (planet-landmarks 1 p 2000.0)))
 
@@ -32,9 +32,9 @@
   (check-false "hidden just past it" (above-horizon? eye (vector (sin 0.32) (cos 0.32) 0.0) 2000.0))
   (check-false "hidden on the far side" (above-horizon? eye #(0.0 -1.0 0.0) 2000.0)))
 
-(check-near "real size up close" monument-height (monument-size 20.0 1000.0 100.0))
+(check-near "real size up close" (monument-height) (monument-size 20.0 1000.0 100.0))
 (check-true "stays below a low camera" (<= (monument-size 20.0 10.0 100.0) 10.0))
-(check-true "stays findable from far away" (> (monument-size 0.1 5000.0 800.0) monument-height))
+(check-true "stays findable from far away" (> (monument-size 0.1 5000.0 800.0) (monument-height)))
 (check-true "but never dwarfs the kaiju" (<= (monument-size 0.0001 5000.0 200.0) 100.0))
 (check-true "striking reaches further than walking up" (> (wake-reach 20.0 #t) (wake-reach 20.0 #f)))
 

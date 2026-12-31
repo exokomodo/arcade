@@ -1,13 +1,13 @@
-;; Five-body solar system catalog, escape checks, and star-map routing.
+;; Six-body solar system catalog, escape checks, and star-map routing.
 ;; Pure library: never mutates (kaiju sphere)'s active planet radius.
 (define-library (kaiju solar)
   (export solar-bodies solar-body-count solar-body-ref
           planet->solar-idx solar->planet-idx
-          body? body-name body-radius body-leave-height body-nutrition
+          body? body-name body-radius body-leave-height body-arrive-height body-nutrition
           body-look body-atmosphere body-theme body-orbit-radius body-orbit-speed body-ring-color
-          can-leave-body? reachable-destinations route-trip-length route-seed
+          can-leave-body? can-visit-body? reachable-destinations route-trip-length route-seed
           star-map-positions next-destination)
-  (import (scheme base) (scheme inexact) (only (kaiju sphere) leave-height) (only (kaiju world) home-look))
+  (import (scheme base) (scheme inexact) (only (kaiju sphere) leave-height arrive-height) (only (kaiju world) home-look))
   (begin
     (define-record-type <solar-body>
       (make-body name radius nutrition look atmosphere theme orbit-radius orbit-speed orbit-phase)
@@ -31,6 +31,8 @@
 
     (define (body-leave-height b)
       (leave-height (body-radius b)))
+    (define (body-arrive-height b)
+      (arrive-height (body-radius b)))
 
     ;; 15-color look palettes: indices 0..7 ground, 8..14 trees/rocks (see kaiju/lib/kaiju/world.sld).
     (define moon-look
@@ -49,13 +51,21 @@
       '#(#(24 78 96) #(150 158 176) #(250 252 255) #(176 196 204) #(112 122 142) #(150 204 214) #(120 146 176) #(208 220 230)
          #(170 120 190) #(150 104 176) #(130 90 164) #(110 76 148) #(92 62 130) #(96 150 176) #(126 136 160)))
 
+    ;; Skin, teeth, and hair, from pale to bruised.
+    (define sleeper-look
+      '#(#(70 26 52) #(172 128 122) #(226 204 190) #(190 138 124) #(116 74 84) #(200 142 112) #(142 80 92) #(176 112 108)
+         #(120 70 84) #(104 58 76) #(66 40 58) #(82 46 64) #(64 36 54) #(188 120 112) #(150 92 96)))
+
+    ;; Past Home, each world is ten times as wide as the last, so an eighth of one's radius, where a kaiju
+    ;; can leave it, is an eightieth of the next one's.
     (define solar-bodies
       (vector
        (make-body "MOON"     4000.0 1.15 moon-look    '#(146 154 172) 'moon      0.22 0.42 0.35)
        (make-body "HOME"    10000.0 1.0  home-look    '#(60 110 190)  'temperate 0.38 0.28 1.65)
-       (make-body "PELAGIA"  4000.0 0.82 pelagia-look '#(64 178 196)  'ocean     0.56 0.19 3.10)
-       (make-body "EMBER"    4000.0 0.82 ember-look   '#(200 110 70)  'volcanic  0.73 0.13 4.45)
-       (make-body "FROST"    6000.0 0.62 frost-look   '#(110 170 210) 'glacial   0.90 0.08 5.65)))
+       (make-body "PELAGIA" 100000.0 0.82 pelagia-look '#(64 178 196)  'ocean     0.56 0.19 3.10)
+       (make-body "EMBER"   1e6 0.82 ember-look   '#(200 110 70)  'volcanic  0.73 0.13 4.45)
+       (make-body "FROST"   1e7      0.62 frost-look   '#(110 170 210) 'glacial   0.86 0.09 5.65)
+       (make-body "SLEEPER" 1e8      0.62 sleeper-look '#(150 84 110)  'living    0.98 0.05 0.90)))
 
     (define (solar-body-count) (vector-length solar-bodies))
 
@@ -65,11 +75,11 @@
     (define (solar-body-ref idx)
       (vector-ref solar-bodies idx))
 
-    ;; Planets are numbered HOME, EMBER, FROST, MOON, PELAGIA everywhere else, and in saves.
+    ;; Planets are numbered HOME, EMBER, FROST, MOON, PELAGIA, SLEEPER everywhere else, and in saves.
     (define (planet->solar-idx p)
-      (case p ((0) 1) ((1) 3) ((2) 4) ((3) 0) ((4) 2) (else 1)))
+      (case p ((0) 1) ((1) 3) ((2) 4) ((3) 0) ((4) 2) ((5) 5) (else 1)))
     (define (solar->planet-idx s)
-      (case s ((0) 3) ((1) 0) ((2) 4) ((3) 1) ((4) 2) (else 0)))
+      (case s ((0) 3) ((1) 0) ((2) 4) ((3) 1) ((4) 2) ((5) 5) (else 0)))
 
     (define (destinations-from from-idx)
       (let ((n (solar-body-count)))
@@ -95,11 +105,19 @@
              (> jump-mult 0.0)
              (>= (* kaiju-height jump-mult) (body-leave-height b)))))
 
+    ;; Is a kaiju that jumps off `from` big enough for the world at `to`? It is at least as tall as leaving takes.
+    (define (can-visit-body? from to kaiju-height jump-mult)
+      (>= (max (* kaiju-height jump-mult) (body-leave-height (solar-body-ref from)))
+          (body-arrive-height (solar-body-ref to))))
+
     (define (reachable-destinations from-idx kaiju-height jump-mult)
       (if (not (and (valid-body-index? from-idx)
                     (can-leave-body? from-idx kaiju-height jump-mult)))
           '()
-          (destinations-from from-idx)))
+          (let loop ((ds (destinations-from from-idx)) (out '()))
+            (cond ((null? ds) (reverse out))
+                  ((can-visit-body? from-idx (car ds) kaiju-height jump-mult) (loop (cdr ds) (cons (car ds) out)))
+                  (else (loop (cdr ds) out))))))
 
     ;; Orbital-separation trip length calibrated near (kaiju space)'s 130.0 baseline.
     (define (route-trip-length from-idx to-idx)

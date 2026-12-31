@@ -9,14 +9,15 @@
 (set! km/mods (lambda () shift))
 (define (route from to) (route-trip-length (planet->solar-idx from) (planet->solar-idx to)))
 
-;; Takes off without the climb, with nothing in the way.
-(define (depart! from to h)
+;; Takes off without the climb, with nothing in the way, at least as tall as it takes to go there.
+(define (depart! from to least)
+  (define h (max least (arrive-height (planet to 3))))
   (set! flight #f)
   (set! rival #f) (set! space-enc #f) (set! down-until #f) (set! health 100.0) (set! meal 0.0) (set! airborne? #f)
   (set! off-x 0.0) (set! off-y 0.0)
   (set-foot-on! from)
-  (select-destination! to)
   (grow-to! h)
+  (select-destination! to)
   (set! feet (leave-radius))
   (leave-planet! 1000.0)
   (clear!))

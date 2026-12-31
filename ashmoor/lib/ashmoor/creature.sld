@@ -1,11 +1,11 @@
 ;; Barrow denizens & Lovecraftian horrors: stats, organ harvest tables,
 ;; telegraphed windups, special attacks, stagger states, and wake-on-sight AI.
 (define-library (ashmoor creature)
-  (export creature-kinds roam daytime? sleeps-at? make-creature make-body creature? creature-kind creature-name creature-id
+  (export creature-kinds roam day-hour? sleeps-at? make-creature make-body creature? creature-kind creature-name creature-id
           creature-x creature-y creature-hp creature-max-hp creature-attack creature-defense
           creature-min-damage creature-max-damage creature-scale creature-height creature-flash
           creature-alive? creature-aggro? creature-hurt! creature-heal! creature-wake! creature-scare! creature-update! move-with-collision footing
-          creature-drops creature-harvested? creature-harvest! creature-restore! creature-restore-slain!
+          creature-drops creature-harvested? creature-harvest! creature-empty! creature-restore! creature-restore-slain!
           creature-arrows creature-lodge! creature-pull-arrows!
           creature-windup creature-windup-duration creature-winding?
           creature-stagger creature-stagger! creature-staggered?
@@ -42,8 +42,8 @@
     ;; Out in the open the dead walk by night, and what hunts by sight does so by day. The rest never sleep.
     (define by-night '(rat skeleton sunken-thrall pale-choirist lantern-maw))
     (define by-day '(gulp-hound chitin-stalker ocular-sentinel))
-    (define (daytime? hours) (<= 6 (- hours (* 24 (floor (/ hours 24)))) 20))
-    (define (sleeps-at? kind hours) (and (memq kind (if (daytime? hours) by-night by-day)) #t))
+    (define (day-hour? hours) (<= 6 (- hours (* 24 (floor (/ hours 24)))) 20))
+    (define (sleeps-at? kind hours) (and (memq kind (if (day-hour? hours) by-night by-day)) #t))
 
     ;; Wider than the range that starts a hymn, so leaving takes a real retreat.
     (define hymn-radius 3.5)
@@ -207,18 +207,23 @@
 
     ;; Harvests organ parts once from a slain creature; returns '() otherwise.
     (define (creature-harvest! c)
-      (if (and (not (creature-alive? c)) (not (creature-harvested? c)))
+      (if (creature-alive? c) '() (creature-empty! c)))
+
+    ;; Takes what a body holds, dead or alive.
+    (define (creature-empty! c)
+      (if (creature-harvested? c)
+          '()
           (begin
             (%harvested-set! c #t)
-            (creature-drops c))
-          '()))
+            (creature-drops c))))
 
     ;; Puts a living creature back as a save left it.
-    (define (creature-restore! c x y hp aggro?)
+    (define (creature-restore! c x y hp aggro? . emptied?)
       (%x-set! c x)
       (%y-set! c y)
       (%hp-set! c (min hp (creature-max-hp c)))
-      (%aggro-set! c aggro?))
+      (%aggro-set! c aggro?)
+      (when (pair? emptied?) (%harvested-set! c (car emptied?))))
 
     (define (creature-lodge! c arrow)
       (%arrows-set! c (cons arrow (creature-arrows c))))

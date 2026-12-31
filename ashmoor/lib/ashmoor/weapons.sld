@@ -2,7 +2,7 @@
 ;; modular organ parts, grafting rules, and 16x24 ASCII pixel-art sprites.
 (define-library (ashmoor weapons)
   (export weapon-skills living-traits
-          organ-parts shop-weapons starting-weapon plain-weapon weapon-palette
+          organ-parts shop-weapons relics starting-weapon plain-weapon weapon-palette
           make-organ-part organ-part?
           organ-part-id organ-part-name organ-part-category organ-part-title organ-part-desc
           organ-part-chop-mod organ-part-slash-mod organ-part-thrust-mod
@@ -249,8 +249,44 @@
                      6.2 1.0 4.5 120 '(siphon bleed)
                      'coiled-tendril 'rib-spine 'none)))
 
+    ;; One of a kind. Each lies in one dungeon's map and is never sold.
+    (define relics
+      (list
+        (make-weapon 'skarns-ember "Skarn's Ember" 'blade
+                     '(8 . 18) '(7 . 16) '(4 . 11)
+                     1.6 1.0 9.0 260 '(caustic)
+                     'brass-shrine 'chitin-shard 'ichor-sac)
+        (make-weapon 'last-shift "The Last Shift" 'blunt
+                     '(9 . 21) '(5 . 11) '(2 . 6)
+                     1.4 0.85 13.0 250 '(bleed)
+                     'rib-knuckle 'chitin-shard 'none)
+        (make-weapon 'runts-tooth "Runt's Tooth" 'short-blade
+                     '(4 . 9) '(5 . 11) '(5 . 12)
+                     1.2 1.55 2.0 210 '(leech bleed)
+                     'gaping-maw 'serrated-mandible 'none)
+        (make-weapon 'exact-change "Exact Change" 'short-blade
+                     '(3 . 9) '(4 . 10) '(7 . 15)
+                     1.25 1.45 3.0 300 '(siphon)
+                     'brass-shrine 'rib-spine 'hollow-bell)
+        (make-weapon 'fishbone "The Fishbone" 'spear
+                     '(2 . 7) '(3 . 9) '(10 . 22)
+                     2.4 1.0 8.0 340 '(bleed whisper)
+                     'coiled-tendril 'rib-spine 'whispering-tendril)
+        (make-weapon 'fourth-sisters-staff "The Fourth Sister's Staff" 'blunt
+                     '(4 . 11) '(5 . 12) '(4 . 10)
+                     2.0 1.2 4.5 290 '(siphon whisper)
+                     'brass-shrine 'ash-iron 'whispering-tendril)
+        (make-weapon 'long-marrow "Long Marrow" 'marksman
+                     '(1 . 4) '(2 . 6) '(9 . 20)
+                     6.4 1.0 5.0 330 '(true-sight bleed)
+                     'rib-knuckle 'rib-spine 'vitreous-eye)
+        (make-weapon 'wick "Wick" 'blade
+                     '(6 . 14) '(7 . 17) '(4 . 11)
+                     1.55 1.15 6.0 280 '(true-sight leech)
+                     'gaping-maw 'ash-iron 'vitreous-eye)))
+
     (define (find-weapon id)
-      (let loop ((ws shop-weapons))
+      (let loop ((ws (append shop-weapons relics)))
         (cond ((null? ws) #f)
               ((eq? (weapon-id (car ws)) id) (car ws))
               (else (loop (cdr ws))))))

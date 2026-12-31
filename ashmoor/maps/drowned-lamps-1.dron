@@ -1,0 +1,213 @@
+^World {
+  :width 34
+  :height 22
+  :layers {:tiles (
+      "##################################"
+      "#...............#................#"
+      "#.~~~~~~~~~~~~..#..~~~~~~~~~~~~..#"
+      "#.~~~~~~~~~~~~.....~~~~~~~~~~~~..#"
+      "#.~~~~~~~~~~~~.....~~~~~~~~~~~~..#"
+      "#.~~~~~~~~~~~~..#..~~~~~~~~~~~~..#"
+      "#...............m................#"
+      "#####..####m#####m####..#######..#"
+      "#...............#................#"
+      "#.~~~~~~~~~~~~..#..~~~~..~~~~~~..#"
+      "<..................~~~~..~~~~~~..#"
+      "#.~~~~~~~~~~~~..#..~~~~..~~~~~~..#"
+      "#.~~~~~~~~~~~~.....~~~~..~~~~~~..#"
+      "#.~~~~~~~~~~~~.....~~~~..~~~~~~..#"
+      "#...............m................#"
+      "####m##..######?####..####m####..#"
+      "#...............#................#"
+      "#.~~~~~~~~~~~~..#..,,,,,,,,,,,,..#"
+      "#.~~~~~~~~~~~~..#..,,,,,,,,,,,,..#"
+      "#.~~~~~~~~~~~~..+..,,,,,,,,,,,,..#"
+      "#...............#................#"
+      "################################>#"
+    )}
+  :entities (
+    {
+      :id 1
+      :kind spawn
+      :x 1.5
+      :y 10.5
+      :z 0.0
+      :angle 0.0
+      :props {:name "Settling Tanks"}
+    }
+    {
+      :id 2
+      :kind stairs-down
+      :x 32.5
+      :y 21.5
+      :z 0.0
+      :angle -90.0
+    }
+    {
+      :id 3
+      :kind anchor
+      :x 32.5
+      :y 20.5
+      :z 0.0
+      :angle 0.0
+      :props {:name boss-room}
+    }
+    {
+      :id 4
+      :kind anchor
+      :x 32.5
+      :y 4.5
+      :z 0.0
+      :angle 0.0
+      :props {:name shrine-1}
+    }
+    {
+      :id 5
+      :kind anchor
+      :x 1.5
+      :y 18.5
+      :z 0.0
+      :angle 0.0
+      :props {:name shrine-2}
+    }
+    {
+      :id 6
+      :kind rat
+      :x 9.5
+      :y 4.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 7
+      :kind rat
+      :x 17.5
+      :y 10.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 8
+      :kind lantern-maw
+      :x 28.5
+      :y 3.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 9
+      :kind lantern-maw
+      :x 9.5
+      :y 12.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 10
+      :kind sunken-thrall
+      :x 27.5
+      :y 12.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 11
+      :kind sunken-thrall
+      :x 6.5
+      :y 18.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 12
+      :kind sunken-thrall
+      :x 28.5
+      :y 18.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 13
+      :kind gold
+      :x 26.5
+      :y 14.5
+      :z 0.0
+      :angle 0.0
+      :props {:amount 23}
+    }
+    {
+      :id 14
+      :kind crypt-key
+      :x 18.5
+      :y 20.5
+      :z 0.0
+      :angle 0.0
+    }
+    {
+      :id 15
+      :kind arrow
+      :x 26.5
+      :y 20.5
+      :z 0.0
+      :angle 0.0
+      :props {
+        :id iron-arrow
+        :amount 5
+      }
+    }
+    {
+      :id 16
+      :kind organ
+      :x 23.5
+      :y 18.5
+      :z 0.0
+      :angle 0.0
+      :props {:id ichor-sac}
+    }
+    {
+      :id 17
+      :kind locked-door
+      :x 16.5
+      :y 19.5
+      :z 0.0
+      :angle 0.0
+      :props {
+        :level 25
+        :gold 42
+        :potion 1
+      }
+    }
+    {
+      :id 18
+      :kind chest
+      :x 12.5
+      :y 20.5
+      :z 0.0
+      :angle 0.0
+      :props {
+        :level 22
+        :gold 28
+        :organ ichor-sac
+        :armor moor-hide-cuirass
+      }
+    }
+    {
+      :id 19
+      :kind barrel
+      :x 20.5
+      :y 14.5
+      :z 0.0
+      :angle 0.0
+      :props {:gold 3}
+    }
+    {
+      :id 20
+      :kind secret
+      :x 15.5
+      :y 15.5
+      :z 0.0
+      :angle 0.0
+      :props {:hint "There is a waterline on every wall but this one."}
+    }
+  )
+}

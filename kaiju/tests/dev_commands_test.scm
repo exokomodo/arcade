@@ -11,10 +11,10 @@
 (height! 60)
 
 (for-each (lambda (id planet) (go! id) (check-equal "on the planet" planet here) (check-near "on the ground" (ground-here) feet))
-          planet-ids '(0 1 2 3 4))
+          planet-ids '(0 1 2 3 4 5))
 (go! 'magma-well)
 (check-equal "a landmark on another planet" 1 here)
-(check-true "is close by" (< (meters-from (frame-up frame) (landmark-up (cadr (current-landmarks)))) 130.0))
+(check-true "is close by" (< (meters-from (frame-up frame) (landmark-up (cadr (current-landmarks)))) (* 70.0 (natural-size))))
 (go! 'start)
 (check-equal "back at the start" (frame-up (world-start world)) (frame-up frame))
 (town! 5)
