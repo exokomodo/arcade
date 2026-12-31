@@ -5,7 +5,7 @@
           draft-specialization %draft-specialization-set! draft-favored %draft-favored-set!
           draft-majors %draft-majors-set! draft-minors %draft-minors-set! draft-section
           %draft-section-set! draft-index %draft-index-set! game-state game-seed-input
-          %seed-input-set! game-class-index %class-index-set! game-race-index
+          %seed-input-set! game-new-shifting? %new-shifting-set! game-class-index %class-index-set! game-race-index
           %race-index-set! game-birthsign-index %birthsign-index-set! game-chargen-column
           %chargen-column-set! game-seed %seed-set! %rng %rng-set! game-character
           %character-set! game-town game-dungeon game-world game-projectiles
@@ -56,7 +56,7 @@
           game-transcript-top %transcript-top-set! %likings %likings-set! %standings %standings-set! %muttered %muttered-set!
           %mutter-wait %mutter-wait-set! %offer %offer-set! make-starter-inventory
           make-game emit-cue! game-drain-audio-cues! game-organs game-brewed-potions
-          game-spells game-active-spell game-select-spell! in-dungeon? current-level
+          game-spells game-active-spell game-select-spell! indoors? in-dungeon? current-level
           game-crypt-tier game-crypt-tier-name game-tier-hp-scale
           game-creature-effective-max-hp game-creatures creatures-near near-creatures
           settle-creatures! game-items items-near near-items add-items! remove-item!
@@ -70,7 +70,7 @@
   (import (scheme base) (scheme char) (scheme cxr) (ashmoor world) (ashmoor character)
           (ashmoor creature) (ashmoor dialogue) (ashmoor people) (ashmoor weapons) (ashmoor magic)
           (ashmoor alchemy) (ashmoor factions) (ashmoor grid) (ashmoor dungeon_interact)
-          (ashmoor game_crypt))
+          (ashmoor place) (ashmoor game_crypt))
   (begin
     (define (projectile-x p) (vector-ref p 0))
     (define (projectile-y p) (vector-ref p 1))
@@ -92,7 +92,7 @@
     ;; A DoT entry is a vector: #(creature ticks interval timer damage label).
     ;; With the label 'mend it heals instead, and may hold the player's character.
     (define-record-type <game>
-      (%make-game state seed-input class-index race-index birthsign-index chargen-column
+      (%make-game state seed-input new-shifting? class-index race-index birthsign-index chargen-column
                   dialogue-npc charging? charge blocking? block-time strike-kind
                   vault-z vault-vz vault-time detect-time veil-time murmur-time
                   spell-index mark inventory factions weapon weapons dots
@@ -114,6 +114,7 @@
       game?
       (state game-state %state-set!)
       (seed-input game-seed-input %seed-input-set!)
+      (new-shifting? game-new-shifting? %new-shifting-set!) ; whether the next new game is a shifting one
       (class-index game-class-index %class-index-set!)
       (race-index game-race-index %race-index-set!)
       (birthsign-index game-birthsign-index %birthsign-index-set!)
@@ -243,7 +244,7 @@
         inv))
 
     (define (make-game)
-      (%make-game 'title "" 0 0 0 0
+      (%make-game 'title "" #f 0 0 0 0
                   'ilsa #f 0.0 #f 0.0 'chop
                   0.0 0.0 0.0 0.0 0.0 0.0
                   0 #f (make-starter-inventory starting-weapon) (make-faction-state)
@@ -284,7 +285,8 @@
           (%spell-index-set! g idx))))
 
     (define (game-crypt-depth g) (cdr (game-location g)))
-    (define (in-dungeon? g) (> (game-crypt-depth g) 0))
+    (define (indoors? g) (> (game-crypt-depth g) 0)) ; in a dungeon or an interior
+    (define (in-dungeon? g) (eq? (place-kind (find-place (car (game-location g)))) 'dungeon))
 
     (define (current-level g)
       (let ((entry (assoc (game-location g) (%levels g))))
@@ -298,7 +300,7 @@
     (define (game-dungeon g) (world-of g '(vel-aruun . 1)))
 
     (define (game-crypt-tier g)
-      (and (> (game-crypt-depth g) 0)
+      (and (in-dungeon? g)
            (tier-for-depth (game-crypt-depth g))))
 
     (define (game-crypt-tier-name g)

@@ -195,6 +195,86 @@
         (check-false "nor resolve twice" (game-resolve-faction-quest! g 'cold-brazier choice)))))
   '(burn spare harvest) '(0 1 2))
 
+;; Every quest from start to finish on foot. Walks beside (x, y) from where one arrives, takes any
+;; loot that is in the way, and presses E once it would do what prompt says.
+(define (use-at! g x y prompt)
+  (let* ((w (game-world g)) (sx (cell (world-spawn-x w))) (sy (cell (world-spawn-y w))))
+    (let loop ((ds '((1 . 0) (-1 . 0) (0 . 1) (0 . -1))))
+      (if (null? ds)
+          (check-equal (list "usable" x y) prompt (game-prompt g))
+          (let ((nx (+ x (caar ds))) (ny (+ y (cdar ds))))
+            (if (and (not (solid? w nx ny)) (reachable? w sx sy (cell nx) (cell ny)))
+                (begin
+                  (game-teleport! g nx ny (atan (- (cdar ds)) (- (caar ds))))
+                  (let clear ()
+                    (let ((now (or (game-prompt g) "")))
+                      (cond ((contains? now prompt) (press! g 'e))
+                            ((contains? now "E: Take") (press! g 'e) (clear))
+                            (else (loop (cdr ds)))))))
+                (loop (cdr ds))))))))
+
+;; To whoever in town speaks for a faction.
+(define (talk-to! g faction)
+  (let ((spot (cdr (assq faction '((hearth-keepers 9.5 6.0) (graft-guild 9.5 11.8) (deep-watchers 14.5 7.8))))))
+    (enter-depth! g 0)
+    (game-teleport! g (car spot) (cadr spot) north)
+    (press! g 'e)))
+
+(define (stairs-down-of g)
+  (let ((w (game-world g)))
+    (let loop ((i 0))
+      (cond ((= i (* (world-w w) (world-h w))) #f)
+            ((= (tile-at w (modulo i (world-w w)) (quotient i (world-w w))) tile:stairs-down)
+             (cons (+ 0.5 (modulo i (world-w w))) (+ 0.5 (quotient i (world-w w)))))
+            (else (loop (+ i 1)))))))
+
+(define (reliquary-of g)
+  (let loop ((is (game-items g)))
+    (cond ((null? is) #f) ((eq? (item-kind (car is)) 'reliquary) (car is)) (else (loop (cdr is))))))
+
+(define (finish-everything! name g)
+  (let ((fst (game-factions g)))
+    (talk-ilsa! g)
+    (press! g 'down 'return 'escape)
+    (check-equal (list name "reliquary quest taken") 10 (game-quest-stage g))
+    (accept-all! g)
+    (game-teleport! g 11.5 14.5 south)
+    (press! g 'e)
+    (for-each
+      (lambda (depth)
+        (check-equal (list name "on depth") depth (game-crypt-depth g))
+        (game-set-creatures! g '())
+        (when (= depth 1)
+          (let ((relic (reliquary-of g)))
+            (use-at! g (item-x relic) (item-y relic) "E: Take the Ember Reliquary")
+            (check-equal (list name "reliquary taken") 20 (game-quest-stage g))))
+        (for-each (lambda (s)
+                    (use-at! g (quest-site-x s) (quest-site-y s) "E: Examine")
+                    (press! g 'return)
+                    (check-equal (list name "decided" (quest-site-quest s)) 20
+                                 (quest-stage fst (quest-site-quest s))))
+                  (game-quest-sites g))
+        (when (< depth 3)
+          (let ((down (stairs-down-of g)))
+            (use-at! g (car down) (cdr down) "E: Descend"))))
+      '(1 2 3))
+    (talk-ilsa! g)
+    (press! g 'down 'down 'return 'escape)
+    (check-equal (list name "reliquary returned") 30 (game-quest-stage g))
+    (for-each
+      (lambda (q)
+        (talk-to! g (faction-quest-faction q))
+        (choose-topic! g (list 'faction-report-quest (faction-quest-id q)))
+        (press! g 'escape)
+        (check-equal (list name "completed" (faction-quest-id q)) 'completed
+                     (quest-state fst (faction-quest-id q))))
+      faction-quests)))
+
+(finish-everything! "standard" (veteran-run 1))
+;; Seeds 54 and 259 crowd their stairs. A run over 1 to 300 passes too, but takes minutes unoptimized.
+(for-each (lambda (seed) (finish-everything! (list "shifting" seed) (veteran-run seed 'shifting)))
+          '(1 2 3 4 54 259))
+
 ;; ---- 3. Saves: before the choice, after it, and old saves at an undecided stage 20 ----
 (define save-file
   (string-append (or (get-environment-variable "TEST_TMPDIR") "/tmp") "/quest-site-save.scm"))

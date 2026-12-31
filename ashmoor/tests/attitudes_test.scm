@@ -190,7 +190,7 @@
       (lambda (id)
         (let ((q (apply quarter-at (place-id p) (list (cadr (person-home id)) (car (cddr (person-home id)))))))
           (check-true (list id 'lives 'among 'their 'own) (and q (memq (person-species id) (quarter-species q))))
-          (unless (memq q used) (set! used (cons q used)))))
+          (unless (member (quarter-name q) used) (set! used (cons (quarter-name q) used)))))
       (residents p))
     (check-true (list (place-id p) 'is 'divided) (>= (length used) 2))
     (check-true (list (place-id p) 'has 'a 'shop 'that 'turns 'some 'away)
@@ -199,6 +199,14 @@
                              (any? (lambda (s) (refuses-service? (new-run s) id)) species)))
                       (residents p))))
   settlements)
+;; Houses stand among their owners' people.
+(for-each
+  (lambda (e)
+    (let ((door (passage-outer (car (place-passages (find-place (car e)))))))
+      (check-true (list (car e) 'is 'among 'their 'own)
+                  (memq (person-species (cdr e))
+                        (quarter-species (quarter-at 'cinderfell (entrance-x door) (entrance-y door)))))))
+  '((ilsa-house . ilsa) (orlo-house . orlo) (mirella-house . mirella) (barnaby-house . barnaby)))
 (check-false "nobody's quarter underground" (quarter-at 'vel-aruun 5.5 5.5))
 (let ((g (new-run 'ashlander)))
   (game-teleport! g (cadr (person-home 'cinna)) (+ 1 (car (cddr (person-home 'cinna)))) 0.0)

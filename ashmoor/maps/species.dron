@@ -43,8 +43,11 @@
     :deep-watchers  {:ashlander 40 :tide-born 30 :hollow-kin 30 :spore-folk 30 :lantern-child 20 :quarry-kin 30 :thornback 60 :marsh-loper 60 :harkener 30 :kiln-born 30}
   }
 
-  ; Who lives where in a settlement. :area is x and y from, then x and y to.
+  ; Who lives where in a settlement. :area is x and y from, then x and y to. A spot in several is in
+  ; the first, so the houses of Hearthside folk among the Kilns come before the Kilns.
   :quarters (
+    {:settlement cinderfell :name "the Hearthside" :species (ashlander hollow-kin lantern-child harkener) :area (3 0 19 6)}
+    {:settlement cinderfell :name "the Hearthside" :species (ashlander hollow-kin lantern-child harkener) :area (4 9 16 13)}
     {:settlement cinderfell :name "the Kilns" :species (kiln-born quarry-kin thornback) :area (0 0 8.5 18)}
     {:settlement cinderfell :name "the Hearthside" :species (ashlander hollow-kin lantern-child harkener) :area (8.5 0 16 18)}
     {:settlement cinderfell :name "the Wet End" :species (tide-born spore-folk marsh-loper) :area (16 0 24 18)}
