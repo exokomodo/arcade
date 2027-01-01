@@ -157,8 +157,16 @@
   (define (round! mesh at radius long color light) (draw! mesh (scale right radius) (scale along long) (scale up radius) at color light 255))
   (cond
     ((unit? cargo)
-     (set! unit-posed (if (eq? 'mech kind) (vector cargo end along up) (vector cargo (if (unit-ground? cargo) foot middle) up along)))
-     (case kind ((destroyer) (draw-destroyer! cargo)) ((mech) (draw-mech! cargo)) ((jet) (draw-jet! cargo)) ((tank) (draw-tank! cargo)) (else (draw-helicopter! cargo)))
+     (set! unit-posed (if (memq kind '(mech hunter soldier)) (vector cargo end along up) (vector cargo (if (unit-ground? cargo) foot middle) up along)))
+     (case kind
+       ((destroyer) (draw-destroyer! cargo))
+       ((mech) (draw-mech! cargo))
+       ((hunter) (draw-walker! cargo '#(92 98 116) '#(38 42 54) '#(226 62 58)))
+       ((soldier) (draw-soldier! cargo))
+       ((police armed armored) (draw-patrol! cargo))
+       ((jet) (draw-jet! cargo))
+       ((tank) (draw-tank! cargo))
+       (else (draw-helicopter! cargo)))
      (set! unit-posed #f))
     ((and (node? cargo) (plot-lot cargo) (memq (lot-kind (plot-lot cargo)) '(building tank chimney crate crane pier ship wall spire mast)))
      (let* ((lot (plot-lot cargo)) (b (lot-box lot)))

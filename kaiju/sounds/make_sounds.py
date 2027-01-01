@@ -250,6 +250,76 @@ def chime(length):
     return normalize(out)
 
 
+def bone_snaps(rng, length, count, low_hz, high_hz):
+    """Sharp irregular bone-crack snaps layered over a short window."""
+    n = int(length * RATE)
+    out = [0.0] * n
+    for idx in range(count):
+        at = (0.008 + 0.65 * (rng.random() ** 1.6)) * (length - 0.06)
+        dur = rng.uniform(0.018, 0.042)
+        hz = rng.uniform(low_hz, high_hz)
+        level = rng.uniform(0.45, 1.0) * (1.0 - 0.45 * idx / max(1, count))
+        start = int(at * RATE)
+        phase = 0.0
+        for j in range(int(dur * RATE)):
+            pos = start + j
+            if pos >= n:
+                break
+            t = j / RATE
+            x = rng.uniform(-1.0, 1.0)
+            phase += 2 * math.pi * (hz * math.exp(-t / 0.012)) / RATE
+            snap = 0.65 * math.tanh(2.4 * math.sin(phase)) + 0.35 * x
+            out[pos] += level * snap * envelope(t, dur, 0.001, 0.010)
+    return normalize(out)
+
+
+def wet_squelch(rng, length, drops, base_hz):
+    """Thick wet liquid bursts and viscous droplets for gore impacts and tears."""
+    n = int(length * RATE)
+    out = [0.0] * n
+    for _ in range(drops):
+        at = (rng.random() ** 1.3) * (length - 0.07)
+        dur = rng.uniform(0.025, 0.065)
+        hz0 = rng.uniform(base_hz * 0.6, base_hz * 1.9)
+        sweep_dir = rng.choice((-0.45, 0.55, 0.85))
+        level = rng.uniform(0.35, 1.0) * (1.0 - 0.5 * at / length)
+        start = int(at * RATE)
+        phase = 0.0
+        steps = int(dur * RATE)
+        for j in range(steps):
+            pos = start + j
+            if pos >= n:
+                break
+            u = j / steps
+            hz = max(70.0, hz0 * (1.0 + sweep_dir * u))
+            phase += 2 * math.pi * hz / RATE
+            env = math.sin(math.pi * u) * math.exp(-2.4 * u)
+            out[pos] += level * math.tanh(1.6 * math.sin(phase)) * env
+    return normalize(out)
+
+
+def flesh_rip(rng, length):
+    """Fibrous tearing noise sweep with rapid micro-ruptures."""
+    n = int(length * RATE)
+    out = []
+    la = lb = ha = hb = 0.0
+    for i in range(n):
+        t = i / RATE
+        u = i / n
+        low_hz = 260.0 + 340.0 * u
+        high_hz = 1100.0 + 2100.0 * math.sin(math.pi * min(1.0, u * 1.15))
+        kl = 1 - math.exp(-2 * math.pi * low_hz / RATE)
+        kh = 1 - math.exp(-2 * math.pi * high_hz / RATE)
+        x = rng.uniform(-1.0, 1.0)
+        la += kl * (x - la)
+        lb += kl * (la - lb)
+        ha += kh * (x - ha)
+        hb += kh * (ha - hb)
+        grain = 0.62 + 0.38 * math.sin(2 * math.pi * (34.0 + 22.0 * u) * t + 1.8 * math.sin(2 * math.pi * 7.0 * t))
+        out.append((hb - lb) * grain * envelope(t, length, 0.012, 0.16))
+    return normalize(out)
+
+
 def main():
     rng = random.Random(4)
     save("step", mix((thump(0.28, 95, 48, 0.06), 1.0), (rumble(rng, 0.28, 500, 150, 0.05), 0.35)))
@@ -284,6 +354,19 @@ def main():
                      (swell(ambient_loop(rng_ambient, 6.0, 500, 1300), 2, 0.8), 0.35)))
     save("space_amb", mix((swell(ambient_loop(rng_ambient, 6.0, 35, 130), 1, 0.3), 1.0),
                           (swell(drone(6.0, 55), 1, 0.5), 0.3), (swell(drone(6.0, 82.5), 2, 0.6), 0.18)))
+
+    rng_gore = random.Random(308)
+    save("crunch", mix((thump(0.30, 165, 54, 0.055, drive=2.4), 0.90),
+                       (bone_snaps(rng_gore, 0.30, 14, 520, 1850), 0.95),
+                       (wet_squelch(rng_gore, 0.30, 16, 420), 0.65),
+                       (rumble(rng_gore, 0.30, 1400, 220, 0.07, attack=0.003), 0.45)))
+    save("tear", mix((flesh_rip(rng_gore, 0.34), 1.0),
+                     (wet_squelch(rng_gore, 0.34, 20, 520), 0.70),
+                     (bone_snaps(rng_gore, 0.34, 7, 680, 2100), 0.50),
+                     (thump(0.34, 130, 58, 0.06, drive=1.6), 0.40)))
+    save("splat", mix((thump(0.28, 145, 46, 0.05, drive=2.1), 1.0),
+                      (wet_squelch(rng_gore, 0.28, 22, 360), 0.90),
+                      (bandpass_noise(rng_gore, 0.28, 320, 1900, 0.055, attack=0.003), 0.55)))
 
 
 if __name__ == "__main__":
