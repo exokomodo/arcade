@@ -61,6 +61,10 @@
   (set! last-town (exact n))
   (put-down! here (lambda () (town-frame world (- last-town 1)))))
 
+;; Puts a vast horror where one would come from, in any of its phases.
+(define (spawn-horror! kind phase)
+  (unless flight (error "The vast horrors live in space. Go there first, with (start! 'space)"))
+  (send-horror! kind (exact phase)))
 (define (spawn-kinds)
   (if flight encounter-species-list '(police armed soldier armored hunter tank helicopter jet destroyer mech rival ruler progenitor)))
 (define (spawn-reach) (floor (* 0.95 (army-reach))))
@@ -265,6 +269,13 @@
 (dev-entry spawn! "(spawn! 'tank 50)" "WORLD" "Spawn" "put an enemy this many meters ahead"
            (list (choice-arg spawn-kinds) (number-arg 1 spawn-reach 'log)) #f spawn-enemy!
            (lambda () (map (lambda (id) (list (id-label id) id (min spawn-distance (spawn-reach)))) (spawn-kinds))))
+
+(dev-entry horror! "(horror! 'attention 2)" "WORLD" "Vast horrors, by phase" "in space, meet a vast horror in this phase, from 1 to 3"
+           (list (choice-arg (lambda () horror-kinds)) (number-arg 1 horror-phases 'whole)) #f spawn-horror!
+           (lambda () ; none on the ground
+             (if flight
+                 (apply append (map (lambda (kind) (map (lambda (n) (list (string-append (id-label kind) " " (whole n)) kind n)) '(1 2 3))) horror-kinds))
+                 '())))
 
 (dev-entry drop! "(drop! 'car)" "WORLD" "Drop" "put something to pick up in front of the kaiju"
            (list (choice-arg drop-kinds)) #f drop-piece!
@@ -520,7 +531,10 @@
     (when flight
       (for-each (lambda (r) (draw-ball-ring! (rock-point r) (rock-radius r) 255 80 70)) rocks)
       (when space-enc
-        (draw-ball-ring! (encounter-point) (encounter-radius space-enc) 206 110 255)))
+        (draw-ball-ring! (encounter-point) (encounter-radius space-enc) 206 110 255))
+      (when horror
+        (for-each (lambda (p) (unless (eq? 'gone (part-state p)) (draw-ball-ring! (from-home (part-at p)) (* (horror-unit-of horror) (part-radius p)) 206 110 255)))
+                  (vector->list (horror-parts horror)))))
     ;; What walls run into, and what shells do.
     (unless flight (draw-ground-ring! (frame-up frame) feet (* 0.25 height) 255 255 255))
     (draw-ball-ring! (body-point) (* 0.32 height) 255 255 255)))

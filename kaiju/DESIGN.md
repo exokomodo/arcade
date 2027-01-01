@@ -315,7 +315,6 @@ In every ending an egg leaves you. New Game+ is what hatches from it: 1.8 m tall
 
 - **Going back early.** You are big enough to eat Home at 26.7 km, but a jump only leaves Ember at 125 km. Pelagia has the same gap on Frost, and Ember on the Sleeper. Either the trip back waits until you leave, or a mission offers an earlier way off. [#238](https://github.com/exokomodo/arcade/issues/238) meets this first.
 - **Selene**, who rules the moon today, has no place in the new campaign yet. One option is to have her defend it while you eat it, on the way out of Pelagia.
-- The horrors need names and designs of their own, with nothing taken from published fiction ([#235](https://github.com/exokomodo/arcade/issues/235)).
 
 ---
 
@@ -627,7 +626,7 @@ One space holds every world, at the fixed places in `body-place` in `(kaiju sola
 
 ### Space Kaiju Encounters (`(kaiju encounter)`, `#29`, `#63`)
 
-> **Current game.** Their fights move to the combat of [#224](https://github.com/exokomodo/arcade/issues/224). [#235](https://github.com/exokomodo/arcade/issues/235) adds the vast horrors.
+> **Current game.** Their fights move to the combat of [#224](https://github.com/exokomodo/arcade/issues/224). The vast horrors are [below](#vast-horrors-kaiju-horror-235).
 
 One may come along on every stretch of `encounter-gap = 400` heights, one at a time. `(encounter-roll seed n height)` decides from the seed which species it is, or that nothing comes. They turn back near a world.
 
@@ -660,6 +659,25 @@ One may come along on every stretch of `encounter-gap = 400` heights, one at a t
 - **Mutual recoil (`apply-recoil` / `encounter-recoil!`):** Collisions and heavy blows apply equal-and-opposite impulses along the contact axis, decaying smoothly with exponential drag.
 - **Outrunning:** All three species are a little faster than the kaiju swims without trying (top speed in the table, next to `swim-speed`), and slower than hard strokes, kicks, and swings. Left `22 + 1.5 × size` heights behind, they give up (`'retreat`).
 - **Defeat & devour reward (`encounter-reward`):** Reducing HP to `0` transitions to `'dead`. Devouring one gives 2% of the stage, times `clamp(size / 2, 0.5, 1.5)` and any rival feast bonus.
+
+### Vast Horrors (`(kaiju horror)`, `#235`)
+
+Six originals, each with three phases and a fight of its own. Lengths count in a `unit`, the kaiju's height when they meet. The Passerby and the Attention are giants: in phase 1 their unit is 30 times that and nothing hurts them. From `12,500 km` they start at phase 2, as prey.
+
+| Horror | First met | Phases | What beats it |
+| --- | --- | --- | --- |
+| `'passerby` | `12.5 km` | Going by, following, on its own tail | Tearing links off the tail, or a thrown rock |
+| `'attention` | `125 km` | Elsewhere, turning, fixed on you | Getting out of its gaze, and rocks at its back |
+| `'hush-reef` | `1,250 km` | Asleep, stirring, all together | Tearing pieces off and eating them |
+| `'moonlimb` | Last stage | Gathered, reaching, bare | Knocking moons loose and throwing them back |
+| `'likeness` | Last stage | Learning, your shape, more of you | Hitting it while it strikes |
+| `'inner-room` | Last stage | Open, closing, falling in | Tearing its cords, then leaving by a mouth |
+
+- **When they come (`horror-due`):** the first three once each, at the height above. In the last stage they take every other stretch, uneaten ones first.
+- **Motion:** `wobble` adds sines whose periods share no common multiple, so a body never comes back to an earlier pose. `(kaiju horror_body)` builds each from balls, beams, and triangles.
+- **Blows:** `horror-hide = 0.16` of a claw, tail, or breath gets through. Thrown rocks count in full.
+- **Leaving:** they give up 34 units away, or 5 for giants in phase 1. The Inner Room does not once it is falling in, since the collapse is the fight.
+- **Reward:** devouring one gives 5% of the stage, and 0.3 times that for a kind already eaten.
 
 ---
 
@@ -775,6 +793,7 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 | `(kaiju campaign)` | Live | Run record for the victory summary, saves, and New Game+ |
 | `(kaiju space)` | Live | Swimming in 3D, pull and swings, rolls, kicks, bumps, seeded asteroids and moons, views without an up |
 | `(kaiju encounter)` | Live | Space kaiju species, deterministic spawning, telegraphed attacks, recoil, escape, rewards |
+| `(kaiju horror)`, `(kaiju horror_body)` | Live | The six vast horrors: when they come, their phases and fights, and their bodies |
 | `(kaiju build)` | Live | Body proportions, parts, budgets, palettes, and stats |
 | `(kaiju map)`, `(kaiju monument)` | Live | Globe minimap, biomes, and landmark monuments |
 | `(kaiju stages)` | Live | The nine stages, their target hours, and every number that paces growth |
@@ -793,15 +812,15 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 
 - **Target:** 60 FPS (`16.6 ms` frame budget) in `-c opt` builds.
 - **Terrain & visibility:** at most two ground meshes built and `split-budget = 12` newly allocated quadtree nodes per frame, horizon culling, shrinking/removing outgrown detail levels, and idling off-screen planets during spaceflight.
-- **Entity caps:** Bounded active army units (`≤ 8` at max alert), one ground rival per planet, at most one active space encounter at a time, expiring flame/puff particle pools.
+- **Entity caps:** Bounded active army units (`≤ 8` at max alert), one ground rival per planet, at most one active space encounter or vast horror at a time, expiring flame/puff particle pools.
 - **C offload rule:** Keep policy and rules in Scheme; move inner per-vertex / per-triangle loops into Komodo C calls if profiling shows Scheme exceeding frame budget.
 
 ### Testing Strategy & Runtime Hygiene (`#39`)
 
 - **Runtime rules:** Pure R7RS libraries avoid `vector-map` and never pass negative bases to `expt` (ensuring deterministic portable execution in Komodo's Scheme runtime).
 - **Automated Bazel suite (`bazel test //kaiju/...`):**
-  - Library unit tests (`sphere_test`, `world_test`, `city_test`, `crowd_test`, `attack_test`, `army_test`, `hunt_test`, `rival_test`, `space_test`, `encounter_test`).
-  - Cartridge-driven headless tests (`play_test`, `trip_test`) verifying eating, growth, combat, escape velocity across planet sizes, defeat recovery, and round trips.
+  - Library unit tests (`sphere_test`, `world_test`, `city_test`, `crowd_test`, `attack_test`, `army_test`, `hunt_test`, `rival_test`, `space_test`, `encounter_test`, `horror_test`).
+  - Cartridge-driven headless tests (`play_test`, `trip_test`) verifying eating, growth, combat, escape velocity across planet sizes, defeat recovery, and round trips. `horror_fight_test` plays every vast horror from start to finish, and escapes from each phase.
   - Deterministic replay smoke test (`smoke_test`) running twice and asserting byte-identical PNG screenshots and DRON state dumps.
 - **Core invariants:**
   - Full great-circle laps (equatorial, polar, diagonal) return to starting point and heading within tolerance.

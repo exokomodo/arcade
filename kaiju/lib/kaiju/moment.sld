@@ -4,7 +4,7 @@
 ;; ground are missing.
 (define-library (kaiju moment)
   (export parse-moment moment-ref)
-  (import (scheme base) (scheme inexact) (kaiju sphere) (kaiju encounter))
+  (import (scheme base) (scheme inexact) (kaiju sphere) (kaiju encounter) (only (kaiju horror) horror-list?))
   (begin
     ;; -- Checks for a value, and for what is inside it ------------------------------------------
     (define (number? x) (and (real? x) (finite? x)))
@@ -60,7 +60,7 @@
        (map (lambda (name) (cons name number?))
             '(now no-grip-until corner-turn dash-left hard-left roll-left squash lag rise footing eye-line charge facing stride look move-time combo-until streak streak-until safe-until next-dodge meal hurt-at trouble-at next-unit breath-use-acc
               hitstop shake bite-until message-until hatched-at
-              space-enc-hurt-at
+              space-enc-hurt-at horror-hurt-at horror-told-at
               cam-look hurry pace-share spaciness space-pull
               rival-feet rival-fell next-rival rival-slow-until player-slow-until))
        (map (lambda (name) (cons name boolean?)) '(airborne? perched? escaping? gliding? landed-hit? jump-was-down? sewer?))
@@ -102,6 +102,7 @@
         (cons 'held-rock (maybe rock?))
         (cons 'rocks (list-of rock?))
         (cons 'space-enc (maybe encounter-row?))
+        (cons 'horror (maybe horror-list?))
         (cons 'pending-eaten (list-of eaten?))
         (cons 'world (list-of change?)))))
 

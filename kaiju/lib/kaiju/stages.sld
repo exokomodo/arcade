@@ -22,7 +22,7 @@
     ;; mechs, and space kaiju can be beaten again and again, so they give less than what counts once.
     (define shares
       '((mission . 0.08) (ruler . 0.15) (discovery . 0.02)
-        (rival . 0.02) (mech . 0.01) (space-kaiju . 0.02)
+        (rival . 0.02) (mech . 0.01) (space-kaiju . 0.02) (horror . 0.05)
         (defeat . 0.03)))
     (define (share-of kind) (cdr (assq kind shares)))
 
