@@ -6,7 +6,7 @@
           flight-step! flight-place! flight-safe? flight-safe-set! flight-dodging? flight-roll dodge-ready? kick! bump!
           pull-of ball-ahead turn-in-space frame-toward
           make-rock rock? rock-kind rock-at rock-at-set! rock-velocity rock-velocity-set! rock-radius rock-owner rock-hurt rock-step! rock-loose? touches?
-          spawn-rocks row-gap rocks-ahead moons-of space-throw-speed
+          spawn-rocks row-gap rocks-ahead moons-of debris-of space-throw-speed
           flight->list list->flight rock->list list->rock)
   (import (scheme base) (scheme inexact) (kaiju sphere) (only (kaiju world) hash))
   (begin
@@ -167,18 +167,18 @@
 
     ;; -- Asteroids and moons ------------------------------------------------------------------------
     ;; Pebbles are for eating, small ones for smashing and throwing, and big ones are in the way, or good to kick off from.
-    ;; A moon stays by its world, and pulls. `owner` is me or them for something thrown, and what it does when it hits is `hurt`, out of 100.
+    ;; A moon stays by its world, and pulls. Debris stays where a world was. `owner` is me or them for something thrown, and what it does when it hits is `hurt`, out of 100.
     (define-record-type <rock>
       (%make-rock kind at velocity radius owner hurt)
       rock?
       (kind rock-kind) (at rock-at rock-at-set!) (velocity rock-velocity rock-velocity-set!) (radius rock-radius) (owner rock-owner) (hurt rock-hurt))
     (define (make-rock kind at radius . opt)
       (%make-rock kind at (if (pair? opt) (car opt) #(0.0 0.0 0.0)) radius (and (pair? opt) (pair? (cdr opt)) (cadr opt))
-                  (if (and (pair? opt) (pair? (cdr opt)) (pair? (cddr opt))) (list-ref opt 2) (case kind ((big moon) 14.0) ((small) 7.0) (else 0.0)))))
+                  (if (and (pair? opt) (pair? (cdr opt)) (pair? (cddr opt))) (list-ref opt 2) (case kind ((big moon debris) 14.0) ((small) 7.0) (else 0.0)))))
     (define (rock->list r) (list (rock-kind r) (rock-at r) (rock-velocity r) (rock-radius r) (rock-owner r) (rock-hurt r)))
     (define (list->rock fields) (apply %make-rock fields))
     (define (rock-step! r dt) (rock-at-set! r (add (rock-at r) (scale (rock-velocity r) dt))))
-    (define (rock-loose? r) (or (rock-owner r) (not (eq? (rock-kind r) 'moon)))) ; not a moon where it belongs
+    (define (rock-loose? r) (or (rock-owner r) (not (memq (rock-kind r) '(moon debris))))) ; not one that stays where it is
     (define (touches? f rock height)
       (let ((d (minus (flight-at f) (rock-at rock)))) (< (dot d d) (square (+ (rock-radius rock) (* body-share height))))))
 
@@ -205,6 +205,15 @@
              (let* ((z (- (* 2.0 (hash seed 91 world k 0)) 1.0)) (turn (* 2.0 pi (hash seed 91 world k 1))) (flat (sqrt (- 1.0 (* z z)))))
                (make-rock 'moon (add center (scale (vector (* flat (cos turn)) z (* flat (sin turn))) (* out radius))) (* share radius))))
            '(0 1 2 3) '(5.0 8.0 11.0 14.0) '(0.04 0.075 0.16 0.3)))
+
+    ;; What is left of a world of this radius once its core is gone.
+    (define (debris-of seed world center radius)
+      (let loop ((k 0) (out '()))
+        (if (= k 14) out
+            (let* ((roll (lambda (i) (hash seed 97 world k i))) (z (- (* 2.0 (roll 0)) 1.0)) (turn (* 2.0 pi (roll 1))) (flat (sqrt (- 1.0 (* z z)))))
+              (loop (+ k 1)
+                    (cons (make-rock 'debris (add center (scale (vector (* flat (cos turn)) z (* flat (sin turn))) (* radius (+ 0.4 (* 1.1 (roll 2)))))) (* radius (+ 0.05 (* 0.13 (roll 3)))))
+                          out))))))
 
     ;; Meters a second, for something `across` meters wide. Lighter things go faster, and so does anything thrown at speed.
     (define (space-throw-speed across height pace)

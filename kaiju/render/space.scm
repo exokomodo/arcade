@@ -86,10 +86,10 @@
       behind?))
   (each-world
    (lambda (i place radius)
-     (let* ((spot (from-home place)) (p (project cam spot)) (goal? (= i goal)) (ok? (welcome? i)) (r (if (seen? p) (* radius (px p)) 0.0)))
-       (when (and (seen? p) (< 0 (sx p) (km/width)) (< 0 (sy p) (km/height)) (< r (* 0.35 (km/height))) (not (hidden? i spot)))
+     (let* ((spot (from-home place)) (p (project cam spot)) (goal? (= i goal)) (ok? (welcome? i)) (food? (edible? i)) (r (if (seen? p) (* radius (px p)) 0.0)))
+       (when (and (seen? p) (or goal? ok? (landable? i)) (< 0 (sx p) (km/width)) (< 0 (sy p) (km/height)) (< r (* 0.35 (km/height))) (not (hidden? i spot)))
          (km/circle-lines (sx p) (sy p) (+ r 9.0) (if goal? 2.2 1.0) (if ok? 255 150) (if goal? 214 (if ok? 236 120)) (if goal? 90 (if ok? 190 120)) (if goal? 230 130))
-         (ed-text-cx (string-append (planet-name i) (if ok? "" " - TOO BIG YET")) (sx p) (+ (sy p) r 14.0) (if goal? 1.4 1.1) (if ok? 255 190) (if goal? 214 (if ok? 236 150)) (if goal? 90 (if ok? 210 150)))
+         (ed-text-cx (string-append (planet-name i) (cond ((feast-on? i) "") (food? " - SMALL ENOUGH TO EAT") (ok? "") (else " - TOO BIG YET"))) (sx p) (+ (sy p) r 14.0) (if goal? 1.4 1.1) (if ok? 255 190) (if goal? 214 (if ok? 236 150)) (if goal? 90 (if ok? 210 150)))
          (ed-text-cx (meters-text (max 0.0 (- (distance-to-world i) radius))) (sx p) (+ (sy p) r 30.0) 1.0 190 204 224))
        (when goal? (draw-warning! 'destination spot 15 #f 255 214 90)))))
   (when (dive-target) (ed-text-cx "X DIVE" (* 0.5 (km/width)) (* 0.2 (km/height)) 1.8 255 214 90)))

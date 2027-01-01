@@ -15,7 +15,6 @@
 ;;                   `world-damage` lists it
 ;;   eaten-planets   planets that are gone
 ;;   horrors-seen, horrors-eaten   vast horrors, by kind, as in (kaiju horror)
-;; Nothing in the game fills in eaten-planets yet. A later ticket of #208 does.
 (define-library (kaiju campaign)
   (export new-campaign campaign-ref campaign-add campaign-mark campaign-unmark campaign-marked? campaign-win
           campaign-play stage-seconds campaign-checkpoint campaign-no-checkpoint campaign-damage max-damage max-damage-numbers fit-damage
@@ -23,7 +22,8 @@
           campaign->entries entries->campaign next-seed format-time)
   (import (scheme base) (scheme inexact) (scheme sort) (kaiju stages))
   (begin
-    (define planet-count 6)
+    (define planet-count 6)            ; ones with ground, and with those that can only be eaten:
+    (define world-count 16)
     (define max-damage 4096)           ; buildings
     (define max-damage-numbers 32768)  ; and numbers for all of them, about 200 kB
 
@@ -77,6 +77,7 @@
     (define (all? ok? xs) (or (null? xs) (and (ok? (car xs)) (all? ok? (cdr xs)))))
     (define (distinct? xs) (or (null? xs) (and (not (memv (car xs) (cdr xs))) (distinct? (cdr xs)))))
     (define (planet? x) (and (exact-integer? x) (< -1 x planet-count)))
+    (define (world? x) (and (exact-integer? x) (< -1 x world-count)))
     (define (seconds? x) (and (real? x) (finite? x) (>= x 0.0)))
     (define (stage-time? e)
       (and (list? e) (= (length e) 2) (memq (car e) campaign-stages) (seconds? (cadr e))))
@@ -88,7 +89,8 @@
            (all? (lambda (x) (and (real? x) (finite? x))) (cdr e))))
     (define (valid? key value)
       (case key
-        ((visited rulers eaten-planets) (and (all? planet? value) (distinct? value)))
+        ((visited rulers) (and (all? planet? value) (distinct? value)))
+        ((eaten-planets) (and (all? world? value) (distinct? value)))
         ((missions moves horrors-seen horrors-eaten) (and (all? symbol? value) (distinct? value)))
         ((checkpoint) (checkpoint? value))
         ((damage) (and (<= (length value) max-damage) (all? damage? value) (<= (apply + (map length value)) max-damage-numbers)))

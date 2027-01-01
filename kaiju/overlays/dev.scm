@@ -27,6 +27,9 @@
   (see-afresh!))
 
 (define planet-ids '(home ember frost moon pelagia sleeper)) ; as in `planets`
+(define (world-id i) (string->symbol (string-map (lambda (c) (if (char=? c #\space) #\- c)) (string-downcase (planet i 0)))))
+(define world-ids (let loop ((i (- (vector-length planets) 1)) (out '())) (if (< i 0) out (loop (- i 1) (cons (world-id i) out)))))
+(define (world-numbered id) (- (length world-ids) (length (memq id world-ids))))
 (define (landmark-planet id)
   (let loop ((p 0)) (and (< p (length planet-ids)) (if (memq id (landmark-ids p)) p (loop (+ p 1))))))
 (define (place-ids)
@@ -36,6 +39,7 @@
 (define district-ids (map district-id (plan-districts (make-capital 1))))
 ;; Puts the kaiju down on a planet, at `(place)`, or wherever it last was there if that is #f.
 (define (put-down! planet place)
+  (when (gone? planet) (error "That world has been eaten. (start! 'street) begins a run that still has it"))
   (unless (or flight yard) (vector-set! (vector-ref planets here) 5 frame))
   (set-foot-on! planet)
   (when place (set! frame (place)))
@@ -270,6 +274,12 @@
            (list (choice-arg spawn-kinds) (number-arg 1 spawn-reach 'log)) #f spawn-enemy!
            (lambda () (map (lambda (id) (list (id-label id) id (min spawn-distance (spawn-reach)))) (spawn-kinds))))
 
+(dev-entry edible! "(edible! 'home)" "WORLD" "Small enough to eat" "make a world small enough to eat from space, whatever the kaiju's size"
+           (list (choice-arg (lambda () world-ids))) #f
+           (lambda (id)
+             (when (gone? (world-numbered id)) (error "That world has already been eaten"))
+             (set! made-edible (cons (world-numbered id) made-edible)))
+           (lambda () (map (lambda (id) (list (id-label id) id)) (filter-list (lambda (id) (not (gone? (world-numbered id)))) world-ids))))
 (dev-entry horror! "(horror! 'attention 2)" "WORLD" "Vast horrors, by phase" "in space, meet a vast horror in this phase, from 1 to 3"
            (list (choice-arg (lambda () horror-kinds)) (number-arg 1 horror-phases 'whole)) #f spawn-horror!
            (lambda () ; none on the ground

@@ -8,7 +8,7 @@
           molt-layout molt-stage-rect molt-respec-rect molt-card-rect molt-tab-rect move-rect move-columns
           comfort-rows comfort-panel-rect comfort-row-rect
           ed-fmt-2 fmt-pct)
-  (import (scheme base) (scheme inexact) (kaiju math_util) (only (kaiju solar) solar-body-ref body-radius star-map-positions))
+  (import (scheme base) (scheme inexact) (kaiju math_util) (only (kaiju solar) landable-count solar-body-ref body-radius star-map-positions))
   (begin
     (define (in-rect? mx my x y w h)
       (and (>= mx x) (<= mx (+ x w)) (>= my y) (<= my (+ y h))))
@@ -117,7 +117,7 @@
              (sr (vector-ref lay 6))
              (pos (vector-ref (star-map-positions now) solar-idx))
              (b (solar-body-ref solar-idx))
-             (rad (clamp (* 3.2 (/ (log (body-radius b)) (log 10.0))) 11.0 26.0)))
+             (rad (if (< solar-idx landable-count) (clamp (* 3.2 (/ (log (body-radius b)) (log 10.0))) 11.0 26.0) (+ 5.0 (* 0.7 (- solar-idx landable-count))))))
         (vector (+ cx (* sr (vector-ref pos 0)))
                 (- cy (* sr (vector-ref pos 1)))
                 rad)))
