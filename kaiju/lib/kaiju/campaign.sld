@@ -14,6 +14,7 @@
 ;;   damage          what is broken in towns: ((planet town block lot age run ...) ...), as (kaiju world)'s
 ;;                   `world-damage` lists it
 ;;   eaten-planets   planets that are gone
+;;   horrors-seen, horrors-eaten   vast horrors, by kind, as in (kaiju horror)
 (define-library (kaiju campaign)
   (export new-campaign campaign-ref campaign-add campaign-mark campaign-unmark campaign-marked? campaign-win
           campaign-play stage-seconds campaign-checkpoint campaign-no-checkpoint campaign-damage max-damage max-damage-numbers fit-damage
@@ -33,7 +34,8 @@
     (define (new-campaign . opt-cycle)
       (list (cons 'cycle (if (pair? opt-cycle) (car opt-cycle) 0))
             '(time . 0.0) '(visited 0) '(rulers) '(quests . 0) '(rivals . 0) '(space . 0) '(won . #f)
-            '(stage-times) '(missions) '(checkpoint) '(moves) '(points . 0) '(damage) '(eaten-planets)))
+            '(stage-times) '(missions) '(checkpoint) '(moves) '(points . 0) '(damage) '(eaten-planets) '(horrors-seen) '(horrors-eaten)))
+    (define newer '(horrors-seen horrors-eaten)) ; saves from before these have none
 
     (define (campaign-ref c key) (cdr (assq key c)))
     (define (campaign-set c key value)
@@ -68,7 +70,7 @@
                           (cons now times)))))
 
     ;; -- Saved form: every entry is a list, ((cycle 0) (visited 0 2) ...) ------------------------
-    (define (listy? key) (memq key '(visited rulers stage-times missions checkpoint moves damage eaten-planets)))
+    (define (listy? key) (memq key '(visited rulers stage-times missions checkpoint moves damage eaten-planets horrors-seen horrors-eaten)))
     (define (campaign->entries c)
       (map (lambda (e) (if (listy? (car e)) e (list (car e) (cdr e)))) c))
 
@@ -89,7 +91,7 @@
       (case key
         ((visited rulers) (and (all? planet? value) (distinct? value)))
         ((eaten-planets) (and (all? world? value) (distinct? value)))
-        ((missions moves) (and (all? symbol? value) (distinct? value)))
+        ((missions moves horrors-seen horrors-eaten) (and (all? symbol? value) (distinct? value)))
         ((checkpoint) (checkpoint? value))
         ((damage) (and (<= (length value) max-damage) (all? damage? value) (<= (apply + (map length value)) max-damage-numbers)))
         ((stage-times) (and (all? stage-time? value) (distinct? (map car value))))
@@ -101,7 +103,7 @@
       (and (list? entries)
            (let loop ((template (new-campaign)) (out '()))
              (if (null? template) (reverse out)
-                 (let* ((key (caar template)) (e (find-entry entries key)))
+                 (let* ((key (caar template)) (e (or (find-entry entries key) (and (memq key newer) (list key)))))
                    (and e
                         (or (listy? key) (= (length e) 2))
                         (let ((value (if (listy? key) (cdr e) (cadr e))))

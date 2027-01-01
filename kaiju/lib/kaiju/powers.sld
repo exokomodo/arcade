@@ -85,4 +85,4 @@
     ;; `mission` goes for world quests. Those in (kaiju mission) say what they give themselves.
     ;; Rulers, mechs, and the rest can be told apart by how they pay in growth too, so these are the names that (kaiju stages) uses.
     (define (points-for kind)
-      (case kind ((mission) 30) ((ruler) 40) ((rival space-kaiju) 20) ((mech) 15) (else 0)))))
+      (case kind ((mission horror) 30) ((ruler) 40) ((rival space-kaiju) 20) ((mech) 15) (else 0)))))

@@ -160,7 +160,7 @@ Every move leads into the next. Gliding and dashing have to be [learned](#moves-
 
 You hatch able to sprint, run up walls, jump, slam, claw, grab, throw, and eat. The other 25 moves are learned along the way: about every 45 minutes on Home, and at least two more in each later stage. `P` opens the list, and `Tab` switches between it and your perks. Pick a move with `W` `A` `S` `D` or a click, and press `Enter` or click again to learn it.
 
-Points pay for them. The first missions give 10 and 15, a world quest 30, devouring a ruler 40, a rival or space kaiju 20, and a giant mech 15. Anything else in the army gives up to half a point, and less as you outgrow it. A few moves can't be bought: only a ruler has them, and you take them by devouring it, or its whole world. The line under your arms shows your points and the next move to save up for.
+Points pay for them. The first missions give 10 and 15, a world quest or a vast horror 30, devouring a ruler 40, a rival or space kaiju 20, and a giant mech 15. Anything else in the army gives up to half a point, and less as you outgrow it. A few moves can't be bought: only a ruler has them, and you take them by devouring it, or its whole world. The line under your arms shows your points and the next move to save up for.
 
 | Move | Stage | Price | How | What it opens |
 | --- | --- | --- | --- | --- |
@@ -245,6 +245,7 @@ Everything in it is also a command, listed by `(help)`. A bad argument gets a me
 | Place | `(go! 'ember)` for a planet, a part of the capital such as `'downtown` or `'long-dock`, a landmark such as `'magma-well`, or `'start`; `(town! 3)` for a town on this planet; `(yard!)` for the [test yard](#test-yard-yard) |
 | Kaiju | `(god! #t)`, `(breath! #t)`, `(unlock! #t)`, `(learn! 'glide #t)` to grant a move or `#f` to remove it, `(points! 50)`, `(growth! 10)` from 1 to 100, `(load-dev!)` |
 | World | `(drop! 'car)` puts something to pick up in front of you, `(topple!)` brings down the nearest building over 10 m tall, `(rebuild!)` puts back all that is broken on this planet, `(freeze-enemies! #t)`, `(alert! 5)`, which also reports where you are, `(spawn! 'tank 50)`, `(spawn-distance! 50)` for the menu's spawn buttons, `(people! 150)` and `(vehicles! 60)` for the fewest kept around you in the capital (towns get a third), `(edible! 'home)` makes a world small enough to eat from space at any size |
+| World, in space | `(horror! 'attention 2)` meets a [vast horror](#vast-horrors) in a phase from 1 to 3: `'passerby`, `'attention`, `'hush-reef`, `'moonlimb`, `'likeness`, or `'inner-room` |
 | Time | `(pause! #t)` stays paused with the menu closed, `(step! 1)`, `(speed! 0.5)` from 0.1 to 8 |
 | View | `(free-camera! #t)`, `(shapes! #t)`, `(hit-areas! #t)`, `(frame-time! #t)`, `(draw-count! #t)` |
 | Tune | `(tune 'jump-full 10)`, `(load-tuning!)`, `(reset-tuning!)`, `(print-tuning)`. See [Tuning](#tuning-tune) |
@@ -344,6 +345,21 @@ This takes 2 to 5 minutes. Whatever lives there throws rocks at you and sends a 
 
 A world gives a tenth of a stage, full health, and its ruler's [move](#moves-p) if you don't have it yet. It is gone for good from space, the Star Map, and your save, and only its debris stays. You can eat Home or spare it, and the victory summary remembers which. Eating Frost takes the Prime Progenitor with it, which wins the game.
 
+### Vast Horrors
+
+Six things live between the worlds. Three turn up once each on trips from Ember on: the Passerby at 12.5 km, the Attention at 125 km, and the Hush Reef at 1,250 km. All six come in the last stage, starting with those you haven't eaten.
+
+| Horror | How to beat it |
+| --- | --- |
+| The Passerby | A long procession that swims past, far too large to notice you. Grown up, you tear it off from the tail, or cut it short with a thrown rock |
+| The Attention | A hole that turns to look at you, also far too large at first. Outswim its gaze and hit it from behind |
+| The Hush Reef | A reef of dead gods that wakes a piece at a time. Tear the pieces off and eat them before the rest come at you together |
+| The Moonlimbed | Its limbs are moons in orbit. Knock one loose, then grab it and throw it at the middle |
+| The Likeness | A swarm that takes your shape and gives back every blow. It is solid only when it strikes |
+| The Inner Room | A place that closes around you. Tear the cords inside, then get out through an open mouth as it falls in |
+
+A bar at the top shows its phase and what is left of it. Swim into one you have beaten to devour it, which is worth less the second time. You can leave any of them by swimming away, and none follows you to a world. The one exception is the Inner Room once it starts to fall in: it keeps falling, and the way out is a mouth.
+
 ## Comfort, Accessibility & Audio (`K`, `M`)
 
 Press `K` to open Comfort & Accessibility settings (also accessible in space):
@@ -368,7 +384,7 @@ Audio includes element-matched breath sounds (`fire`, `frost`, `plasma`, `acid`)
 
 Press `J` to switch between three save slots (shown in the bottom bar), `O` to save, and `L` to load. Slot 1 is `~/.kaiju-save.scm`; slots 2 and 3 are `~/.kaiju-save-2.scm` and `~/.kaiju-save-3.scm`. Writes are staged in a `.tmp` file for crash recovery. Reaching a new stage (a molt), landing on a planet, reaching a mission checkpoint, finishing a mission, eating a world, and winning autosave to the active slot.
 
-A save holds your seed, planet, height, health, build, eaten-object log, skill mastery, Molt Perks, world quests, discovered landmarks, comfort settings, and campaign record (total time and time per stage, planets, quests, kills, fallen rulers, victory, moves, and points), and what is broken in the cities of every planet. Loose rubble isn't kept, and past 4,096 damaged buildings the oldest damage is dropped. It also holds finished missions, the last checkpoint, and which worlds you have eaten. A damaged or out-of-range save is refused and leaves the current game untouched.
+A save holds your seed, planet, height, health, build, eaten-object log, skill mastery, Molt Perks, world quests, discovered landmarks, comfort settings, and campaign record (total time and time per stage, planets, quests, kills, fallen rulers, vast horrors met and eaten, victory, moves, and points), and what is broken in the cities of every planet. Loose rubble isn't kept, and past 4,096 damaged buildings the oldest damage is dropped. It also holds finished missions, the last checkpoint, and which worlds you have eaten. A damaged or out-of-range save is refused and leaves the current game untouched.
 
 Saves from before there were moves to learn keep every move up to the stage they have reached.
 
@@ -415,6 +431,8 @@ To make a stage longer or shorter, change its row in [`lib/kaiju/stages.sld`](li
 - [`lib/kaiju/save.sld`](lib/kaiju/save.sld): atomic save/load serialization, `KJ1-...` build sharing codes, and the local rival pool.
 - [`lib/kaiju/solar.sld`](lib/kaiju/solar.sld): the six worlds you can land on and the ten you can only eat, orbital positions, where the worlds are in open space, planetary ring colors, and route helpers.
 - [`lib/kaiju/encounter.sld`](lib/kaiju/encounter.sld): cosmic space kaiju encounters (`Void Stalker`, `Nebula Leviathan`, `Moon Wurm`).
+- [`lib/kaiju/horror.sld`](lib/kaiju/horror.sld): the six vast horrors, when they come, and the rules of each fight.
+- [`lib/kaiju/horror_body.sld`](lib/kaiju/horror_body.sld): the shapes their bodies are built from, and how they move.
 - [`lib/kaiju/powers.sld`](lib/kaiju/powers.sld): the moves to learn, what each costs and opens, and what gives points. To add one, add a row to `moves`, and ask `(knows? 'name)` in `main.scm`.
 - [`lib/kaiju/progression.sld`](lib/kaiju/progression.sld): skill mastery, Stage 2–9 Molt Perks, world quests, and planet affinity.
 - [`lib/kaiju/map.sld`](lib/kaiju/map.sld): orthographic globe projection, biomes, seeded landmarks, and minimap markers.

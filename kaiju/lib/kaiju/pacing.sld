@@ -41,6 +41,8 @@
         ((minutes mech)              1.5    1.5      1.5)
         ((share space-kaiju)         0.0    0.5      1.0)
         ((minutes space-kaiju)       1.5    1.5      1.5)
+        ((share horror)              0.35   0.7      1.0)
+        ((minutes horror)            4.0    4.0      5.0)
         ((share landmark)            0.0    0.5      1.0)
         ((minutes landmark)          0.25   0.5      0.5)))
     (define (assumed table key player)
@@ -84,6 +86,7 @@
     (define (missions-of count) (make-activity 'mission count (once 'mission) #f))
     (define world (make-activity 'world 1 (once 'world) #f)) ; one that is small enough to eat by then
     (define far-worlds (make-activity 'far-world 11 (once 'world) #f))
+    (define horrors (make-activity 'horror 6 (beaten 'horror 1.0) #f))
     (define trip (make-activity 'trip 1 nothing 'orbital-signal))
     ;; A planet's landmarks, from one place in its catalog up to another.
     (define (landmarks planet from to)
@@ -106,7 +109,7 @@
             (game-stage 'ember ember meal-growth (cons world (world-activities ember)))
             (game-stage 'frost frost meal-growth (append (list world) (world-activities frost) (list ruler))) ; and the Prime Progenitor
             (game-stage 'sleeper sleeper meal-growth (cons world (world-activities sleeper)))
-            (game-stage 'space sleeper asteroid-meal (list trip (space-kaiju 3) far-worlds))))
+            (game-stage 'space sleeper asteroid-meal (list trip (space-kaiju 3) far-worlds horrors))))
 
     ;; -- The estimate ----------------------------------------------------------------------------
     ;; The perks that speed up growth, by when they can be picked.

@@ -17,12 +17,12 @@
         (ember      12500.0 4.5 120e3 9450)
         (frost     125000.0 4.0 1.2e6 11100)
         (sleeper  1250000.0 3.0 12e6 4000)
-        (space   12500000.0 3.0 12e6 8800)))
+        (space   12500000.0 3.0 12e6 14000)))
     ;; What big rewards give, and what a defeat costs, as shares of the stage the kaiju is in. Rivals,
     ;; mechs, and space kaiju can be beaten again and again, so they give less than what counts once.
     (define shares
       '((mission . 0.08) (ruler . 0.15) (world . 0.1) (discovery . 0.02)
-        (rival . 0.02) (mech . 0.01) (space-kaiju . 0.02)
+        (rival . 0.02) (mech . 0.01) (space-kaiju . 0.02) (horror . 0.05)
         (defeat . 0.03)))
     (define (share-of kind) (cdr (assq kind shares)))
 

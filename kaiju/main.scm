@@ -3,7 +3,7 @@
 (import (scheme base) (scheme char) (scheme inexact) (scheme sort) (kaiju sphere) (kaiju world) (kaiju attack) (kaiju growth) (kaiju stages) (kaiju army) (kaiju hunt) (kaiju rival)
         (kaiju space) (kaiju devour) (kaiju build) (kaiju campaign) (kaiju powers) (kaiju save) (kaiju moment) (kaiju starts)
         (rename (kaiju solar) (body-radius solar-body-radius))
-        (kaiju encounter)
+        (kaiju encounter) (kaiju horror) (kaiju horror_body)
         (kaiju progression) (kaiju map) (kaiju comfort) (kaiju monument) (kaiju sizes)
         (kaiju mission) (kaiju dev) (kaiju tuning) (kaiju yard) (kaiju moves) (kaiju walls) (only (kaiju pacing) game-estimate total-seconds pad)
         (kaiju juice) (kaiju wreck) (kaiju combat) (kaiju grab) (kaiju rubble) (kaiju math_util) (kaiju city) (kaiju crowd) (kaiju pose) (kaiju camera) (kaiju view)
@@ -312,6 +312,9 @@
 (define space-enc #f)
 (define space-enc-hurt-at -100.0)
 (define space-enc-event #f)
+(define horror #f)             ; the vast horror that is about, from (kaiju horror)
+(define horror-hurt-at -100.0)
+(define horror-told-at -100.0) ; when it last said why a blow did nothing
 ;; The camera's compass direction is `frame-ahead`, so turning it turns `frame`. In space `frame` is the view itself.
 (define cam-look start-look)   ; degrees it sits above the kaiju
 (define boom 100.0)            ; how far back there is room for it, in body heights
@@ -2500,6 +2503,7 @@
   (set! space-enc #f)
   (set! space-enc-hurt-at -100.0)
   (set! space-enc-event #f)
+  (set! horror #f)
   (set! held-rock #f)
   (set! dive #f)
   (set! view-from #f)
@@ -3231,6 +3235,7 @@
   (set! space-enc #f)
   (set! space-enc-hurt-at -100.0)
   (set! space-enc-event #f)
+  (set! horror #f)
   (set! move #f)
   (set! units '())
   (set! shells '())
@@ -3267,6 +3272,7 @@
     (update-rocks! dt)
     (update-ghosts!)
     (update-space-encounter! dt)
+    (update-horror! dt)
     (when (and able? (km/key-pressed? 120)) (dive!)))) ; X
 
 ;; The worlds and moons that are near enough to pull.
@@ -3375,6 +3381,7 @@
   (set! campaign (campaign-mark campaign 'visited here))
   (set! space-enc #f)
   (set! space-enc-event #f)
+  (set! horror #f)
   (set! escaping? #f)
   (set! airborne? #t)
   (set! footing (ground-here))
@@ -3457,6 +3464,9 @@
          (hit-space-encounter! (+ 25.0 (* 60.0 (min 1.0 (rock-bodies r)))) 0.0 #f)
          (break-rock! r)
          #t)
+        ((and horror (hit-horror! 'rock hits? (+ 25.0 (* 60.0 (min 1.0 (rock-bodies r)))) (rock-at r)))
+         (break-rock! r)
+         #t)
         (else
          (let ((other (let loop ((rs rocks)) (cond ((null? rs) #f)
                                                    ((and (not (eq? (car rs) r)) (rock-loose? (car rs)) (not (eq? 'me (rock-owner (car rs)))) (hits? (rock-at (car rs)) (rock-radius (car rs)))) (car rs))
@@ -3528,9 +3538,11 @@
   (define reach (* 0.28 height))
   (define (vulnerable?) (and (not down-until) (not (flight-safe? flight))))
   (let ((n (exact (floor (/ (flight-far flight) encounter-gap)))))
-    (when (and (>= n next-enc) (not space-enc) (not feast) (not (near-world?)))
+    (when (and (>= n next-enc) (not space-enc) (not horror) (not feast) (not (near-world?)))
       (set! next-enc (+ n 1))
-      (let ((sp (encounter-roll (space-seed) n height)))
+      (let* ((vast (horror-due (space-seed) n height (campaign-ref campaign 'horrors-seen) (campaign-ref campaign 'horrors-eaten)))
+             (sp (and (not vast) (encounter-roll (space-seed) n height))))
+        (when vast (send-horror! vast (horror-first-phase vast height)))
         (when sp (set! space-enc (make-encounter sp (add at (add (scale (swim-way) (* 32.0 height)) (scale (frame-right frame) (* 9.0 height)))) height))))))
   (when space-enc
     (when (and (near-world?) (not feast)) (encounter-retreat! space-enc)) ; unless it guards one
@@ -3589,6 +3601,110 @@
         (advance-world-quest! 'orbital-signal)
         (say! (string-append (species-display-name (encounter-species space-enc)) " defeated! Swim into it to devour it.") 5.0)))))
 
+;; -- Vast horrors: (kaiju horror) has their rules, and this carries them out
+(define horror-hide 0.16) ; how much of a blow gets through, except from a thrown rock
+(define (send-horror! kind phase) ; straight ahead, where it can be seen coming
+  (let* ((at (flight-at flight)) (way (frame-ahead frame)) (side (frame-right frame)) (unit (horror-unit kind phase height)) (large? (and (horror-giant? kind) (= phase 1)))
+         (spot (add at (scale (add (scale way (horror-berth kind phase)) (scale side (if large? 1.6 0.0))) unit))))
+    ;; What is too large to fight goes by, and the Attention is still looking elsewhere.
+    (set! horror (make-horror kind spot unit (modulo (+ (space-seed) next-enc) 100000) phase
+                              (if (eq? kind 'attention) (normalize (add side (scale way 0.3))) (scale way -1.0))))
+    (set! horror-hurt-at -100.0)
+    (set! space-enc #f)
+    (set! space-enc-event #f)
+    (set! campaign (campaign-mark campaign 'horrors-seen kind))
+    (play-sfx! 'roar roar-sound 0.8 0.4 "[SOMETHING VAST]")
+    (say! (string-append (horror-name kind) ". " (horror-hint horror)) 7.0)))
+(define (update-horror! dt)
+  (define at (flight-at flight))
+  (when horror
+    (when (near-world?) (horror-dismiss! horror))
+    (let ((mood (horror-mood horror)))
+      (unless enemies-frozen? (horror-step! horror at (flight-velocity flight) (swim-speed (swim-skill) height (swim-mult) #f) height dt))
+      (for-each (lambda (e) (hear-horror! e dt)) (horror-news! horror))
+      (case (horror-mood horror)
+        ((leaving) (when (eq? mood 'here) (say! (string-append (horror-name (horror-kind horror)) " is gone. It was never in a hurry.") 5.0)))
+        ((dead) (when (eq? mood 'here) (tell-horror-dead!)))
+        (else #f)))
+    (unless down-until
+      (let ((block (horror-block horror at height)))
+        (when block
+          (flight-place! flight (car block))
+          (let ((into (dot (cdr block) (flight-velocity flight))))
+            (when (< into 0.0) (flight-velocity-set! flight (minus (flight-velocity flight) (scale (cdr block) (* 1.2 into))))))))
+      (let ((n (horror-feed! horror at height)))
+        (when (> n 0)
+          (set! bite-until (+ now 0.25))
+          (swallow-meal! (* 3.0 n (rock-growth height (appetite))))
+          (set! health (min 100.0 (+ health (* 8.0 n))))
+          (puff! (body-point) (* 0.6 height))
+          (play! eat-sound 0.6 0.7)))
+      (when (horror-edible? horror at height) (devour-horror!)))
+    (when (and horror (or (horror-gone? horror)
+                          (and (eq? 'dead (horror-mood horror)) (> (length-of (minus (horror-at horror) at)) (* 80.0 height)))))
+      (set! horror #f))))
+;; Something from `horror-news!`.
+(define (hear-horror! e dt)
+  (define able? (and (not down-until) (not (flight-safe? flight))))
+  (case (car e)
+    ((hit)
+     (when able?
+       (hurt! (list-ref e 1))
+       (push-me! (scale (list-ref e 2) (* 5.0 height)))
+       (flight-safe-set! flight 1.2)
+       (set! shake (max shake 0.45))
+       (play! smash-sound 0.7 0.6)))
+    ((burn) (when able? (hurt! (* (list-ref e 1) dt))))
+    ((pull) (unless down-until (push-me! (scale (list-ref e 1) dt))))
+    ((rock)
+     (let ((owner (list-ref e 3)) (radius (list-ref e 4)))
+       (when (or owner (< (length rocks) 40))
+         (set! rocks (cons (make-rock (cond ((< radius (* 0.2 height)) 'pebble) ((< radius (* 0.45 height)) 'small) (else 'big)) (list-ref e 1) radius (list-ref e 2) owner (list-ref e 5)) rocks)))
+       (when owner (play! swing-sound 0.45 0.55))))
+    ((phase)
+     (set! shake (max shake 0.5))
+     (play-sfx! 'roar roar-sound 0.85 (- 0.75 (* 0.1 (list-ref e 1))) "[ROAR]")
+     (say! (string-append (horror-name (horror-kind horror)) ", " (horror-phase-name horror) ". " (horror-hint horror)) 6.0))
+    (else (say! "What you tore off is part of it again. Eat it sooner." 3.0))))
+(define (tell-horror-dead!)
+  (set! shake 0.8)
+  (freeze!)
+  (play-sfx! 'roar roar-sound 0.9 0.35 "[SILENCE]")
+  (say! (string-append (horror-name (horror-kind horror)) " has stopped. Swim into it to devour it.") 7.0))
+;; Returns #f if the blow reaches none of it.
+(define (hit-horror! how touches? power from)
+  (let* ((kind (horror-kind horror)) (came (horror-strike! horror how touches? power from))
+         (tell! (lambda (text) (when (> now (+ horror-told-at 4.0)) (set! horror-told-at now) (say! text 3.0)))))
+    (case came
+      ((#f) #f)
+      ((nothing) (tell! "It doesn't notice."))
+      ((glance) (tell! (case kind
+                         ((passerby) "Too hard there. Go for its tail.") ((moonlimb) "Its moons turn the blow aside. Knock one loose.") (else "Nothing gives there. Tear the cords."))))
+      ((swallowed) (tell! "It saw that coming, and swallowed it. Get behind it."))
+      (else (set! horror-hurt-at now)))
+    (when (and came (not (eq? how 'breath)))
+      (play! smash-sound (if (memq came '(nothing glance swallowed)) 0.3 0.6) (if (memq came '(torn phase dead)) 0.6 0.9))
+      (debris! (if (memq came '(torn phase dead)) 12 4) (from-home (add from (scale (frame-ahead frame) (* 0.7 height)))) (* 0.1 height) spark-color #f))
+    (case came
+      ((torn)
+       (freeze!)
+       (tell! (if (eq? kind 'moonlimb) "A moon comes loose! T takes hold of it, and T again throws it." "Something comes off. Swim into it to eat it.")))
+      ((phase) (freeze!))
+      ((dead) (tell-horror-dead!)))
+    came))
+(define (devour-horror!)
+  (let ((kind (horror-kind horror)))
+    ;; The same one is worth less the next time.
+    (claim-reward! 'horror (* (if (campaign-marked? campaign 'horrors-eaten kind) 0.3 1.0) (prog-mult 'rival-reward)))
+    (set! campaign (campaign-add (campaign-mark campaign 'horrors-eaten kind) 'space 1))
+    (set! health 100.0)
+    (set! bite-until (+ now 0.4))
+    (puff! (from-home (horror-at horror)) (* 1.5 (horror-unit-of horror)))
+    (play! eat-sound 0.9 0.45)
+    (advance-world-quest! 'orbital-signal)
+    (say! (string-append "Devoured " (horror-name kind) ". There is a little less out here now.") 6.0)
+    (set! horror #f)))
+
 ;; Claws, tail, and breath against rocks and space kaiju. `front` and `reach` are in body heights.
 (define (smash-rocks! front reach power)
   (let ((spot (add (flight-at flight) (scale (forward) (* front height)))))
@@ -3596,7 +3712,10 @@
     (strike-rocks! in-reach? (* 2.0 height))
     (strike-world! in-reach? 1.0)
     (when (and space-enc (encounter-active? space-enc) (in-reach? (encounter-at space-enc) (encounter-radius space-enc)))
-      (hit-space-encounter! power 4.5 #f))))
+      (hit-space-encounter! power 4.5 #f))
+    (when horror
+      (hit-horror! 'claw in-reach? (* horror-hide power) (flight-at flight))
+      (horror-notice! horror))))
 (define (burn-rocks! dt)
   (define len-m (breath-long))
   (define wid-m (breath-wide))
@@ -3607,7 +3726,9 @@
   (strike-world! in-cone? 0.3)
   (when (and space-enc (encounter-active? space-enc) (in-cone? (encounter-at space-enc) (encounter-radius space-enc)))
     (when (< (km/rand) 0.2) (puff! (encounter-point) (* 0.65 (encounter-radius space-enc))))
-    (hit-space-encounter! (* 38.0 (stats-breath-power player-stats) (mastery-bonus prog 'breath) (prog-mult 'breath) dt) 0.0 #t)))
+    (hit-space-encounter! (* 38.0 (stats-breath-power player-stats) (mastery-bonus prog 'breath) (prog-mult 'breath) dt) 0.0 #t))
+  (when horror
+    (hit-horror! 'breath in-cone? (* horror-hide 38.0 (stats-breath-power player-stats) (mastery-bonus prog 'breath) (prog-mult 'breath) dt) (flight-at flight))))
 
 ;; -- Eating worlds: (kaiju devour) has the steps
 ;; A blow or breath against a world small enough to eat starts on it, and cracks its crust for as long as the blows keep
@@ -3740,7 +3861,7 @@
   (remove-rocks!
    (lambda (r)
      (and (not (eq? 'me (rock-owner r))) (struck? (rock-at r) (rock-radius r))
-          (cond ((< (rock-radius r) (* 0.6 height))
+          (cond ((and (< (rock-radius r) (* 0.6 height)) (not (eq? 'big (rock-kind r)))) ; a moon torn off a horror is for throwing
                  (break-rock! r) (feed-on-rock!) (play-sfx! 'asteroid asteroid-sound 0.45 1.0 "[ASTEROID]") #t)
                 (else (when (rock-loose? r) (rock-velocity-set! r (add (rock-velocity r) (scale (forward) (* knock (min 1.0 (/ height (* 2.0 (rock-radius r))))))))) #f))))))
 
@@ -3872,7 +3993,7 @@
                  next-unit sewer? down-until breath-use-acc hitstop shake bite-until message message-until hatched-at
                  cam-look boom hurry pace-share spaciness space-pull
                  rival-feet rival-fell next-rival rival-slow-until player-slow-until pending-eaten
-                 trip-from selected-dest feast grip work-until stall-until next-row next-enc level-up dive view-from space-enc-hurt-at)
+                 trip-from selected-dest feast grip work-until stall-until next-row next-enc level-up dive view-from space-enc-hurt-at horror-hurt-at horror-told-at)
    ;; These are changed in place, so both ways make copies.
    (let ((copies (lambda (vectors) (map vector-copy vectors))))
      (list (list 'shells (lambda () (copies shells)) (lambda (xs) (set! shells (copies xs))))))
@@ -3886,6 +4007,7 @@
     (list 'rocks (lambda () (map rock->list rocks)) (lambda (xs) (set! rocks (map list->rock xs))))
     (list 'held-rock (lambda () (and held-rock (rock->list held-rock))) (lambda (x) (set! held-rock (and x (list->rock x)))))
     (list 'space-enc (lambda () (and space-enc (encounter->list space-enc))) (lambda (x) (set! space-enc (and x (list->encounter x)))))
+    (list 'horror (lambda () (and horror (horror->list horror))) (lambda (x) (set! horror (and x (list->horror x)))))
     (list 'world (lambda () (thing-changes world)) (lambda (xs) (for-each (lambda (x) (change-thing! world x)) xs))))))
 
 (define (snapshot-data)
@@ -4593,7 +4715,8 @@
   (when flight
     (draw-speed-lines!)
     (draw-world-markers!)
-    (when space-enc (draw-space-encounter-hud!)))
+    (when space-enc (draw-space-encounter-hud!))
+    (when horror (draw-horror-hud!)))
   (draw-hud!)
   (unless (or flight yard) (draw-mission-panel!))
   (draw-story!)
