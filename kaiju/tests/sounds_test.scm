@@ -1,4 +1,4 @@
-;; Checks the ambient loops' WAV files: format, level, and a seam that doesn't click.
+;; Checks the ambient loops' and gore sounds' WAV files: format, level, and loop seams.
 (import (scheme base) (scheme file) (check))
 
 (define (read-wav name)
@@ -24,6 +24,7 @@
            (begin
              (check-true "audible" (> peak 3000))
              (check-true "peak under 0.95" (< peak (* 0.95 32767)))
-             (check-true "seam is no rougher than the rest" (<= (abs (- (sample b 0) (sample b (- n 1)))) jump)))))))
- '("wind" "space_amb"))
+             (when (member name '("wind" "space_amb"))
+               (check-true "seam is no rougher than the rest" (<= (abs (- (sample b 0) (sample b (- n 1)))) jump))))))))
+ '("wind" "space_amb" "crunch" "tear" "splat"))
 (check-done)

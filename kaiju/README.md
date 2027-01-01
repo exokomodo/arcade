@@ -47,7 +47,7 @@ Walk into anything shorter than about three quarters of your height to eat it an
 
 Once you reach 25 m, one rival kaiju roams the planet; a purple horned diamond at the screen edge points to it. It leaves you alone until you come close or hurt it. The ground lights up red where it is about to strike: jump over claws and tail or dodge through them, and step out of its fire. Each planet has its own rival with its own breath; frost slows you for a moment. Beat it and walk over it to devour it, which heals you and gives you about 2% of the stage. The next one turns up a couple of minutes later.
 
-In a town, people walk the sidewalks and cars, vans, buses, and trams follow the streets, stopping at the lights. Being near you scares them, and more so once you have made trouble. They run, freeze, hide indoors, film you, or drive off, and the fright spreads from one to the next until it fades. Your claws can grab anyone, but below about 2.3 m you are too small to swallow them, and they break free. Vehicles too tall to eat block you until you claw or burn them down. The bigger you get, the more simply the crowd is drawn: people one by one, then streams of dots, then moving lights.
+In a town, people walk the sidewalks and cars, vans, buses, and trams follow the streets, stopping at the lights. Being near you scares them, and more so once you have made trouble. They run, freeze, hide indoors, film you, or drive off, and the fright spreads from one to the next until it fades. Your claws tear people apart at any size, and landing from a jump crushes anyone underneath; once you reach about 2.3 m, stepping on people crushes and feeds you in place, and picking someone up with `T` lets you bite them in half in your jaws. Blood stains the street and walls, coats your claws, jaws, and feet, and trails off in bloody footprints. Vehicles too tall to eat block you until you claw or burn them down. The bigger you get, the more simply the crowd and its remains are drawn: people and body pieces one by one, then streams of dots and red smears, then moving lights and stains.
 
 Jump on top of a building or rock to stand on it; walk off the edge to drop. Eaten trees, cars, and animals grow back after a minute, and buildings [after half an hour](#breaking-buildings).
 
@@ -113,7 +113,7 @@ What else it does depends on its shape:
 - **Cars and vans:** `H` tears one in two, a half on each fist. `T` throws both. Once you have learned to ride, `H` at a run flattens it into a board instead.
 - **Buses, trams, and trains:** once you have learned to ride, `H` flattens one to ride like a board, faster than you can sprint. Taking hold of a wall puts it back in your hands.
 - **Flat things**, such as doors and slabs: a shield, for as long as you hold them. It stops most of what comes from the front, except while you hit with it.
-- **People and animals:** click to eat them, if you are big enough.
+- **People and animals:** click to bite and eat them in your jaws, if you are big enough, or `T` again to throw them into a wall or down the street.
 - **[Weak](#fighting) enemies:** click to eat them for health.
 - **Anything else:** click to bash with it.
 
@@ -244,7 +244,7 @@ Everything in it is also a command, listed by `(help)`. A bad argument gets a me
 | Size | `(height! 900)` in meters |
 | Place | `(go! 'ember)` for a planet, a part of the capital such as `'downtown` or `'long-dock`, a landmark such as `'magma-well`, or `'start`; `(town! 3)` for a town on this planet; `(yard!)` for the [test yard](#test-yard-yard) |
 | Kaiju | `(god! #t)`, `(breath! #t)`, `(unlock! #t)`, `(learn! 'glide #t)` to grant a move or `#f` to remove it, `(points! 50)`, `(growth! 10)` from 1 to 100, `(load-dev!)` |
-| World | `(drop! 'car)` puts something to pick up in front of you, `(topple!)` brings down the nearest building over 10 m tall, `(rebuild!)` puts back all that is broken on this planet, `(freeze-enemies! #t)`, `(alert! 5)`, which also reports where you are, `(spawn! 'tank 50)`, `(spawn-distance! 50)` for the menu's spawn buttons, `(people! 150)` and `(vehicles! 60)` for the fewest kept around you in the capital (towns get a third), `(edible! 'home)` makes a world small enough to eat from space at any size |
+| World | `(drop! 'car)` puts something to pick up in front of you, `(crowd!)` drops a crowd in front of you, `(clear-blood!)` clears blood, stains, footprints, and body pieces, `(topple!)` brings down the nearest building over 10 m tall, `(rebuild!)` puts back all that is broken on this planet, `(freeze-enemies! #t)`, `(alert! 5)`, which also reports where you are, `(spawn! 'tank 50)`, `(spawn-distance! 50)` for the menu's spawn buttons, `(people! 150)` and `(vehicles! 60)` for the fewest kept around you in the capital (towns get a third), `(edible! 'home)` makes a world small enough to eat from space at any size |
 | World, in space | `(horror! 'attention 2)` meets a [vast horror](#vast-horrors) in a phase from 1 to 3: `'passerby`, `'attention`, `'hush-reef`, `'moonlimb`, `'likeness`, or `'inner-room` |
 | Time | `(pause! #t)` stays paused with the menu closed, `(step! 1)`, `(speed! 0.5)` from 0.1 to 8 |
 | View | `(free-camera! #t)`, `(shapes! #t)`, `(hit-areas! #t)`, `(frame-time! #t)`, `(draw-count! #t)` |
@@ -264,7 +264,7 @@ The first change marks the run, and `DEV RUN` shows in the bottom left corner. A
 bazel run -c opt //kaiju -- --eval "(start! 'skyline)"
 ```
 
-A snapshot keeps the exact moment: where you are and how you are moving, attacks under way, enemies and shells, what the hunters know, the mission step under way, a trip through space, and everything knocked down or eaten on the planet you are on. Only what you were locked on to, people and traffic, dust, debris, loose rubble, and marks on the ground are left out, and a tower on its way down has already landed, and what happens next still depends on luck. Using a name again replaces its snapshot, and `(snapshots)` lists them. They are kept in `~/.kaiju-snapshots.scm`, in the save format with an extra `moment` section. Taking one doesn't mark the run, but going back to one does.
+A snapshot keeps the exact moment: where you are and how you are moving, attacks under way, enemies and shells, what the hunters know, the mission step under way, a trip through space, and everything knocked down or eaten on the planet you are on. Only what you were locked on to, people and traffic, blood and body pieces, dust, debris, loose rubble, and marks on the ground are left out, and a tower on its way down has already landed, and what happens next still depends on luck. Using a name again replaces its snapshot, and `(snapshots)` lists them. They are kept in `~/.kaiju-snapshots.scm`, in the save format with an extra `moment` section. Taking one doesn't mark the run, but going back to one does.
 
 To add a start, add it to [`lib/kaiju/starts.sld`](lib/kaiju/starts.sld). A new variable that a snapshot should keep goes in both [`lib/kaiju/moment.sld`](lib/kaiju/moment.sld) and `moment-table` in `main.scm`. To add an entry to the menu, add a `dev-entry` to the list in [`overlays/dev.scm`](overlays/dev.scm).
 
@@ -278,7 +278,7 @@ The readouts show your speed, the height and length of the last jump, its time i
 
 ### Tuning (`(tune)`)
 
-The Tune tab has a slider for each number that sets how movement, weight, the camera, combat, and growth feel. A change applies at once, everywhere in the game, and marks the run. Lengths are in body heights. At the console, `(tune 'jump-full)` reads a number and `(tune 'jump-full 10)` sets it.
+The Tune tab has a slider for each number that sets how movement, weight, the camera, combat (including `blood-amount` and `blood-seconds`), and growth feel. A change applies at once, everywhere in the game, and marks the run. Lengths are in body heights. At the console, `(tune 'jump-full)` reads a number and `(tune 'jump-full 10)` sets it.
 
 The `WEIGHT` sliders are for what changes with size. Each number has a value at 1.8, 6, 40, and 250 m, and sizes in between get something in between. `(tune 'dash-40 8)` makes the dash of a 40 m kaiju longer.
 
@@ -369,7 +369,7 @@ Press `K` to open Comfort & Accessibility settings (also accessible in space):
 - **Field of View** (`45°–90°`, default `60°`) 
 - **Camera Sway** (`0%–100%`): how much the camera bobs with your steps. Reduced Motion turns it off
 - **Mute Audio** (synced with `M`)
-- **SFX Subtitles** (diegetic captions like `[ROAR]`, `[SMASH]`, `[FROST BREATH]`, `[WHOOSH]`, `[ASTEROID]`)
+- **SFX Subtitles** (diegetic captions like `[ROAR]`, `[SMASH]`, `[CRUNCH]`, `[TEAR]`, `[SPLAT]`, `[FROST BREATH]`, `[WHOOSH]`, `[ASTEROID]`)
 - **Reduced Motion** (zeroes shake & flash and hides speed lines in space, while remembering your previous values)
 - **Level Horizon in Space** (off by default: the view has no fixed up out there)
 - **Toggle Sprint** and **Toggle Breath** (off by default: hold the key. On: press once to start and again to stop; breath also stops when the gauge runs out)
@@ -378,7 +378,7 @@ Slams, a rival's claws and tail, and beating a rival or space kaiju freeze the a
 
 Markers at the screen edge differ by shape and label as well as color: a chevron for the police and army, a horned diamond for the rival, a four-point star for space kaiju, and a ringed circle for your destination.
 
-Audio includes element-matched breath sounds (`fire`, `frost`, `plasma`, `acid`), `roar` (rivals & space kaiju), `asteroid` (impacts & smashes), `chime` (waking a monument), and `whoosh` (rolls, swings, throws, slam start, and planet escape), alongside `step`, `eat`, `smash`, `land`, `jump`, `swing`, `shot`, and `boom`. Quiet looping beds play underneath: `wind` on the ground, blending into `space_amb` as you leave the planet.
+Audio includes element-matched breath sounds (`fire`, `frost`, `plasma`, `acid`), gore sounds (`crunch`, `tear`, `splat`), `roar` (rivals & space kaiju), `asteroid` (impacts & smashes), `chime` (waking a monument), and `whoosh` (rolls, swings, throws, slam start, and planet escape), alongside `step`, `eat`, `smash`, `land`, `jump`, `swing`, `shot`, and `boom`. Quiet looping beds play underneath: `wind` on the ground, blending into `space_amb` as you leave the planet.
 
 ## Save & Load (`O` / `L`)
 
@@ -415,6 +415,7 @@ To make a stage longer or shorter, change its row in [`lib/kaiju/stages.sld`](li
 - [`lib/kaiju/combat.sld`](lib/kaiju/combat.sld): fighting styles, combos, launches, whose turn it is to attack, and who can be eaten.
 - [`lib/kaiju/grab.sld`](lib/kaiju/grab.sld): what can be picked up, how it flies when thrown, what it is good for, and how fast it wears out.
 - [`lib/kaiju/crowd.sld`](lib/kaiju/crowd.sld): the people and traffic on a city plan, how fright spreads through them, and the way along the streets for those who hunt you.
+- [`lib/kaiju/gore.sld`](lib/kaiju/gore.sld): blood spray, ground and wall stains, bloody claws, jaws, and footprints, claw-to-jaw bites, flying and lying body pieces, crowd-scale smears, and their capped pools.
 - [`lib/kaiju/world.sld`](lib/kaiju/world.sld): seeded planet, terrain quadtree, towns, and standing objects.
 - [`lib/kaiju/attack.sld`](lib/kaiju/attack.sld): fire/element gauge, flame cone, reach, jump strength, and aiming.
 - [`lib/kaiju/stages.sld`](lib/kaiju/stages.sld): the nine stages, and every number that sets how long they take.

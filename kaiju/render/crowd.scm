@@ -87,8 +87,7 @@
       (for-each
        (lambda (p)
          (let ((x (person-x p)) (y (person-y p)) (grown (crowd-growth (person-x p) (person-y p) (person-age p))) (lift (if (person-on-road? p) 0.0 kerb)))
-           (cond ((or (eq? 'inside (person-mood p)) (<= grown 0.0) (not (seen? x y (max 3.0 (* 0.2 camera-h))))) #f)
-                 ((person-held p) (draw-held! piles p))
+           (cond ((or (eq? 'inside (person-mood p)) (person-held p) (<= grown 0.0) (not (seen? x y (max 3.0 (* 0.2 camera-h))))) #f)
                  (else
                   (case form
                     ((people)
@@ -108,11 +107,3 @@
                             (street-copy x y 0.03 (car-hx c) (car-hy c) (* 0.5 grown (car-wide c)) (* grown (car-tall c)) (* 0.5 grown (car-long c)) (color-list (car-paint c))))))))
        (crowd-cars crowd))
       (for-each (lambda (pile) (km/draw-meshes (car pile) (cdr pile))) (cdr piles)))))
-;; On the way from the pavement to the jaws, and smaller at the end if that is where they go.
-(define (draw-held! piles p)
-  (let* ((t (clamp (/ (person-held p) grab-seconds) 0.0 1.0)) (f (forward)) (up (frame-up frame))
-         (jaws (add (scale up (+ feet (* 0.7 body-h))) (scale f (* 0.6 body-h)))) (from (street-point (person-x p) (person-y p) kerb))
-         (at (add from (scale (minus jaws from) t))) (k (* (person-tall p) (if (small-enough? person-size) (- 1.0 (* 0.75 t t t)) 1.0)))
-         (sway (* 0.4 (sin (* 14.0 (person-held p))))) (way (normalize (add f (scale (rightward) sway)))))
-    (put-copy! piles (cdr (assq 'run (vector-ref person-meshes (person-outfit p))))
-               (append (transform (scale (cross up way) k) (scale up k) (scale way k) at) plain))))

@@ -1,7 +1,7 @@
 ;; The kaiju's body: a string of balls with legs and back plates, in units of body height.
 (define-library (kaiju pose)
   (export make-pose pose? pose-frame pose-feet pose-size pose-look pose-stride pose-move pose-progress
-          pose-crouch pose-glow pose-dip pose-air pose-skin pose-build pose-glide pose-bend pose-spot pose-reach
+          pose-crouch pose-glow pose-dip pose-air pose-skin pose-build pose-glide pose-bend pose-spot pose-reach pose-blood
           pose-space kaiju-parts)
   (import (scheme base) (scheme inexact) (kaiju sphere) (kaiju build) (kaiju math_util) (kaiju moves))
   (begin
@@ -10,16 +10,26 @@
     ;; `bend`, from (kaiju moves), leans and stretches the whole body, and can be left out. So can `spot`, the
     ;; point it stands on, for when that isn't `feet` up from the planet's center along `frame`, and `reach`, where its
     ;; (right . left) hands are when they hold something, as #(right ahead up) in body heights.
+    (define clean-blood '#(0.0 0.0 0.0 0.0))
+    (define blood-crimson '#(148 16 22))
+    (define (blood-coat color share)
+      (let ((k (* 0.86 (clamp share 0.0 1.0))))
+        (if (<= k 0.01) color
+            (vector (exact (round (+ (* (- 1.0 k) (vector-ref color 0)) (* k (vector-ref blood-crimson 0)))))
+                    (exact (round (+ (* (- 1.0 k) (vector-ref color 1)) (* k (vector-ref blood-crimson 1)))))
+                    (exact (round (+ (* (- 1.0 k) (vector-ref color 2)) (* k (vector-ref blood-crimson 2)))))))))
     (define-record-type <pose>
-      (%make-pose frame feet size look stride move progress crouch glow dip air skin build glide bend spot reach)
+      (%make-pose frame feet size look stride move progress crouch glow dip air skin build glide bend spot reach blood)
       pose?
       (frame pose-frame) (feet pose-feet) (size pose-size) (look pose-look) (stride pose-stride)
       (move pose-move) (progress pose-progress) (crouch pose-crouch) (glow pose-glow) (dip pose-dip)
-      (air pose-air) (skin pose-skin) (build pose-build) (glide pose-glide) (bend pose-bend) (spot pose-spot) (reach pose-reach))
+      (air pose-air) (skin pose-skin) (build pose-build) (glide pose-glide) (bend pose-bend) (spot pose-spot) (reach pose-reach)
+      (blood pose-blood))
     (define (make-pose frame feet size look stride move progress crouch glow dip air skin build glide . opt)
       (%make-pose frame feet size look stride move progress crouch glow dip air skin build glide (if (pair? opt) (car opt) no-bend)
                   (if (and (pair? opt) (pair? (cdr opt))) (cadr opt) (scale (frame-up frame) feet))
-                  (and (pair? opt) (pair? (cdr opt)) (pair? (cddr opt)) (list-ref opt 2))))
+                  (and (pair? opt) (pair? (cdr opt)) (pair? (cddr opt)) (list-ref opt 2))
+                  (if (and (pair? opt) (>= (length opt) 4) (vector? (list-ref opt 3))) (list-ref opt 3) clean-blood)))
 
     ;; Turns x right, y ahead, and z up the body, in body heights, into a point, with the body's turning, leaning, and
     ;; stretching. What it holds goes through this too, so it moves with the body.
@@ -72,6 +82,9 @@
              (bz (lambda (z) (+ z leg-off (- body-drop))))
              (step-amp (if (eq? stance 'sprinter) 0.22 0.16))
              (thigh-r (* (if hopper? 0.155 0.125) torso-w))
+             (blood (pose-blood b))
+             (claw-blood (vector-ref blood 0))
+             (jaw-blood (vector-ref blood 1))
              (parts '()))
         (define (ball! x y z radius color)
           (set! parts (cons (vector (at x y (max 0.02 (- z crouch))) radius color) parts)))
@@ -109,32 +122,33 @@
                   (hd-x (to-hold 0 1.0 (+ (* 0.95 x torso-w) (* way 0.42 out rake) (* way (if quad? 0.04 0.0)))))
                   (hd-y (to-hold 1 1.0 (+ 0.45 (* 0.52 out) (* 0.18 quad-plant))))
                   (hd-z (to-hold 2 1.0 (if (> quad-plant 0.0) (+ 0.09 (* 0.06 (max 0.0 (* (- way) step)))) (bz (+ 0.42 (max -0.3 heave))))))
-                  (fist-mult (if (eq? claws 'crusher) 1.55 1.0)))
+                  (fist-mult (if (eq? claws 'crusher) 1.55 1.0))
+                  (foot-blood (vector-ref blood (if (> way 0.0) 3 2))))
              ;; Foot, knee, thigh
-             (ball! (* x torso-w) (+ 0.1 sw) 0.05 foot-r dark-hide)
-             (ball! (* x torso-w) (+ 0.02 (* 0.7 sw)) (+ knee-z (* 0.08 (max 0.0 (* way step)))) (* 0.085 (max 0.85 torso-w)) dark-hide)
+             (ball! (* x torso-w) (+ 0.1 sw) 0.05 foot-r (blood-coat dark-hide foot-blood))
+             (ball! (* x torso-w) (+ 0.02 (* 0.7 sw)) (+ knee-z (* 0.08 (max 0.0 (* way step)))) (* 0.085 (max 0.85 torso-w)) (blood-coat dark-hide (* 0.45 foot-blood)))
              (ball! (* 0.9 x torso-w) (* 0.4 sw) (bz 0.27) thigh-r hide)
              ;; Main arm
              (when held ; stretched, so it takes more to fill
                (for-each (lambda (t) (let ((mix (lambda (a b) (+ (* (- 1.0 t) a) (* t b)))))
                                        (ball! (mix sh-x el-x) (mix sh-y el-y) (mix sh-z el-z) (* 0.046 (max 0.85 torso-w)) hide)
-                                       (ball! (mix el-x hd-x) (mix el-y hd-y) (mix el-z hd-z) (* 0.04 (max 0.85 torso-w)) hide)))
+                                       (ball! (mix el-x hd-x) (mix el-y hd-y) (mix el-z hd-z) (* 0.04 (max 0.85 torso-w)) (blood-coat hide (* 0.5 claw-blood)))))
                          '(0.33 0.67)))
              (ball! (+ sh-x (* way 0.14 out rake)) sh-y sh-z (* (+ 0.05 (* 0.02 out)) (max 0.85 torso-w)) dark-hide)
-             (ball! el-x el-y el-z (* (+ 0.045 (* 0.03 out)) (max 0.85 torso-w)) hide)
+             (ball! el-x el-y el-z (* (+ 0.045 (* 0.03 out)) (max 0.85 torso-w)) (blood-coat hide (* 0.5 claw-blood)))
              (ball! hd-x hd-y hd-z (* (+ 0.035 (* 0.035 out)) fist-mult (max 0.85 torso-w))
-                    (if (eq? claws 'crusher) dark-hide belly))
+                    (blood-coat (if (eq? claws 'crusher) dark-hide belly) claw-blood))
              (when (eq? claws 'crusher)
-               (ball! (+ hd-x (* way 0.015)) (+ hd-y 0.04) (+ hd-z 0.025) (* 0.034 (max 0.9 torso-w)) plate))
+               (ball! (+ hd-x (* way 0.015)) (+ hd-y 0.04) (+ hd-z 0.025) (* 0.034 (max 0.9 torso-w)) (blood-coat plate claw-blood)))
              (when (eq? claws 'scythe)
                (tri! hd-x hd-y (+ hd-z 0.02)
                      (+ hd-x (* way 0.04)) (+ hd-y 0.01) (- hd-z 0.02)
                      (+ hd-x (* way -0.05)) (+ hd-y 0.28) (- hd-z 0.04)
-                     #(238 232 214) 1.0 255)
+                     (blood-coat #(238 232 214) claw-blood) 1.0 255)
                (tri! (+ hd-x (* way 0.02)) hd-y (+ hd-z 0.03)
                      (+ hd-x (* way 0.06)) (+ hd-y 0.01) (- hd-z 0.01)
                      (+ hd-x (* way 0.03)) (+ hd-y 0.23) (+ hd-z 0.03)
-                     plate 1.05 255))
+                     (blood-coat plate (* 0.75 claw-blood)) 1.05 255))
              ;; A whip hangs in a loop from each hand, and cracks out straight ahead.
              (when (eq? claws 'whip)
                (do ((i 1 (+ i 1))) ((> i 9))
@@ -142,15 +156,16 @@
                    (ball! (+ hd-x (* way 0.1 (- 1.0 out) (sin (* pi t))) (* 0.05 out (sin (+ (* 9.0 t) (* 12.0 p)))))
                           (+ hd-y (* 1.25 out t) (* 0.1 (- 1.0 out) t))
                           (+ hd-z (* (- 1.0 out) -0.3 (sin (* 0.8 pi t))) (* 0.05 out (sin (* pi t))))
-                          (* (- 0.034 (* 0.014 t)) (max 0.85 torso-w)) (if (= i 9) plate dark-hide)))))
+                          (* (- 0.034 (* 0.014 t)) (max 0.85 torso-w))
+                          (blood-coat (if (= i 9) plate dark-hide) (if (>= i 6) claw-blood (* 0.35 claw-blood)))))))
              ;; Second pair of arms for 'four-arms.
              (when (eq? claws 'four-arms)
                (let* ((lo-sw (* 0.18 (sin (+ stride (* way 1.1)))))
                       (lx (* 0.95 x torso-w)) (ly (+ 0.26 (* 0.08 lo-sw) (* 0.22 out)))
                       (lz (bz (+ 0.34 (* 0.03 out)))))
                  (ball! lx ly lz (* 0.038 torso-w) dark-hide)
-                 (ball! (+ lx (* way 0.06)) (+ ly 0.12 (* 0.14 out)) (- lz 0.02) (* 0.032 torso-w) hide)
-                 (ball! (+ lx (* way 0.08)) (+ ly 0.22 (* 0.20 out)) (- lz 0.03) (* 0.026 torso-w) belly)))))
+                 (ball! (+ lx (* way 0.06)) (+ ly 0.12 (* 0.14 out)) (- lz 0.02) (* 0.032 torso-w) (blood-coat hide (* 0.45 claw-blood)))
+                 (ball! (+ lx (* way 0.08)) (+ ly 0.22 (* 0.20 out)) (- lz 0.03) (* 0.026 torso-w) (blood-coat belly claw-blood))))))
          '(0.17 -0.17) '(1.0 -1.0))
         ;; Tail segments.
         (let ((tail-base-y -0.12)
@@ -203,9 +218,9 @@
           (ball! 0.0 0.12 (bz 0.50) (* 0.165 torso-w) hide)
           (ball! 0.0 0.26 (bz 0.60) (* 0.14 torso-w) hide)
           (ball! 0.0 (+ 0.37 (* 0.5 lunge) (* 0.2 dip)) (bz (- 0.71 (* 0.5 dip))) (* 0.1 (max 0.9 torso-w)) hide)
-          (ball! 0.0 head-y head-z head-r hide)
+          (ball! 0.0 head-y head-z head-r (blood-coat hide (* 0.35 jaw-blood)))
           ;; Breathing opens the jaw around a glow tinted by breath element.
-          (ball! 0.0 jaw-y jaw-z snout-r belly)
+          (ball! 0.0 jaw-y jaw-z snout-r (blood-coat belly jaw-blood))
           (when (> burning 0.0)
             (ball! 0.0 (+ jaw-y 0.03) (+ head-z 0.01) (* burning (+ 0.05 (* 0.012 (sin (* 60.0 anim-t))))) breath-core))
           (ball! (* 0.055 jaw-s) (+ head-y 0.05) (+ head-z 0.075) 0.02 #(255 230 90))

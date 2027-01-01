@@ -14,7 +14,7 @@ You hatch in a city, the size of a man. You run up walls, leap between rooftops,
 
 ### Tone
 
-It starts as a grounded thriller about a city under attack and ends as cosmic horror. The change is slow, and every stage adds to it. There is no blood or gore. People can be eaten, and they vanish.
+It starts as a grounded thriller about a city under attack and ends as cosmic horror. The change is slow, and every stage adds to it. People, animals, soldiers, hunters, and rivals bleed and break where they die: feet and falling towers crush them in place, claws tear them into pieces, thrown bodies splatter against walls and streets, breath burns, freezes and shatters, melts, or bursts them, and whoever is eaten whole is held in a claw and bitten in the jaws. Nobody floats, shrinks, or vanishes.
 
 ### Core Pillars
 
@@ -415,7 +415,7 @@ Orientation is never stored as latitude/longitude. Instead, a **frame** is an or
 - **Lights:** One 26-second cycle runs the whole city. East-west roads are open for 10 s, then north-south ones, with 3 s to clear the junction after each. People cross in front of the traffic that is stopped.
 - **How many:** At least 150 people and 60 vehicles in the capital, and a third of that in smaller towns, within `125 m + 4 × height` of the kaiju, up to 1.2 km. Those left behind are forgotten, and others turn up out of sight. The dev menu changes both numbers.
 - **Panic:** From 0 to 1. Trouble, attacks, breath, a rival, and the kaiju itself cause it. It passes to those within 10 m at four fifths of its strength, and wears off in about 13 s. Above a quarter, each person runs, freezes, hides indoors, or films, and drivers head away or freeze at the wheel. Above a half, they ignore the lights too.
-- **Eating:** Claws take hold of anyone in reach. A kaiju tall enough to swallow them (`#14`'s three-quarters rule) has them in its jaws a third of a second later, and they are gone, with no blood. A smaller one loses its grip after 1.2 s.
+- **Killing and eating:** Nobody rises to the mouth on their own. Once tall enough (`#14`'s three-quarters rule, about 2.3 m), stepping on people crushes them underfoot in a burst of blood, stain, and remains and still counts as a meal; landing from a jump crushes them at any size. Claws kill at any size, tearing bodies into flying pieces that fall and stay in the street (feeding once tall enough). To eat someone whole, pick them up with `T` and click: they stay in the claw into the jaws, which spray blood and drop severed pieces. Breath burns (`fire`), freezes and shatters (`frost`), melts (`acid`), or bursts (`plasma`) whoever it touches.
 - **Drawing:** One copy of a mesh each, whatever the size: a person below 20 m, a stream of dots below 120 m, and a string of lights above that. From 800 m there is no crowd.
 - **Not kept:** Saves and snapshots leave people and traffic out.
 
@@ -430,7 +430,7 @@ Orientation is never stored as latitude/longitude. Instead, a **frame** is an or
 - **Doors and slabs:** Two in five ground floor cells that break leave a door behind, and about one in three blows that break four or more cells leave a flat slab.
 - **Rebuilding:** Each building is whole again `rebuild-seconds = 1800` after its last hit, going up floor by floor in about ten steps, and only changes out of sight. Street furniture, trees, and animals keep `regrow-seconds = 60`. A kaiju that has outgrown its planet gets everything back after a minute, or it would starve.
 - **Saves:** Damage is kept as runs of broken cells with the seconds since the last hit, for at most 4,096 buildings and 32,768 numbers. The most recent damage is kept. Rubble and falls under way aren't saved.
-- **No gore:** Towns read through stylized architecture, rubble puffs, and vehicle defense waves.
+- **Blood and gore (`(kaiju gore)`, `#308`):** Living creatures (people, cows, beasts, soldiers, hunters, rivals, space kaiju, and horrors) bleed and leave remains; vehicles and machines never bleed. Blood sprays under gravity, stains the ground and building walls for minutes (wall stains disappear when their wall breaks), and coats claws, jaws, and feet, wearing off into bloody footprints or washing off in water. Stains, footprints, spray, flyers, and remains sit in their own capped pools (`blood-amount` and `blood-seconds` in the Tune tab) so they never evict breath marks, cracks, shards, or rubble, dropping the oldest out of view first. Remains scale with `(crowd-form height)`: whole bodies and severed pieces below 20 m (`people`), red smears from 20 to 120 m (`dots`), and stains only from 120 m (`lights`), while creatures large next to the kaiju still break into pieces.
 
 ### Globe Navigation, Biomes & Landmarks (`#13`, `#15`, `#71`)
 
@@ -529,7 +529,7 @@ The editor (`C` / `Tab`) runs on an interactive turntable preview with unlimited
 - **One size rule:** Anything whose longest side is at most `grab-length = 1.5` body heights can be lifted, from a person to a moon. `T` reaches `grab-reach = 1.1` body heights, further than the jaws, and keeps trying for 0.25 s after a press. Of two things within reach it takes the longer one if that isn't much further off. What an enemy threw goes before anything else.
 - **Carrying** works at a run, in the air, and on walls. Being knocked out or leaving for space drops it. In space, asteroids and moons can be held and thrown.
 - **Throwing:** Speed is that of a jump `throw-bodies = 10` body heights high, times 1.35 for something tiny and down to 0.65 for something as big as the kaiju, plus half its running speed. The camera sets the angle, from 25° down to 45° up. The arc comes from the same steps the flight takes. The longest throws are sped up to land within about 4 s, and what goes higher than the flight limit is gone.
-- **Force:** A tenth of its size (the cube root of its volume) times its speed, against walls, units, traffic, and rivals. One throw takes at most as much from a rival as a blow of power 1. A thrown tank that survives the landing drives on. People vanish in a puff.
+- **Force:** A tenth of its size (the cube root of its volume) times its speed, against walls, units, traffic, and rivals. One throw takes at most as much from a rival as a blow of power 1. A thrown tank that survives the landing drives on. Thrown or knocked-away people, animals, soldiers, and hunters tumble under gravity, break with a blood stain where they hit a wall or the ground, and stay there; heavy thrown objects and falling buildings crush anyone underneath into stains and pieces.
 - **Uses** go by what it is, or else by shape: clubs (long), fists (a car torn in two), shields (flat), boards (a bus, tram, or train, ridden at `board-speed = 1.35`), and plain things to bash with. A shield stops 80% of what comes from the front.
 - **Wear:** A club lasts about 15 hits, fists 20, and anything thrown 4 throws, except plain rubble. A shield wears by the damage it is hit with. All of it scales with `wear`.
 - **Enemies throw back:** A fighting rival or a giant mech picks up a loose piece near it, holds it up for 0.9 s with a red ring where it will land, and throws it. It costs up to 30 HP by size and speed, and can be shielded or caught.
@@ -782,7 +782,7 @@ Gamepad support follows the same action layout once added to Komodo in `exokomod
 
 > **Current game.** [#223](https://github.com/exokomodo/arcade/issues/223) extends pitch to every size, and [#236](https://github.com/exokomodo/arcade/issues/236) adds the change toward drones and silence.
 
-- Existing procedural WAV set: `step`, `eat`, `smash`, `land`, `jump`, `swing`, `shot`, `boom`, `fire`.
+- Existing procedural WAV set: `step`, `eat`, `smash`, `land`, `jump`, `swing`, `shot`, `boom`, `fire`, plus gore impacts `crunch`, `tear`, and `splat` (`#308`).
 - **Size-to-pitch scaling:** `clamp((1.8 / height)^0.16, 0.45, 1.0)` with subtle per-call jitter (`±9%`) gives larger kaiju deeper, heavier voices.
 - Rival roars and elemental breath layers (`frost`, `plasma`, `acid`) (`#73`).
 - **Ambience (`#108`):** seamless `wind` and `space_amb` loops, blended by how far the camera has moved into space.
@@ -810,6 +810,7 @@ Pure R7RS Scheme libraries under `kaiju/lib/kaiju/` hold all rules so they run a
 | `(kaiju camera)` | Live | Camera angle and distance, staying out of walls and the ground, haze distance |
 | `(kaiju view)` | Live | Ground, building, and prop shapes as mesh triangles |
 | `(kaiju crowd)` | Live | People and traffic on a city plan: walking, driving, lights, and panic |
+| `(kaiju gore)` | Live | Blood spray, ground and wall stains, bloody footprints, claw-to-jaw bites, flying and lying body pieces, and separate capped pools |
 | `(kaiju city)` | Live | Plans of the capital and smaller towns: roads, districts, blocks, buildings, and walls |
 | `(kaiju wreck)`, `(kaiju rubble)` | Live | Damage to buildings and what holds them up, loose pieces, and falling towers |
 | `(kaiju grab)` | Live | What can be lifted, throws and their arcs, and clubs, fists, shields, and boards |

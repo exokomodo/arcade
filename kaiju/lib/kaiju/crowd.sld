@@ -3,7 +3,7 @@
 ;; right side of the road. Fright turns both into people who only want to be somewhere else, passes from one
 ;; to the next, and wears off. Those left far behind are forgotten, and others turn up out of sight.
 (define-library (kaiju crowd)
-  (export make-crowd crowd-plan crowd-people crowd-cars crowd-out crowd-fill! crowd-step! crowd-reach crowd-form
+  (export make-crowd crowd-plan crowd-people crowd-cars crowd-out crowd-fill! crowd-drop! crowd-step! crowd-reach crowd-form
           crowd-aim! crowd-way crowd-wander crowd-road
           crowd-scare! crowd-grab! crowd-release! crowd-remove! people-near cars-near
           light-open? light-wait
@@ -542,6 +542,59 @@
                (head-for-corner! p)
                (crowd-people-set! crowd (cons p (crowd-people crowd)))
                #t))))
+    ;; Nearest walkable block to (x y), so someone dropped onto a road still has a pavement to head for.
+    (define (nearest-walkable plan x y)
+      (or (let ((b (plan-block-at plan x y))) (and (walkable? b) b))
+          (let loop ((bs (plan-blocks plan)) (best #f) (gap 1e30))
+            (if (null? bs) best
+                (let* ((b (car bs)) (o (block-box b))
+                       (cx (clamp x (box-x0 o) (box-x1 o))) (cy (clamp y (box-y0 o) (box-y1 o)))
+                       (d (far x y cx cy)))
+                  (if (and (walkable? b) (< d gap)) (loop (cdr bs) b d) (loop (cdr bs) best gap)))))))
+    (define (in-building? crowd b x y)
+      (let loop ((ls (if b (block-lots b) '())))
+        (and (pair? ls)
+             (let ((box (lot-box (car ls))))
+               (or (and (eq? 'building (lot-kind (car ls)))
+                        ((crowd-standing? crowd) (car ls))
+                        (<= (- (box-x0 box) 0.3) x (+ (box-x1 box) 0.3))
+                        (<= (- (box-y0 box) 0.3) y (+ (box-y1 box) 0.3)))
+                   (loop (cdr ls)))))))
+    ;; Drops `count` people in a cluster within `spread` meters of (x y), right on the street or pavement.
+    (define (crowd-drop! crowd x y spread count)
+      (define plan (crowd-plan crowd))
+      (let loop ((n 0) (tries 0))
+        (when (and (< n count) (< tries (* 8 count)))
+          (let* ((a (roll-from! crowd 0.0 6.2832))
+                 (r (* spread (sqrt (roll! crowd))))
+                 (px (+ x (* r (cos a))))
+                 (py (+ y (* r (sin a))))
+                 (on-block (plan-block-at plan px py))
+                 (b (nearest-walkable plan px py)))
+            (if (or (not b) (in-building? crowd on-block px py))
+                (loop n (+ tries 1))
+                (let* ((o (block-box b))
+                       (i (roll-from! crowd 1.0 1.8))
+                       (tx (clamp px (+ (box-x0 o) i) (- (box-x1 o) i)))
+                       (ty (clamp py (+ (box-y0 o) i) (- (box-y1 o) i)))
+                       (w (- tx (box-x0 o))) (e (- (box-x1 o) tx)) (s (- ty (box-y0 o))) (no (- (box-y1 o) ty))
+                       (m (min w e s no))
+                       (side (cond ((= m s) 0) ((= m e) 1) ((= m no) 2) (else 3)))
+                       (sx (case side ((1) (- (box-x1 o) i)) ((3) (+ (box-x0 o) i)) (else tx)))
+                       (sy (case side ((0) (+ (box-y0 o) i)) ((2) (- (box-y1 o) i)) (else ty)))
+                       (turn (if (< (roll! crowd) 0.5) 1 -1))
+                       (corner (if (= turn 1) (modulo (+ side 1) 4) side))
+                       (ha (roll-from! crowd 0.0 6.2832))
+                       (p (%make-person px py sx sy 'pavement b corner turn i 'walk
+                                        (roll-from! crowd 1.1 1.7) (roll! crowd)
+                                        (exact (floor (* outfits (roll! crowd))))
+                                        (roll-from! crowd 1.55 1.9)
+                                        0.0 0.0 0.0 (cos ha) (sin ha) (not on-block) 0.0
+                                        (roll-from! crowd 0.0 2.0) 1.0)))
+                  (when (and (< (abs (- px sx)) 0.05) (< (abs (- py sy)) 0.05))
+                    (head-for-corner! p))
+                  (crowd-people-set! crowd (cons p (crowd-people crowd)))
+                  (loop (+ n 1) (+ tries 1))))))))
     ;; Puts a vehicle on `street`, `at` meters along, if there is room.
     (define (add-car! crowd street at age)
       (let* ((js (street-junctions street)) (n (vector-length js)) (way (if (< (roll! crowd) 0.5) 1 -1)) (r (roll! crowd)) (half (street-half street))

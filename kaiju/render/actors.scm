@@ -24,13 +24,18 @@
     (pose-in body look (minus (body-point) (scale (frame-up body) (* 0.45 body-h))))))
 (define (upright-pose) (pose-in frame look (scale (frame-up frame) (- feet lag))))
 (define (pose-in fr look spot)
-  (make-pose fr (- feet lag) body-h look stride move (if move (move-progress) 0.0)
-             (+ (if down-until 0.45 0.0) (* 0.16 charge) (if (eq? move 'slam) 0.08 0.0))
-             (if (gauge-burning? fire) 1.0 0.0)
-             (if (or move (gauge-burning? fire)) 0.0 (max 0.0 (sin (* pi (/ (- bite-until now) 0.2)))))
-             (if (and airborne? (not wall)) 1.0 0.0) (build-skin player-build) player-build
-             (if (or gliding? (and flight (stats-glide? player-stats))) 1.0 0.0) bend
-             (if (riding?) (add spot (scale (frame-up fr) (* board-thin (rubble-tall (held-piece))))) spot) (and (not editor-open?) (hands-on))))
+  (let ((m (gore-morsel gore)))
+    (make-pose fr (- feet lag) body-h look stride move (if move (move-progress) 0.0)
+               (+ (if down-until 0.45 0.0) (* 0.16 charge) (if (eq? move 'slam) 0.08 0.0))
+               (if (gauge-burning? fire) 1.0 0.0)
+               (cond ((or move (gauge-burning? fire)) 0.0)
+                     (m (max 0.0 (sin (* pi (morsel-progress m now)))))
+                     (else (max 0.0 (sin (* pi (/ (- bite-until now) 0.2))))))
+               (if (and airborne? (not wall)) 1.0 0.0) (build-skin player-build) player-build
+               (if (or gliding? (and flight (stats-glide? player-stats))) 1.0 0.0) bend
+               (if (riding?) (add spot (scale (frame-up fr) (* board-thin (rubble-tall (held-piece))))) spot)
+               (and (not editor-open?) (hands-on))
+               (if editor-open? '#(0.0 0.0 0.0 0.0) (gore-coat-vector gore)))))
 (define (rival-pose)
   (let* ((dead? (eq? (rival-mood rival) 'dead)) (kind (rival-move rival)) (p (if kind (rival-progress rival) 0.0))
          (stride (rival-stride rival)))

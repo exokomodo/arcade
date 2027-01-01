@@ -125,6 +125,19 @@
   (clear-rubble!)
   (see-afresh!))
 
+(define (crowd-here?)
+  (and (not flight) (not yard) (< height crowd-until) (town-around world (frame-up frame)) #t))
+(define (drop-crowd!)
+  (unless (crowd-here?)
+    (error "There is no street crowd here. Go to a town below 800 m first, with (go! 'start)"))
+  (unless crowd (update-crowd! 0.0))
+  (let ((spot (ahead (max 3.5 (* 1.6 height)))))
+    (call-with-values (lambda () (town-spot crowd-town spot))
+      (lambda (x y)
+        (crowd-drop! crowd x y (max 3.0 (* 0.9 height)) 24)))))
+(define (wipe-gore!)
+  (clear-gore! gore))
+
 (define (step-game! n)
   (km/step! (exact n))
   (set! dev-steps (+ dev-steps (exact n))))
@@ -290,6 +303,11 @@
 (dev-entry drop! "(drop! 'car)" "WORLD" "Drop" "put something to pick up in front of the kaiju"
            (list (choice-arg drop-kinds)) #f drop-piece!
            (lambda () (map (lambda (id) (list (id-label id) id)) (drop-kinds))))
+(dev-entry crowd! "(crowd!)" "WORLD" "Crowd" "put a crowd of people in front of the kaiju"
+           '() #f drop-crowd!
+           (lambda () (if (crowd-here?) '(("DROP A CROWD")) '())))
+(dev-entry clear-blood! "(clear-blood!)" "WORLD" "Blood" "clear all blood and bodies"
+           '() #f wipe-gore! (lambda () '(("CLEAR BLOOD"))))
 (dev-entry topple! "(topple!)" "WORLD" "Buildings" "bring down the nearest building over 10 m tall"
            '() #f topple-nearest! (lambda () '(("TOPPLE THE NEAREST"))))
 (dev-entry rebuild! "(rebuild!)" "WORLD" "City" "put back everything that was broken on this planet"
